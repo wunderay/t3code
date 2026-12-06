@@ -52,4 +52,61 @@ function androidVersionCode(version) {
   return Math.max(1, x * 100000000 + y * 100000 + z);
 }
 
-module.exports = { androidVersionCode, forkRelease, nextForkVersion };
+// A newer version may be the owner's own hand-started release; only older ones are superseded.
+const older = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
+  const i = x.findIndex((n, k) => n !== y[k]);
+  return i >= 0 && x[i] < y[i];
+};
+
+const RELEASE_RUN = /^Release v(\d+\.\d+\.\d+)$/;
+const APK_RUN = /^Fork Android APK v(\d+\.\d+\.\d+)$/;
+
+/**
+ * Cancels older unfinished release.yml runs whose publish job ended unpublished (they hold the
+ * stable queue), then their APK runs. One that may still publish is left: a check would race it.
+ * @returns {Promise<{ cancelled: number[], failed: number[] }>} run ids
+ */
+async function cancelSupersededRuns({ github, owner, repo, version }) {
+  const unfinished = async (workflow_id, title) => {
+    const { data } = await github.rest.actions.listWorkflowRuns({
+      owner,
+      repo,
+      workflow_id,
+      event: "workflow_dispatch",
+      per_page: 100,
+    });
+    return data.workflow_runs.flatMap((run) => {
+      const v = title.exec(run.display_title)?.[1];
+      return run.status !== "completed" && v && older(v, version)
+        ? [{ id: run.id, version: v }]
+        : [];
+    });
+  };
+  const cancelled = [];
+  const failed = [];
+  // One run that ended meanwhile (409) must not keep the rest running.
+  const cancel = (run_id) =>
+    github.rest.actions.cancelWorkflowRun({ owner, repo, run_id }).then(
+      () => (cancelled.push(run_id), true),
+      () => (failed.push(run_id), false),
+    );
+  const versions = new Set();
+  for (const run of await unfinished("release.yml", RELEASE_RUN)) {
+    const { data } = await github.rest.actions.listJobsForWorkflowRun({
+      owner,
+      repo,
+      run_id: run.id,
+      per_page: 100,
+    });
+    const publish = data.jobs.find((job) => job.name === "Publish GitHub Release");
+    const wontPublish = publish?.status === "completed" && publish.conclusion !== "success";
+    if (wontPublish && (await cancel(run.id))) versions.add(run.version);
+  }
+  for (const run of await unfinished("fork-android-apk.yml", APK_RUN)) {
+    if (versions.has(run.version)) await cancel(run.id);
+  }
+  return { cancelled, failed };
+}
+
+module.exports = { androidVersionCode, cancelSupersededRuns, forkRelease, nextForkVersion };

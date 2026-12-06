@@ -1,4 +1,6 @@
 name: Release
+# fork-android-apk.yml and fork-release.yml find a fork release's run by this title.
+run-name: ${{ inputs.version && format('Release v{0}', inputs.version) || '' }}
 
 on:
   push:

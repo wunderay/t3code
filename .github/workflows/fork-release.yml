@@ -43,7 +43,7 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
         with:
           script: |
-            const { forkRelease } = require('./.github/scripts/fork-release-version.cjs');
+            const { cancelSupersededRuns, forkRelease } = require('./.github/scripts/fork-release-version.cjs');
             const sha = process.env.SHA;
             const branch = context.payload.repository.default_branch;
             const { data: main } = await github.rest.repos.getBranch({ ...context.repo, branch });
@@ -77,4 +77,12 @@ jobs:
               });
             } catch (error) {
               core.warning(`v${version} gets no APK: fork-android-apk.yml did not start (${error.message}).`);
+            }
+            // Only now that its successor is queued: an older release would hold the stable queue.
+            try {
+              const { cancelled, failed } = await cancelSupersededRuns({ github, ...context.repo, version });
+              if (cancelled.length) core.notice(`Cancelled runs superseded by v${version}: ${cancelled.join(', ')}.`);
+              if (failed.length) core.warning(`Could not cancel superseded runs ${failed.join(', ')}.`);
+            } catch (error) {
+              core.warning(`Superseded runs were not cancelled (${error.message}).`);
             }

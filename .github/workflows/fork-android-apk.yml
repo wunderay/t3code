@@ -10,6 +10,8 @@
 # release is signed by one key and a phone updates in place; without them each
 # APK has a key of its own (see the script).
 name: Fork Android APK
+# fork-release.yml cancels this run by its title when it cancels the tag's release.
+run-name: Fork Android APK ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
@@ -20,6 +22,8 @@ on:
         type: string
 
 permissions:
+  # actions: read lists release.yml runs to see whether the release can still come.
+  actions: read
   contents: write
 
 concurrency:
@@ -108,8 +112,10 @@ jobs:
           key: fork-android-apk-gradle-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: fork-android-apk-gradle-
 
+      # 21 minutes with a cold Gradle cache (run 44745787611); a hang ends here, not at 360.
       - name: Build the APK
         if: steps.release.outputs.tag
+        timeout-minutes: 60
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: bash .github/scripts/fork-android-apk.sh build "${{ steps.release.outputs.version }}" "$RUNNER_TEMP/apk"
@@ -134,12 +140,17 @@ jobs:
           KEY: ${{ steps.build.outputs.key }}
         run: |
           cd "$(dirname "$APK")"
-          # release.yml publishes the release with SHA256SUMS as its last step.
+          # release.yml publishes the release with SHA256SUMS as its last step. Its runs are read
+          # first, so a run that publishes between the two reads is seen as published, not ended.
           for _ in $(seq 270); do
+            live=$(gh run list --workflow release.yml --event workflow_dispatch --limit 100 --json displayTitle,status \
+              --jq "[.[] | select(.displayTitle == \"Release $TAG\" and .status != \"completed\")] | length") || live=unknown
             if gh release view "$TAG" --json isDraft,assets \
               --jq 'select(.isDraft == false) | .assets[].name' 2>/dev/null | grep -qx SHA256SUMS; then
               break
             fi
+            [ "$live" != 0 ] ||
+              { echo "::error::$TAG is not published and no Release run for it is queued or running (it failed or was cancelled); start this again once it is published."; exit 1; }
             sleep 60
           done
           gh release view "$TAG" --json isDraft --jq .isDraft | grep -qx false ||

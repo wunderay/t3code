@@ -1,0 +1,46 @@
+# Daily in a fork published from Avalon (wunderay/t3code): merges the official
+# main into main (.github/scripts/fork-upstream-sync.sh). A clean merge is
+# pushed and released by CI and fork-release.yml; a conflicting one opens the
+# pull request upstream-sync -> main. The official repository never runs this.
+name: Fork upstream sync
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge the official main
+    if: github.repository != 'pingdotgg/t3code'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # GITHUB_TOKEN cannot push the official workflow changes, start CI with
+      # its push, or (by default) open a pull request, so this uses a
+      # fine-grained token with Contents, Workflows and Pull requests
+      # read/write on this repository alone.
+      - name: Check the push token
+        env:
+          TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::Add the Actions secret UPSTREAM_SYNC_TOKEN: a fine-grained token with Contents, Workflows and Pull requests read/write on ${{ github.repository }}."; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+
+      - name: Merge
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+        run: .github/scripts/fork-upstream-sync.sh

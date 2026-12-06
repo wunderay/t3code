@@ -6,9 +6,9 @@ You can think of T3 Code as an open source "bring-your-own-subscription" alterna
 
 ## In Avalon
 
-This project lives at `projects/t3code/` in the Avalon monorepo; the root `AGENTS.md` applies too. "Repo root" below means this directory. Before pushing, run `./avalon verify t3code`: the fast checks your change affects. `./avalon run t3code ci` runs all fast checks, `./avalon run t3code ci-full` everything (needs `setup-full`). Run `vp i`/`vp config` only with `VP_GIT_HOOKS=0` (no git hooks), as setup does. GitHub workflows are inert in Avalon and run in the public copy `wunderay/t3code`, published with `./avalon publish t3code`; `./avalon run t3code release-delta` lists what a release adds to upstream.
+This project lives at `projects/t3code/` in the Avalon monorepo; the root `AGENTS.md` applies too. "Repo root" below means this directory. Before pushing, run `./avalon verify t3code`: the fast checks your change affects. `./avalon run t3code ci` runs all fast checks, `./avalon run t3code ci-full` everything (needs `setup-full`). Run `vp i`/`vp config` only with `VP_GIT_HOOKS=0` (no git hooks), as setup does. GitHub workflows are inert in Avalon and run in the public copy `wunderay/t3code`; `./avalon run t3code release-delta` lists what a release adds to upstream.
 
-Releases happen on their own. The weekly root workflow `t3code--sync.yml` runs `.avalon/sync-pr`: a clean merge of the official repository goes straight onto `main` (a conflicting one opens a draft pull request), then `main` is published to `wunderay/t3code` with the `T3CODE_PUBLISH_TOKEN` secret, unless that tree is already published. There, when CI passes on `main`, `fork-release.yml` tags the commit with the next version (upstream's desktop patch × 100 plus a counter: 0.1.10 gives v0.1.1000, v0.1.1001, ...) and dispatches `release.yml` for it.
+Updates and releases happen on their own, in two steps. In `wunderay/t3code`, which shares the official history, `fork-upstream-sync.yml` merges the official `main` daily with a plain `git merge`: a clean merge goes onto `main`, a conflicting one opens the pull request `upstream-sync` → `main`, resolved there and merged with a merge commit (never squash). When CI passes on `main`, `fork-release.yml` tags the commit with the next version (upstream's desktop patch × 100 plus a counter: 0.1.10 gives v0.1.1000, v0.1.1001, ...) and dispatches `release.yml` for it. In Avalon, the weekly root workflow `t3code--sync.yml` runs `.avalon/sync-pr`: it merges that copy's `main` (since `.avalon/fork.rev`) onto Avalon's `main` (a conflicting one opens a draft pull request), then publishes Avalon's `main` there with the `T3CODE_PUBLISH_TOKEN` secret. Publish only that way, never with a bare `./avalon publish t3code`: a release made before Avalon holds the copy's newest merges undoes them.
 
 Role labels a person sets for themselves in settings (`CoordinatorLabels`) never go into git, pull requests, commit messages, tests or documents; the shipped default and invented test labels may. Code and git say Coordinator and threads.
 
@@ -167,12 +167,4 @@ Read the matching doc before changing code in that area; code review enforces th
 
 ## Staying current with the official repository
 
-This project began as a copy of `pingdotgg/t3code`, not as a git fork, so it
-shares no history with it. `.avalon/upstream.rev` records the official commit
-last taken in, and `./avalon run t3code sync` merges everything since: a
-three-way merge with that commit as the base, left staged. It exits 3 and
-lists the files when both sides changed the same lines. A weekly workflow
-(`.github/workflows/t3code--sync.yml`, running `.avalon/sync-pr`) opens the
-result as a draft pull request. Resolve conflicts in favour of keeping this
-project's own features working on top of the official code, then run the
-gate. Never push to the official repository.
+`wunderay/t3code` merges the official `main` and Avalon syncs from it, as "In Avalon" says. Resolve a conflict, in either `upstream-sync` pull request or an Avalon sync, in favour of keeping this project's own features working on top of the official code, then run the gate. Never push to the official repository.

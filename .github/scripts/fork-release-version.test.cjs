@@ -1,6 +1,11 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { androidVersionCode, forkRelease, nextForkVersion } = require("./fork-release-version.cjs");
+const {
+  androidVersionCode,
+  cancelSupersededRuns,
+  forkRelease,
+  nextForkVersion,
+} = require("./fork-release-version.cjs");
 
 const tag = (name, sha = "old") => ({ name, commit: { sha } });
 
@@ -48,4 +53,61 @@ test("the Android versionCode rises with every fork version", () => {
   assert.ok(codes.at(-1) <= 2100000000);
   assert.throws(() => androidVersionCode("21.0.0"), /No Android versionCode/);
   assert.throws(() => androidVersionCode("0.1.1001-nightly.1"), /Unsupported fork version/);
+});
+
+test("a new fork release cancels older releases that cannot publish, then their APKs", async () => {
+  const run = (id, display_title, status = "in_progress") => ({ id, display_title, status });
+  const publish = (status, conclusion = null) => [
+    { name: "Publish GitHub Release", status, conclusion },
+  ];
+  const runs = {
+    "release.yml": [
+      run(1, "Release v0.1.1302"),
+      run(2, "Release v0.1.1301", "queued"),
+      run(3, "Release v0.1.1300"),
+      run(4, "Release v0.1.1299", "completed"),
+      run(5, "Release"),
+      run(6, "Release v0.1.1303"),
+      run(7, "Release v0.1.1298"),
+      run(8, "Release v0.1.1297"),
+      run(9, "Release v0.1.1296"),
+    ],
+    "fork-android-apk.yml": [
+      run(11, "Fork Android APK v0.1.1302"),
+      run(12, "Fork Android APK v0.1.1301"),
+      run(13, "Fork Android APK v0.1.1300"),
+      run(16, "Fork Android APK v0.1.1298"),
+      run(17, "Fork Android APK v0.1.1297"),
+      run(18, "Fork Android APK v0.1.1296"),
+    ],
+  };
+  const jobs = {
+    1: publish("completed", "skipped"),
+    2: publish("completed", "failure"),
+    3: publish("in_progress"),
+    6: publish("completed", "skipped"),
+    7: publish("completed", "skipped"),
+    8: publish("completed", "failure"),
+    9: publish("queued"),
+  };
+  const asked = [];
+  const github = {
+    rest: {
+      actions: {
+        listWorkflowRuns: async ({ workflow_id, event }) => {
+          assert.equal(event, "workflow_dispatch");
+          return { data: { workflow_runs: runs[workflow_id] } };
+        },
+        listJobsForWorkflowRun: async ({ run_id }) => ({ data: { jobs: jobs[run_id] ?? [] } }),
+        cancelWorkflowRun: async ({ run_id }) => {
+          asked.push(run_id);
+          if (run_id === 8) throw new Error("409");
+        },
+      },
+    },
+  };
+  const result = await cancelSupersededRuns({ github, owner: "o", repo: "r", version: "0.1.1302" });
+  // 1 is current, 6 newer; 3 is publishing, 9 may yet publish; 8's cancel failed: APK 17 stays.
+  assert.deepEqual(asked, [2, 7, 8, 12, 16]);
+  assert.deepEqual(result, { cancelled: [2, 7, 12, 16], failed: [8] });
 });
