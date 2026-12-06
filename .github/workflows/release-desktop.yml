@@ -343,8 +343,11 @@ jobs:
             --build-version "${{ inputs.version }}" --skip-build --output-dir "$out"
           mkdir -p compile-cache-input
           tar -C "$out" -cf compile-cache-input/unpacked.tar "$UNPACKED_DIR"
+          # @electron/asar is ESM and calls createRequire(import.meta.url), which a CJS bundle leaves undefined.
           scripts/node_modules/.bin/esbuild scripts/prepare-server-compile-cache.cjs --bundle \
-            --platform=node --format=cjs --outfile=compile-cache-input/prepare-server-compile-cache.cjs
+            --platform=node --format=cjs --define:import.meta.url=__importMetaUrl \
+            --banner:js="const __importMetaUrl=require('node:url').pathToFileURL(__filename).href;" \
+            --outfile=compile-cache-input/prepare-server-compile-cache.cjs
 
       - name: Upload compile cache input
         if: inputs.platform == 'win' && inputs.verify_runner != '' && !inputs.untrusted_bundle
