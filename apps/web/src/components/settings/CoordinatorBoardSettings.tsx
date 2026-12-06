@@ -8,6 +8,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type ReactNode, useState } from "react";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { randomUUID } from "../../lib/utils";
@@ -29,9 +30,9 @@ import { Switch } from "../ui/switch";
 
 type Limits = CoordinatorBoard["limits"];
 const LIMITS: ReadonlyArray<readonly [keyof Limits, string]> = [
-  ["inFlight", "Work in flight at once"],
-  ["perLogin", "Work per login at once"],
-  ["localSlots", "Threads on this machine at once"],
+  ["inFlight", msg("Work in flight at once")],
+  ["perLogin", msg("Work per login at once")],
+  ["localSlots", msg("Threads on this machine at once")],
 ];
 
 /** Blank is "none"; anything else must be a whole number of at least one. */
@@ -54,19 +55,23 @@ export function CoordinatorDashboardSwitch({
 }: {
   readonly labels: typeof CoordinatorLabels.Type;
 }) {
+  const gt = useGT();
   const enabled = useClientSettings((settings) => settings.coordinatorDashboard);
-  const thread = `${coordinatorInText(labels)}'s thread`;
+  const thread = gt`${{ name: coordinatorInText(labels) }}'s thread`;
   return (
     <div className="flex items-center gap-3">
       <Switch
-        aria-label={`Show a dashboard in ${thread}`}
+        aria-label={gt`Show a dashboard in ${{ thread }}`}
         checked={enabled}
         onCheckedChange={(checked) => {
           void updateClientSettings({ coordinatorDashboard: Boolean(checked) });
         }}
       />
       <span className="text-sm">
-        Show a dashboard of what is being worked on, and by whom, beside {thread} on this device
+        <T>
+          Show a dashboard of what is being worked on, and by whom, beside <Var>{thread}</Var> on
+          this device
+        </T>
       </span>
     </div>
   );
@@ -101,7 +106,9 @@ function ConfirmedAction({
             <AlertDialogDescription>{description}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
             <Button
               variant="destructive"
               onClick={() => {
@@ -120,9 +127,9 @@ function ConfirmedAction({
 
 const NO_RULE = { label: "", category: "*", words: "", when: "" };
 const CONDITIONS = [
-  ["", "Any"],
-  ["outside-workspace", "Reaching outside the worktree"],
-  ["delete-outside-grant", "Deleting outside the delete list"],
+  ["", msg({ context: "any condition" })`Any`],
+  ["outside-workspace", msg("Reaching outside the worktree")],
+  ["delete-outside-grant", msg("Deleting outside the delete list")],
 ] as const;
 
 /** What a delegated thread asks that always comes to the owner: theirs to edit. */
@@ -135,17 +142,23 @@ function DangerList({
   readonly disabled: boolean;
   readonly send: (input: CoordinatorCommand) => Promise<boolean>;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const [draft, setDraft] = useState(NO_RULE);
   const words = draft.words.split(/\s+/).filter(Boolean);
   const valid =
     draft.label.trim() !== "" && (draft.category !== "*" || words.length > 0 || draft.when !== "");
   return (
     <fieldset disabled={disabled} className="space-y-2">
-      <legend className="mb-1 text-sm font-medium">Danger list · {rules.length}</legend>
+      <legend className="mb-1 text-sm font-medium">
+        {gt`Danger list · ${{ count: rules.length }}`}
+      </legend>
       <p className="text-xs text-muted-foreground">
-        What a delegated thread asks for that always comes to you, whatever its grant. A rule
-        matches its kind of request, its words in this order in a command or one of them in a path
-        (* matches anything), and its condition.
+        <T>
+          What a delegated thread asks for that always comes to you, whatever its grant. A rule
+          matches its kind of request, its words in this order in a command or one of them in a path
+          (* matches anything), and its condition.
+        </T>
       </p>
       {rules.map((rule) => (
         <div key={rule.id} className="flex items-center justify-between gap-3 text-sm">
@@ -162,20 +175,20 @@ function DangerList({
               void send({ type: "danger.set", rules: rules.filter((item) => item.id !== rule.id) });
             }}
           >
-            Remove
+            <T>Remove</T>
           </Button>
         </div>
       ))}
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
-          Label
+          <T>Label</T>
           <Input
             value={draft.label}
             onChange={(event) => setDraft({ ...draft, label: event.target.value })}
           />
         </label>
         <label className="space-y-1 text-sm">
-          Kind of request
+          <T>Kind of request</T>
           <select
             className="block rounded border p-2"
             value={draft.category}
@@ -183,21 +196,22 @@ function DangerList({
           >
             {COORDINATOR_PERMISSION_CATEGORIES.map((category) => (
               <option key={category} value={category}>
-                {category === "*" ? "Any" : category}
+                {category === "*" ? gt({ context: "any kind of request" })`Any` : category}
               </option>
             ))}
           </select>
         </label>
         <label className="space-y-1 text-sm">
-          Words
+          <T>Words</T>
           <Input
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- a command pattern
             placeholder="git push --force*"
             value={draft.words}
             onChange={(event) => setDraft({ ...draft, words: event.target.value })}
           />
         </label>
         <label className="space-y-1 text-sm">
-          Condition
+          <T>Condition</T>
           <select
             className="block rounded border p-2"
             value={draft.when}
@@ -205,7 +219,7 @@ function DangerList({
           >
             {CONDITIONS.map(([value, label]) => (
               <option key={value} value={value}>
-                {label}
+                {m(label)}
               </option>
             ))}
           </select>
@@ -230,14 +244,14 @@ function DangerList({
             if (added) setDraft(NO_RULE);
           }}
         >
-          Add rule
+          <T>Add rule</T>
         </Button>
       </div>
       <ConfirmedAction
-        label="Reset to the shipped list…"
-        title="Reset the danger list?"
-        description="Your changes to the list go, and the list T3 Code ships comes back, with whatever later versions add to it."
-        confirm="Reset the list"
+        label={gt`Reset to the shipped list…`}
+        title={gt`Reset the danger list?`}
+        description={gt`Your changes to the list go, and the list T3 Code ships comes back, with whatever later versions add to it.`}
+        confirm={gt`Reset the list`}
         disabled={disabled}
         onConfirm={() => {
           void send({ type: "danger.reset" });
@@ -257,11 +271,12 @@ export function DangerLifts({
   readonly lifts: ReadonlyArray<string>;
   readonly onChange: (lifts: ReadonlyArray<string>) => void;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer text-sm">
-        Danger list rules to lift for this grant · {lifts.length}
+        {gt`Danger list rules to lift for this grant · ${{ count: lifts.length }}`}
       </summary>
       {open && <DangerLiftList environmentId={environmentId} lifts={lifts} onChange={onChange} />}
     </details>
@@ -277,13 +292,14 @@ function DangerLiftList({
   readonly lifts: ReadonlyArray<string>;
   readonly onChange: (lifts: ReadonlyArray<string>) => void;
 }) {
+  const gt = useGT();
   const { data: board, error } = useEnvironmentQuery(
     coordinatorEnvironment.board({ environmentId, input: {} }),
   );
   if (!board?.danger)
     return (
       <p role="status" className="text-xs text-muted-foreground">
-        {error ?? "Loading the danger list…"}
+        {error ?? gt`Loading the danger list…`}
       </p>
     );
   return (
@@ -329,13 +345,15 @@ export function CoordinatorOwnerPanel(props: {
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer text-sm font-medium">
-        Weights, limits, budgets, danger list and cloud runs to check
+        <T>Weights, limits, budgets, danger list and cloud runs to check</T>
       </summary>
       {open && (
         <div className="space-y-2 pt-3">
           {off && (
             <p role="status" className="text-xs text-muted-foreground">
-              {coordinatorInText(labels, true)} is off; these can be set once it is on.
+              <T>
+                <Var>{coordinatorInText(labels, true)}</Var> is off; these can be set once it is on.
+              </T>
             </p>
           )}
           <CoordinatorBoardSettings {...board} disabled={board.disabled || off} />
@@ -355,6 +373,8 @@ function CoordinatorBoardSettings({
   readonly projects: ReadonlyArray<{ readonly id: string; readonly title: string }>;
   readonly disabled: boolean;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const { data: board, error } = useEnvironmentQuery(
     coordinatorEnvironment.board({ environmentId, input: {} }),
   );
@@ -367,14 +387,14 @@ function CoordinatorBoardSettings({
   if (!board)
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        {error ?? "Loading routing and budgets…"}
+        {error ?? gt`Loading routing and budgets…`}
       </p>
     );
   const off = disabled || !allowed;
   const send = async (input: CoordinatorCommand) => {
     setNotice(null);
     const result = await execute({ environmentId, input });
-    setNotice(result._tag === "Success" ? "Saved." : "Could not save.");
+    setNotice(result._tag === "Success" ? gt`Saved.` : gt`Could not save.`);
     return result._tag === "Success";
   };
   const use = Number(weights.use ?? board.weights.use);
@@ -389,15 +409,21 @@ function CoordinatorBoardSettings({
   return (
     <div className="space-y-5">
       <fieldset disabled={off} className="space-y-2">
-        <legend className="mb-1 text-sm font-medium">How use weighs against time</legend>
+        <legend className="mb-1 text-sm font-medium">
+          <T>How use weighs against time</T>
+        </legend>
         <p className="text-xs text-muted-foreground">
-          Routing measures each candidate on what it uses and on how long it takes to be merged and
-          done, kept apart; these weights say how much each counts.
+          <T>
+            Routing measures each candidate on what it uses and on how long it takes to be merged
+            and done, kept apart; these weights say how much each counts.
+          </T>
         </p>
         <div className="flex flex-wrap items-end gap-3">
           {(["use", "time"] as const).map((key) => (
             <label key={key} className="space-y-1 text-sm">
-              {key === "use" ? "Use" : "Time"}
+              {key === "use"
+                ? gt({ context: "weight of use" })`Use`
+                : gt({ context: "weight of time" })`Time`}
               <Input
                 type="number"
                 min={0}
@@ -415,25 +441,29 @@ function CoordinatorBoardSettings({
                 setWeights({});
             }}
           >
-            Save weights
+            <T>Save weights</T>
           </Button>
         </div>
       </fieldset>
       <fieldset disabled={off} className="space-y-2">
-        <legend className="mb-1 text-sm font-medium">Limits</legend>
+        <legend className="mb-1 text-sm font-medium">
+          <T>Limits</T>
+        </legend>
         <p className="text-xs text-muted-foreground">
-          None is set unless you set one: work is otherwise bounded by each login's remaining
-          allowance and this machine's processors and memory. Leave a field blank for no limit.
+          <T>
+            None is set unless you set one: work is otherwise bounded by each login's remaining
+            allowance and this machine's processors and memory. Leave a field blank for no limit.
+          </T>
         </p>
         <div className="flex flex-wrap items-end gap-3">
           {LIMITS.map(([key, label]) => (
             <label key={key} className="space-y-1 text-sm">
-              {label}
+              {m(label)}
               <Input
                 type="number"
                 min={1}
                 step={1}
-                placeholder="No limit"
+                placeholder={gt`No limit`}
                 value={limits[key] ?? (board.limits[key] === null ? "" : String(board.limits[key]))}
                 onChange={(event) => setLimits({ ...limits, [key]: event.target.value })}
               />
@@ -449,17 +479,25 @@ function CoordinatorBoardSettings({
               if (await send({ type: "board.limits", limits: set })) setLimits({});
             }}
           >
-            Save limits
+            <T>Save limits</T>
           </Button>
         </div>
       </fieldset>
       <fieldset disabled={off} className="space-y-2">
-        <legend className="mb-1 text-sm font-medium">Daily budget per project</legend>
+        <legend className="mb-1 text-sm font-medium">
+          <T>Daily budget per project</T>
+        </legend>
         <p className="text-xs text-muted-foreground">
-          At a cap nothing new starts in that project until the next day; reviews of work already
-          done still run. Leave both blank for no budget; 0 means no new work in that project.
+          <T>
+            At a cap nothing new starts in that project until the next day; reviews of work already
+            done still run. Leave both blank for no budget; 0 means no new work in that project.
+          </T>
         </p>
-        {projects.length === 0 && <p className="text-sm text-muted-foreground">No projects.</p>}
+        {projects.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            <T>No projects.</T>
+          </p>
+        )}
         {projects.map((project) => {
           const cap = board.budgets.find((row) => row.projectId === project.id);
           const today = board.today.find((row) => row.projectId === project.id);
@@ -474,17 +512,16 @@ function CoordinatorBoardSettings({
               <span className="min-w-0 text-sm sm:truncate">
                 {project.title}
                 <span className="block text-xs text-muted-foreground">
-                  Today: {formatUsd((today?.micros ?? 0) / 1e6)},{" "}
-                  {((today?.seconds ?? 0) / 3600).toFixed(1)} h
+                  {gt`Today: ${{ cost: formatUsd((today?.micros ?? 0) / 1e6) }}, ${{ hours: ((today?.seconds ?? 0) / 3600).toFixed(1) }} h`}
                 </span>
               </span>
               <label className="space-y-1 text-sm">
-                Use, US dollars
+                <T>Use, US dollars</T>
                 <Input
                   type="number"
                   min={0}
                   step="any"
-                  placeholder="None"
+                  placeholder={gt`None`}
                   value={draft.usd ?? shown(cap?.micros ?? null, 1e6)}
                   onChange={(event) =>
                     setCaps({ ...caps, [project.id]: { ...draft, usd: event.target.value } })
@@ -492,12 +529,12 @@ function CoordinatorBoardSettings({
                 />
               </label>
               <label className="space-y-1 text-sm">
-                Time worked, hours
+                <T>Time worked, hours</T>
                 <Input
                   type="number"
                   min={0}
                   step="any"
-                  placeholder="None"
+                  placeholder={gt`None`}
                   value={draft.hours ?? shown(cap?.seconds ?? null, 3600)}
                   onChange={(event) =>
                     setCaps({ ...caps, [project.id]: { ...draft, hours: event.target.value } })
@@ -523,11 +560,11 @@ function CoordinatorBoardSettings({
                   }
                 }}
               >
-                Save budget
+                <T>Save budget</T>
               </Button>
               {(micros === undefined || seconds === undefined) && (
                 <p role="alert" className="text-xs text-destructive-foreground sm:col-span-4">
-                  Enter a number of at least 0, or leave the field blank for no cap.
+                  <T>Enter a number of at least 0, or leave the field blank for no cap.</T>
                 </p>
               )}
             </div>
@@ -536,30 +573,35 @@ function CoordinatorBoardSettings({
       </fieldset>
       {board.danger && <DangerList rules={board.danger} disabled={off} send={send} />}
       <section className="space-y-2">
-        <h3 className="text-sm font-medium">Merged changes · {board.merged.length}</h3>
+        <h3 className="text-sm font-medium">
+          {gt`Merged changes · ${{ count: board.merged.length }}`}
+        </h3>
         <p className="text-xs text-muted-foreground">
-          Reverting a goal opens pull requests that take back its change and every merged change
-          built on it, newest first.
+          <T>
+            Reverting a goal opens pull requests that take back its change and every merged change
+            built on it, newest first.
+          </T>
         </p>
         {board.merged.map((item) => (
           <div key={item.goalId} className="flex items-center justify-between gap-3 text-sm">
             <span className="min-w-0 truncate">
-              {item.purpose ?? item.goalId}
-              {item.unreviewed === 1
-                ? ` · merged by hand, not reviewed${item.head ? ` at ${item.head.slice(0, 12)}` : ""}`
-                : ""}
+              {item.unreviewed !== 1
+                ? (item.purpose ?? item.goalId)
+                : item.head
+                  ? gt`${{ purpose: item.purpose ?? item.goalId }} · merged by hand, not reviewed at ${{ commit: item.head.slice(0, 12) }}`
+                  : gt`${{ purpose: item.purpose ?? item.goalId }} · merged by hand, not reviewed`}
             </span>
             <ConfirmedAction
-              label="Revert…"
-              title="Revert this goal?"
+              label={gt`Revert…`}
+              title={gt`Revert this goal?`}
               description={
-                <>
-                  This opens pull requests that take back “{item.purpose ?? item.goalId}” and every
-                  merged change built on it, newest first. Undoing it means merging those changes
-                  again. The revert counts twice in the goal's cost.
-                </>
+                <T>
+                  This opens pull requests that take back “<Var>{item.purpose ?? item.goalId}</Var>”
+                  and every merged change built on it, newest first. Undoing it means merging those
+                  changes again. The revert counts twice in the goal's cost.
+                </T>
               }
-              confirm="Open revert pull requests"
+              confirm={gt`Open revert pull requests`}
               disabled={off}
               onConfirm={() => {
                 void send({ type: "goal.revert", goalId: item.goalId });
@@ -569,23 +611,25 @@ function CoordinatorBoardSettings({
         ))}
       </section>
       <section className="space-y-2">
-        <h3 className="text-sm font-medium">Worktrees kept · {board.kept.length}</h3>
+        <h3 className="text-sm font-medium">
+          {gt`Worktrees kept · ${{ count: board.kept.length }}`}
+        </h3>
         <p className="text-xs text-muted-foreground">
-          Kept after settling because they hold files git does not track unchanged.
+          <T>Kept after settling because they hold files git does not track unchanged.</T>
         </p>
         {board.kept.map((item) => (
           <div key={item.threadId} className="space-y-1 rounded border p-2 text-sm">
             <p className="text-xs break-all">{item.summary}</p>
             <ConfirmedAction
-              label="Remove…"
-              title="Remove this worktree?"
+              label={gt`Remove…`}
+              title={gt`Remove this worktree?`}
               description={
-                <>
-                  {item.summary} Removing it deletes those files with it; they cannot be brought
-                  back.
-                </>
+                <T>
+                  <Var>{item.summary}</Var> Removing it deletes those files with it; they cannot be
+                  brought back.
+                </T>
               }
-              confirm="Remove with its files"
+              confirm={gt`Remove with its files`}
               disabled={off}
               onConfirm={() => {
                 void send({
@@ -599,20 +643,25 @@ function CoordinatorBoardSettings({
         ))}
       </section>
       <section className="space-y-2">
-        <h3 className="text-sm font-medium">Cloud runs to check · {board.unresolved.length}</h3>
+        <h3 className="text-sm font-medium">
+          {gt`Cloud runs to check · ${{ count: board.unresolved.length }}`}
+        </h3>
         <p className="text-xs text-muted-foreground">
-          Nothing collects these and nothing has shown that they ended. Check each in its cloud,
-          then say so here.
+          <T>
+            Nothing collects these and nothing has shown that they ended. Check each in its cloud,
+            then say so here.
+          </T>
         </p>
         {board.unresolved.map((run) => (
           <div key={run.id} className="space-y-1 rounded border p-2 text-sm">
             <p>
-              {run.label} · {run.kind === "codex-cloud" ? "Codex cloud" : "Claude Code cloud"} ·{" "}
+              {run.label} · {run.kind === "codex-cloud" ? gt`Codex cloud` : gt`Claude Code cloud`} ·{" "}
               {run.state}
             </p>
             <p className="text-xs text-muted-foreground">
-              {run.why}. Branch {run.branch}
-              {run.branchHead ? `, last commit ${run.branchHead.slice(0, 7)}` : ""}.
+              {run.branchHead
+                ? gt`${{ why: run.why }}. Branch ${{ branch: run.branch }}, last commit ${{ commit: run.branchHead.slice(0, 7) }}.`
+                : gt`${{ why: run.why }}. Branch ${{ branch: run.branch }}.`}
             </p>
             <Button
               size="sm"
@@ -622,7 +671,7 @@ function CoordinatorBoardSettings({
                 void send({ type: "cloud.ended", assignmentId: run.assignmentId, id: run.id });
               }}
             >
-              It has ended
+              <T>It has ended</T>
             </Button>
           </div>
         ))}

@@ -543,7 +543,10 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
   return controller;
 });
 
-/** Runs a provider's own login command in a PTY, streamed to the client as a terminal interaction. */
+/**
+ * Runs a provider's own login command in a PTY, streamed to the client as a terminal interaction.
+ * Returns its exit code and the tail of what it printed, for a failure to quote.
+ */
 export const runTerminal = Effect.fnUntraced(function* (options: {
   readonly pty: PtyAdapter.PtyAdapter["Service"];
   readonly command: string;
@@ -569,7 +572,10 @@ export const runTerminal = Effect.fnUntraced(function* (options: {
         options.failure("start", "Could not open the provider sign-in terminal.", cause),
       ),
     );
+  // Kept in the callback so output that arrives just before exit is not lost to the reader.
+  let printed = "";
   const detachData = process.onData((data) => {
+    printed = (printed + data).slice(-4_096);
     Queue.offerUnsafe(output, data.slice(-16_384));
   });
   const detachExit = process.onExit(({ exitCode }) => {
@@ -612,5 +618,6 @@ export const runTerminal = Effect.fnUntraced(function* (options: {
     Effect.forever,
     Effect.forkScoped,
   );
-  return yield* Deferred.await(exited);
+  const exitCode = yield* Deferred.await(exited);
+  return { exitCode, printed };
 });

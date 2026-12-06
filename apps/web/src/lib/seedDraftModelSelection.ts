@@ -7,6 +7,7 @@ import { resolveProjectDefaultProviderModelSelection } from "../providerInstance
 import { readProject } from "../state/entities";
 import { readEnvironment, readEnvironmentProviders } from "../state/environments";
 import { hasExplicitComposerModelSelection } from "./chatThreadActions";
+import { lastPickApplies } from "./newThreadPicks";
 
 /** Gives a draft that moved project or machine the model a new thread there would start with. */
 export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProjectRef): void {
@@ -16,14 +17,23 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
   const project = readProject(projectRef);
   const settings = readEnvironment(projectRef.environmentId)?.serverConfig?.settings;
   const providers = readEnvironmentProviders(projectRef.environmentId) ?? [];
-  const defaultSelection = settings
-    ? resolveProjectSettings(settings, projectRef.projectId, project ?? undefined).settings
-        .defaultModelSelection
+  const stickyActiveProvider = store.stickyActiveProvider;
+  const resolved = settings
+    ? resolveProjectSettings(settings, projectRef.projectId, project ?? undefined)
+    : null;
+  const configured = resolved
+    ? resolved.settings.defaultModelSelection
     : (project?.defaultModelSelection ?? null);
+  const defaultSelection =
+    stickyActiveProvider !== null &&
+    resolved !== null &&
+    lastPickApplies(resolved.sources.defaultModelSelection)
+      ? null
+      : configured;
   const resolution = resolveNewThreadModelSelection({
     defaultSelection:
       defaultSelection ??
-      (useComposerDraftStore.getState().stickyActiveProvider !== null || !settings
+      (stickyActiveProvider !== null || !settings
         ? null
         : resolveProjectDefaultProviderModelSelection(providers, settings, projectRef.projectId)),
     fallbackSelection: settings?.fallbackModelSelection ?? null,

@@ -6,11 +6,13 @@ import {
   type ThreadIsolationOverride,
   type ThreadIsolationStatus,
 } from "@t3tools/contracts";
+import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
 import { XIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
+import { m, type MessageResolver } from "../../i18n/messages";
 import { reconcileSnoozeDraft } from "./SnoozePresetsSettings.logic";
 import { Button, InlineButton } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -21,17 +23,18 @@ export const NETWORK_CHOICES: ReadonlyArray<{
   readonly value: ThreadIsolationNetwork;
   readonly label: string;
 }> = [
-  { value: "provider", label: "Provider only" },
-  { value: "listed", label: "Common and listed hosts" },
-  { value: "any", label: "Any host" },
+  { value: "provider", label: msg("Provider only") },
+  { value: "listed", label: msg("Common and listed hosts") },
+  { value: "any", label: msg("Any host") },
 ];
 
 export const BACKEND_CHOICES: ReadonlyArray<{
   readonly value: ThreadIsolationBackendChoice;
   readonly label: string;
 }> = [
-  { value: "automatic", label: "Automatic (srt, then Docker)" },
+  { value: "automatic", label: msg("Automatic (srt, then Docker)") },
   { value: "srt", label: "srt" },
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
   { value: "docker", label: "Docker" },
 ];
 
@@ -40,8 +43,8 @@ export const UNISOLATED_CHOICES: ReadonlyArray<{
   readonly value: UnisolatedChoice;
   readonly label: string;
 }> = [
-  { value: "start", label: "Start them, marked" },
-  { value: "refuse", label: "Refuse them" },
+  { value: "start", label: msg("Start them, marked") },
+  { value: "refuse", label: msg("Refuse them") },
 ];
 export const unisolatedChoice = (refuse: boolean): UnisolatedChoice =>
   refuse ? "refuse" : "start";
@@ -52,14 +55,17 @@ export const unisolatedChoice = (refuse: boolean): UnisolatedChoice =>
  */
 export function threadIsolationStatusText(
   status: ThreadIsolationStatus | undefined,
+  resolve: MessageResolver = m,
 ): string | undefined {
   if (status === undefined) return undefined;
   const head =
     status.backend === "srt"
-      ? "In use: srt."
+      ? resolve(msg("In use: srt."))
       : status.backend === "docker"
-        ? `In use: Docker${status.detail ? `, because ${status.detail}` : ""}.`
-        : `Threads start without isolation: ${status.detail}.`;
+        ? status.detail
+          ? resolve(msg`In use: Docker, because ${{ detail: status.detail }}.`)
+          : resolve(msg("In use: Docker."))
+        : resolve(msg`Threads start without isolation: ${{ detail: status.detail }}.`);
   const groups = new Map<string, Array<string>>();
   for (const [driver, reason] of Object.entries(
     status.backend === null ? {} : status[status.backend].notIsolated,
@@ -73,13 +79,19 @@ export function threadIsolationStatusText(
   for (const reason of Object.values(status.threads ?? {})) {
     started.set(reason, (started.get(reason) ?? 0) + 1);
   }
-  const threads = [...started].map(
-    ([reason, count]) => `${count} ${count === 1 ? "thread" : "threads"}: ${reason}`,
+  const threads = [...started].map(([reason, count]) =>
+    resolve(
+      msg`${plural({ count }, { one: part`${{ count }} thread`, other: part`${{ count }} threads` })}: ${{ reason }}`,
+    ),
   );
   return [
     head,
-    ...(without.length === 0 ? [] : [`Without isolation: ${without.join("; ")}.`]),
-    ...(threads.length === 0 ? [] : [`Started without isolation: ${threads.join("; ")}.`]),
+    ...(without.length === 0
+      ? []
+      : [resolve(msg`Without isolation: ${{ list: without.join("; ") }}.`)]),
+    ...(threads.length === 0
+      ? []
+      : [resolve(msg`Started without isolation: ${{ list: threads.join("; ") }}.`)]),
   ].join(" ");
 }
 
@@ -110,7 +122,8 @@ export function threadNotIsolatedReason(
   if (backend === null) {
     // In the server's words, so a thread's recorded reason and this one read the same.
     return choice === "automatic"
-      ? `neither srt nor Docker can be used here: ${srt.unavailable}, and ${docker.unavailable}`
+      ? // oxlint-disable-next-line t3code/no-untranslated-copy -- the server's own wording, so a recorded reason and this one read alike
+        `neither srt nor Docker can be used here: ${srt.unavailable}, and ${docker.unavailable}`
       : `${choice === "srt" ? "srt" : "Docker"} cannot be used here: ${status[choice].unavailable}`;
   }
   return driver === undefined ? undefined : status[backend].notIsolated[driver];
@@ -126,26 +139,29 @@ export const LIST_FIELDS: ReadonlyArray<{
 }> = [
   {
     key: "hosts",
-    title: "Allowed hosts",
-    description: "More host:port a thread reaches when network access lists hosts.",
+    title: msg("Allowed hosts"),
+    description: msg("More host:port a thread reaches when network access lists hosts."),
     placeholder: "api.example.com:443",
   },
   {
     key: "environment",
-    title: "Environment variables",
-    description: "Variables of the server's environment a thread receives besides its sign-in.",
+    title: msg("Environment variables"),
+    description: msg(
+      "Variables of the server's environment a thread receives besides its sign-in.",
+    ),
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- an environment variable name
     placeholder: "GITHUB_TOKEN",
   },
   {
     key: "writableFolders",
-    title: "Writable folders",
-    description: "Folders on this machine a thread may change besides its own.",
+    title: msg("Writable folders"),
+    description: msg("Folders on this machine a thread may change besides its own."),
     placeholder: "/srv/shared",
   },
   {
     key: "readableFolders",
-    title: "Readable folders",
-    description: "Folders on this machine a thread may read besides its own.",
+    title: msg("Readable folders"),
+    description: msg("Folders on this machine a thread may read besides its own."),
     placeholder: "/srv/reference",
   },
 ];
@@ -196,18 +212,22 @@ export function ListEditor({
     options?: { readonly onSaved?: () => void },
   ) => void;
 }) {
+  const gt = useGT();
   const [draft, setDraft] = useState("");
   const [announced, setAnnounced] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const add = (added: ReadonlyArray<string>) => {
     // Announced once saved: a change that fails is not one that happened.
     onChange((current) => withEntries(current, inherited, added) ?? current, {
-      onSaved: () => setAnnounced(`Added ${added.join(", ")} to ${label.toLowerCase()}.`),
+      onSaved: () =>
+        setAnnounced(
+          gt`Added ${{ entries: added.join(", ") }} to ${{ list: label.toLowerCase() }}.`,
+        ),
     });
   };
   const remove = (entry: string) => {
     onChange((current) => current?.filter((other) => other !== entry), {
-      onSaved: () => setAnnounced(`Removed ${entry} from ${label.toLowerCase()}.`),
+      onSaved: () => setAnnounced(gt`Removed ${{ entry }} from ${{ list: label.toLowerCase() }}.`),
     });
     // Its button is gone; the field that adds keeps the keyboard in the list.
     input.current?.focus();
@@ -221,11 +241,13 @@ export function ListEditor({
     <div className={cn("flex flex-col gap-1.5", wide ? "w-full" : "w-full sm:w-72")}>
       {entries === undefined && inherited !== undefined ? (
         <p className="text-muted-foreground text-xs">
-          As in Settings: {inherited.length === 0 ? "none" : inherited.join(", ")}
+          {inherited.length === 0
+            ? gt`As in Settings: none`
+            : gt`As in Settings: ${{ value: inherited.join(", ") }}`}
         </p>
       ) : null}
       {entries !== undefined && entries.length === 0 && inherited !== undefined ? (
-        <p className="text-muted-foreground text-xs">None for this thread.</p>
+        <p className="text-muted-foreground text-xs">{gt`None for this thread.`}</p>
       ) : null}
       {entries !== undefined && entries.length > 0 ? (
         <ul className="flex flex-wrap gap-1" aria-label={label}>
@@ -236,7 +258,7 @@ export function ListEditor({
             >
               <span className="min-w-0 break-all">{entry}</span>
               <InlineButton
-                aria-label={`Remove ${entry}`}
+                aria-label={gt`Remove ${{ entry }}`}
                 disabled={disabled}
                 onClick={() => remove(entry)}
               >
@@ -254,7 +276,7 @@ export function ListEditor({
           value={draft}
           placeholder={placeholder}
           disabled={disabled}
-          aria-label={`Add to ${label.toLowerCase()}`}
+          aria-label={gt`Add to ${{ list: label.toLowerCase() }}`}
           onValueChange={(next) => setDraft(next)}
           onBlur={addDraft}
           onKeyDown={(event) => {
@@ -273,7 +295,7 @@ export function ListEditor({
             size="sm"
             variant="outline"
             disabled={disabled}
-            aria-label={`Browse for ${label.toLowerCase()}`}
+            aria-label={gt`Browse for ${{ list: label.toLowerCase() }}`}
             onClick={() => {
               onBrowse().then(
                 (picked) => {
@@ -282,13 +304,13 @@ export function ListEditor({
                 (cause: unknown) =>
                   toastManager.add({
                     type: "error",
-                    title: "Could not choose a folder",
+                    title: gt`Could not choose a folder`,
                     description: cause instanceof Error ? cause.message : String(cause),
                   }),
               );
             }}
           >
-            Browse…
+            {gt`Browse…`}
           </Button>
         )}
       </div>
@@ -298,11 +320,11 @@ export function ListEditor({
           disabled={disabled}
           onClick={() => onChange((current) => current ?? [...inherited])}
         >
-          Set for this thread
+          {gt`Set for this thread`}
         </InlineButton>
       ) : (
         <InlineButton tone="muted" disabled={disabled} onClick={() => onChange(() => undefined)}>
-          Use the list in Settings
+          {gt`Use the list in Settings`}
         </InlineButton>
       )}
       <span aria-live="polite" className="sr-only">
@@ -419,10 +441,12 @@ export function ChoiceSelect<T extends string>({
   readonly wide?: boolean;
   readonly onChange: (value: T | null) => void;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const labelOf = (choice: T | null) =>
     choice === null
-      ? `As in Settings: ${choices.find((entry) => entry.value === inherited)?.label ?? ""}`
-      : (choices.find((entry) => entry.value === choice)?.label ?? choice);
+      ? gt`As in Settings: ${{ choice: messages(choices.find((entry) => entry.value === inherited)?.label ?? "") }}`
+      : messages(choices.find((entry) => entry.value === choice)?.label ?? choice);
   return (
     <Select
       value={value ?? "inherit"}
@@ -448,7 +472,7 @@ export function ChoiceSelect<T extends string>({
         ) : null}
         {choices.map((choice) => (
           <SelectItem hideIndicator key={choice.value} value={choice.value}>
-            {choice.label}
+            {messages(choice.label)}
           </SelectItem>
         ))}
       </SelectPopup>

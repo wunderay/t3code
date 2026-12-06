@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  T3_CODE_CLOUD_DELEGATION_INSTRUCTIONS,
   T3_CODE_COORDINATOR_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
@@ -12,9 +13,18 @@ import {
 
 describe("T3 device instructions", () => {
   it("route device work through device_open and give Claude the line that loads the tools", () => {
-    for (const intent of ["`device_list`", "`device_open`", "`agent-device`", "ssh", "`hostId`"]) {
+    for (const intent of [
+      "`device_list`",
+      "`device_open`",
+      "`agent-device`",
+      "ssh",
+      "`hostId`",
+      "`deviceId`",
+    ]) {
       assert.include(T3_CODE_DEVICE_TOOL_INSTRUCTIONS, intent);
     }
+    // device_open rejects `id`, which is only device_list's field for the device.
+    assert.notInclude(T3_CODE_DEVICE_TOOL_INSTRUCTIONS, "`id`");
     assert.notInclude(T3_CODE_DEVICE_TOOL_INSTRUCTIONS, "ToolSearch");
     const loadLine =
       " Load them with ToolSearch `select:mcp__t3-code__device_list,mcp__t3-code__device_open,mcp__t3-code__device_screenshot,mcp__t3-code__device_close`.";
@@ -36,7 +46,7 @@ describe("T3 device instructions", () => {
     // agent-device's DEVICE_IN_USE advice is to rerun with the owner's --session or close it first.
     assert.include(
       T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
-      "follow its advice once, but never reuse or close another session; if it still fails,",
+      "follow its advice once, but never reuse or close another session unless the user explicitly asked; if it still fails,",
     );
   });
 
@@ -67,6 +77,21 @@ describe("T3 device instructions", () => {
     assert.include(laterRun(false), T3_CODE_DEVICE_TOOL_INSTRUCTIONS);
     assert.notInclude(laterRun(false), T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim());
     assert.equal(laterRun(true), "Check the login screen.");
+
+    // A provider's own guidance reaches a conversation that already had the rest.
+    const providerRun = (providerInstructionsDelivered: boolean) =>
+      t3OrchestrationPrompt({
+        prompt: "Check the login screen.",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        orchestrationDelivered: true,
+        deviceInstructionsDelivered: false,
+        providerInstructions: "Mark awaited shells.",
+        providerInstructionsDelivered,
+      });
+    assert.include(providerRun(false), "Mark awaited shells.");
+    assert.notInclude(providerRun(false), T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim());
+    assert.equal(providerRun(true), "Check the login screen.");
   });
 
   it("reach ACP agents again when device access changes mid-thread", () => {
@@ -82,6 +107,13 @@ describe("T3 device instructions", () => {
       "Again.",
     );
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "## T3 Code devices");
+    const withProxy = t3AcpPromptWithInstructions({
+      prompt: "Render a chart.",
+      state: { ...state, toolExposure: "deferred-proxy" },
+    });
+    assert.include(withProxy, "including `delegate_task`");
+    assert.include(withProxy, "tool_call({ name, arguments })");
+    assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });
 });
 
@@ -105,6 +137,32 @@ describe("T3 Coordinator instructions", () => {
     assert.notInclude(
       t3AcpPromptWithInstructions({ prompt: "Add a command.", state }),
       "## T3 Code Coordinator",
+    );
+  });
+
+  it("give an ACP agent the cloud delegation section only while the setting is on", () => {
+    const state = { interactionMode: "default", hasT3Mcp: true, hasDeviceTools: false } as const;
+    const on = { ...state, cloudDelegation: true };
+    assert.include(
+      t3AcpPromptWithInstructions({ prompt: "Port it.", state: on }),
+      T3_CODE_CLOUD_DELEGATION_INSTRUCTIONS,
+    );
+    // Turning it on or off mid-thread resends the instructions; an unchanged turn repeats nothing.
+    assert.include(
+      t3AcpPromptWithInstructions({ prompt: "Go on.", state: on, previousState: state }),
+      T3_CODE_CLOUD_DELEGATION_INSTRUCTIONS,
+    );
+    assert.equal(
+      t3AcpPromptWithInstructions({ prompt: "Go on.", state: on, previousState: on }),
+      "Go on.",
+    );
+    assert.notInclude(
+      t3AcpPromptWithInstructions({ prompt: "Port it.", state }),
+      "cloud delegation",
+    );
+    assert.notInclude(
+      t3AcpPromptWithInstructions({ prompt: "Go on.", state, previousState: on }),
+      "cloud delegation",
     );
   });
 });

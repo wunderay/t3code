@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 import type { PrivacyPreferences } from "@t3tools/contracts";
 import { serverEnvironment } from "../../state/server";
@@ -12,53 +13,70 @@ import { useScopedSettings } from "./useScopedSettings";
 const OPTIONS = [
   [
     "productAnalytics",
-    "Product analytics",
-    "Allow T3/PostHog to receive installation and feature-use metadata. Prompts and code are not part of these analytics.",
+    msg("Product analytics"),
+    msg(
+      "Allow T3/PostHog to receive installation and feature-use metadata. Prompts and code are not part of these analytics.",
+    ),
   ],
   [
     "diagnosticExports",
-    "Diagnostic exports",
-    "Allow configured services to receive traces, metrics and logs, which may contain paths and errors. Local diagnostic files stay available when this is off.",
+    msg("Diagnostic exports"),
+    msg(
+      "Allow configured services to receive traces, metrics and logs, which may contain paths and errors. Local diagnostic files stay available when this is off.",
+    ),
   ],
   [
     "connect",
-    "T3 Connect",
-    "Allow Connect sign-in, remote tunnel activation and recovery. Provider sign-in and local coding remain available when this is off.",
+    msg("T3 Connect"),
+    msg(
+      "Allow Connect sign-in, remote tunnel activation and recovery. Provider sign-in and local coding remain available when this is off.",
+    ),
   ],
   [
     "activityPublishing",
-    "Activity sharing",
-    "Allow project/thread titles, model and activity status to reach the Connect relay. Requires Connect and its publication preference.",
+    msg("Activity sharing"),
+    msg(
+      "Allow project/thread titles, model and activity status to reach the Connect relay. Requires Connect and its publication preference.",
+    ),
   ],
   [
     "externalIcons",
-    "External icons",
-    "Allow Google, website and registry CDN icon requests when links or providers are displayed.",
+    msg("External icons"),
+    msg(
+      "Allow Google, website and registry CDN icon requests when links or providers are displayed.",
+    ),
   ],
   [
     "remoteMedia",
-    "Remote images and videos",
-    "Allow displayed remote media to contact external websites automatically. Local screenshots and attachments remain available when this is off.",
+    msg("Remote images and videos"),
+    msg(
+      "Allow displayed remote media to contact external websites automatically. Local screenshots and attachments remain available when this is off.",
+    ),
   ],
   [
     "codexReporting",
-    "Codex optional reporting",
-    "Allow Codex's normal analytics, feedback and diagnostic export settings. Required model requests continue either way.",
+    msg("Codex optional reporting"),
+    msg(
+      "Allow Codex's normal analytics, feedback and diagnostic export settings. Required model requests continue either way.",
+    ),
   ],
   [
     "claudeReporting",
-    "Claude optional reporting",
-    "Allow Claude's normal telemetry, error reporting and feedback surveys. Required model requests continue either way.",
+    msg("Claude optional reporting"),
+    msg(
+      "Allow Claude's normal telemetry, error reporting and feedback surveys. Required model requests continue either way.",
+    ),
   ],
 ] as const satisfies ReadonlyArray<readonly [keyof PrivacyPreferences, string, string]>;
 
 export function PrivacySettings() {
+  const gt = useGT();
   const { environment, scope } = useSettingsScope();
   if (scope.kind !== "environment" || !environment) {
     return (
-      <SettingsSection title="Privacy and data sharing" id="privacy">
+      <SettingsSection title={gt`Privacy and data sharing`} id="privacy">
         <p className="text-sm text-muted-foreground">
-          Choose one environment to change its privacy settings.
+          <T>Choose one environment to change its privacy settings.</T>
         </p>
       </SettingsSection>
     );
@@ -67,6 +85,8 @@ export function PrivacySettings() {
 }
 
 function PrivacyForm() {
+  const gt = useGT();
+  const m = useMessages();
   const { environment } = useSettingsScope();
   const saved = useScopedSettings((settings) => settings.privacy);
   const [draft, setDraft] = useState<Partial<PrivacyPreferences>>({});
@@ -79,22 +99,24 @@ function PrivacyForm() {
   const values = { ...saved, ...draft };
   const changed = OPTIONS.some(([key]) => values[key] !== saved[key]);
   return (
-    <SettingsSection title="Privacy and data sharing" id="privacy">
+    <SettingsSection title={gt`Privacy and data sharing`} id="privacy">
       <p className="text-sm text-muted-foreground">
-        Optional third-party requests are off by default. Model prompts, code context and
-        coding-service requests still go to the providers you use. Saved changes apply after
-        quitting and reopening T3 Code.
+        <T>
+          Optional third-party requests are off by default. Model prompts, code context and
+          coding-service requests still go to the providers you use. Saved changes apply after
+          quitting and reopening T3 Code.
+        </T>
       </p>
       {OPTIONS.map(([key, title, description]) => (
         <SettingsRow
           key={key}
-          title={title}
-          description={description}
+          title={m(title)}
+          description={m(description)}
           serverScoped
           settingKeys={["privacy"]}
           control={
             <Switch
-              aria-label={title}
+              aria-label={m(title)}
               checked={values[key]}
               disabled={!canEdit || saving}
               onCheckedChange={(checked) => {
@@ -119,11 +141,11 @@ function PrivacyForm() {
             setSaving(false);
             if (result._tag === "Success") {
               setDraft({});
-              setMessage("Saved. Quit T3 Code and reopen it from its shortcut to apply.");
+              setMessage(gt`Saved. Quit T3 Code and reopen it from its shortcut to apply.`);
             }
           }}
         >
-          {saving ? "Saving…" : "Save privacy settings"}
+          {saving ? gt`Saving…` : gt`Save privacy settings`}
         </Button>
         <span className="text-sm text-muted-foreground" role="status">
           {message}

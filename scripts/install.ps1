@@ -10,9 +10,29 @@
 #   T3CODE_HOME              T3 home directory (default: ~\.t3)
 #   T3CODE_INSTALL_BIN_DIR   where t3.exe is linked (default: ~\.local\bin)
 #   T3CODE_RELEASE_BASE_URL  mirror for releases/download (default: GitHub)
+#   T3CODE_NO_PREREQUISITES  1 (or -NoPrerequisites) installs only t3: no Git,
+#                            GitHub CLI or desktop app
+#   T3CODE_INSTALL_CLAUDE    1 (or -InstallClaudeCode) also installs Claude Code
+#   T3CODE_INSTALL_CODEX     1 (or -InstallCodex) also installs Codex CLI
+#   -DesktopPrerequisites -ListPresent prints which of AvalonTools, ClaudeCode
+#                            and Codex need no install, for the desktop setup page
+#   T3CODE_CLAUDE_RELEASES_URL, T3CODE_CODEX_INSTALLER_URL
+#                            mirrors for those vendors' downloads; the checksum
+#                            and OpenAI signature are still checked
+#   T3CODE_ADMIN_FEATURES    1 (or -AdminFeatures) also sets up WSL and thread
+#                            isolation's sandbox, after an administrator prompt
 #
 # The archive is unpacked into $T3CODE_HOME\runtime\versions\<version>, the
 # same layout `t3 service install` uses, so the service reuses this download.
+param(
+  [switch] $NoPrerequisites,
+  [switch] $AdminFeatures,
+  [switch] $InstallClaudeCode,
+  [switch] $InstallCodex,
+  [switch] $DesktopPrerequisites,
+  [switch] $InstallAvalonTools,
+  [switch] $ListPresent
+)
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -117,7 +137,207 @@ function Fetch([string] $uri, [string] $destination, [switch] $progress) {
     $client.Dispose()
   }
 }
-if ($interactive) {
+function Install-WindowsPrerequisites {
+  $results = New-Object System.Collections.Generic.List[object]
+  $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  $work = Join-Path ([IO.Path]::GetTempPath()) ("t3-install-" + [IO.Path]::GetRandomFileName())
+  New-Item -ItemType Directory -Path $work | Out-Null
+
+  function Sync-SessionPath {
+    $known = @($env:Path -split ";" | ForEach-Object { $_.TrimEnd('\') })
+    foreach ($scope in "Machine", "User") {
+      foreach ($entry in ([string][Environment]::GetEnvironmentVariable("Path", $scope) -split ";")) {
+        $entry = [Environment]::ExpandEnvironmentVariables($entry).TrimEnd('\')
+        if ($entry -and $known -notcontains $entry) { $env:Path = "$env:Path;$entry"; $known += $entry }
+      }
+    }
+  }
+  function Add-UserPath([string] $folder) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+    try {
+      # Unexpanded and written back as REG_EXPAND_SZ, so entries such as %USERPROFILE%\bin keep working.
+      $entries = @(([string]$key.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)) -split ";" | Where-Object { $_ })
+      if (($entries | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') }) -notcontains $folder.TrimEnd('\')) {
+        $key.SetValue("Path", ($entries + $folder) -join ";", [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        # Setting any user variable broadcasts the change, so new windows see the new PATH.
+        [Environment]::SetEnvironmentVariable("T3CODE_PATH_REFRESH", "1", "User")
+        [Environment]::SetEnvironmentVariable("T3CODE_PATH_REFRESH", $null, "User")
+      }
+    } finally { $key.Dispose() }
+    Sync-SessionPath
+  }
+  function Get-ToolVersion([string] $command) {
+    # Windows PowerShell turns a native program's stderr into a terminating error under Stop.
+    $ErrorActionPreference = "Continue"
+    $found = Get-Command $command -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $found) { return $null }
+    if ((& $found.Source --version 2>$null | Out-String) -match '(\d+)\.(\d+)\.(\d+)') { return [version]($Matches[1..3] -join ".") }
+    return [version]"0.0.0"
+  }
+  function Get-Verified([string] $uri, [string] $expected, [string] $algorithm = "SHA256") {
+    $file = Join-Path $work ([IO.Path]::GetFileName(([uri]$uri).AbsolutePath))
+    Fetch $uri $file -progress
+    $stream = [IO.File]::OpenRead($file)
+    try { $bytes = [Security.Cryptography.HashAlgorithm]::Create($algorithm).ComputeHash($stream) } finally { $stream.Dispose() }
+    $hex = -join ($bytes | ForEach-Object { $_.ToString("x2") })
+    if ($hex -ne $expected.ToLowerInvariant() -and [Convert]::ToBase64String($bytes) -cne $expected) {
+      throw "checksum mismatch for $([IO.Path]::GetFileName($file))"
+    }
+    return $file
+  }
+  function Get-GitHubAsset([string] $repository, [string] $pattern) {
+    $release = Invoke-Retrying { Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases/latest" -Headers @{ "User-Agent" = "t3-install" } }
+    $asset = $release.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
+    if (-not $asset -or $asset.digest -notmatch '^sha256:([0-9a-f]{64})$') { throw "$repository's latest release has no checksummed $pattern" }
+    return Get-Verified $asset.browser_download_url $Matches[1]
+  }
+  function Invoke-Installer([string] $file, [string[]] $arguments) {
+    $process = Start-Process -FilePath $file -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+    if ($process.ExitCode -ne 0) { throw "$([IO.Path]::GetFileName($file)) exited with code $($process.ExitCode)" }
+  }
+  function Install-Winget([string] $id) {
+    $winget = Get-Command winget -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $winget) { return $false }
+    # User scope never shows an administrator prompt; a package without one falls back to the download.
+    & $winget.Source install --id $id --exact --source winget --scope user --silent --disable-interactivity --accept-package-agreements --accept-source-agreements | Out-Null
+    if ($LASTEXITCODE -ne 0) { return $false }
+    Sync-SessionPath
+    return $true
+  }
+  function Install-Prerequisite([string] $name, [scriptblock] $present, [string] $wingetId, [scriptblock] $install) {
+    try {
+      if (& $present) { $results.Add(@($name, "already present", "")); return }
+      Step "Installing $name..."
+      if (-not ($wingetId -and (Install-Winget $wingetId) -and (& $present))) {
+        & $install
+        Sync-SessionPath
+        if (-not (& $present)) { throw "still not found after installing" }
+      }
+      $results.Add(@($name, "installed", ""))
+    } catch { $results.Add(@($name, "failed", $_.Exception.Message)) }
+  }
+
+  $gitPresent = { (Get-ToolVersion git) -ge [version]"2.42.0" }
+  $ghPresent = { (Get-ToolVersion gh) -ge [version]"2.81.0" }
+  $claudePresent = { (Get-Command claude -ErrorAction SilentlyContinue) -or (Test-Path (Join-Path $HOME ".local\bin\claude.exe")) }
+  $codexPresent = { Get-Command codex -ErrorAction SilentlyContinue }
+  if ($ListPresent) {
+    Remove-Item -LiteralPath $work -Recurse -Force
+    if ((& $gitPresent) -and (& $ghPresent)) { "AvalonTools" }
+    if (& $claudePresent) { "ClaudeCode" }
+    if (& $codexPresent) { "Codex" }
+    return
+  }
+
+  if (-not $DesktopPrerequisites -or $InstallAvalonTools) {
+    Install-Prerequisite "Git" $gitPresent "Git.Git" {
+      $installer = Get-GitHubAsset "git-for-windows/git" "^Git-[\d.]+-$(if ($arch -eq 'arm64') { 'arm64' } else { '64-bit' })\.exe$"
+      $arguments = @("/VERYSILENT", "/NORESTART", "/NOCANCEL", "/SP-", "/SUPPRESSMSGBOXES")
+      # Its default folder is Program Files, which only an administrator can write.
+      if (-not $isAdmin) { $arguments += "/DIR=`"$(Join-Path $env:LOCALAPPDATA 'Programs\Git')`"" }
+      Invoke-Installer $installer $arguments
+    }
+    Install-Prerequisite "GitHub CLI" $ghPresent "GitHub.cli" {
+      $archive = Get-GitHubAsset "cli/cli" "^gh_[\d.]+_windows_$(if ($arch -eq 'arm64') { 'arm64' } else { 'amd64' })\.zip$"
+      $folder = Join-Path $env:LOCALAPPDATA "Programs\GitHub CLI"
+      if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
+      $savedProgress = $global:ProgressPreference
+      try {
+        $global:ProgressPreference = "SilentlyContinue"
+        Expand-Archive -LiteralPath $archive -DestinationPath $folder
+      } finally { $global:ProgressPreference = $savedProgress }
+      Add-UserPath (Join-Path $folder "bin")
+    }
+  }
+  # The vendors' own installers, so `claude update`, `codex` and T3 Code's Update now keep working.
+  if ($InstallClaudeCode -or (-not $DesktopPrerequisites -and $env:T3CODE_INSTALL_CLAUDE -eq "1")) {
+    Install-Prerequisite "Claude Code" $claudePresent "" {
+      $claudeBase = if ($env:T3CODE_CLAUDE_RELEASES_URL) { $env:T3CODE_CLAUDE_RELEASES_URL.TrimEnd("/") } else { "https://downloads.claude.ai/claude-code-releases" }
+      $latest = ([string](Invoke-Retrying { Invoke-RestMethod -Uri "$claudeBase/latest" })).Trim()
+      if ($latest -notmatch '^\d+\.\d+\.\d+') { throw "downloads.claude.ai did not name a version" }
+      $manifest = Invoke-Retrying { Invoke-RestMethod -Uri "$claudeBase/$latest/manifest.json" }
+      $checksum = $manifest.platforms."win32-$arch".checksum
+      if (-not $checksum) { throw "Claude Code $latest has no win32-$arch build" }
+      $claude = Get-Verified "$claudeBase/$latest/win32-$arch/claude.exe" $checksum
+      & $claude install latest | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "claude install exited with code $LASTEXITCODE" }
+    }
+  }
+  if ($InstallCodex -or (-not $DesktopPrerequisites -and $env:T3CODE_INSTALL_CODEX -eq "1")) {
+    Install-Prerequisite "Codex CLI" $codexPresent "" {
+      $script = Join-Path $work "codex-install.ps1"
+      Fetch $(if ($env:T3CODE_CODEX_INSTALLER_URL) { $env:T3CODE_CODEX_INSTALLER_URL } else { "https://chatgpt.com/codex/install.ps1" }) $script
+      $signature = Get-AuthenticodeSignature -LiteralPath $script
+      if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch '^CN="?OpenAI OpCo, LLC"?,') {
+        throw "the Codex installer is not signed by OpenAI"
+      }
+      $env:CODEX_NON_INTERACTIVE = "1"
+      try { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script | Out-Null }
+      finally { Remove-Item Env:CODEX_NON_INTERACTIVE }
+      if ($LASTEXITCODE -ne 0) { throw "the Codex installer exited with code $LASTEXITCODE" }
+    }
+  }
+  if (-not $DesktopPrerequisites) {
+    if ($version -match '-preview\.') {
+      $results.Add(@("T3 Code desktop", "skipped", "preview releases publish no desktop checksums"))
+    } else {
+      $nightly = $version -match '-nightly\.'
+      $product = if ($nightly) { "T3 Code (Nightly)" } else { "T3 Code (Beta)" }
+      $uninstallKeys = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
+      Install-Prerequisite "T3 Code desktop" { Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "$product*" } } "" {
+        $feed = Join-Path $work "feed.yml"
+        Fetch "$baseUrl/v$version/$(if ($nightly) { 'nightly' } else { 'latest' }).yml" $feed
+        $setup = "T3-Code-$version-$arch.exe"
+        if ([IO.File]::ReadAllText($feed) -notmatch "(?m)^\s*- url: '?$([regex]::Escape($setup))'?\s*\r?\n\s*sha512: '?([A-Za-z0-9+/=]+)") { throw "$setup is not in the release's update feed" }
+        Invoke-Installer (Get-Verified "$baseUrl/v$version/$setup" $Matches[1] "SHA512") @("/S")
+      }
+    }
+
+    $adminHint = "rerun with T3CODE_ADMIN_FEATURES=1"
+    if (-not ($AdminFeatures -or $env:T3CODE_ADMIN_FEATURES -eq "1")) {
+      $results.Add(@("WSL", "skipped (needs admin)", $adminHint))
+      $results.Add(@("Thread isolation", "skipped (needs admin)", $adminHint))
+    } else {
+      try {
+        $ErrorActionPreference = "Continue"
+        $distros = (& wsl.exe --list --quiet 2>$null | Out-String) -replace "`0", ""
+        $hasWsl = $LASTEXITCODE -eq 0 -and $distros.Trim()
+        $ErrorActionPreference = "Stop"
+        if ($hasWsl) { $results.Add(@("WSL", "already present", "")) }
+        else {
+          Step "Installing WSL..."
+          $wslArguments = @("--install", "--no-launch")
+          $process = if ($isAdmin) { Start-Process wsl.exe $wslArguments -Wait -PassThru -WindowStyle Hidden } else { Start-Process wsl.exe $wslArguments -Verb RunAs -Wait -PassThru -WindowStyle Hidden }
+          if ($process.ExitCode -ne 0) { throw "wsl --install exited with code $($process.ExitCode)" }
+          $results.Add(@("WSL", "installed", "restart Windows to finish"))
+        }
+      } catch { $results.Add(@("WSL", "failed", $_.Exception.Message)) }
+      try {
+        $srtWin = Get-ChildItem -LiteralPath $targetDir -Recurse -Filter srt-win.exe | Where-Object { $_.FullName -match "\\srt-win\\$arch\\srt-win\.exe$" } | Select-Object -First 1
+        if (-not $srtWin) { throw "this release ships no srt-win for $arch" }
+        Step "Setting up thread isolation..."
+        # srt-win asks for administrator rights itself; 10 means the prompt was declined.
+        & $srtWin.FullName install | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "srt-win install exited with code $LASTEXITCODE" }
+        $results.Add(@("Thread isolation", "installed", ""))
+      } catch { $results.Add(@("Thread isolation", "failed", $_.Exception.Message)) }
+    }
+  }
+  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+
+  if ($interactive) { [Console]::Error.Write("`r$esc[2K") }
+  foreach ($row in $results) { Write-Host ("  {0,-18} {1,-22} {2}" -f $row[0], $row[1], $row[2]) }
+  $signIn = @{ "GitHub CLI" = "gh auth login"; "Claude Code" = "claude, then /login"; "Codex CLI" = "codex login" }
+  $ready = @($results | Where-Object { $signIn.ContainsKey($_[0]) -and $_[1] -ne "failed" })
+  if ($ready) {
+    Write-Host "`n  Sign in where you have an account (or later from Settings in T3 Code):"
+    foreach ($row in $ready) { Write-Host "    $($row[0]): $bold$($signIn[$row[0]])$reset" }
+  }
+  Write-Host ""
+  if ($DesktopPrerequisites -and ($results | Where-Object { $_[1] -eq "failed" })) { exit 1 }
+}
+
+if ($interactive -and -not $DesktopPrerequisites) {
   # Block characters are constructed so this file also loads correctly in PowerShell 5.1.
   $mark = @(
     "########## ######## ",
@@ -134,8 +354,6 @@ if ($interactive) {
   }
   [Console]::Error.WriteLine()
 }
-Step "Finding your release..."
-
 # PROCESSOR_ARCHITEW6432 bypasses WOW64 emulation; 5.1 hosts can lack RuntimeInformation's required .NET version.
 $rawArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 $arch = switch ($rawArch) {
@@ -144,6 +362,14 @@ $arch = switch ($rawArch) {
   default { Fail "unsupported architecture $rawArch" }
 }
 
+if ($DesktopPrerequisites) {
+  if ($ListPresent -or $InstallAvalonTools -or $InstallClaudeCode -or $InstallCodex) {
+    Install-WindowsPrerequisites
+  }
+  exit 0
+}
+
+Step "Finding your release..."
 $channel = if ($env:T3CODE_CHANNEL) { $env:T3CODE_CHANNEL } else { "stable" }
 $version = $env:T3CODE_VERSION
 if (-not $version) {
@@ -264,6 +490,10 @@ if (-not ((Test-Path $launchers) -and ((Get-Content $launchers) -contains $shimP
 }
 if ($interactive) { [Console]::Error.Write("`r$esc[2K") }
 [Console]::Error.WriteLine("  ${green}Installed T3 Code $version$reset`n")
+
+if (-not ($NoPrerequisites -or $env:T3CODE_NO_PREREQUISITES -eq "1")) {
+  Install-WindowsPrerequisites
+}
 if ($binDir.Contains(";")) {
   # PATH would split the folder at the `;`, so name the command in full instead.
   Write-Host "  Run ${bold}& '$($shim.Replace("'", "''"))'$reset to get started.`n"

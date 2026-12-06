@@ -196,29 +196,45 @@ async function installOver(input: {
   readonly binDir: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly cwd?: string;
+  readonly version?: string;
+  readonly args?: ReadonlyArray<string>;
 }) {
-  const target = NodePath.join(input.home, "runtime", "versions", "1.2.3");
+  const version = input.version ?? "1.2.3";
+  const target = NodePath.join(input.home, "runtime", "versions", version);
   await NodeFSP.mkdir(target, { recursive: true });
-  await NodeFSP.writeFile(NodePath.join(target, ".install-complete"), "1.2.3\n");
+  await NodeFSP.writeFile(NodePath.join(target, ".install-complete"), `${version}\n`);
   const installer = NodePath.resolve(import.meta.dirname, input.script);
   const [command, args] =
     input.script === "install.sh"
       ? ["sh", [installer]]
-      : ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", installer]];
-  const result = NodeChildProcess.spawnSync(command, args, {
-    encoding: "utf8",
+      : [
+          "powershell.exe",
+          ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", installer, ...(input.args ?? [])],
+        ];
+  // Not spawnSync: that would block a fixture server running in this process.
+  const child = NodeChildProcess.spawn(command, args, {
+    stdio: ["ignore", "pipe", "pipe"],
     ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
     env: {
       ...process.env,
       T3CODE_CHANNEL: "",
-      T3CODE_VERSION: "1.2.3",
+      T3CODE_VERSION: version,
       T3CODE_HOME: input.home,
       T3CODE_INSTALL_BIN_DIR: input.binDir,
       T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:9",
+      // Never install real tools on the machine running the tests.
+      T3CODE_NO_PREREQUISITES: "1",
       ...input.env,
     },
   });
-  return { code: result.status, output: `${result.stdout}${result.stderr}`, target };
+  let output = "";
+  child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  const code = await new Promise<number | null>((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", resolve);
+  });
+  return { code, output, target };
 }
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 command", () => {
@@ -334,6 +350,26 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
   });
+
+  it("prints a shell-ready launcher command when another t3 runs first", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-shadow-"));
+    try {
+      const otherBin = NodePath.join(root, "old-bin");
+      const binDir = NodePath.join(root, "new bin");
+      await NodeFSP.mkdir(otherBin, { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(otherBin, "t3"), "#!/bin/sh\n", { mode: 0o755 });
+      const shadowed = await installOver({
+        script: "install.sh",
+        home: NodePath.join(root, "home"),
+        binDir,
+        env: { HOME: root, PATH: `${otherBin}:${binDir}:/usr/bin:/bin` },
+      });
+      expect(shadowed.code, shadowed.output).toBe(0);
+      expect(shadowed.output).toContain(`so run '${binDir}/t3' to use this one.`);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3 command", () => {
@@ -419,6 +455,196 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
   });
 });
 
+describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
+  "install.ps1 prerequisites",
+  () => {
+    it("keeps current tools, upgrades an old one through winget, and refuses a desktop installer with a wrong checksum", async () => {
+      const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-prereq-"));
+      // Nightly, because a stable desktop app may be installed on the machine running the tests.
+      const version = "1.2.4-nightly.20261020.1";
+      const setup = `T3-Code-${version}-${HostProcess.Architecture.defaultValue() === "arm64" ? "arm64" : "x64"}.exe`;
+      const requests: Array<string> = [];
+      const server = NodeHttp.createServer((request, response) => {
+        requests.push(request.url ?? "");
+        if (request.url === `/v${version}/nightly.yml`)
+          return response.end(`files:\n  - url: ${setup}\n    sha512: ${"A".repeat(86)}==\n`);
+        if (request.url === `/v${version}/${setup}`) return response.end("not the installer");
+        response.writeHead(404).end();
+      });
+      try {
+        const tools = NodePath.join(root, "tools");
+        await NodeFSP.mkdir(tools);
+        const fakes = {
+          "git.cmd": "@echo git version 2.45.1.windows.1",
+          "gh.cmd": "@echo gh version 2.40.0 (2023-12-01)",
+          "claude.cmd": "@echo 2.0.0 (Claude Code)",
+          "codex.cmd": "@echo codex-cli 0.172.0",
+          "winget.cmd": [
+            "@echo off",
+            'echo %*>> "%~dp0winget.log"',
+            '> "%~dp0gh.cmd" echo @echo gh version 2.90.0 (2026-01-01)',
+          ].join("\r\n"),
+        };
+        for (const [name, body] of Object.entries(fakes)) {
+          await NodeFSP.writeFile(NodePath.join(tools, name), `${body}\r\n`);
+        }
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("Expected a TCP listener");
+        const pathKey =
+          Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+        const install = (env: NodeJS.ProcessEnv, args?: ReadonlyArray<string>) =>
+          installOver({
+            script: "install.ps1",
+            home: NodePath.join(root, "home"),
+            binDir: NodePath.join(root, "bin"),
+            version,
+            ...(args === undefined ? {} : { args }),
+            env: {
+              [pathKey]: `${tools};${process.env[pathKey] ?? ""}`,
+              T3CODE_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
+              T3CODE_ADMIN_FEATURES: "",
+              ...env,
+            },
+          });
+
+        const skipped = await install({});
+        expect(skipped.code, skipped.output).toBe(0);
+        expect(skipped.output).not.toContain("GitHub CLI");
+
+        const desktop = await install({}, ["-DesktopPrerequisites", "-InstallClaudeCode"]);
+        expect(desktop.code, desktop.output).toBe(0);
+        expect(desktop.output).toMatch(/Claude Code +already present/);
+        expect(desktop.output).not.toMatch(/Codex CLI|GitHub CLI|T3 Code desktop|WSL/);
+        expect(requests).toEqual([]);
+
+        // gh 2.40.0 is older than Avalon needs, so the setup page must still offer it.
+        const listed = await install({}, ["-DesktopPrerequisites", "-ListPresent"]);
+        expect(listed.code, listed.output).toBe(0);
+        expect(listed.output).toMatch(/^ClaudeCode\r?$/m);
+        expect(listed.output).toMatch(/^Codex\r?$/m);
+        expect(listed.output).not.toContain("AvalonTools");
+
+        const { code, output } = await install({
+          T3CODE_NO_PREREQUISITES: "",
+          T3CODE_INSTALL_CLAUDE: "",
+          T3CODE_INSTALL_CODEX: "1",
+        });
+        expect(code, output).toBe(0);
+        expect(output).toMatch(/Git +already present/);
+        expect(output).toMatch(/GitHub CLI +installed/);
+        expect(output).not.toContain("Claude Code");
+        expect(output).toMatch(/Codex CLI +already present/);
+        expect(output).toMatch(
+          new RegExp(`T3 Code desktop +failed +checksum mismatch for ${setup}`),
+        );
+        expect(output).toMatch(/WSL +skipped \(needs admin\)/);
+        expect(output).toMatch(/Thread isolation +skipped \(needs admin\)/);
+        expect(output).toContain("gh auth login");
+        expect(output).toContain("codex login");
+        expect(await NodeFSP.readFile(NodePath.join(tools, "winget.log"), "utf8")).toBe(
+          "install --id GitHub.cli --exact --source winget --scope user --silent --disable-interactivity --accept-package-agreements --accept-source-agreements\r\n",
+        );
+        expect(requests).toEqual([`/v${version}/nightly.yml`, `/v${version}/${setup}`]);
+
+        // winget has upgraded gh to 2.90.0, so both Avalon tools now need no install.
+        const upgraded = await install({}, ["-DesktopPrerequisites", "-ListPresent"]);
+        expect(upgraded.code, upgraded.output).toBe(0);
+        expect(upgraded.output).toMatch(/^AvalonTools\r?$/m);
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await NodeFSP.rm(root, { recursive: true, force: true });
+      }
+    });
+
+    it("installs a missing provider only when chosen, and runs a download only after its checksum or signature passes", async () => {
+      const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-providers-"));
+      const arch = HostProcess.Architecture.defaultValue() === "arm64" ? "arm64" : "x64";
+      const system = NodePath.join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+      // A real executable that exits 1 on `install latest`: reaching it proves the checksum passed.
+      const claudeExe = await NodeFSP.readFile(NodePath.join(system, "whoami.exe"));
+      const codexRan = NodePath.join(root, "codex-ran");
+      let claudeChecksum = "";
+      const requests: Array<string> = [];
+      const server = NodeHttp.createServer((request, response) => {
+        requests.push(request.url ?? "");
+        if (request.url === "/claude/latest") return response.end("9.9.9\n");
+        if (request.url === "/claude/9.9.9/manifest.json") {
+          response.setHeader("Content-Type", "application/json");
+          return response.end(
+            JSON.stringify({ platforms: { [`win32-${arch}`]: { checksum: claudeChecksum } } }),
+          );
+        }
+        if (request.url === `/claude/9.9.9/win32-${arch}/claude.exe`)
+          return response.end(claudeExe);
+        if (request.url === "/codex/install.ps1")
+          return response.end(`New-Item -ItemType File '${codexRan}' | Out-Null\r\n`);
+        response.writeHead(404).end();
+      });
+      try {
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("Expected a TCP listener");
+        const pathKey =
+          Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+        const home = NodePath.join(root, "home");
+        await NodeFSP.mkdir(home);
+        const install = (args: ReadonlyArray<string>) =>
+          installOver({
+            script: "install.ps1",
+            home,
+            binDir: NodePath.join(root, "bin"),
+            args: ["-DesktopPrerequisites", ...args],
+            env: {
+              // No provider on PATH or in the home, whatever the machine running the tests has.
+              [pathKey]: `${system};${NodePath.join(system, "WindowsPowerShell", "v1.0")}`,
+              USERPROFILE: home,
+              T3CODE_CLAUDE_RELEASES_URL: `http://127.0.0.1:${address.port}/claude`,
+              T3CODE_CODEX_INSTALLER_URL: `http://127.0.0.1:${address.port}/codex/install.ps1`,
+            },
+          });
+
+        const none = await install(["-ListPresent"]);
+        expect(none.code, none.output).toBe(0);
+        expect(none.output).not.toMatch(/AvalonTools|ClaudeCode|Codex/);
+
+        const unchecked = await install([]);
+        expect(unchecked.code, unchecked.output).toBe(0);
+        expect(unchecked.output).not.toMatch(/Claude Code|Codex CLI/);
+        expect(requests).toEqual([]);
+
+        claudeChecksum = "0".repeat(64);
+        const badChecksum = await install(["-InstallClaudeCode"]);
+        expect(badChecksum.code, badChecksum.output).toBe(1);
+        expect(badChecksum.output).toMatch(
+          /Claude Code +failed +checksum mismatch for claude\.exe/,
+        );
+        expect(badChecksum.output).not.toContain("Codex CLI");
+
+        claudeChecksum = NodeCrypto.createHash("sha256").update(claudeExe).digest("hex");
+        const verified = await install(["-InstallClaudeCode"]);
+        expect(verified.code, verified.output).toBe(1);
+        expect(verified.output).toMatch(/Claude Code +failed +claude install exited with code 1/);
+
+        const unsigned = await install(["-InstallCodex"]);
+        expect(unsigned.code, unsigned.output).toBe(1);
+        expect(unsigned.output).toMatch(
+          /Codex CLI +failed +the Codex installer is not signed by OpenAI/,
+        );
+        expect(unsigned.output).not.toContain("Claude Code");
+        await expect(NodeFSP.access(codexRan)).rejects.toThrow();
+        expect(requests.filter((url) => url.endsWith("claude.exe"))).toHaveLength(2);
+        expect(requests.at(-1)).toBe("/codex/install.ps1");
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await NodeFSP.rm(root, { recursive: true, force: true });
+      }
+    });
+  },
+);
+
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer checksum", () => {
   it.each(
     ["home\\data", "home\ndata"].flatMap((homeName) =>
@@ -459,9 +685,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
             "sed",
             checksumTool,
           ]) {
+            // The system's own tool first: a wrapper earlier on PATH (an agent session's rm
+            // guard) that runs "the next one on PATH" finds nothing on this PATH.
             const executable = NodeChildProcess.execFileSync(
               "sh",
-              ["-c", 'command -v "$1"', "sh", command],
+              ["-c", 'command -p -v "$1" || command -v "$1"', "sh", command],
               { encoding: "utf8" },
             ).trim();
             await NodeFSP.symlink(executable, NodePath.join(tools, command));

@@ -2,6 +2,7 @@ import { ProviderInstanceId, type ModelSelection } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   balancesNewThreadAccount,
+  resolveComposerRuntimeMode,
   resolveNewThreadModelSelectionOverride,
 } from "./chatThreadActions";
 
@@ -15,6 +16,30 @@ const CARRIED_SELECTION: ModelSelection = {
 };
 
 describe("chatThreadActions", () => {
+  it("shows a new thread's reseeded permissions over the composer's older copy", () => {
+    expect(
+      resolveComposerRuntimeMode({
+        isServerThread: false,
+        draftRuntimeMode: "approval-required",
+        composerRuntimeMode: "full-access",
+        threadRuntimeMode: undefined,
+        defaultRuntimeMode: "full-access",
+      }),
+    ).toBe("approval-required");
+  });
+
+  it("keeps a started thread's composer pick over its stored permissions", () => {
+    expect(
+      resolveComposerRuntimeMode({
+        isServerThread: true,
+        draftRuntimeMode: undefined,
+        composerRuntimeMode: "auto",
+        threadRuntimeMode: "full-access",
+        defaultRuntimeMode: "full-access",
+      }),
+    ).toBe("auto");
+  });
+
   it("does not carry a non-explicit model from the destination draft back into itself", () => {
     expect(
       resolveNewThreadModelSelectionOverride({
@@ -22,6 +47,19 @@ describe("chatThreadActions", () => {
         carrySelection: CARRIED_SELECTION,
         carrySourceDraftId: "draft-a",
         destinationDraftId: "draft-a",
+        hasStickyPick: false,
+      }),
+    ).toBeNull();
+  });
+
+  it("leaves the last picked model above the open thread's model", () => {
+    expect(
+      resolveNewThreadModelSelectionOverride({
+        projectDefaultSelection: null,
+        carrySelection: CARRIED_SELECTION,
+        carrySourceDraftId: null,
+        destinationDraftId: "draft-b",
+        hasStickyPick: true,
       }),
     ).toBeNull();
   });
@@ -33,6 +71,7 @@ describe("chatThreadActions", () => {
         carrySelection: CARRIED_SELECTION,
         carrySourceDraftId: "draft-a",
         destinationDraftId: "draft-b",
+        hasStickyPick: true,
       }),
     ).toEqual(PROJECT_DEFAULT_SELECTION);
   });

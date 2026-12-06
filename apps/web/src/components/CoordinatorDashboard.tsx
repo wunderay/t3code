@@ -10,6 +10,7 @@ import {
 import type { CoordinatorSnapshot, EnvironmentId } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { Link } from "@tanstack/react-router";
+import { msg, part, Plural, plural, T, useGT, useMessages, Var } from "gt-react";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { coordinatorEnvironment } from "../state/coordinator";
 import { useQuietThreadShells } from "../state/entities";
@@ -20,9 +21,9 @@ import { UsageShareBar } from "./usage/UsageShareBar";
 type Dashboard = ReturnType<typeof coordinatorDashboard>;
 
 const PLACES: ReadonlyArray<{ place: CoordinatorPlace; label: string; color: string }> = [
-  { place: "local", label: "This machine", color: "var(--color-info)" },
-  { place: "codex-cloud", label: "Codex cloud", color: "var(--contrast-foreground)" },
-  { place: "claude-cloud", label: "Claude Code cloud", color: "#d97757" },
+  { place: "local", label: msg("This machine"), color: "var(--color-info)" },
+  { place: "codex-cloud", label: msg("Codex cloud"), color: "var(--contrast-foreground)" },
+  { place: "claude-cloud", label: msg("Claude Code cloud"), color: "#d97757" },
 ];
 
 const usd = (micros: number | null) => (micros === null ? "unknown" : formatUsd(micros / 1e6));
@@ -75,6 +76,7 @@ function CloudTimeline({
   readonly cloud: NonNullable<Dashboard["work"][number]["cloud"]>;
   readonly now: number;
 }) {
+  const gt = useGT();
   const end = cloud.endedAt ?? now;
   const span = Math.max(1, end - cloud.startedAt);
   const at = (time: number) => Math.min(100, Math.max(0, ((time - cloud.startedAt) / span) * 100));
@@ -82,8 +84,8 @@ function CloudTimeline({
   const stallFrom = lastMove + COORDINATOR_CLOUD_STALL_MS;
   const description =
     cloud.movedAt === null
-      ? `No commit on its branch yet, ${coordinatorDuration((end - cloud.startedAt) / 1_000)} since it started.`
-      : `Last commit ${cloud.head?.slice(0, 7) ?? ""} ${coordinatorDuration((end - cloud.movedAt) / 1_000)} ago, ${coordinatorDuration((end - cloud.startedAt) / 1_000)} since it started.`;
+      ? gt`No commit on its branch yet, ${{ elapsed: coordinatorDuration((end - cloud.startedAt) / 1_000) }} since it started.`
+      : gt`Last commit ${{ commit: cloud.head?.slice(0, 7) ?? "" }} ${{ ago: coordinatorDuration((end - cloud.movedAt) / 1_000) }} ago, ${{ elapsed: coordinatorDuration((end - cloud.startedAt) / 1_000) }} since it started.`;
   return (
     <div className="space-y-0.5">
       <svg
@@ -122,6 +124,8 @@ function CloudTimeline({
 const PLACE_LABEL = Object.fromEntries(PLACES.map((item) => [item.place, item.label]));
 
 function WorkRow({ row, now }: { readonly row: Dashboard["work"][number]; readonly now: number }) {
+  const gt = useGT();
+  const m = useMessages();
   const stalled = row.detail === "stalled";
   const title = <span className="line-clamp-2 font-medium">{row.title}</span>;
   return (
@@ -139,7 +143,7 @@ function WorkRow({ row, now }: { readonly row: Dashboard["work"][number]; readon
       )}
       <div className="flex flex-wrap items-center gap-1">
         <Badge variant="outline" size="sm">
-          {PLACE_LABEL[row.place]}
+          {m(PLACE_LABEL[row.place] ?? "")}
         </Badge>
         <Badge
           variant={row.waits.length > 0 ? "warning" : stalled ? "error" : "secondary"}
@@ -154,23 +158,26 @@ function WorkRow({ row, now }: { readonly row: Dashboard["work"][number]; readon
         )}
       </div>
       <p className="truncate text-xs text-muted-foreground">
-        {[row.provider, row.model, row.login].filter(Boolean).join(" · ") || "Route not chosen yet"}
+        {[row.provider, row.model, row.login].filter(Boolean).join(" · ") ||
+          gt`Route not chosen yet`}
       </p>
       {row.goal && row.goal !== row.title && (
-        <p className="line-clamp-1 text-xs text-muted-foreground">Goal: {row.goal}</p>
+        <p className="line-clamp-1 text-xs text-muted-foreground">
+          {gt`Goal: ${{ goal: row.goal }}`}
+        </p>
       )}
       {row.pullRequest && (
         <a href={row.pullRequest.url} target="_blank" rel="noreferrer" className="text-xs">
-          Pull request #{row.pullRequest.number}
+          {gt`Pull request #${{ number: row.pullRequest.number }}`}
         </a>
       )}
       {row.cloud && <CloudTimeline cloud={row.cloud} now={now} />}
       <p className="text-xs text-muted-foreground tabular-nums">
-        Spent {usd(row.use.micros)} · worked {coordinatorDuration(row.use.seconds)}
+        {gt`Spent ${{ cost: usd(row.use.micros) }} · worked ${{ time: coordinatorDuration(row.use.seconds) }}`}
       </p>
       {row.waits.map((reason) => (
         <p key={reason} className="text-xs text-warning-foreground">
-          Waits for you: {reason}
+          {gt`Waits for you: ${{ reason }}`}
         </p>
       ))}
       {row.blocker && <p className="text-xs text-destructive-foreground">{row.blocker}</p>}
@@ -187,6 +194,8 @@ function DashboardBody({
   readonly labels: CoordinatorSnapshot["configuration"]["labels"];
   readonly now: number;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const useScale = Math.max(0, ...dashboard.goals.map((goal) => goal.use.micros ?? 0));
   const timeScale = Math.max(0, ...dashboard.goals.map((goal) => goal.elapsed ?? 0));
   const goalPurpose = new Map(dashboard.goals.map((goal) => [goal.id, goal.purpose]));
@@ -194,20 +203,20 @@ function DashboardBody({
     <div className="space-y-5">
       <div className="grid grid-cols-3 gap-2 text-center">
         {[
-          ["Active", dashboard.work.length],
-          ["Needs you", dashboard.needsOwner],
-          ["Settled", dashboard.settled],
+          [msg("Active"), dashboard.work.length],
+          [msg("Needs you"), dashboard.needsOwner],
+          [msg("Settled"), dashboard.settled],
         ].map(([label, value]) => (
           <div key={label} className="rounded-md border px-2 py-1.5">
             <p className="text-lg font-medium tabular-nums">{value}</p>
-            <p className="text-xs text-muted-foreground">{label}</p>
+            <p className="text-xs text-muted-foreground">{m(String(label))}</p>
           </div>
         ))}
       </div>
       <UsageShareBar
-        label={`Where ${labels.threadPlural} run`}
+        label={gt`Where ${{ threads: labels.threadPlural }} run`}
         segments={PLACES.map((item) => ({
-          label: item.label,
+          label: m(item.label),
           value: dashboard.work.filter((row) => row.place === item.place).length,
           color: item.color,
         }))}
@@ -215,9 +224,11 @@ function DashboardBody({
       />
       {dashboard.goals.length > 0 && (
         <section className="space-y-2">
-          <h3 className="text-sm font-medium">Goals, in order of dependency</h3>
+          <h3 className="text-sm font-medium">
+            <T>Goals, in order of dependency</T>
+          </h3>
           <p className="text-xs text-muted-foreground">
-            Cost as routing counts it: waiting on you left out, a revert counted twice.
+            <T>Cost as routing counts it: waiting on you left out, a revert counted twice.</T>
           </p>
           <ol className="space-y-3">
             {dashboard.goals.map((goal) => (
@@ -231,7 +242,7 @@ function DashboardBody({
                   <span className="flex shrink-0 gap-1">
                     {goal.reverts > 0 && (
                       <Badge variant="warning" size="sm">
-                        reverted
+                        <T>reverted</T>
                       </Badge>
                     )}
                     <Badge
@@ -246,7 +257,7 @@ function DashboardBody({
                       }
                       size="sm"
                     >
-                      {goal.merge?.owner ? "held for you" : goal.status}
+                      {goal.merge?.owner ? gt`held for you` : goal.status}
                     </Badge>
                   </span>
                 </div>
@@ -258,25 +269,32 @@ function DashboardBody({
                         : "text-xs text-muted-foreground"
                     }
                   >
-                    {goal.merge.owner ? "Held for you" : "Merge waiting"}: {goal.merge.reason}
+                    {goal.merge.owner
+                      ? gt`Held for you: ${{ reason: goal.merge.reason }}`
+                      : gt`Merge waiting: ${{ reason: goal.merge.reason }}`}
                   </p>
                 )}
                 {goal.dependencies.length > 0 && (
                   <p className="line-clamp-1 text-xs text-muted-foreground">
-                    After {goal.dependencies.map((id) => goalPurpose.get(id) ?? id).join(", ")}
+                    <T>
+                      After{" "}
+                      <Var>
+                        {goal.dependencies.map((id) => goalPurpose.get(id) ?? id).join(", ")}
+                      </Var>
+                    </T>
                   </p>
                 )}
                 {/* Use and time are two costs; neither is folded into the other. */}
                 <div className="flex gap-3">
                   <Meter
-                    label="Cost in use"
+                    label={gt`Cost in use`}
                     value={goal.use.micros}
                     cap={goal.cap.micros}
                     scale={useScale}
                     format={usd}
                   />
                   <Meter
-                    label="Cost in time"
+                    label={gt`Cost in time`}
                     value={goal.elapsed === null ? null : goal.elapsed / 1_000}
                     cap={goal.cap.seconds}
                     scale={timeScale / 1_000}
@@ -285,10 +303,27 @@ function DashboardBody({
                 </div>
                 {(goal.repairs > 0 || goal.reverts > 0) && (
                   <p className="text-xs text-warning-foreground">
-                    Rework: {goal.repairs} {goal.repairs === 1 ? "repair" : "repairs"}
                     {goal.reverts > 0
-                      ? `, ${goal.reverts} ${goal.reverts === 1 ? "revert" : "reverts"} (cost counted twice)`
-                      : ""}
+                      ? gt`Rework: ${plural(
+                          { repairs: goal.repairs },
+                          {
+                            one: part`${{ repairs: goal.repairs }} repair`,
+                            other: part`${{ repairs: goal.repairs }} repairs`,
+                          },
+                        )}, ${plural(
+                          { reverts: goal.reverts },
+                          {
+                            one: part`${{ reverts: goal.reverts }} revert`,
+                            other: part`${{ reverts: goal.reverts }} reverts`,
+                          },
+                        )} (cost counted twice)`
+                      : gt`Rework: ${plural(
+                          { repairs: goal.repairs },
+                          {
+                            one: part`${{ repairs: goal.repairs }} repair`,
+                            other: part`${{ repairs: goal.repairs }} repairs`,
+                          },
+                        )}`}
                   </p>
                 )}
               </li>
@@ -297,9 +332,13 @@ function DashboardBody({
         </section>
       )}
       <section className="space-y-1">
-        <h3 className="text-sm font-medium">Who works on what · {dashboard.work.length}</h3>
+        <h3 className="text-sm font-medium">
+          {gt`Who works on what · ${{ count: dashboard.work.length }}`}
+        </h3>
         {dashboard.work.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing delegated is open.</p>
+          <p className="text-sm text-muted-foreground">
+            <T>Nothing delegated is open.</T>
+          </p>
         ) : (
           <ul>
             {dashboard.work.map((row) => (
@@ -310,20 +349,22 @@ function DashboardBody({
       </section>
       {dashboard.projects.length > 0 && (
         <section className="space-y-2">
-          <h3 className="text-sm font-medium">Spent today against the daily budget</h3>
+          <h3 className="text-sm font-medium">
+            <T>Spent today against the daily budget</T>
+          </h3>
           {dashboard.projects.map((project) => (
             <div key={project.id} className="space-y-1">
               <p className="truncate text-xs">{project.title}</p>
               <div className="flex gap-3">
                 <Meter
-                  label="Spent"
+                  label={gt`Spent`}
                   value={project.today.micros}
                   cap={project.cap.micros}
                   scale={project.today.micros}
                   format={usd}
                 />
                 <Meter
-                  label="Worked"
+                  label={gt`Worked`}
                   value={project.today.seconds}
                   cap={project.cap.seconds}
                   scale={project.today.seconds}
@@ -336,16 +377,17 @@ function DashboardBody({
       )}
       {dashboard.reverted.length > 0 && (
         <section className="space-y-1">
-          <h3 className="text-sm font-medium">Reverted · {dashboard.reverted.length}</h3>
+          <h3 className="text-sm font-medium">
+            {gt`Reverted · ${{ count: dashboard.reverted.length }}`}
+          </h3>
           <p className="text-xs text-muted-foreground">
-            Done and taken back; the revert counts twice in their cost.
+            <T>Done and taken back; the revert counts twice in their cost.</T>
           </p>
           {dashboard.reverted.map((goal) => (
             <p key={goal.id} className="text-xs">
               <span className="line-clamp-1">{goal.purpose}</span>
               <span className="text-muted-foreground tabular-nums">
-                Cost in use {usd(goal.use)} · cost in time{" "}
-                {coordinatorDuration(goal.elapsed === null ? null : goal.elapsed / 1_000)}
+                {gt`Cost in use ${{ use: usd(goal.use) }} · cost in time ${{ time: coordinatorDuration(goal.elapsed === null ? null : goal.elapsed / 1_000) }}`}
               </span>
             </p>
           ))}
@@ -354,13 +396,15 @@ function DashboardBody({
       {dashboard.handMerged.length > 0 && (
         <section className="space-y-1">
           <h3 className="text-sm font-medium">
-            Merged by hand, not reviewed · {dashboard.handMerged.length}
+            {gt`Merged by hand, not reviewed · ${{ count: dashboard.handMerged.length }}`}
           </h3>
           {dashboard.handMerged.map((goal) => (
             <p key={goal.id} className="text-xs">
               <span className="line-clamp-1">{goal.purpose}</span>
               <span className="text-muted-foreground tabular-nums">
-                Merged by hand, not reviewed{goal.head ? ` at ${goal.head.slice(0, 12)}` : ""}
+                {goal.head
+                  ? gt`Merged by hand, not reviewed at ${{ commit: goal.head.slice(0, 12) }}`
+                  : gt`Merged by hand, not reviewed`}
               </span>
             </p>
           ))}
@@ -368,29 +412,38 @@ function DashboardBody({
       )}
       {dashboard.kept.length > 0 && (
         <section className="space-y-1">
-          <h3 className="text-sm font-medium">Worktrees kept · {dashboard.kept.length}</h3>
+          <h3 className="text-sm font-medium">
+            {gt`Worktrees kept · ${{ count: dashboard.kept.length }}`}
+          </h3>
           {dashboard.kept.map((item) => (
             <p key={item.threadId} className="text-xs text-muted-foreground">
               {item.summary}
             </p>
           ))}
           <p className="text-xs">
-            Remove one in{" "}
-            <Link to="/settings/coordinator" hash="coordinator">
-              Settings
-            </Link>
-            .
+            <T>
+              Remove one in{" "}
+              <Link to="/settings/coordinator" hash="coordinator">
+                Settings
+              </Link>
+              .
+            </T>
           </p>
         </section>
       )}
       {dashboard.unresolved.length > 0 && (
         <p className="text-xs text-warning-foreground">
-          {dashboard.unresolved.length} cloud {dashboard.unresolved.length === 1 ? "run" : "runs"}{" "}
-          may still be running. Check{" "}
-          <Link to="/settings/coordinator" hash="coordinator">
-            Settings
-          </Link>
-          .
+          <T>
+            <Var>{dashboard.unresolved.length}</Var> cloud{" "}
+            <Plural n={dashboard.unresolved.length} one="run">
+              runs
+            </Plural>{" "}
+            may still be running. Check{" "}
+            <Link to="/settings/coordinator" hash="coordinator">
+              Settings
+            </Link>
+            .
+          </T>
         </p>
       )}
     </div>
@@ -405,6 +458,7 @@ export function CoordinatorDashboard({
   readonly environmentId: EnvironmentId;
   readonly data: CoordinatorSnapshot;
 }) {
+  const gt = useGT();
   const {
     data: board,
     dataUpdatedAt,
@@ -422,10 +476,12 @@ export function CoordinatorDashboard({
   );
   return (
     <aside
-      aria-label="Dashboard"
+      aria-label={gt`Dashboard`}
       className="max-h-[45%] shrink-0 overflow-y-auto border-b bg-background px-4 py-3 lg:max-h-none lg:w-[22rem] lg:border-b-0 lg:border-l xl:w-[26rem]"
     >
-      <h2 className="mb-3 text-sm font-medium">Dashboard</h2>
+      <h2 className="mb-3 text-sm font-medium">
+        <T>Dashboard</T>
+      </h2>
       {board ? (
         <DashboardBody
           dashboard={coordinatorDashboard(
@@ -442,7 +498,7 @@ export function CoordinatorDashboard({
         />
       ) : (
         <p role="status" className="text-sm text-muted-foreground">
-          {error ?? "Loading…"}
+          {error ?? gt`Loading…`}
         </p>
       )}
     </aside>

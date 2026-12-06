@@ -43,9 +43,11 @@ const makeHarness = (options: { readonly exitCode?: number; readonly holdChange?
         };
         commands.push(call);
         Deferred.doneUnsafe(processStarted, Effect.void);
+        const exitCode = Deferred.await(cliExit).pipe(Effect.map(ChildProcessSpawner.ExitCode));
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(900_000_010),
-          exitCode: Deferred.await(cliExit).pipe(Effect.map(ChildProcessSpawner.ExitCode)),
+          exitCode,
+          exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           unref: Effect.succeed(Effect.void),

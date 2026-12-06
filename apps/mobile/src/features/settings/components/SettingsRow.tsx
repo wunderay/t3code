@@ -37,6 +37,8 @@ export function SettingsRow(props: {
   const onPress = () => {
     if (props.target) {
       if (inList) openSettings(navigation, props.target);
+      // navigate() resolves no overload for a union of 27 page names; split off Avalon's own page.
+      else if (props.target === "SettingsCoordinator") navigation.navigate(props.target);
       else navigation.navigate(props.target);
     } else if (props.fullScreenTarget) {
       navigation.navigate(props.fullScreenTarget);

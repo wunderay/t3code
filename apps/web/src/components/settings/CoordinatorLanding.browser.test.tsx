@@ -30,7 +30,7 @@ vi.mock(import("../../state/coordinator"), () => ({
 
 vi.mock(import("../../state/primaryEnvironment"), () => ({
   primaryEnvironmentIdAtom: Atom.make(EnvironmentId.make("local")) as never,
-  themeEnvironmentIdAtom: Atom.make(null) as never,
+  localEnvironmentIdAtom: Atom.make(null) as never,
 }));
 
 // Projects as a cached shell holds them before the connection opens.

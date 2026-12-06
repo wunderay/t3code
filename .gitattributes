@@ -8,3 +8,4 @@ packages/source-control-github/schema/** linguist-generated
 packages/issue-tracker-linear/schema/** linguist-generated
 apps/server/schema/** linguist-generated
 **/*.graphql.ts linguist-generated
+apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/*/libghostty-vt-fat.a filter=lfs diff=lfs merge=lfs -text

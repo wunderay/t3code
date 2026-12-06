@@ -349,6 +349,14 @@ collected only once the session itself says it ended, never because it went quie
 shown as still running. A brief that looks like it holds a secret, or is over
 100 KB, is not sent.
 
+Agents in ordinary threads can use the same clouds. Turn on **Delegate to provider
+clouds** in Settings → Browser → Agent access (on mobile, Settings → Threads), and an
+agent may hand independent, self-contained work to Codex cloud or Claude Code cloud
+by itself. It is off by default, uses your provider quota, and needs the Coordinator
+on with a cloud binding for the project. The run starts from the binding's branch,
+not from the thread's checkout, pushes a branch of its own and reports back to the
+thread like any other delegated task; nothing is merged for you.
+
 Automatic outcome verification currently requires local T3 execution receipts and
 a separate reviewer on another model than the work it reviews. The reviewer checks the original objective,
 acceptance criteria and combined result; a finished thread or submission

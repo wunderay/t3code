@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import {
   coordinatorDashboard,
   coordinatorRowState,
@@ -14,22 +14,19 @@ import {
 } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { AsyncResult } from "effect/reactivity";
+import { part, plural, useGT } from "gt-react-native";
 import { useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useNowMinuteMs } from "../../lib/clock";
 import { Button } from "../../components/ui/Button";
 import { coordinatorEnvironment } from "../../state/coordinator";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useThreadShells } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
+import { useAtomCommand } from "../../state/use-atom-command";
 
-const PLACE = {
-  local: "This machine",
-  "codex-cloud": "Codex cloud",
-  "claude-cloud": "Claude Code cloud",
-};
-const usd = (micros: number | null) => (micros === null ? "unknown" : formatUsd(micros / 1e6));
+const CLOUD_PLACE = { "codex-cloud": "Codex cloud", "claude-cloud": "Claude Code cloud" } as const;
 
 export function useCoordinatorDashboardEnabled(): boolean {
   const preferences = useAtomValue(mobilePreferencesAtom);
@@ -42,12 +39,17 @@ export function CoordinatorDashboardSwitch({
 }: {
   readonly labels: typeof CoordinatorLabels.Type;
 }) {
+  const gt = useGT();
   const enabled = useCoordinatorDashboardEnabled();
-  const save = useAtomSet(updateMobilePreferencesAtom);
+  const save = useAtomCommand(saveMobilePreferences);
   return (
     <Button
-      label={`${enabled ? "Hide" : "Show"} the dashboard in ${coordinatorInText(labels)}'s thread on this device`}
-      onPress={() => save({ coordinatorDashboard: !enabled })}
+      label={
+        enabled
+          ? gt`Hide the dashboard in ${{ coordinator: coordinatorInText(labels) }}'s thread on this device`
+          : gt`Show the dashboard in ${{ coordinator: coordinatorInText(labels) }}'s thread on this device`
+      }
+      onPress={() => void save({ coordinatorDashboard: !enabled })}
     />
   );
 }
@@ -66,13 +68,15 @@ function Meter({
   readonly scale: number;
   readonly format: (value: number | null) => string;
 }) {
+  const gt = useGT();
   const of = cap ?? scale;
   const share = value === null || of <= 0 ? 0 : Math.min(1, value / of);
   return (
     <View className="min-w-0 flex-1 gap-1">
       <Text className="text-xs text-foreground-muted">
-        {label} {format(value)}
-        {cap === null ? "" : ` of ${format(cap)}`}
+        {cap === null
+          ? gt`${{ label }} ${{ value: format(value) }}`
+          : gt`${{ label }} ${{ value: format(value) }} of ${{ cap: format(cap) }}`}
       </Text>
       <View className="h-1.5 overflow-hidden rounded-full bg-subtle">
         <View
@@ -96,6 +100,8 @@ export function CoordinatorDashboard({
   readonly environmentId: EnvironmentId;
   readonly data: CoordinatorSnapshot;
 }) {
+  const gt = useGT();
+  const usd = (micros: number | null) => (micros === null ? gt`unknown` : formatUsd(micros / 1e6));
   const [open, setOpen] = useState(false);
   const {
     data: board,
@@ -127,38 +133,39 @@ export function CoordinatorDashboard({
   const timeScale = Math.max(0, ...(dashboard?.goals.map((goal) => goal.elapsed ?? 0) ?? []));
   return (
     <View className="border-b border-border-subtle">
-      <Button label={open ? "Hide dashboard" : "Dashboard"} onPress={() => setOpen(!open)} />
+      <Button label={open ? gt`Hide dashboard` : gt`Dashboard`} onPress={() => setOpen(!open)} />
       {open && (
         <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ padding: 12, gap: 12 }}>
           {!dashboard ? (
-            <Text>{error ?? "Loading…"}</Text>
+            <Text>{error ?? gt`Loading…`}</Text>
           ) : (
             <>
               <Text>
-                {dashboard.work.length} active · {dashboard.needsOwner} need you ·{" "}
-                {dashboard.settled} settled
+                {gt`${{ active: dashboard.work.length }} active · ${{ needsOwner: dashboard.needsOwner }} need you · ${{ settled: dashboard.settled }} settled`}
               </Text>
               {dashboard.goals.map((goal) => (
                 <View key={goal.id} className="gap-1" style={{ paddingLeft: goal.depth * 12 }}>
                   <Text>
-                    {goal.purpose} · {goal.merge?.owner ? "held for you" : goal.status}
-                    {goal.reverts > 0 ? " · reverted" : ""}
+                    {goal.purpose} · {goal.merge?.owner ? gt`held for you` : goal.status}
+                    {goal.reverts > 0 ? ` ${gt`· reverted`}` : ""}
                   </Text>
                   {goal.merge && (
                     <Text className="text-xs">
-                      {goal.merge.owner ? "Held for you" : "Merge waiting"}: {goal.merge.reason}
+                      {goal.merge.owner
+                        ? gt`Held for you: ${{ reason: goal.merge.reason }}`
+                        : gt`Merge waiting: ${{ reason: goal.merge.reason }}`}
                     </Text>
                   )}
                   <View className="flex-row gap-3">
                     <Meter
-                      label="Cost in use"
+                      label={gt`Cost in use`}
                       value={goal.use.micros}
                       cap={goal.cap.micros}
                       scale={useScale}
                       format={usd}
                     />
                     <Meter
-                      label="Cost in time"
+                      label={gt`Cost in time`}
                       value={goal.elapsed === null ? null : goal.elapsed / 1_000}
                       cap={goal.cap.seconds}
                       scale={timeScale / 1_000}
@@ -167,7 +174,7 @@ export function CoordinatorDashboard({
                   </View>
                   {goal.repairs + goal.reverts > 0 && (
                     <Text className="text-xs">
-                      Rework: {goal.repairs} repairs, {goal.reverts} reverts
+                      {gt`Rework: ${{ repairs: goal.repairs }} repairs, ${{ reverts: goal.reverts }} reverts`}
                     </Text>
                   )}
                 </View>
@@ -176,7 +183,8 @@ export function CoordinatorDashboard({
                 <View key={row.cardId} className="gap-0.5 border-t border-border-subtle pt-2">
                   <Text>{row.title}</Text>
                   <Text className="text-xs text-foreground-muted">
-                    {PLACE[row.place]} · {coordinatorRowState(row)}
+                    {row.place === "local" ? gt`This machine` : CLOUD_PLACE[row.place]} ·{" "}
+                    {coordinatorRowState(row)}
                     {row.since === null
                       ? ""
                       : ` · ${coordinatorDuration(Math.max(0, now - row.since) / 1_000)}`}
@@ -187,39 +195,40 @@ export function CoordinatorDashboard({
                   {row.cloud && (
                     <Text className="text-xs text-foreground-muted">
                       {row.cloud.movedAt === null
-                        ? "No commit on its branch yet"
-                        : `Last commit ${coordinatorDuration((now - row.cloud.movedAt) / 1_000)} ago`}
+                        ? gt`No commit on its branch yet`
+                        : gt`Last commit ${{ duration: coordinatorDuration((now - row.cloud.movedAt) / 1_000) }} ago`}
                     </Text>
                   )}
                   <Text className="text-xs text-foreground-muted">
-                    Spent {usd(row.use.micros)} · worked {coordinatorDuration(row.use.seconds)}
+                    {gt`Spent ${{ cost: usd(row.use.micros) }} · worked ${{ duration: coordinatorDuration(row.use.seconds) }}`}
                   </Text>
                   {row.pullRequest && (
                     <Text
                       className="text-xs"
                       onPress={() => void Linking.openURL(row.pullRequest!.url)}
                     >
-                      Pull request #{row.pullRequest.number}
+                      {gt`Pull request #${{ number: row.pullRequest.number }}`}
                     </Text>
                   )}
                   {row.waits.map((reason) => (
                     <Text key={reason} className="text-xs">
-                      Waits for you: {reason}
+                      {gt`Waits for you: ${{ reason }}`}
                     </Text>
                   ))}
                 </View>
               ))}
               {dashboard.reverted.map((goal) => (
                 <Text key={goal.id} className="text-xs">
-                  Reverted: {goal.purpose} · cost in use {usd(goal.use)} · cost in time{" "}
-                  {coordinatorDuration(goal.elapsed === null ? null : goal.elapsed / 1_000)}{" "}
-                  (counted twice)
+                  {gt`Reverted: ${{ purpose: goal.purpose }} · cost in use ${{ use: usd(goal.use) }} · cost in time ${{
+                    time: coordinatorDuration(goal.elapsed === null ? null : goal.elapsed / 1_000),
+                  }} (counted twice)`}
                 </Text>
               ))}
               {dashboard.handMerged.map((goal) => (
                 <Text key={goal.id} className="text-xs">
-                  {goal.purpose}: merged by hand, not reviewed
-                  {goal.head ? ` at ${goal.head.slice(0, 12)}` : ""}
+                  {goal.head
+                    ? gt`${{ purpose: goal.purpose }}: merged by hand, not reviewed at ${{ head: goal.head.slice(0, 12) }}`
+                    : gt`${{ purpose: goal.purpose }}: merged by hand, not reviewed`}
                 </Text>
               ))}
               {dashboard.kept.map((item) => (
@@ -229,25 +238,28 @@ export function CoordinatorDashboard({
               ))}
               {dashboard.unresolved.length > 0 && (
                 <Text className="text-xs">
-                  {dashboard.unresolved.length} cloud{" "}
-                  {dashboard.unresolved.length === 1 ? "run" : "runs"} may still be running. Check
-                  them in {coordinatorInText(data.configuration.labels)}'s settings on web or
-                  desktop.
+                  {gt`${plural(
+                    { count: dashboard.unresolved.length },
+                    {
+                      one: part`${{ count: dashboard.unresolved.length }} cloud run`,
+                      other: part`${{ count: dashboard.unresolved.length }} cloud runs`,
+                    },
+                  )} may still be running. Check them in ${{ coordinator: coordinatorInText(data.configuration.labels) }}'s settings on web or desktop.`}
                 </Text>
               )}
               {dashboard.projects.map((project) => (
                 <View key={project.id} className="gap-1">
-                  <Text>{project.title}: spent today against its budget</Text>
+                  <Text>{gt`${{ project: project.title }}: spent today against its budget`}</Text>
                   <View className="flex-row gap-3">
                     <Meter
-                      label="Spent"
+                      label={gt`Spent`}
                       value={project.today.micros}
                       cap={project.cap.micros}
                       scale={project.today.micros}
                       format={usd}
                     />
                     <Meter
-                      label="Worked"
+                      label={gt`Worked`}
                       value={project.today.seconds}
                       cap={project.cap.seconds}
                       scale={project.today.seconds}

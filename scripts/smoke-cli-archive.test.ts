@@ -35,6 +35,7 @@ const handle = (
   ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode,
+    exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
     isRunning: Effect.succeed(false),
     kill: () => kill,
     unref: Effect.succeed(Effect.void),
@@ -150,12 +151,13 @@ it.layer(NodeServices.layer)("isolated server smoke", (it) => {
                 const scratch = recorded.args[recorded.args.indexOf("-C") + 1];
                 if (!scratch) return assert.fail("Missing extraction destination");
                 const content = path.join(scratch, "t3-1.2.3-darwin-arm64");
-                yield* fs.makeDirectory(path.join(content, "client"), { recursive: true });
+                yield* fs.makeDirectory(path.join(content, "client/.vite"), { recursive: true });
                 yield* fs.writeFileString(path.join(content, "t3"), "executable fixture");
                 yield* fs.writeFileString(
                   path.join(content, "client/index.html"),
                   "client fixture",
                 );
+                yield* fs.writeFileString(path.join(content, "client/.vite/manifest.json"), "{}");
               }
               if (recorded.args[0] === "__service-launcher")
                 return handle(

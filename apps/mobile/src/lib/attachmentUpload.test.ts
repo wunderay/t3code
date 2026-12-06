@@ -5,6 +5,7 @@ import { beforeEach, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
   canOperate: true,
+  checkHttpOrigin: Symbol("check-http-origin"),
   documentUri: "file:///documents",
   createAssetUrl: vi.fn(),
   createUploadUrl: Symbol("create-upload-url"),
@@ -17,14 +18,32 @@ const mocks = vi.hoisted(() => ({
   writeFile: vi.fn(),
   deleteFile: vi.fn(),
   readBase64: vi.fn(),
+  // Verification and minting run as Effects; tests steer them with the settled results above.
+  settledEffect: (
+    Effect: typeof import("effect/Effect"),
+    settle: () => Promise<{
+      readonly _tag: string;
+      readonly value?: unknown;
+      readonly error?: object;
+    }>,
+  ) =>
+    Effect.promise(settle).pipe(
+      Effect.flatMap((result) =>
+        result._tag === "Success" ? Effect.succeed(result.value) : Effect.fail(result.error),
+      ),
+    ),
 }));
 
-vi.mock("@t3tools/client-runtime/state/runtime", () => ({
-  createEnvironmentRpcCommand: () => Symbol("rpc-command"),
-  executeAtomQuery: mocks.executeAtomQuery,
-  runAtomCommand: mocks.runAtomCommand,
-  squashAtomCommandFailure: (result: { readonly error: unknown }) => result.error,
-}));
+vi.mock("@t3tools/client-runtime/state/runtime", async () => {
+  const Effect = await import("effect/Effect");
+  return {
+    createEnvironmentRpcCommand: () => Symbol("rpc-command"),
+    awaitAtomResult: (...args: ReadonlyArray<unknown>) =>
+      mocks.settledEffect(Effect, () => mocks.executeAtomQuery(...args)),
+    runAtomCommand: mocks.runAtomCommand,
+    squashAtomCommandFailure: (result: { readonly error: unknown }) => result.error,
+  };
+});
 
 vi.mock("../state/atom-registry", () => ({
   appAtomRegistry: { get: mocks.readAtom },
@@ -38,12 +57,21 @@ vi.mock("../state/assets", () => ({
   assetEnvironment: { createUrl: mocks.createAssetUrl },
 }));
 
-vi.mock("../state/attachments", () => ({
-  attachmentEnvironment: {
-    createUploadUrl: mocks.createUploadUrl,
-    remove: mocks.removeUpload,
-  },
-}));
+vi.mock("../state/attachments", async () => {
+  const Effect = await import("effect/Effect");
+  return {
+    attachmentEnvironment: {
+      createUploadUrl: {
+        run: (registry: unknown, input: unknown) =>
+          mocks.settledEffect(Effect, () =>
+            mocks.runAtomCommand(registry, mocks.createUploadUrl, input),
+          ),
+      },
+      remove: mocks.removeUpload,
+      checkHttpOrigin: mocks.checkHttpOrigin,
+    },
+  };
+});
 
 vi.mock("../state/session", () => ({
   readEnvironmentScope: () => mocks.canOperate,
@@ -449,7 +477,6 @@ describe("prepareTurnAttachments", () => {
             sizeBytes: largeImage.sizeBytes,
           },
         }),
-        expect.anything(),
       );
       expect(prepared.status).toBe("ready");
       if (prepared.status !== "ready") return;
@@ -777,7 +804,70 @@ describe("prepareTurnAttachments", () => {
         (yield* Effect.flip(prepare({ environmentId, attachments: [file] }))).message,
       ).toContain("Upload failed for 'report.pdf' (500).");
       expect(removeCallsFor(MINTED_ID)).toBe(1);
+      expect(mocks.runAtomCommand).not.toHaveBeenCalledWith(
+        expect.anything(),
+        mocks.checkHttpOrigin,
+        expect.anything(),
+        expect.anything(),
+      );
     }),
+  );
+
+  it.effect("checks the HTTP origin when the native upload fails at the transport layer", () =>
+    Effect.gen(function* () {
+      mocks.upload.mockRejectedValue(new Error("Could not resolve host"));
+
+      expect(
+        (yield* Effect.flip(prepare({ environmentId, attachments: [file] }))).message,
+      ).toContain("Could not resolve host");
+      expect(removeCallsFor(MINTED_ID)).toBe(1);
+      expect(mocks.runAtomCommand).toHaveBeenCalledWith(
+        expect.anything(),
+        mocks.checkHttpOrigin,
+        environmentId,
+        { reportFailure: false, reportDefect: false },
+      );
+    }),
+  );
+
+  it.effect("checks the HTTP origin while a native upload makes no progress", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      let started!: () => void;
+      const uploadStarted = new Promise<void>((resolve) => (started = resolve));
+      let finish = () => {};
+      let reportProgress: (event: { bytesSent: unknown; totalBytes: unknown }) => void = () => {};
+      mocks.upload.mockImplementation(
+        (
+          _uri: string,
+          _url: string,
+          options: { onProgress: (event: { bytesSent: unknown; totalBytes: unknown }) => void },
+        ) => {
+          reportProgress = options.onProgress;
+          started();
+          return new Promise((resolve) => {
+            finish = () => resolve({ status: 204, body: "", headers: {} });
+          });
+        },
+      );
+      const originChecks = () =>
+        mocks.runAtomCommand.mock.calls.filter((call) => call[1] === mocks.checkHttpOrigin).length;
+
+      const fiber = yield* prepare({ environmentId, attachments: [file] }).pipe(Effect.forkChild);
+      yield* Effect.promise(() => uploadStarted);
+      vi.advanceTimersByTime(9_999);
+      reportProgress({ bytesSent: BigInt(1), totalBytes: BigInt(4) });
+      vi.advanceTimersByTime(9_999);
+      expect(originChecks()).toBe(0);
+
+      vi.advanceTimersByTime(1);
+      expect(originChecks()).toBe(1);
+
+      finish();
+      yield* Fiber.join(fiber);
+      vi.advanceTimersByTime(20_000);
+      expect(originChecks()).toBe(1);
+    }).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers()))),
   );
 
   it.effect("keeps a previously persisted upload when a later attachment fails", () =>

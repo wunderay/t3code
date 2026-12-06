@@ -107,18 +107,20 @@ export const make = Effect.gen(function* () {
     sessionId: string,
     token: string,
   ) {
-    const response = yield* http
-      .execute(
-        HttpClientRequest.get(`https://api.anthropic.com/v1/code/sessions/${sessionId}`).pipe(
-          HttpClientRequest.setHeaders({
-            authorization: `Bearer ${token}`,
-            "anthropic-version": "2023-06-01",
-            "anthropic-client-platform": "claude_code_cli",
-          }),
-        ),
-      )
-      // The token must never follow a redirect; a redirect is no proof.
-      .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }));
+    const response = yield* (
+      http
+        .execute(
+          HttpClientRequest.get(`https://api.anthropic.com/v1/code/sessions/${sessionId}`).pipe(
+            HttpClientRequest.setHeaders({
+              authorization: `Bearer ${token}`,
+              "anthropic-version": "2023-06-01",
+              "anthropic-client-platform": "claude_code_cli",
+            }),
+          ),
+        )
+        // The token must never follow a redirect; a redirect is no proof.
+        .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }))
+    );
     const body = yield* response.text;
     return { status: response.status, body: body.length > MAX_METADATA ? "" : body };
   }, Effect.timeout("30 seconds"));

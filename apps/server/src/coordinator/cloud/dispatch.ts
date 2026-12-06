@@ -1,3 +1,8 @@
+/** Whether a recorded `delegate_task` runs in a provider cloud, not in a linked environment. */
+export const isCloudTask = (task: {
+  readonly remoteChild?: { readonly environmentId: string } | undefined;
+}) => task.remoteChild?.environmentId.startsWith("cloud:") === true;
+
 /** Why a cloud assignment is not sent, or undefined when it may be. */
 export const cloudBlocker = (input: {
   readonly destination: string;

@@ -6,6 +6,8 @@ import {
   type CoordinatorSnapshot,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -165,6 +167,7 @@ export function coordinatorRefusal(
 export function coordinatorFailure(
   error: unknown,
   labels: CoordinatorSnapshot["configuration"]["labels"],
+  resolve: M = mFallback,
 ): string {
   const refusal = coordinatorRefusal(error, labels);
   if (refusal) return refusal;
@@ -174,12 +177,16 @@ export function coordinatorFailure(
     if (typeof cause === "object" && cause !== null && "message" in cause)
       return String(cause.message);
   }
-  return "That didn't work. Try again.";
+  return resolve(msg("That didn't work. Try again."));
 }
 
 /** The heading of the Coordinator's thread while it holds no messages. */
-export function coordinatorEmptyHeading(labels: CoordinatorSnapshot["configuration"]["labels"]) {
-  return `What should ${coordinatorInText(labels)} take on?`;
+export function coordinatorEmptyHeading(
+  labels: CoordinatorSnapshot["configuration"]["labels"],
+  resolve: M = mFallback,
+) {
+  const name = coordinatorInText(labels);
+  return resolve(msg`What should ${{ name }} take on?`);
 }
 
 /** A label at the start of a sentence or field name. */

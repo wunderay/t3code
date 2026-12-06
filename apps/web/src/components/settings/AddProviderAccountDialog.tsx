@@ -6,6 +6,7 @@ import {
   type ProviderDriverKind,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import {
@@ -40,6 +41,7 @@ export function AddProviderAccountDialog({
     | ((instanceId: ProviderInstanceId, driver: ProviderDriverKind) => void)
     | undefined;
 }) {
+  const gt = useGT();
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const settings = useEnvironmentSettings(environmentId);
   const persist = usePersistEnvironmentProviderInstanceMutation(environmentId);
@@ -67,14 +69,17 @@ export function AddProviderAccountDialog({
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: "Could not add the account",
-        description: error instanceof Error ? error.message : "The settings update failed.",
+        title: gt`Could not add the account`,
+        description: error instanceof Error ? error.message : gt`The settings update failed.`,
       });
       return;
     }
     onCreated?.(plan.instanceId, driver);
     if (isClaude && apiKey.trim()) {
-      toastManager.add({ type: "success", title: `${plan.instance.displayName} added` });
+      toastManager.add({
+        type: "success",
+        title: gt`${{ name: plan.instance.displayName }} added`,
+      });
       onClose();
       return;
     }
@@ -83,8 +88,8 @@ export function AddProviderAccountDialog({
 
   const header = (
     <WizardHeader
-      title={`Add ${label} account`}
-      description={`Each account gets its own ${label} config folder on ${environmentLabel}, and signs in there.`}
+      title={gt`Add ${{ provider: label }} account`}
+      description={gt`Each account gets its own ${{ provider: label }} config folder on ${{ environment: environmentLabel }}, and signs in there.`}
     />
   );
   if (instanceId)
@@ -113,25 +118,25 @@ export function AddProviderAccountDialog({
               }}
             >
               <SettingsRow
-                title="Account name"
-                description="Shown in the provider list and model picker."
+                title={gt`Account name`}
+                description={gt`Shown in the provider list and model picker.`}
                 control={
                   <Input
-                    aria-label="Account name"
+                    aria-label={gt`Account name`}
                     value={name}
                     disabled={pending}
-                    placeholder="e.g. Personal or Work"
+                    placeholder={gt`e.g. Personal or Work`}
                     onChange={(event) => setName(event.target.value)}
                   />
                 }
               />
               {isClaude ? (
                 <SettingsRow
-                  title="API key"
-                  description="Optional. Leave empty to sign in with Claude next; a key is stored as a secret."
+                  title={gt`API key`}
+                  description={gt`Optional. Leave empty to sign in with Claude next; a key is stored as a secret.`}
                   control={
                     <Input
-                      aria-label="Anthropic API key"
+                      aria-label={gt`Anthropic API key`}
                       type="password"
                       autoComplete="off"
                       value={apiKey}
@@ -145,7 +150,7 @@ export function AddProviderAccountDialog({
           </WizardPanel>
           <WizardFooter>
             <Button variant="outline" size="sm" disabled={pending} onClick={onClose}>
-              Cancel
+              <T>Cancel</T>
             </Button>
             <Button
               type="submit"
@@ -153,7 +158,11 @@ export function AddProviderAccountDialog({
               form="add-provider-account"
               disabled={pending || !name.trim() || !canManageProviders}
             >
-              {pending ? "Adding account…" : isClaude && apiKey.trim() ? "Add" : "Continue"}
+              {pending
+                ? gt`Adding account…`
+                : isClaude && apiKey.trim()
+                  ? gt({ context: "button, adds the account" })`Add`
+                  : gt`Continue`}
             </Button>
           </WizardFooter>
         </>

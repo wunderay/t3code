@@ -1,9 +1,18 @@
-import { CommandId, MessageId, type OrchestrationV2Command } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  type OrchestrationV2Command,
+  type ProviderInstanceId,
+  type ServerProvider,
+  type ServerSettings as ServerSettingsContract,
+} from "@t3tools/contracts";
+import { balanceAccount, windowLimitsModel } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -11,6 +20,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import { routineSpan } from "@t3tools/shared/observability";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
 
@@ -78,6 +88,65 @@ export function limitRecoveryCommand(
   };
 }
 
+/**
+ * Continues a thread stopped at a usage limit on another account, as the manual "Continue on"
+ * action does. `limited` are accounts known to be at their limit for the thread's model.
+ */
+export function limitSwitchCommand(
+  thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
+  providers: ReadonlyArray<ServerProvider>,
+  settings: ServerSettingsContract,
+  nowMs: number,
+  limited: ReadonlySet<ProviderInstanceId> = new Set(),
+): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> | null {
+  if (
+    thread.status !== "failed" ||
+    thread.lastErrorClass !== "usage_limit" ||
+    !thread.latestRunId ||
+    thread.archivedAt !== null ||
+    thread.settledOverride === "settled" ||
+    thread.pendingRuntimeRequest !== null ||
+    // The user already chose another account for the next turn.
+    thread.modelSelection.instanceId !== thread.providerInstanceId
+  )
+    return null;
+  const resetMs = thread.usageLimitResetAt == null ? null : Date.parse(thread.usageLimitResetAt);
+  // Past its reset the thread's own account works again.
+  if (resetMs !== null && !(resetMs > nowMs)) return null;
+  const snoozedMs =
+    thread.snoozedUntil == null ? null : DateTime.toEpochMillis(thread.snoozedUntil);
+  // A snooze the user set holds the thread; one the limit set ends with the limit.
+  if (
+    snoozedMs !== null &&
+    snoozedMs > nowMs &&
+    !(thread.limitRecovery?.snooze === true && snoozedMs === resetMs)
+  )
+    return null;
+  const move = balanceAccount({
+    selection: thread.modelSelection,
+    providers,
+    now: nowMs,
+    settings,
+    projectId: thread.projectId,
+    limited: new Set([...limited, thread.providerInstanceId]),
+  });
+  if (move === null) return null;
+  const identity = `limit-switch:${thread.id}:${thread.latestRunId}`;
+  return {
+    type: "message.dispatch",
+    commandId: CommandId.make(identity),
+    messageId: MessageId.make(identity),
+    threadId: thread.id,
+    manualContinuationOfRunId: thread.latestRunId,
+    modelSelection: move.selection,
+    text: "",
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "agent",
+    creationSource: "server",
+  };
+}
+
 // Events that can make a thread a candidate or change its command; streaming items cannot.
 const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>
   event.type.startsWith("thread.") ||
@@ -92,6 +161,7 @@ const makeSweep = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const due = DueHint.make();
   yield* forkParked(
     Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
@@ -99,7 +169,24 @@ const makeSweep = Effect.gen(function* () {
     ),
   );
   yield* forkParked(Stream.runForEach(settings.streamChanges, () => due.invalidate));
-  return Effect.fn("UsageLimitRecoveryWorker.sweep")(function* () {
+  // An account that gains room lets a waiting thread move to it.
+  yield* forkParked(
+    Stream.runForEach(providerRegistry.streamChanges, () =>
+      settings.getSettings.pipe(
+        Effect.flatMap((preferences) =>
+          preferences.switchAccountOnUsageLimit ? due.invalidate : Effect.void,
+        ),
+        Effect.ignore,
+      ),
+    ),
+  );
+  // Reported usage can lag a limit, so a thread never moves to an account a thread just stopped on,
+  // and a stopped run is moved once: the two together keep threads from bouncing between accounts.
+  const limitedUntil = new Map<string, number>();
+  const limitsWithoutReset = new Map<string, number>();
+  const switched = new Set<CommandId>();
+  const limitKey = (instanceId: ProviderInstanceId, model: string) => `${instanceId}\n${model}`;
+  return Effect.fn("UsageLimitRecoveryWorker.sweep", { attributes: routineSpan })(function* () {
     const now = yield* DateTime.now;
     const nowMs = DateTime.toEpochMillis(now);
     if (yield* due.isIdle(nowMs)) return;
@@ -109,15 +196,65 @@ const makeSweep = Effect.gen(function* () {
       now,
       autoResume: preferences.autoResumeLimitedThreads,
       snooze: preferences.snoozeLimitedThreads,
+      switchAccount: preferences.switchAccountOnUsageLimit,
     });
+    const providers = preferences.switchAccountOnUsageLimit
+      ? yield* providerRegistry.getProviders
+      : [];
+    for (const thread of candidates) {
+      const key = limitKey(thread.providerInstanceId, thread.modelSelection.model);
+      if (thread.usageLimitResetAt == null) {
+        const failedAt = DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt);
+        limitsWithoutReset.set(key, Math.max(limitsWithoutReset.get(key) ?? -Infinity, failedAt));
+        continue;
+      }
+      const resetMs = Date.parse(thread.usageLimitResetAt);
+      if (resetMs > nowMs) {
+        limitedUntil.set(key, Math.max(limitedUntil.get(key) ?? 0, resetMs));
+      }
+    }
     let acted = false;
     for (const thread of candidates) {
-      const command = limitRecoveryCommand(
+      const move = limitSwitchCommand(
         thread,
-        preferences.autoResumeLimitedThreads,
+        providers,
+        preferences,
         nowMs,
-        preferences.snoozeLimitedThreads,
+        new Set(
+          providers
+            .filter((provider) => {
+              const key = limitKey(provider.instanceId, thread.modelSelection.model);
+              if ((limitedUntil.get(key) ?? 0) > nowMs) return true;
+              const failedAt = limitsWithoutReset.get(key);
+              if (failedAt === undefined) return false;
+              const limits = provider.usageLimits;
+              const model = thread.modelSelection.model;
+              return !(
+                limits &&
+                !limits.unavailable &&
+                Date.parse(limits.checkedAt) > failedAt &&
+                limits.windows.some(
+                  (window) =>
+                    (window.kind === "session" || window.kind === "weekly") &&
+                    windowLimitsModel(window, model) &&
+                    window.modelIds?.includes(model) !== false &&
+                    window.providerIds?.includes(model.split("/")[0] ?? "") !== false &&
+                    window.usedPercent < 100,
+                )
+              );
+            })
+            .map((provider) => provider.instanceId),
+        ),
       );
+      const command =
+        move !== null && !switched.has(move.commandId)
+          ? move
+          : limitRecoveryCommand(
+              thread,
+              preferences.autoResumeLimitedThreads,
+              nowMs,
+              preferences.snoozeLimitedThreads,
+            );
       if (command === null) continue;
       acted = true;
       yield* Effect.gen(function* () {
@@ -128,7 +265,19 @@ const makeSweep = Effect.gen(function* () {
             limitRecovery: command.limitRecovery,
           });
         } else {
-          yield* threads.dispatch(command);
+          yield* threads.dispatch(command).pipe(
+            Effect.tapError((error) =>
+              Effect.sync(() => {
+                if (
+                  command === move &&
+                  error._tag === "OrchestratorCommandPreviouslyRejectedError"
+                ) {
+                  switched.add(command.commandId);
+                }
+              }),
+            ),
+          );
+          if (command === move) switched.add(command.commandId);
         }
       }).pipe(
         Effect.catchCause((cause) =>

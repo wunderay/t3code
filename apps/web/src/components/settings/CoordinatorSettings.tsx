@@ -30,6 +30,7 @@ import type {
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { Link } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
+import { T, Var, msg, part, plural, select, useGT, useMessages } from "gt-react";
 import { Fragment, useState } from "react";
 import { useNativeFolderPicker } from "../../hooks/useNativeFolderPicker";
 import { randomUUID } from "../../lib/utils";
@@ -55,21 +56,23 @@ type Configuration = CoordinatorSnapshot["configuration"];
 type Policy = CoordinatorSnapshot["permissions"][number];
 
 const PERMISSIONS = [
-  ["ask", "Ask for me"],
-  ["approve", "Approve for me"],
-  ["full", "Full approval"],
-  ["custom", "Custom permissions"],
+  ["ask", msg("Ask for me")],
+  ["approve", msg("Approve for me")],
+  ["full", msg("Full approval")],
+  ["custom", msg("Custom permissions")],
 ] as const;
+
+const yn = (value: boolean) => (value ? "yes" : "no");
 
 const OVERRIDE_SCOPES = ["global", "project", "thread", "assignment"] as const;
 
 const LABELS = [
-  ["coordinatorSingular", "Name"],
-  ["coordinatorPlural", "Plural name"],
-  ["threadSingular", "Work thread title"],
-  ["threadPlural", "Work thread plural"],
-  ["profileSingular", "Agent profile title"],
-  ["profilePlural", "Agent profile plural"],
+  ["coordinatorSingular", msg({ context: "title given to the Coordinator, singular" })`Name`],
+  ["coordinatorPlural", msg("Plural name")],
+  ["threadSingular", msg("Work thread title")],
+  ["threadPlural", msg("Work thread plural")],
+  ["profileSingular", msg("Agent profile title")],
+  ["profilePlural", msg("Agent profile plural")],
 ] as const;
 
 /** What the Coordinator's work holds for the owner, at the top of its thread while the rest goes on. */
@@ -83,21 +86,29 @@ export function NeedsYou({
   const allowed = useAtomValue(coordinatorEnvironment.command.permissionAtom(environmentId));
   const execute = useAtomCommand(coordinatorEnvironment.command);
   const [failure, setFailure] = useState<string | null>(null);
+  const gt = useGT();
+  const messages = useMessages();
   const items = coordinatorNeedsOwner(data);
   if (items.length === 0) return null;
   const send = (input: CoordinatorCommand) => {
     setFailure(null);
     void execute({ environmentId, input }).then((result) => {
       if (result._tag === "Failure")
-        setFailure(coordinatorFailure(Cause.squash(result.cause), data.configuration.labels));
+        setFailure(
+          coordinatorFailure(Cause.squash(result.cause), data.configuration.labels, messages),
+        );
     });
   };
   return (
     <section
-      aria-label="Needs you"
+      aria-label={gt`Needs you`}
       className="max-h-72 shrink-0 space-y-2 overflow-auto border-b border-warning/30 bg-warning-surface px-4 py-3 text-sm"
     >
-      <h2 className="font-medium">Needs you · {items.length}</h2>
+      <h2 className="font-medium">
+        <T>
+          Needs you · <Var>{items.length}</Var>
+        </T>
+      </h2>
       {failure && (
         <p role="alert" className="text-destructive">
           {failure}
@@ -109,7 +120,9 @@ export function NeedsYou({
           return (
             <div key={`approval:${item.id}`} className="space-y-1 rounded border bg-background p-2">
               <p>
-                Approval in {origin?.thread ?? "a thread"}: {item.reason}
+                <T>
+                  Approval in <Var>{origin?.thread ?? gt`a thread`}</Var>: <Var>{item.reason}</Var>
+                </T>
               </p>
               {origin?.operation && (
                 <pre className="max-h-24 overflow-auto font-mono text-xs break-all whitespace-pre-wrap">
@@ -125,7 +138,7 @@ export function NeedsYou({
                       send({ type: "permission.respond", requestId: item.id, decision: "approve" })
                     }
                   >
-                    Approve
+                    <T context="approve a permission request">Approve</T>
                   </Button>
                 )}
                 <Button
@@ -136,7 +149,7 @@ export function NeedsYou({
                     send({ type: "permission.respond", requestId: item.id, decision: "deny" })
                   }
                 >
-                  Deny
+                  <T context="deny a permission request">Deny</T>
                 </Button>
                 {origin && (
                   <Link
@@ -144,7 +157,7 @@ export function NeedsYou({
                     to="/$environmentId/$threadId"
                     params={{ environmentId: origin.environmentId, threadId: origin.threadId }}
                   >
-                    Review in thread
+                    <T>Review in thread</T>
                   </Link>
                 )}
               </div>
@@ -154,7 +167,11 @@ export function NeedsYou({
         if (item.kind === "grant")
           return (
             <div key={`grant:${item.id}`} className="space-y-1 rounded border bg-background p-2">
-              <p>Grant asked for: {item.reason}</p>
+              <p>
+                <T>
+                  Grant asked for: <Var>{item.reason}</Var>
+                </T>
+              </p>
               {/* Grant sends this grant as it stands, so all its authority is shown. */}
               <p>
                 {describeCoordinatorGrant(
@@ -170,7 +187,7 @@ export function NeedsYou({
                   disabled={!allowed}
                   onClick={() => send({ type: "grant.set", grant: item.grant })}
                 >
-                  Grant
+                  <T context="verb, give the Coordinator a grant">Grant</T>
                 </Button>
                 <Button
                   size="sm"
@@ -178,7 +195,7 @@ export function NeedsYou({
                   disabled={!allowed}
                   onClick={() => send({ type: "grant.dismiss", grantId: item.id })}
                 >
-                  Dismiss
+                  <T context="verb, dismiss a request">Dismiss</T>
                 </Button>
               </div>
             </div>
@@ -186,18 +203,25 @@ export function NeedsYou({
         if (item.kind === "merge")
           return (
             <div key={`merge:${item.id}`} className="space-y-1 rounded border bg-background p-2">
-              <p>Reviewed and waiting for you to merge: {item.reason}</p>
+              <p>
+                <T>
+                  Reviewed and waiting for you to merge: <Var>{item.reason}</Var>
+                </T>
+              </p>
               {item.canMerge ? (
                 <Button
                   size="sm"
                   disabled={!allowed}
                   onClick={() => send({ type: "goal.merge", goalId: item.id })}
                 >
-                  Merge
+                  <T context="verb, merge a change">Merge</T>
                 </Button>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Merge it yourself; {coordinatorInText(data.configuration.labels)} sees the merge.
+                  <T>
+                    Merge it yourself; <Var>{coordinatorInText(data.configuration.labels)}</Var>{" "}
+                    sees the merge.
+                  </T>
                 </p>
               )}
             </div>
@@ -220,7 +244,7 @@ export function NeedsYou({
                     })
                   }
                 >
-                  Remove cap
+                  <T>Remove cap</T>
                 </Button>
               )}
             </div>
@@ -228,7 +252,11 @@ export function NeedsYou({
         }
         return (
           <div key={`result:${item.id}`} className="space-y-1 rounded border bg-background p-2">
-            <p>Finished work held by its result check: {item.reason}</p>
+            <p>
+              <T>
+                Finished work held by its result check: <Var>{item.reason}</Var>
+              </T>
+            </p>
             <div className="flex gap-2">
               <Button
                 size="sm"
@@ -237,7 +265,7 @@ export function NeedsYou({
                   send({ type: "result.accept", assignmentId: item.id, head: item.head })
                 }
               >
-                Release to merge
+                <T>Release to merge</T>
               </Button>
               <Button
                 size="sm"
@@ -245,7 +273,7 @@ export function NeedsYou({
                 disabled={!allowed}
                 onClick={() => send({ type: "result.discard", assignmentId: item.id })}
               >
-                Discard
+                <T context="verb, throw away work">Discard</T>
               </Button>
             </div>
           </div>
@@ -271,28 +299,36 @@ export function ThreadPermissions({
   const [effect, setEffect] = useState<"ask" | "allow" | "deny">("ask");
   const [expiry, setExpiry] = useState("");
   const [notice, setNotice] = useState("");
+  const gt = useGT();
+  const m = useMessages();
   return (
     <details className="border-b px-3 py-2 text-sm">
-      <summary>{labels.coordinatorSingular} permissions for this thread</summary>
+      <summary>
+        <T>
+          <Var>{labels.coordinatorSingular}</Var> permissions for this thread
+        </T>
+      </summary>
       <div className="flex flex-wrap items-end gap-2">
         <label>
-          Mode
+          <T context="permission mode">Mode</T>
           <select value={mode} onChange={(event) => setMode(event.target.value as Policy["mode"])}>
             {PERMISSIONS.map(([value, label]) => (
               <option key={value} value={value}>
-                {label}
+                {m(label)}
               </option>
             ))}
           </select>
         </label>
         <p>
-          Approve for me can handle routine requests within existing access; broader or unverifiable
-          requests are sent to you.
+          <T>
+            Approve for me can handle routine requests within existing access; broader or
+            unverifiable requests are sent to you.
+          </T>
         </p>
         {mode === "custom" && (
           <>
             <label>
-              Category
+              <T context="permission category">Category</T>
               <select value={category} onChange={(event) => setCategory(event.target.value)}>
                 {COORDINATOR_PERMISSION_CATEGORIES.map((value) => (
                   <option key={value} value={value}>
@@ -302,24 +338,28 @@ export function ThreadPermissions({
               </select>
             </label>
             <p>
-              Resource-specific and network rules are unavailable because request details are not
-              supported.
+              <T>
+                Resource-specific and network rules are unavailable because request details are not
+                supported.
+              </T>
             </p>
             <label>
-              Decision
+              <T context="what to do with a permission request">Decision</T>
               <select
                 value={effect}
                 onChange={(event) => setEffect(event.target.value as typeof effect)}
               >
-                <option value="ask">Ask</option>
-                <option value="allow">Allow</option>
-                <option value="deny">Deny</option>
+                <option value="ask">{gt({ context: "decision: ask the owner" })`Ask`}</option>
+                <option value="allow">
+                  {gt({ context: "decision: allow the request" })`Allow`}
+                </option>
+                <option value="deny">{gt({ context: "decision: deny the request" })`Deny`}</option>
               </select>
             </label>
           </>
         )}
         <label>
-          Expires
+          <T context="expiry date">Expires</T>
           <Input
             type="datetime-local"
             value={expiry}
@@ -343,10 +383,10 @@ export function ThreadPermissions({
                 },
               },
             });
-            setNotice(result._tag === "Success" ? "Saved." : "Could not save permissions.");
+            setNotice(result._tag === "Success" ? gt`Saved.` : gt`Could not save permissions.`);
           }}
         >
-          Save
+          <T context="verb, save">Save</T>
         </Button>
         {notice && <span role="status">{notice}</span>}
       </div>
@@ -367,6 +407,7 @@ function RepairLimitControl({
   const execute = useAtomCommand(coordinatorEnvironment.command);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
+  const gt = useGT();
   const decision = decisions.find(
     (item) =>
       item.id === `repair-limit:${goal.id}` &&
@@ -399,19 +440,21 @@ function RepairLimitControl({
             });
             setNotice(
               result._tag === "Success"
-                ? "Additional repairs allowed."
-                : "Could not allow additional repairs.",
+                ? gt`Additional repairs allowed.`
+                : gt`Could not allow additional repairs.`,
             );
           } catch {
-            setNotice("Could not allow additional repairs.");
+            setNotice(gt`Could not allow additional repairs.`);
           }
           setPending(false);
         }}
       >
-        Allow 3 more repairs
+        <T>Allow 3 more repairs</T>
       </Button>
       {goal.revision === undefined && (
-        <p role="status">Reload the goal before allowing more repairs.</p>
+        <p role="status">
+          <T>Reload the goal before allowing more repairs.</T>
+        </p>
       )}
       {notice && <p role="status">{notice}</p>}
     </div>
@@ -435,15 +478,20 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
   const [preview, setPreview] = useState<CoordinatorSnapshot["permissionPreview"]>(undefined);
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
+  const gt = useGT();
   return (
     <details className="space-y-2 text-sm">
-      <summary>Hypothetical policy preview</summary>
+      <summary>
+        <T>Hypothetical policy preview</T>
+      </summary>
       <p>
-        Evaluates saved policy for the selected scope and request bounds; it does not change
-        permissions or represent a live request.
+        <T>
+          Evaluates saved policy for the selected scope and request bounds; it does not change
+          permissions or represent a live request.
+        </T>
       </p>
       <label>
-        Scope{" "}
+        <T context="permission scope">Scope</T>{" "}
         <select
           disabled={pending}
           value={scope}
@@ -461,7 +509,7 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
       </label>
       {scope !== "global" && (
         <label>
-          Scope ID{" "}
+          <T context="permission scope identifier">Scope ID</T>{" "}
           <Input
             disabled={pending}
             value={scopeId}
@@ -473,7 +521,7 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
         </label>
       )}
       <label>
-        Category{" "}
+        <T context="permission category">Category</T>{" "}
         <select
           disabled={pending}
           value={category}
@@ -490,7 +538,7 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
         </select>
       </label>
       <label>
-        Current access{" "}
+        <T>Current access</T>{" "}
         <select
           disabled={pending}
           value={current}
@@ -507,7 +555,7 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
         </select>
       </label>
       <label>
-        Requested access{" "}
+        <T>Requested access</T>{" "}
         <select
           disabled={pending}
           value={requested}
@@ -516,7 +564,7 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
             setPreview(undefined);
           }}
         >
-          <option value="unknown">Unknown</option>
+          <option value="unknown">{gt`Unknown`}</option>
           {[0, 1, 2].map((value) => (
             <option key={value} value={value}>
               {value}
@@ -546,21 +594,18 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
             if (result._tag === "Success" && result.value.permissionPreview) {
               setPreview(result.value.permissionPreview);
               setNotice("");
-            } else setNotice("Could not evaluate policy.");
+            } else setNotice(gt`Could not evaluate policy.`);
           } catch {
-            setNotice("Could not evaluate policy.");
+            setNotice(gt`Could not evaluate policy.`);
           }
           setPending(false);
         }}
       >
-        Preview saved policy
+        <T>Preview saved policy</T>
       </Button>
       {preview && (
         <p role="status">
-          Hypothetical result: {preview.effect}. {preview.reason ?? ""} Maximum access{" "}
-          {preview.maxAccess}; policies {preview.policyIds.join(", ") || "none"}; revision{" "}
-          {preview.policyRevision}
-          {preview.accessIncreaseUnknown ? "; requested access unknown" : ""}.
+          {gt`Hypothetical result: ${{ effect: preview.effect }}. ${{ reason: preview.reason ?? "" }} Maximum access ${{ maxAccess: preview.maxAccess }}; policies ${{ policies: preview.policyIds.join(", ") || gt`none` }}; revision ${{ revision: preview.policyRevision }}${select({ unknown: yn(preview.accessIncreaseUnknown === true) }, { yes: "; requested access unknown", other: "" })}.`}
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
@@ -609,6 +654,7 @@ function GuidanceEditor({
   };
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
+  const gt = useGT();
   const serializedLength = Array.from(JSON.stringify({ customPrompt: prompt, memory })).length;
   const tooLong =
     Array.from(prompt).length > COORDINATOR_GUIDANCE_MAX_CHARS ||
@@ -617,13 +663,17 @@ function GuidanceEditor({
     Array.from(notes).length > COORDINATOR_NOTES_MAX_CHARS;
   return (
     <details className="space-y-2 text-sm">
-      <summary>Custom prompt and memory</summary>
+      <summary>
+        <T>Custom prompt and memory</T>
+      </summary>
       <p>
-        These notes guide {coordinatorInText(labels)}. They do not grant access or override model
-        and destination pins.
+        <T>
+          These notes guide <Var>{coordinatorInText(labels)}</Var>. They do not grant access or
+          override model and destination pins.
+        </T>
       </p>
       <label className="block">
-        Custom prompt (Markdown)
+        <T>Custom prompt (Markdown)</T>
         <textarea
           className="block min-h-24 w-full rounded border p-2"
           value={prompt}
@@ -631,10 +681,10 @@ function GuidanceEditor({
         />
       </label>
       <Button type="button" variant="outline" size="sm" onClick={() => changePrompt("")}>
-        Clear prompt draft
+        <T>Clear prompt draft</T>
       </Button>
       <label className="block">
-        Memory (Markdown)
+        <T>Memory (Markdown)</T>
         <textarea
           className="block min-h-24 w-full rounded border p-2"
           value={memory}
@@ -642,10 +692,12 @@ function GuidanceEditor({
         />
       </label>
       <Button type="button" variant="outline" size="sm" onClick={() => changeMemory("")}>
-        Clear memory draft
+        <T>Clear memory draft</T>
       </Button>
       <label className="block">
-        {labels.coordinatorSingular} notes
+        <T>
+          <Var>{labels.coordinatorSingular}</Var> notes
+        </T>
         <textarea
           className="block min-h-24 w-full rounded border p-2"
           value={notes}
@@ -653,24 +705,32 @@ function GuidanceEditor({
         />
       </label>
       <p>
-        {coordinatorInText(labels, true)} writes these notes itself: lasting facts and corrections
-        about you and your projects. Each change it makes is listed in its decisions. Edit or clear
-        them here; they are saved with the prompt and memory.
+        <T>
+          <Var>{coordinatorInText(labels, true)}</Var> writes these notes itself: lasting facts and
+          corrections about you and your projects. Each change it makes is listed in its decisions.
+          Edit or clear them here; they are saved with the prompt and memory.
+        </T>
       </p>
       <Button type="button" variant="outline" size="sm" onClick={() => changeNotes("")}>
-        Clear notes draft
+        <T>Clear notes draft</T>
       </Button>
       <p>
-        {Array.from(notes).length}/{COORDINATOR_NOTES_MAX_CHARS} notes characters.{" "}
-        {Array.from(prompt).length}/{COORDINATOR_GUIDANCE_MAX_CHARS} prompt characters;{" "}
-        {Array.from(memory).length}/{COORDINATOR_GUIDANCE_MAX_CHARS} memory characters; serialized
-        total {serializedLength}/{COORDINATOR_GUIDANCE_MAX_CHARS}. Clear a draft and save to remove
-        stored text.
+        <T>
+          <Var>{Array.from(notes).length}</Var>/<Var>{COORDINATOR_NOTES_MAX_CHARS}</Var> notes
+          characters. <Var>{Array.from(prompt).length}</Var>/
+          <Var>{COORDINATOR_GUIDANCE_MAX_CHARS}</Var> prompt characters;{" "}
+          <Var>{Array.from(memory).length}</Var>/<Var>{COORDINATOR_GUIDANCE_MAX_CHARS}</Var> memory
+          characters; serialized total <Var>{serializedLength}</Var>/
+          <Var>{COORDINATOR_GUIDANCE_MAX_CHARS}</Var>. Clear a draft and save to remove stored text.
+        </T>
       </p>
       {tooLong && (
         <p role="alert">
-          The serialized total and each field must be within {COORDINATOR_GUIDANCE_MAX_CHARS}{" "}
-          characters, the notes within {COORDINATOR_NOTES_MAX_CHARS}. Your draft is preserved.
+          <T>
+            The serialized total and each field must be within{" "}
+            <Var>{COORDINATOR_GUIDANCE_MAX_CHARS}</Var> characters, the notes within{" "}
+            <Var>{COORDINATOR_NOTES_MAX_CHARS}</Var>. Your draft is preserved.
+          </T>
         </p>
       )}
       <Button
@@ -696,16 +756,18 @@ function GuidanceEditor({
             }
             setNotice(
               result._tag === "Success"
-                ? "Saved."
-                : `Could not save. Check ${coordinatorInText(labels)} and the context budget.`,
+                ? gt`Saved.`
+                : gt`Could not save. Check ${{ name: coordinatorInText(labels) }} and the context budget.`,
             );
           } catch {
-            setNotice(`Could not save. Check ${coordinatorInText(labels)} and the context budget.`);
+            setNotice(
+              gt`Could not save. Check ${{ name: coordinatorInText(labels) }} and the context budget.`,
+            );
           }
           setPending(false);
         }}
       >
-        Save prompt and memory
+        <T>Save prompt and memory</T>
       </Button>
       {notice && <p role="status">{notice}</p>}
     </details>
@@ -719,6 +781,7 @@ export function PauseControl({ environmentId }: { readonly environmentId: Enviro
   const allowed = useAtomValue(coordinatorEnvironment.command.permissionAtom(environmentId));
   const command = useAtomCommand(coordinatorEnvironment.command);
   const [pending, setPending] = useState(false);
+  const gt = useGT();
   if (!data?.configuration.enabled) return null;
   return (
     <div className="flex items-center justify-between gap-2 px-3 py-2">
@@ -743,7 +806,7 @@ export function PauseControl({ environmentId }: { readonly environmentId: Enviro
           });
         }}
       >
-        {data.pause.active ? "Resume all" : "Pause all"}
+        {data.pause.active ? gt`Resume all` : gt`Pause all`}
       </Button>
     </div>
   );
@@ -769,6 +832,7 @@ export function Grants({
   readonly send: (input: CoordinatorCommand) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState(NO_GRANT);
+  const gt = useGT();
   const grants = data.grants ?? [];
   const projectTitle = (id: string | null) =>
     data.projects?.find((project) => project.id === id)?.title;
@@ -779,10 +843,17 @@ export function Grants({
   const pickFolder = useNativeFolderPicker(environmentId);
   return (
     <fieldset disabled={disabled} className="space-y-2">
-      <legend className="mb-1 text-sm font-medium">Grants · {grants.length}</legend>
+      <legend className="mb-1 text-sm font-medium">
+        <T>
+          Grants · <Var>{grants.length}</Var>
+        </T>
+      </legend>
       <p className="text-xs text-muted-foreground">
-        Where the threads {coordinatorInText(data.configuration.labels)} starts may work, what they
-        may delete, and their access. Folders and files are relative to the project.
+        <T>
+          Where the threads <Var>{coordinatorInText(data.configuration.labels)}</Var> starts may
+          work, what they may delete, and their access. Folders and files are relative to the
+          project.
+        </T>
       </p>
       {grants.map((grant) => (
         <div key={grant.id} className="flex items-center justify-between gap-3 text-sm">
@@ -791,7 +862,7 @@ export function Grants({
               grant,
               grant.scope.kind === "project" ? projectTitle(grant.scope.id) : undefined,
             )}
-            {grant.sourceMessageId ? " · from your message" : ""}
+            {grant.sourceMessageId ? gt` · from your message` : ""}
           </span>
           <Button
             size="sm"
@@ -800,19 +871,19 @@ export function Grants({
               void send({ type: "grant.withdraw", grantId: grant.id });
             }}
           >
-            Withdraw
+            <T context="verb, withdraw a grant">Withdraw</T>
           </Button>
         </div>
       ))}
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="space-y-1 text-sm">
-          Project
+          <T context="software project">Project</T>
           <select
             className="block w-full rounded border p-2"
             value={draft.projectId}
             onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
           >
-            <option value="">Choose a project</option>
+            <option value="">{gt`Choose a project`}</option>
             {data.projects?.map((project) => (
               <option key={project.id} value={project.id}>
                 {project.title}
@@ -821,13 +892,13 @@ export function Grants({
           </select>
         </label>
         <div className="space-y-1 text-sm">
-          Folders it may create, edit and delete in; the project folder is the whole project
+          <T>Folders it may create, edit and delete in; the project folder is the whole project</T>
           <ListEditor
             listKey="writableFolders"
             entries={draft.folders}
-            placeholder="A folder in the project"
+            placeholder={gt`A folder in the project`}
             disabled={disabled}
-            label="Granted folders"
+            label={gt`Granted folders`}
             wide
             onBrowse={
               pickFolder &&
@@ -838,8 +909,8 @@ export function Grants({
                 if (folder === null)
                   throw new Error(
                     root
-                      ? `${picked} is outside the project folder ${root}.`
-                      : "Choose a project first.",
+                      ? gt`${{ picked }} is outside the project folder ${{ root }}.`
+                      : gt`Choose a project first.`,
                   );
                 return folder;
               })
@@ -851,19 +922,19 @@ export function Grants({
           />
         </div>
         <label className="space-y-1 text-sm">
-          Access
+          <T context="access level">Access</T>
           <select
             className="block w-full rounded border p-2"
             value={draft.access}
             onChange={(event) => setDraft({ ...draft, access: event.target.value })}
           >
-            <option value="0">Read only</option>
-            <option value="1">Edits and commands in its worktree</option>
-            <option value="2">Full access</option>
+            <option value="0">{gt`Read only`}</option>
+            <option value="1">{gt`Edits and commands in its worktree`}</option>
+            <option value="2">{gt`Full access`}</option>
           </select>
         </label>
         <label className="space-y-1 text-sm">
-          Expires (optional)
+          <T>Expires (optional)</T>
           <Input
             type="datetime-local"
             value={draft.expires}
@@ -899,7 +970,7 @@ export function Grants({
           if (made) setDraft(NO_GRANT);
         }}
       >
-        Make grant
+        <T>Make grant</T>
       </Button>
     </fieldset>
   );
@@ -911,7 +982,12 @@ export function CoordinatorSettings() {
     return (
       <SettingsSection id="coordinator" title={DEFAULT_COORDINATOR_LABELS.coordinatorSingular}>
         <div className="space-y-3">
-          <p>Choose one environment to manage {coordinatorInText(DEFAULT_COORDINATOR_LABELS)}.</p>
+          <p>
+            <T>
+              Choose one environment to manage{" "}
+              <Var>{coordinatorInText(DEFAULT_COORDINATOR_LABELS)}</Var>.
+            </T>
+          </p>
           <CoordinatorDashboardSwitch labels={DEFAULT_COORDINATOR_LABELS} />
         </div>
       </SettingsSection>
@@ -931,6 +1007,8 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
   const execute = useAtomCommand(coordinatorEnvironment.command);
   const [pending, setPending] = useState(false);
   const [purpose, setPurpose] = useState("");
+  const gt = useGT();
+  const m = useMessages();
   const [draft, setDraft] = useState<Partial<Configuration>>({});
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("");
@@ -978,8 +1056,8 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
     if (result._tag === "Success") {
       setNotice(
         input.type === "stop.all" || input.type === "assignment.cancel"
-          ? "Cancellation requested; check destination status."
-          : "Saved.",
+          ? gt`Cancellation requested; check destination status.`
+          : gt`Saved.`,
       );
       return true;
     }
@@ -987,7 +1065,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
       coordinatorRefusal(
         Cause.squash(result.cause),
         data?.configuration.labels ?? DEFAULT_COORDINATOR_LABELS,
-      ) ?? "Could not save changes.",
+      ) ?? gt`Could not save changes.`,
     );
     return false;
   };
@@ -998,8 +1076,8 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
         <p role="status">
           {error ??
             (isPending
-              ? `Loading ${coordinatorInText(DEFAULT_COORDINATOR_LABELS)}…`
-              : `${coordinatorInText(DEFAULT_COORDINATOR_LABELS, true)} is unavailable.`)}
+              ? gt`Loading ${{ name: coordinatorInText(DEFAULT_COORDINATOR_LABELS) }}…`
+              : gt`${{ name: coordinatorInText(DEFAULT_COORDINATOR_LABELS, true) }} is unavailable.`)}
         </p>
       </SettingsSection>
     );
@@ -1020,7 +1098,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
   );
   const availabilityLine = coordinatorAvailabilityLine(
     data.availability,
-    `${coordinatorInText(labels, true)} can't run on this environment.`,
+    gt`${{ name: coordinatorInText(labels, true) }} can't run on this environment.`,
   );
   return (
     <SettingsSection id="coordinator" title={labels.coordinatorSingular}>
@@ -1035,20 +1113,26 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
           />
         )}
         <p className="text-sm text-muted-foreground">
-          Describe the outcome you want. {coordinatorInText(labels, true)} delegates research,
-          building, and review while you retain direct control of every work thread.
+          <T>
+            Describe the outcome you want. <Var>{coordinatorInText(labels, true)}</Var> delegates
+            research, building, and review while you retain direct control of every work thread.
+          </T>
         </p>
         {availabilityLine && <p role="status">{availabilityLine}</p>}
         <div className="flex flex-wrap items-center gap-3">
           <Switch
-            aria-label={`Enable ${labels.coordinatorSingular}`}
+            aria-label={gt`Enable ${{ name: labels.coordinatorSingular }}`}
             checked={data.configuration.enabled}
             disabled={disabled}
             onCheckedChange={(enabled) => {
               void send({ type: "configure", configuration: { enabled: Boolean(enabled) } });
             }}
           />
-          <span>Enable {labels.coordinatorSingular}</span>
+          <span>
+            <T>
+              Enable <Var>{labels.coordinatorSingular}</Var>
+            </T>
+          </span>
           <Button
             variant="outline"
             disabled={disabled}
@@ -1056,7 +1140,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               void send({ type: data.pause.active ? "resume.all" : "pause.all" });
             }}
           >
-            {data.pause.active ? "Resume all" : "Pause all"}
+            {data.pause.active ? gt`Resume all` : gt`Pause all`}
           </Button>
           <Button
             variant="outline"
@@ -1068,7 +1152,9 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               });
             }}
           >
-            {data.configuration.coordinatorPaused ? "Resume" : "Pause"} {labels.coordinatorSingular}
+            {data.configuration.coordinatorPaused
+              ? gt`Resume ${{ name: labels.coordinatorSingular }}`
+              : gt`Pause ${{ name: labels.coordinatorSingular }}`}
           </Button>
         </div>
         <Button
@@ -1078,15 +1164,19 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
             void send({ type: "stop.all" });
           }}
         >
-          Stop all supervised work
+          <T>Stop all supervised work</T>
         </Button>
         <p className="text-xs text-muted-foreground">
-          Stop requests cancellation; cloud or unreachable work may remain running until confirmed.
-          Pause keeps work resumable where supported.
+          <T>
+            Stop requests cancellation; cloud or unreachable work may remain running until
+            confirmed. Pause keeps work resumable where supported.
+          </T>
         </p>
         <p className="text-xs text-muted-foreground">
-          A group pause blocks new assignments and requests interruption of running work.
-          Unreachable or unsupported destinations remain visible below.
+          <T>
+            A group pause blocks new assignments and requests interruption of running work.
+            Unreachable or unsupported destinations remain visible below.
+          </T>
         </p>
         <CoordinatorDashboardSwitch labels={labels} />
         <CoordinatorOwnerPanel
@@ -1101,10 +1191,12 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
         )}
         <fieldset disabled={disabled} className="space-y-3">
           <legend className="mb-2 text-sm font-medium">
-            {labels.coordinatorSingular} and routing
+            <T>
+              <Var>{labels.coordinatorSingular}</Var> and routing
+            </T>
           </legend>
           <label className="block space-y-1 text-sm">
-            Project
+            <T context="software project">Project</T>
             <select
               className="block w-full rounded border p-2"
               value={config.coordinatorProjectId ?? ""}
@@ -1112,7 +1204,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 setDraft({ ...draft, coordinatorProjectId: event.target.value || null })
               }
             >
-              <option value="">Choose a project</option>
+              <option value="">{gt`Choose a project`}</option>
               {data.projects?.map((project) => (
                 <option key={project.id} value={project.id}>
                   {project.title}
@@ -1121,7 +1213,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
             </select>
           </label>
           <label className="block space-y-1 text-sm">
-            Provider
+            <T>Provider</T>
             <select
               className="block w-full rounded border p-2"
               value={config.coordinatorProvider ?? ""}
@@ -1133,7 +1225,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 })
               }
             >
-              <option value="">Choose a provider</option>
+              <option value="">{gt`Choose a provider`}</option>
               {providers.map((provider) => (
                 <option key={provider.instanceId} value={provider.instanceId}>
                   {provider.displayName ?? provider.instanceId}
@@ -1142,7 +1234,9 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
             </select>
           </label>
           <label className="block space-y-1 text-sm">
-            {labels.coordinatorSingular} model
+            <T>
+              <Var>{labels.coordinatorSingular}</Var> model
+            </T>
             <Input
               list={`coordinator-models-${environmentId}`}
               value={config.coordinatorModel ?? ""}
@@ -1154,14 +1248,14 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               {selectedProvider?.models.map((model) => (
                 <option key={model.slug} value={model.slug}>
                   {data.fleetPassed?.includes(model.slug)
-                    ? `${model.name} · passed the fleet eval`
+                    ? gt`${{ name: model.name }} · passed the fleet eval`
                     : model.name}
                 </option>
               ))}
             </datalist>
           </label>
           <label className="block space-y-1 text-sm">
-            Placement
+            <T>Placement</T>
             <select
               className="block w-full rounded border p-2"
               value={config.placement}
@@ -1169,14 +1263,14 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 setDraft({ ...draft, placement: event.target.value as Configuration["placement"] })
               }
             >
-              <option value="automatic">Automatic</option>
-              <option value="prefer-cloud">Prefer cloud</option>
-              <option value="cloud-only">Cloud only</option>
-              <option value="local-only">Local only</option>
+              <option value="automatic">{gt`Automatic`}</option>
+              <option value="prefer-cloud">{gt`Prefer cloud`}</option>
+              <option value="cloud-only">{gt`Cloud only`}</option>
+              <option value="local-only">{gt`Local only`}</option>
             </select>
           </label>
           <label className="block space-y-1 text-sm">
-            Permissions
+            <T>Permissions</T>
             <select
               className="block w-full rounded border p-2"
               value={config.permissionMode}
@@ -1195,43 +1289,51 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
             </select>
           </label>
           <p className="text-xs text-muted-foreground">
-            Approve for me can handle routine requests within existing access. Broader or
-            unverifiable requests are sent to you.
+            <T>
+              Approve for me can handle routine requests within existing access. Broader or
+              unverifiable requests are sent to you.
+            </T>
           </p>
           <label className="flex items-center gap-2 text-sm">
             <Switch
-              aria-label="Allow provider-selected cloud models"
+              aria-label={gt`Allow provider-selected cloud models`}
               checked={config.allowUnverifiedCloudModels ?? false}
               onCheckedChange={(checked) =>
                 setDraft({ ...draft, allowUnverifiedCloudModels: Boolean(checked) })
               }
             />
-            Allow provider-selected cloud models
+            <T>Allow provider-selected cloud models</T>
           </label>
           <p className="text-xs text-muted-foreground">
-            Some native cloud services choose their own model and cannot pause individual tasks.
-            Exact model pins remain enforced; unsupported destinations report their limits.
+            <T>
+              Some native cloud services choose their own model and cannot pause individual tasks.
+              Exact model pins remain enforced; unsupported destinations report their limits.
+            </T>
           </p>
           <label className="flex items-center gap-2 text-sm">
             <Switch
-              aria-label={`${coordinatorInText(labels, true)} may manage threads it did not start`}
+              aria-label={gt`${{ name: coordinatorInText(labels, true) }} may manage threads it did not start`}
               checked={config.manageOtherThreads ?? false}
               onCheckedChange={(checked) =>
                 setDraft({ ...draft, manageOtherThreads: Boolean(checked) })
               }
             />
-            {coordinatorInText(labels, true)} may manage threads it did not start
+            <T>
+              <Var>{coordinatorInText(labels, true)}</Var> may manage threads it did not start
+            </T>
           </label>
           <p className="text-xs text-muted-foreground">
-            Off, it changes only the threads it started. On, it may change any thread inside a
-            goal's scope.
+            <T>
+              Off, it changes only the threads it started. On, it may change any thread inside a
+              goal's scope.
+            </T>
           </p>
           {data.projects?.map((project) => {
             const manual = config.manualMergeProjects ?? [];
             return (
               <label key={project.id} className="flex items-center gap-2 text-sm">
                 <Switch
-                  aria-label={`Merge reviewed work automatically in ${project.title}`}
+                  aria-label={gt`Merge reviewed work automatically in ${{ title: project.title }}`}
                   checked={!manual.includes(project.id)}
                   onCheckedChange={(checked) =>
                     setDraft({
@@ -1242,15 +1344,17 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                     })
                   }
                 />
-                Merge reviewed work automatically in {project.title}
+                <T>
+                  Merge reviewed work automatically in <Var>{project.title}</Var>
+                </T>
               </label>
             );
           })}
           <p className="text-xs text-muted-foreground">
-            Off, a change that passed review waits for you under Needs you.
+            <T>Off, a change that passed review waits for you under Needs you.</T>
           </p>
           <label className="block space-y-1 text-sm">
-            Check in on unsettled threads every (minutes)
+            <T>Check in on unsettled threads every (minutes)</T>
             <Input
               type="number"
               min={1}
@@ -1264,11 +1368,14 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
             />
           </label>
           <p className="text-xs text-muted-foreground">
-            Besides waking it when something changes, the host sends {coordinatorInText(labels)} one
-            digest of every unsettled thread at least this often.
+            <T>
+              Besides waking it when something changes, the host sends{" "}
+              <Var>{coordinatorInText(labels)}</Var> one digest of every unsettled thread at least
+              this often.
+            </T>
           </p>
           <label className="block space-y-1 text-sm">
-            Free the slot of work waiting on you after (minutes)
+            <T>Free the slot of work waiting on you after (minutes)</T>
             <Input
               type="number"
               min={1}
@@ -1282,17 +1389,19 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
             />
           </label>
           <p className="text-xs text-muted-foreground">
-            The work stays parked, never answered for you, and carries on when you answer it.
+            <T>The work stays parked, never answered for you, and carries on when you answer it.</T>
           </p>
           <p role="status" className="text-xs">
             {data.configuration.threadProof?.proved
-              ? `Working: its first turn asked for its status on ${data.configuration.threadProof.provider} ${data.configuration.threadProof.model}.`
+              ? gt`Working: its first turn asked for its status on ${{ provider: data.configuration.threadProof.provider }} ${{ model: data.configuration.threadProof.model }}.`
               : data.configuration.threadProof
-                ? `Not working: ${data.configuration.threadProof.reason ?? "it has no T3 tools."}`
-                : "Not proved yet: its first turn must ask for its status."}
+                ? gt`Not working: ${{ reason: data.configuration.threadProof.reason ?? gt`it has no T3 tools.` }}`
+                : gt`Not proved yet: its first turn must ask for its status.`}
           </p>
           <label className="block space-y-1 text-sm">
-            {labels.coordinatorSingular} thread name
+            <T>
+              <Var>{labels.coordinatorSingular}</Var> thread name
+            </T>
             <Input
               maxLength={80}
               placeholder={labels.coordinatorSingular}
@@ -1303,14 +1412,16 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
             />
           </label>
           <details>
-            <summary className="cursor-pointer text-sm">Rename titles</summary>
+            <summary className="cursor-pointer text-sm">
+              <T>Rename titles</T>
+            </summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {LABELS.map(([key, label]) =>
                 // A given name has no plural; sentences that would need one avoid it.
                 key === "coordinatorPlural" && labels.coordinatorNameKind === "given" ? null : (
                   <Fragment key={key}>
                     <label className="space-y-1 text-sm">
-                      {label}
+                      {m(label)}
                       <Input
                         maxLength={80}
                         value={labels[key]}
@@ -1321,7 +1432,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                     </label>
                     {key === "coordinatorSingular" ? (
                       <ToggleGroup
-                        aria-label="Kind of name"
+                        aria-label={gt`Kind of name`}
                         variant="segmented"
                         className="self-end"
                         value={[labels.coordinatorNameKind ?? "role"]}
@@ -1342,8 +1453,12 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                           }
                         }}
                       >
-                        <Toggle value="role">Role (the Conductor)</Toggle>
-                        <Toggle value="given">Given name (Claudia)</Toggle>
+                        <Toggle value="role">
+                          <T>Role (the Conductor)</T>
+                        </Toggle>
+                        <Toggle value="given">
+                          <T>Given name (Claudia)</T>
+                        </Toggle>
                       </ToggleGroup>
                     ) : null}
                   </Fragment>
@@ -1355,7 +1470,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               variant="outline"
               onClick={() => setDraft({ ...draft, labels: DEFAULT_COORDINATOR_LABELS })}
             >
-              Restore default titles
+              <T>Restore default titles</T>
             </Button>
           </details>
           <Button
@@ -1363,22 +1478,28 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               if (await send({ type: "configure", configuration: draft })) setDraft({});
             }}
           >
-            Save settings
+            <T>Save settings</T>
           </Button>
         </fieldset>
         <details>
           <summary className="cursor-pointer text-sm">
-            {capitalizedLabel(labels.profilePlural)} and Guild accounts
+            <T>
+              <Var>{capitalizedLabel(labels.profilePlural)}</Var> and Guild accounts
+            </T>
           </summary>
           <fieldset disabled={disabled} className="mt-3 space-y-3">
             <p className="text-xs text-muted-foreground">
-              Bind each provider to its actual Guild profile or account so local and cloud work
-              share the correct allowance and capacity limits. These are names, not credentials.
+              <T>
+                Bind each provider to its actual Guild profile or account so local and cloud work
+                share the correct allowance and capacity limits. These are names, not credentials.
+              </T>
             </p>
             {config.guildBindings?.map((binding) => (
               <div key={binding.id} className="flex items-center justify-between gap-2 text-sm">
                 <label>
-                  {capitalizedLabel(labels.profileSingular)} name
+                  <T>
+                    <Var>{capitalizedLabel(labels.profileSingular)}</Var> name
+                  </T>
                   <Input
                     value={binding.name}
                     maxLength={80}
@@ -1402,22 +1523,24 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                     })
                   }
                 >
-                  Remove
+                  <T context="verb, remove an item">Remove</T>
                 </Button>
               </div>
             ))}
             <label className="block text-sm">
-              {capitalizedLabel(labels.profileSingular)} name
+              <T>
+                <Var>{capitalizedLabel(labels.profileSingular)}</Var> name
+              </T>
               <Input value={bindingName} onChange={(event) => setBindingName(event.target.value)} />
             </label>
             <label className="block text-sm">
-              T3 provider
+              <T>T3 provider</T>
               <select
                 className="block w-full rounded border p-2"
                 value={bindingProvider}
                 onChange={(event) => setBindingProvider(event.target.value)}
               >
-                <option value="">Choose a provider</option>
+                <option value="">{gt`Choose a provider`}</option>
                 {providers.map((provider) => (
                   <option key={provider.instanceId} value={provider.instanceId}>
                     {provider.displayName ?? provider.instanceId}
@@ -1426,7 +1549,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               </select>
             </label>
             <label className="block text-sm">
-              Guild provider
+              <T>Guild provider</T>
               <select
                 className="block w-full rounded border p-2"
                 value={bindingGuildProvider}
@@ -1437,41 +1560,45 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               </select>
             </label>
             <label className="block text-sm">
-              Guild account
+              <T>Guild account</T>
               <Input
                 value={bindingAccount}
                 onChange={(event) => setBindingAccount(event.target.value)}
               />
             </label>
             <label className="block text-sm">
-              Guild profile
+              <T>Guild profile</T>
               <Input
                 value={bindingProfile}
                 onChange={(event) => setBindingProfile(event.target.value)}
               />
             </label>
             <label className="block text-sm">
-              Local capacity template model (optional)
+              <T>Local capacity template model (optional)</T>
               <Input
                 value={bindingCapacityModel}
                 onChange={(event) => setBindingCapacityModel(event.target.value)}
               />
             </label>
             <p className="text-xs text-muted-foreground">
-              Used for capacity accounting for unregistered manual models; it does not change the
-              selected model.
+              <T>
+                Used for capacity accounting for unregistered manual models; it does not change the
+                selected model.
+              </T>
             </p>
             <details>
-              <summary>Codex cloud binding (optional)</summary>
+              <summary>
+                <T>Codex cloud binding (optional)</T>
+              </summary>
               {(
                 [
-                  ["projectId", "Project ID"],
-                  ["guildModel", "Guild model"],
-                  ["repository", "Repository"],
-                  ["environment", "Cloud environment"],
-                  ["branch", "Branch"],
-                  ["head", "Head"],
-                  ["base", "Base"],
+                  ["projectId", gt`Project ID`],
+                  ["guildModel", gt`Guild model`],
+                  ["repository", gt`Repository`],
+                  ["environment", gt`Cloud environment`],
+                  ["branch", gt({ context: "git branch" })`Branch`],
+                  ["head", gt({ context: "git, head commit" })`Head`],
+                  ["base", gt({ context: "git, base commit" })`Base`],
                 ] as const
               ).map(([key, label]) => (
                 <label key={key} className="block text-sm">
@@ -1519,7 +1646,9 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 setBindingCapacityModel("");
               }}
             >
-              Add {labels.profileSingular}
+              <T>
+                Add <Var>{labels.profileSingular}</Var>
+              </T>
             </Button>
             <Button
               disabled={config.guildBindings?.some((item) => !item.name.trim())}
@@ -1530,17 +1659,23 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 });
               }}
             >
-              Save {labels.profileSingular} bindings
+              <T>
+                Save <Var>{labels.profileSingular}</Var> bindings
+              </T>
             </Button>
           </fieldset>
         </details>
         <PermissionPreview environmentId={environmentId} />
         {config.permissionMode === "custom" && (
           <fieldset disabled={disabled} className="space-y-3">
-            <legend className="text-sm font-medium">Custom permissions</legend>
-            <p className="text-xs">Unmatched requests ask you; deny takes precedence.</p>
+            <legend className="text-sm font-medium">
+              <T>Custom permissions</T>
+            </legend>
+            <p className="text-xs">
+              <T>Unmatched requests ask you; deny takes precedence.</T>
+            </p>
             <label className="block text-sm">
-              Scope
+              <T context="permission scope">Scope</T>
               <select
                 className="block w-full rounded border p-2"
                 value={policyScope}
@@ -1555,18 +1690,18 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
             </label>
             {policyScope !== "global" && (
               <label className="block text-sm">
-                Scope ID
+                <T context="permission scope identifier">Scope ID</T>
                 <Input value={policyId} onChange={(event) => setPolicyId(event.target.value)} />
               </label>
             )}
             <label className="block text-sm">
-              Maximum access level
+              <T>Maximum access level</T>
               <select
                 className="block w-full rounded border p-2"
                 value={maxAccess}
                 onChange={(event) => setMaxAccess(event.target.value)}
               >
-                <option value="">Inherit</option>
+                <option value="">{gt`Inherit`}</option>
                 <option value="0">0</option>
                 <option value="1">1</option>
                 <option value="2">2</option>
@@ -1578,10 +1713,10 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 checked={allowIncrease}
                 onChange={(event) => setAllowIncrease(event.target.checked)}
               />
-              Allow access increases
+              <T>Allow access increases</T>
             </label>
             <label className="block text-sm">
-              Expires at (optional)
+              <T>Expires at (optional)</T>
               <Input
                 type="datetime-local"
                 value={policyExpiry}
@@ -1589,7 +1724,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               />
             </label>
             <label className="block text-sm">
-              Permission category
+              <T>Permission category</T>
               <select
                 className="block w-full rounded border p-2"
                 value={category}
@@ -1603,19 +1738,23 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               </select>
             </label>
             <p className="text-xs text-muted-foreground">
-              Resource-specific and network rules are unavailable because request details are not
-              supported.
+              <T>
+                Resource-specific and network rules are unavailable because request details are not
+                supported.
+              </T>
             </p>
             <label className="block text-sm">
-              Decision
+              <T context="what to do with a permission request">Decision</T>
               <select
                 className="block w-full rounded border p-2"
                 value={ruleEffect}
                 onChange={(event) => setRuleEffect(event.target.value as typeof ruleEffect)}
               >
-                <option value="ask">Ask</option>
-                <option value="allow">Allow</option>
-                <option value="deny">Deny</option>
+                <option value="ask">{gt({ context: "decision: ask the owner" })`Ask`}</option>
+                <option value="allow">
+                  {gt({ context: "decision: allow the request" })`Allow`}
+                </option>
+                <option value="deny">{gt({ context: "decision: deny the request" })`Deny`}</option>
               </select>
             </label>
             <Button
@@ -1632,19 +1771,19 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 ])
               }
             >
-              Add rule
+              <T>Add rule</T>
             </Button>
             {rules.map((rule, index) => (
               <div key={rule.key} className="flex items-center justify-between gap-2 text-sm">
                 <span>
-                  {rule.effect}: {rule.category} {rule.resource ?? "all resources"}
+                  {gt`${{ effect: rule.effect }}: ${{ category: rule.category }} ${{ resource: rule.resource ?? gt`all resources` }}`}
                 </span>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => setRules(rules.filter((_, i) => i !== index))}
                 >
-                  Remove
+                  <T context="verb, remove an item">Remove</T>
                 </Button>
               </div>
             ))}
@@ -1666,26 +1805,25 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 });
               }}
             >
-              Save custom permissions
+              <T>Save custom permissions</T>
             </Button>
             <p className="text-xs text-muted-foreground">
-              Saved policies may overlap; destination restrictions also apply.
+              <T>Saved policies may overlap; destination restrictions also apply.</T>
             </p>
             {data.permissions.map((policy) => (
               <p key={policy.id} className="text-xs">
-                Saved: {policy.mode}, {policy.scope.kind} {policy.scope.id ?? ""}, expires{" "}
-                {policy.expiresAt ? new Date(policy.expiresAt).toLocaleString() : "never"}
+                {gt`Saved: ${{ mode: policy.mode }}, ${{ scope: policy.scope.kind }} ${{ id: policy.scope.id ?? "" }}, expires ${{
+                  expires: policy.expiresAt
+                    ? new Date(policy.expiresAt).toLocaleString()
+                    : gt`never`,
+                }}`}
               </p>
             ))}
             <p>
-              Draft policy: {policyScope}
-              {policyScope !== "global" ? ` ${policyId || "(choose ID)"}` : ""}; maximum access{" "}
-              {maxAccess || "inherited"};{" "}
-              {allowIncrease ? "access increases allowed" : "no access increases"}; expires{" "}
-              {policyExpiry || "never"}. Unmatched requests ask.
+              {gt`Draft policy: ${{ scope: policyScope }}${{ target: policyScope !== "global" ? ` ${policyId || gt`(choose ID)`}` : "" }}; maximum access ${{ maxAccess: maxAccess || gt`inherited` }}; ${select({ increase: yn(allowIncrease) }, { yes: "access increases allowed", other: "no access increases" })}; expires ${{ expiry: policyExpiry || gt`never` }}. Unmatched requests ask.`}
             </p>
             <label className="block text-sm">
-              Preset name
+              <T>Preset name</T>
               <Input value={presetName} onChange={(event) => setPresetName(event.target.value)} />
             </label>
             <Button
@@ -1707,10 +1845,10 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 });
               }}
             >
-              Save reusable preset
+              <T>Save reusable preset</T>
             </Button>
             <p className="text-xs text-muted-foreground">
-              Saving a preset grants nothing. Apply it explicitly to the selected scope.
+              <T>Saving a preset grants nothing. Apply it explicitly to the selected scope.</T>
             </p>
             {(data.permissionPresets ?? []).map((preset) => (
               <div key={preset.id} className="flex flex-wrap gap-2">
@@ -1727,7 +1865,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                     });
                   }}
                 >
-                  Apply
+                  <T context="verb, apply a preset">Apply</T>
                 </Button>
                 <Button
                   size="sm"
@@ -1737,7 +1875,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                     void send({ type: "permissions.preset.delete", presetId: preset.id });
                   }}
                 >
-                  Delete preset
+                  <T>Delete preset</T>
                 </Button>
               </div>
             ))}
@@ -1764,7 +1902,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
           }}
         >
           <label className="block space-y-1 text-sm">
-            What would you like built?
+            <T>What would you like built?</T>
             <textarea
               className="block min-h-24 w-full rounded border p-2"
               value={purpose}
@@ -1774,8 +1912,10 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
           </label>
           {Array.from(purpose).length > COORDINATOR_GOAL_PURPOSE_MAX_CHARS && (
             <p role="alert">
-              Keep the goal within 4,000 characters; reference a file or thread for longer
-              requirements.
+              <T>
+                Keep the goal within 4,000 characters; reference a file or thread for longer
+                requirements.
+              </T>
             </p>
           )}
           <div className="flex flex-wrap gap-2">
@@ -1787,7 +1927,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 Array.from(purpose).length > COORDINATOR_GOAL_PURPOSE_MAX_CHARS
               }
             >
-              Add goal
+              <T>Add goal</T>
             </Button>
             <Button
               type="button"
@@ -1797,15 +1937,17 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 void send({ type: "cycle.run" });
               }}
             >
-              Check in and coordinate
+              <T>Check in and coordinate</T>
             </Button>
           </div>
         </form>
         <details>
-          <summary className="cursor-pointer text-sm">Manual model override</summary>
+          <summary className="cursor-pointer text-sm">
+            <T>Manual model override</T>
+          </summary>
           <fieldset disabled={disabled} className="mt-3 space-y-3">
             <label className="block text-sm">
-              Override scope
+              <T>Override scope</T>
               <select
                 className="block w-full rounded border p-2"
                 value={overrideScopeKind}
@@ -1824,10 +1966,10 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
             {overrideScopeKind !== "global" && (
               <label className="block text-sm">
                 {overrideScopeKind === "project"
-                  ? "Project ID"
+                  ? gt`Project ID`
                   : overrideScopeKind === "assignment"
-                    ? "Assignment ID"
-                    : "Thread ID"}
+                    ? gt`Assignment ID`
+                    : gt`Thread ID`}
                 <Input
                   value={overrideTargetId}
                   onChange={(event) => setOverrideTargetId(event.target.value)}
@@ -1835,17 +1977,19 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               </label>
             )}
             <p className="text-xs text-muted-foreground">
-              Assignment overrides take precedence over thread, project, then global overrides.
-              Global applies to future work. Enter the exact ID for any other scope.
+              <T>
+                Assignment overrides take precedence over thread, project, then global overrides.
+                Global applies to future work. Enter the exact ID for any other scope.
+              </T>
             </p>
             <label className="block text-sm">
-              Provider (optional)
+              <T>Provider (optional)</T>
               <select
                 className="block w-full rounded border p-2"
                 value={overrideProvider}
                 onChange={(event) => setOverrideProvider(event.target.value)}
               >
-                <option value="">Leave unchanged</option>
+                <option value="">{gt`Leave unchanged`}</option>
                 {providers.map((item) => (
                   <option key={item.instanceId} value={item.instanceId}>
                     {item.displayName ?? item.instanceId}
@@ -1854,7 +1998,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               </select>
             </label>
             <label className="block text-sm">
-              Named Guild binding (optional)
+              <T>Named Guild binding (optional)</T>
               <select
                 className="block w-full rounded border p-2"
                 value=""
@@ -1870,7 +2014,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                   }
                 }}
               >
-                <option value="">Choose a binding</option>
+                <option value="">{gt`Choose a binding`}</option>
                 {config.guildBindings?.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
@@ -1879,25 +2023,27 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               </select>
             </label>
             <label className="block text-sm">
-              Account (optional)
+              <T>Account (optional)</T>
               <Input
                 value={overrideAccount}
                 onChange={(event) => setOverrideAccount(event.target.value)}
               />
             </label>
             <label className="block text-sm">
-              Profile ID (optional)
+              <T>Profile ID (optional)</T>
               <Input
                 value={overrideProfile}
                 onChange={(event) => setOverrideProfile(event.target.value)}
               />
             </label>
             <p className="text-xs text-muted-foreground">
-              Blank fields keep existing selections in this scope. Return to automatic removes only
-              this scope&apos;s override; broader overrides still apply.
+              <T>
+                Blank fields keep existing selections in this scope. Return to automatic removes
+                only this scope&apos;s override; broader overrides still apply.
+              </T>
             </p>
             <label className="block text-sm">
-              Model
+              <T>Model</T>
               <Input
                 list={`coordinator-override-models-${environmentId}`}
                 value={model}
@@ -1914,11 +2060,11 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               </datalist>
             </label>
             <label className="block text-sm">
-              Reasoning effort
+              <T>Reasoning effort</T>
               <Input value={effort} onChange={(event) => setEffort(event.target.value)} />
             </label>
             <label className="block text-sm">
-              Destination
+              <T>Destination</T>
               <Input value={destination} onChange={(event) => setDestination(event.target.value)} />
             </label>
             <div className="flex gap-2">
@@ -1956,7 +2102,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                   });
                 }}
               >
-                Apply override
+                <T>Apply override</T>
               </Button>
               <Button
                 variant="outline"
@@ -1972,7 +2118,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                   });
                 }}
               >
-                Return to automatic
+                <T>Return to automatic</T>
               </Button>
             </div>
           </fieldset>
@@ -1983,21 +2129,27 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
             typeof request.id === "string" && (
               <div key={request.id} className="space-y-2 rounded border p-3">
                 <p>
-                  Permission request:{" "}
-                  {typeof request.category === "string"
-                    ? request.category
-                    : "Review requested access"}
+                  {gt`Permission request: ${{
+                    category:
+                      typeof request.category === "string"
+                        ? request.category
+                        : gt`Review requested access`,
+                  }}`}
                 </p>
                 {origin?.detail && (
                   <p className="line-clamp-2 text-xs break-words">
-                    <span className="font-medium">Reason: </span>
+                    <span className="font-medium">
+                      <T>Reason:</T>{" "}
+                    </span>
                     {origin.detail}
                   </p>
                 )}
                 {origin?.operation ? (
                   <div className="space-y-1">
                     <p className="text-xs font-medium">
-                      {request.category === "command" ? "Command" : "Request"}
+                      {request.category === "command"
+                        ? gt({ context: "shell command" })`Command`
+                        : gt({ context: "permission request" })`Request`}
                     </p>
                     <pre className="max-h-40 overflow-auto font-mono text-xs break-all whitespace-pre-wrap">
                       {origin.operation}
@@ -2005,8 +2157,10 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    This request doesn't show its whole operation. Review it in its thread to
-                    approve it.
+                    <T>
+                      This request doesn't show its whole operation. Review it in its thread to
+                      approve it.
+                    </T>
                   </p>
                 )}
                 {origin && (
@@ -2019,7 +2173,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                       to="/$environmentId/$threadId"
                       params={{ environmentId: origin.environmentId, threadId: origin.threadId }}
                     >
-                      Review in thread
+                      <T>Review in thread</T>
                     </Link>
                   </p>
                 )}
@@ -2035,7 +2189,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                         });
                       }}
                     >
-                      Approve
+                      <T context="approve a permission request">Approve</T>
                     </Button>
                   )}
                   <Button
@@ -2049,7 +2203,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                       });
                     }}
                   >
-                    Deny
+                    <T context="deny a permission request">Deny</T>
                   </Button>
                 </div>
               </div>
@@ -2057,13 +2211,17 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
           );
         })}
         <div className="space-y-2">
-          <h3 className="text-sm font-medium">Goals</h3>
+          <h3 className="text-sm font-medium">
+            <T>Goals</T>
+          </h3>
           {data.goals.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No goals yet.</p>
+            <p className="text-sm text-muted-foreground">
+              <T>No goals yet.</T>
+            </p>
           ) : (
             data.goals.map((goal) => (
               <div key={goal.id} className="text-sm">
-                <strong>{goal.status ?? "active"}</strong>: {goal.purpose}
+                <strong>{goal.status ?? gt`active`}</strong>: {goal.purpose}
                 <RepairLimitControl
                   environmentId={environmentId}
                   goal={goal}
@@ -2081,9 +2239,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               <div key={card.id} className="space-y-1 border-b py-2 text-sm">
                 <p>{card.purpose}</p>
                 <p className="text-xs text-muted-foreground">
-                  {card.status} · {card.destination ?? card.environmentId} ·{" "}
-                  {card.model ?? "model unknown"}
-                  {card.stale ? " · stale" : ""}
+                  {gt`${{ status: card.status }} · ${{ destination: card.destination ?? card.environmentId }} · ${{ model: card.model ?? gt`model unknown` }}${select({ stale: yn(Boolean(card.stale)) }, { yes: " · stale", other: "" })}`}
                 </p>
                 {card.blocker && <p>{card.blocker}</p>}
                 {card.assignmentId && (
@@ -2095,7 +2251,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                       void send({ type: "assignment.cancel", assignmentId: card.assignmentId! });
                     }}
                   >
-                    Cancel assignment
+                    <T>Cancel assignment</T>
                   </Button>
                 )}
                 <Button
@@ -2106,13 +2262,15 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                     void send({ type: "thread.settle", threadId: card.threadId });
                   }}
                 >
-                  Settle verified work
+                  <T>Settle verified work</T>
                 </Button>
               </div>
             ))}
         </div>
         <details>
-          <summary className="cursor-pointer text-sm">Settled history</summary>
+          <summary className="cursor-pointer text-sm">
+            <T>Settled history</T>
+          </summary>
           {data.cards
             .filter((card) => card.settled)
             .map((card) => (
@@ -2126,7 +2284,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                     void send({ type: "thread.reopen", threadId: card.threadId });
                   }}
                 >
-                  Reopen
+                  <T context="verb, reopen settled work">Reopen</T>
                 </Button>
               </div>
             ))}
@@ -2139,27 +2297,46 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
               void send({ type: "catalog.refresh" });
             }}
           >
-            Discover models
+            <T>Discover models</T>
           </Button>
-          <span className="text-xs">{data.catalog.length} catalog entries</span>
+          <span className="text-xs">
+            {gt`${plural(
+              { count: data.catalog.length },
+              {
+                one: part`${{ count: data.catalog.length }} catalog entry`,
+                other: part`${{ count: data.catalog.length }} catalog entries`,
+              },
+            )}`}
+          </span>
         </div>
         <details>
-          <summary>Model discovery and eligibility</summary>
+          <summary>
+            <T>Model discovery and eligibility</T>
+          </summary>
           {(data.catalogSources ?? []).map((source) => (
             <div key={source.id} className="space-y-1 border-b py-2 text-sm">
               <p>
-                {source.id}:{" "}
-                {source.discoverySupported === false
-                  ? "discovery unsupported"
-                  : source.refreshing
-                    ? "refreshing"
-                    : source.stale
-                      ? "stale"
-                      : source.lastSuccessAt
-                        ? "available"
-                        : "unknown"}
-                ; failures {source.failures ?? 0}; last success{" "}
-                {source.lastSuccessAt ? new Date(source.lastSuccessAt).toLocaleString() : "unknown"}
+                {gt`${{ id: source.id }}: ${select(
+                  {
+                    state:
+                      source.discoverySupported === false
+                        ? "unsupported"
+                        : source.refreshing
+                          ? "refreshing"
+                          : source.stale
+                            ? "stale"
+                            : source.lastSuccessAt
+                              ? "available"
+                              : "unknown",
+                  },
+                  {
+                    unsupported: "discovery unsupported",
+                    refreshing: "refreshing",
+                    stale: "stale",
+                    available: "available",
+                    other: "unknown",
+                  },
+                )}; failures ${{ failures: source.failures ?? 0 }}; last success ${{ lastSuccess: source.lastSuccessAt ? new Date(source.lastSuccessAt).toLocaleString() : gt`unknown` }}`}
               </p>
               <Button
                 variant="outline"
@@ -2174,8 +2351,8 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 }}
               >
                 {source.automaticDiscovery === false
-                  ? "Enable automatic discovery"
-                  : "Disable automatic discovery"}
+                  ? gt`Enable automatic discovery`
+                  : gt`Disable automatic discovery`}
               </Button>
               <Button
                 variant="outline"
@@ -2190,22 +2367,15 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                 }}
               >
                 {source.automaticEligibility === false
-                  ? "Enable automatic eligibility"
-                  : "Disable automatic eligibility"}
+                  ? gt`Enable automatic eligibility`
+                  : gt`Disable automatic eligibility`}
               </Button>
             </div>
           ))}
           {data.catalog.map((model) => (
             <div key={model.id} className="space-y-1 border-b py-2 text-sm">
               <p>
-                {model.provider} / {model.model}: {model.state}
-                {model.stale ? " · stale" : ""}
-                {model.compatible ? "" : " · incompatible"}
-                {model.accessible ? "" : " · inaccessible"}
-                {model.policyAllowed ? "" : " · policy blocked"}
-                {model.qualificationVerified ? "" : " · qualification unverified"}
-                {model.identityVerified ? "" : " · identity unverified"}
-                {model.priceMicros === null ? " · price unknown" : ""}
+                {gt`${{ provider: model.provider }} / ${{ model: model.model }}: ${{ state: model.state }}${select({ stale: yn(Boolean(model.stale)) }, { yes: " · stale", other: "" })}${select({ incompatible: yn(!model.compatible) }, { yes: " · incompatible", other: "" })}${select({ inaccessible: yn(!model.accessible) }, { yes: " · inaccessible", other: "" })}${select({ blocked: yn(!model.policyAllowed) }, { yes: " · policy blocked", other: "" })}${select({ unqualified: yn(!model.qualificationVerified) }, { yes: " · qualification unverified", other: "" })}${select({ unidentified: yn(!model.identityVerified) }, { yes: " · identity unverified", other: "" })}${select({ unpriced: yn(model.priceMicros === null) }, { yes: " · price unknown", other: "" })}`}
               </p>
               {model.evidence.length > 0 && <p>{model.evidence.join("; ")}</p>}
               <Button
@@ -2220,7 +2390,7 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
                   });
                 }}
               >
-                {model.manuallyQuarantined ? "Remove manual quarantine" : "Quarantine model"}
+                {model.manuallyQuarantined ? gt`Remove manual quarantine` : gt`Quarantine model`}
               </Button>
             </div>
           ))}

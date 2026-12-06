@@ -176,7 +176,12 @@ const make = Effect.gen(function* () {
         `The host cannot merge exactly the reviewed commit; merge pull request #${link.number} yourself.`,
         true,
       );
-    yield* pullRequests.runAction({ ...ref, action: "merge", expectedHeadSha: input.head });
+    yield* pullRequests.runAction({
+      ...ref,
+      action: "merge",
+      expectedHeadSha: input.head,
+      onlyWhenUnblocked: true,
+    });
     // What landed is read back, not taken from the reply. One the host only queued is seen
     // merged on a later pass.
     const landed = yield* fresh(ref);

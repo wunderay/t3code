@@ -1,3 +1,5 @@
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { msg, useGT } from "gt-react-native";
 import type { MenuAction } from "@react-native-menu/menu";
 import { ACCOUNT_DRIVERS, planProviderAccount } from "@t3tools/client-runtime/provider-accounts";
 import {
@@ -14,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { useRef, useState } from "react";
 import { TextInput, View } from "react-native";
+import { m } from "../../i18n/messages";
 
 import { uuidv4 } from "../../lib/uuid";
 import * as Dialog from "../../components/ui/Dialog";
@@ -54,7 +57,11 @@ export function useProviderInstanceMutation(environment: SettingsTarget) {
     if (result._tag === "Success") return true;
     if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
-      setError(failure instanceof Error ? failure.message : "Could not save the account.");
+      setError(
+        failure instanceof Error
+          ? (errorDisplayMessage(failure, m) ?? failure.message)
+          : m(msg("Could not save the account.")),
+      );
     }
     return false;
   }
@@ -69,23 +76,24 @@ export function SettingsOnlyAccount({
   readonly environment: SettingsTarget;
   readonly provider: ServerProvider;
 }) {
+  const gt = useGT();
   const [editing, setEditing] = useState(false);
   const { run, pending, error } = useProviderInstanceMutation(environment);
   const instance = environment.serverConfig.settings.providerInstances[provider.instanceId];
   const isClaude = provider.driver === CLAUDE_DRIVER;
-  const configDir = isClaude ? claudeConfigDir(instance) || "Default config folder" : null;
+  const configDir = isClaude ? claudeConfigDir(instance) || gt`Default config folder` : null;
   const name =
     provider.displayName ??
     ACCOUNT_DRIVERS.find((account) => account.driver === provider.driver)?.label ??
     provider.driver;
   const status = !provider.enabled
-    ? "Turned off"
+    ? gt`Turned off`
     : provider.auth.status === "authenticated"
-      ? "Signed in"
+      ? gt`Signed in`
       : provider.auth.status === "unauthenticated"
-        ? "Not signed in"
+        ? gt`Not signed in`
         : !provider.installed
-          ? "Not installed"
+          ? gt`Not installed`
           : null;
   const removable =
     provider.instanceId !== defaultInstanceIdForDriver(provider.driver) &&
@@ -94,12 +102,12 @@ export function SettingsOnlyAccount({
       `providerInstances.${provider.instanceId}`,
     );
   const actions: MenuAction[] = [
-    { id: "edit", title: "Edit", image: "pencil" },
+    { id: "edit", title: gt`Edit`, image: "pencil" },
     ...(removable
       ? [
           {
             id: "remove",
-            title: "Remove",
+            title: gt`Remove`,
             image: "trash",
             attributes: { destructive: true },
           } satisfies MenuAction,
@@ -108,12 +116,12 @@ export function SettingsOnlyAccount({
   ];
   function remove() {
     Dialog.alert(
-      `Remove ${name}?`,
-      `It leaves the model picker on ${environment.label}. The config folder and its sign-in stay on the server.`,
+      gt`Remove ${{ account: name }}?`,
+      gt`It leaves the model picker on ${{ environment: environment.label }}. The config folder and its sign-in stay on the server.`,
       [
-        { text: "Cancel", style: "cancel" },
+        { text: gt`Cancel`, style: "cancel" },
         {
-          text: "Remove",
+          text: gt`Remove`,
           style: "destructive",
           onPress: () => {
             void run({ operation: "remove", instanceId: provider.instanceId });
@@ -137,7 +145,7 @@ export function SettingsOnlyAccount({
           <Menu
             accessible
             accessibilityRole="button"
-            accessibilityLabel={`${name} options`}
+            accessibilityLabel={gt`${{ account: name }} options`}
             title={name}
             actions={actions}
             onPressAction={({ nativeEvent }) => {
@@ -148,7 +156,7 @@ export function SettingsOnlyAccount({
           >
             <ControlPill
               icon="ellipsis"
-              accessibilityLabel={`${name} options`}
+              accessibilityLabel={gt`${{ account: name }} options`}
               disabled={pending}
             />
           </Menu>
@@ -180,6 +188,7 @@ export function AddProviderAccount({
   readonly driver: ProviderDriverKind;
   readonly label: string;
 }) {
+  const gt = useGT();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -188,7 +197,7 @@ export function AddProviderAccount({
   const isClaude = driver === "claudeAgent";
   function add() {
     if (!name.trim()) {
-      setError("Enter a name for this account.");
+      setError(gt`Enter a name for this account.`);
       return;
     }
     const plan = planProviderAccount({
@@ -201,7 +210,7 @@ export function AddProviderAccount({
     });
     const policy = environment.serverConfig.managedPolicy;
     if (policy && isManagedSettingPath(policy, `providerInstances.${plan.instanceId}`)) {
-      setError(`Managed by ${policy.organization}.`);
+      setError(gt`Managed by ${{ organization: policy.organization }}.`);
       return;
     }
     void run({ operation: "create", ...plan }).then((saved) => {
@@ -236,7 +245,7 @@ export function AddProviderAccount({
       {adding ? (
         <View className="gap-2 px-4 py-3">
           <Text textRole="footnote" className="text-foreground-muted">
-            {`The account gets its own ${label} config folder on ${environment.label}, or uses one already signed in there. Sign it in from its row once added.`}
+            {gt`The account gets its own ${{ provider: label }} config folder on ${{ environment: environment.label }}, or uses one already signed in there. Sign it in from its row once added.`}
           </Text>
           {input(name, setName, "Account name, e.g. Work")}
           {input(folder, setFolder, "Existing config folder (optional)")}
@@ -249,18 +258,18 @@ export function AddProviderAccount({
           <View className="flex-row justify-end gap-2">
             <ControlPill
               variant="pill"
-              label="Cancel"
+              label={gt`Cancel`}
               disabled={pending}
               onPress={() => setAdding(false)}
             />
-            <ControlPill variant="primary" label="Add" disabled={pending} onPress={add} />
+            <ControlPill variant="primary" label={gt`Add`} disabled={pending} onPress={add} />
           </View>
         </View>
       ) : (
         <ListActionRow
           icon="plus"
-          label={`Add ${label} account`}
-          description={`Sign in to another ${label} account or add an API key.`}
+          label={gt`Add ${{ provider: label }} account`}
+          description={gt`Sign in to another ${{ provider: label }} account or add an API key.`}
           onPress={() => setAdding(true)}
         />
       )}
@@ -280,6 +289,7 @@ export function AccountForm({
   readonly driver: ProviderDriverKind;
   readonly onDone: () => void;
 }) {
+  const gt = useGT();
   const instance = environment.serverConfig.settings.providerInstances[instanceId];
   const isClaude = driver === CLAUDE_DRIVER;
   const [draft, setDraft] = useState<ClaudeAccountDraft>({
@@ -333,13 +343,17 @@ export function AccountForm({
   }
   return (
     <View className="gap-2 px-4 py-3">
-      {field("name", "Account name", "Name, e.g. Work")}
+      {field("name", gt`Account name`, gt`Name, e.g. Work`)}
       {isClaude ? (
         <>
           <Text textRole="footnote" className="text-foreground-muted">
-            {`The CLAUDE_CONFIG_DIR folder on ${environment.label} this account uses.`}
+            {gt`The CLAUDE_CONFIG_DIR folder on ${{ environment: environment.label }} this account uses.`}
           </Text>
-          {field("configDir", "Claude config folder", "Config folder, e.g. ~/.claude-work")}
+          {field(
+            "configDir",
+            gt`${{ provider: "Claude" }} config folder`,
+            gt`Config folder, e.g. ${{ path: "~/.claude-work" }}`,
+          )}
           {field("apiKey", "Replace API key", "Replace API key (optional)", true)}
         </>
       ) : null}
@@ -352,13 +366,13 @@ export function AccountForm({
         {isClaude && hasClaudeApiKey(instance) ? (
           <ControlPill
             variant="pill"
-            label="Remove API key"
+            label={gt`Remove API key`}
             disabled={pending}
             onPress={() => save({ ...draft, apiKey: "" })}
           />
         ) : null}
-        <ControlPill variant="pill" label="Cancel" disabled={pending} onPress={onDone} />
-        <ControlPill variant="primary" label="Save" disabled={pending} onPress={() => save()} />
+        <ControlPill variant="pill" label={gt`Cancel`} disabled={pending} onPress={onDone} />
+        <ControlPill variant="primary" label={gt`Save`} disabled={pending} onPress={() => save()} />
       </View>
     </View>
   );

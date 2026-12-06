@@ -25,6 +25,7 @@ import {
   type CoordinatorSnapshot,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { msg, T, useGT, useMessages } from "gt-react-native";
 import { Fragment, useState } from "react";
 import { TextInput, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -41,19 +42,19 @@ import { CoordinatorDashboardSwitch } from "./CoordinatorDashboard";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
 const LABELS = [
-  ["coordinatorSingular", "Name"],
-  ["coordinatorPlural", "Plural name"],
-  ["threadSingular", "Work thread title"],
-  ["threadPlural", "Work thread plural"],
-  ["profileSingular", "Agent profile title"],
-  ["profilePlural", "Agent profile plural"],
+  ["coordinatorSingular", msg("Name")],
+  ["coordinatorPlural", msg("Plural name")],
+  ["threadSingular", msg("Work thread title")],
+  ["threadPlural", msg("Work thread plural")],
+  ["profileSingular", msg("Agent profile title")],
+  ["profilePlural", msg("Agent profile plural")],
 ] as const;
 
 export const MODES = [
-  ["ask", "Ask for me"],
-  ["approve", "Approve for me"],
-  ["full", "Full approval"],
-  ["custom", "Custom permissions"],
+  ["ask", msg("Ask for me")],
+  ["approve", msg("Approve for me")],
+  ["full", msg("Full approval")],
+  ["custom", msg("Custom permissions")],
 ] as const;
 
 const OVERRIDE_SCOPES = ["global", "project", "thread", "assignment"] as const;
@@ -90,6 +91,7 @@ const guidanceDrafts = new Map<
 >();
 
 function PermissionPreview({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
   const allowed = useAtomValue(coordinatorEnvironment.command.permissionAtom(environmentId));
   const execute = useAtomCommand(coordinatorEnvironment.command);
   const [scope, setScope] = useState<"global" | "project" | "environment" | "thread">("global");
@@ -100,14 +102,23 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
   const [preview, setPreview] = useState<CoordinatorSnapshot["permissionPreview"]>(undefined);
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
+  const previewValues = preview && {
+    effect: preview.effect,
+    reason: preview.reason ?? "",
+    maxAccess: preview.maxAccess,
+    policies: preview.policyIds.join(", ") || gt`none`,
+    revision: preview.policyRevision,
+  };
   return (
     <View className="gap-2">
-      <Text>Hypothetical policy preview</Text>
+      <Text>{gt`Hypothetical policy preview`}</Text>
       <Text>
-        Evaluates saved policy for the selected scope and request bounds; it does not change
-        permissions or represent a live request.
+        <T>
+          Evaluates saved policy for the selected scope and request bounds; it does not change
+          permissions or represent a live request.
+        </T>
       </Text>
-      <Text>Scope: {scope}</Text>
+      <Text>{gt`Scope: ${{ scope }}`}</Text>
       {COORDINATOR_PERMISSION_SCOPES.map((value) => (
         <Button
           key={value}
@@ -121,7 +132,7 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
       ))}
       {scope !== "global" && (
         <Field
-          label="Scope ID"
+          label={gt`Scope ID`}
           disabled={pending}
           value={scopeId}
           onChange={(value) => {
@@ -130,7 +141,7 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
           }}
         />
       )}
-      <Text>Category: {category}</Text>
+      <Text>{gt`Category: ${{ category }}`}</Text>
       {COORDINATOR_PERMISSION_CATEGORIES.map((value) => (
         <Button
           key={value}
@@ -142,7 +153,7 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
           }}
         />
       ))}
-      <Text>Current access: {current}</Text>
+      <Text>{gt`Current access: ${{ access: current }}`}</Text>
       {([0, 1, 2] as const).map((value) => (
         <Button
           key={value}
@@ -154,7 +165,7 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
           }}
         />
       ))}
-      <Text>Requested access: {requested}</Text>
+      <Text>{gt`Requested access: ${{ access: requested }}`}</Text>
       {(["unknown", 0, 1, 2] as const).map((value) => (
         <Button
           key={value}
@@ -167,7 +178,7 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
         />
       ))}
       <Button
-        label="Preview saved policy"
+        label={gt`Preview saved policy`}
         disabled={!allowed || pending || (scope !== "global" && !scopeId.trim())}
         onPress={async () => {
           setPending(true);
@@ -186,18 +197,17 @@ function PermissionPreview({ environmentId }: { readonly environmentId: Environm
               if (result._tag === "Success" && result.value.permissionPreview) {
                 setPreview(result.value.permissionPreview);
                 setNotice("");
-              } else setNotice("Could not evaluate policy.");
+              } else setNotice(gt`Could not evaluate policy.`);
             })
-            .catch(() => setNotice("Could not evaluate policy."))
+            .catch(() => setNotice(gt`Could not evaluate policy.`))
             .finally(() => setPending(false));
         }}
       />
-      {preview && (
+      {preview && previewValues && (
         <Text>
-          Hypothetical result: {preview.effect}. {preview.reason ?? ""} Maximum access{" "}
-          {preview.maxAccess}; policies {preview.policyIds.join(", ") || "none"}; revision{" "}
-          {preview.policyRevision}
-          {preview.accessIncreaseUnknown ? "; requested access unknown" : ""}.
+          {preview.accessIncreaseUnknown
+            ? gt`Hypothetical result: ${{ effect: previewValues.effect }}. ${{ reason: previewValues.reason }} Maximum access ${{ maxAccess: previewValues.maxAccess }}; policies ${{ policies: previewValues.policies }}; revision ${{ revision: previewValues.revision }}; requested access unknown.`
+            : gt`Hypothetical result: ${{ effect: previewValues.effect }}. ${{ reason: previewValues.reason }} Maximum access ${{ maxAccess: previewValues.maxAccess }}; policies ${{ policies: previewValues.policies }}; revision ${{ revision: previewValues.revision }}.`}
         </Text>
       )}
       {notice ? <Text>{notice}</Text> : null}
@@ -216,6 +226,7 @@ export function GuidanceEditor({
   readonly guidance: CoordinatorSnapshot["guidance"];
   readonly labels: CoordinatorSnapshot["configuration"]["labels"];
 }) {
+  const gt = useGT();
   const allowed = useAtomValue(coordinatorEnvironment.command.permissionAtom(environmentId));
   const execute = useAtomCommand(coordinatorEnvironment.command);
   const draftKey = `${environmentId}:${threadId}`;
@@ -255,56 +266,48 @@ export function GuidanceEditor({
   return (
     <View className="gap-2">
       <Text>
-        Custom prompt and memory guide {coordinatorInText(labels)}. They do not grant access or
-        override model and destination pins.
+        {gt`Custom prompt and memory guide ${{ coordinator: coordinatorInText(labels) }}. They do not grant access or override model and destination pins.`}
       </Text>
-      <Text>Custom prompt (Markdown)</Text>
+      <Text>{gt`Custom prompt (Markdown)`}</Text>
       <TextInput
-        accessibilityLabel="Custom prompt (Markdown)"
+        accessibilityLabel={gt`Custom prompt (Markdown)`}
         multiline
         value={prompt}
         onChangeText={changePrompt}
         className="rounded border border-border p-2 text-foreground"
       />
-      <Button label="Clear prompt draft" onPress={() => changePrompt("")} />
-      <Text>Memory (Markdown)</Text>
+      <Button label={gt`Clear prompt draft`} onPress={() => changePrompt("")} />
+      <Text>{gt`Memory (Markdown)`}</Text>
       <TextInput
-        accessibilityLabel="Memory (Markdown)"
+        accessibilityLabel={gt`Memory (Markdown)`}
         multiline
         value={memory}
         onChangeText={changeMemory}
         className="rounded border border-border p-2 text-foreground"
       />
-      <Button label="Clear memory draft" onPress={() => changeMemory("")} />
-      <Text>{labels.coordinatorSingular} notes</Text>
+      <Button label={gt`Clear memory draft`} onPress={() => changeMemory("")} />
+      <Text>{gt`${{ name: labels.coordinatorSingular }} notes`}</Text>
       <TextInput
-        accessibilityLabel={`${labels.coordinatorSingular} notes`}
+        accessibilityLabel={gt`${{ name: labels.coordinatorSingular }} notes`}
         multiline
         value={notes}
         onChangeText={changeNotes}
         className="rounded border border-border p-2 text-foreground"
       />
       <Text>
-        {coordinatorInText(labels, true)} writes these notes itself: lasting facts and corrections
-        about you and your projects. Each change it makes is listed in its decisions. Edit or clear
-        them here; they are saved with the prompt and memory.
+        {gt`${{ coordinator: coordinatorInText(labels, true) }} writes these notes itself: lasting facts and corrections about you and your projects. Each change it makes is listed in its decisions. Edit or clear them here; they are saved with the prompt and memory.`}
       </Text>
-      <Button label="Clear notes draft" onPress={() => changeNotes("")} />
+      <Button label={gt`Clear notes draft`} onPress={() => changeNotes("")} />
       <Text>
-        {Array.from(notes).length}/{COORDINATOR_NOTES_MAX_CHARS} notes characters.{" "}
-        {Array.from(prompt).length}/{COORDINATOR_GUIDANCE_MAX_CHARS} prompt characters;{" "}
-        {Array.from(memory).length}/{COORDINATOR_GUIDANCE_MAX_CHARS} memory characters; serialized
-        total {serializedLength}/{COORDINATOR_GUIDANCE_MAX_CHARS}. Clear a draft and save to remove
-        stored text.
+        {gt`${{ notes: Array.from(notes).length }}/${{ notesMax: COORDINATOR_NOTES_MAX_CHARS }} notes characters. ${{ prompt: Array.from(prompt).length }}/${{ max: COORDINATOR_GUIDANCE_MAX_CHARS }} prompt characters; ${{ memory: Array.from(memory).length }}/{max} memory characters; serialized total ${{ total: serializedLength }}/{max}. Clear a draft and save to remove stored text.`}
       </Text>
       {tooLong && (
         <Text>
-          The serialized total and each field must be within {COORDINATOR_GUIDANCE_MAX_CHARS}{" "}
-          characters, the notes within {COORDINATOR_NOTES_MAX_CHARS}. Your draft is preserved.
+          {gt`The serialized total and each field must be within ${{ max: COORDINATOR_GUIDANCE_MAX_CHARS }} characters, the notes within ${{ notesMax: COORDINATOR_NOTES_MAX_CHARS }}. Your draft is preserved.`}
         </Text>
       )}
       <Button
-        label="Save prompt and memory"
+        label={gt`Save prompt and memory`}
         disabled={!allowed || pending || tooLong}
         onPress={async () => {
           setPending(true);
@@ -326,13 +329,13 @@ export function GuidanceEditor({
               }
               setNotice(
                 result._tag === "Success"
-                  ? "Saved."
-                  : `Could not save. Check ${coordinatorInText(labels)} and the context budget.`,
+                  ? gt`Saved.`
+                  : gt`Could not save. Check ${{ coordinator: coordinatorInText(labels) }} and the context budget.`,
               );
             })
             .catch(() =>
               setNotice(
-                `Could not save. Check ${coordinatorInText(labels)} and the context budget.`,
+                gt`Could not save. Check ${{ coordinator: coordinatorInText(labels) }} and the context budget.`,
               ),
             )
             .finally(() => setPending(false));
@@ -352,6 +355,7 @@ export function RepairLimitControl({
   readonly goal: CoordinatorSnapshot["goals"][number];
   readonly decisions: NonNullable<CoordinatorSnapshot["decisions"]>;
 }) {
+  const gt = useGT();
   const allowed = useAtomValue(coordinatorEnvironment.command.permissionAtom(environmentId));
   const execute = useAtomCommand(coordinatorEnvironment.command);
   const [pending, setPending] = useState(false);
@@ -367,7 +371,7 @@ export function RepairLimitControl({
     <View className="gap-2">
       <Text>{decision.summary}</Text>
       <Button
-        label="Allow 3 more repairs"
+        label={gt`Allow 3 more repairs`}
         disabled={!allowed || pending || goal.revision === undefined}
         onPress={async () => {
           if (goal.revision === undefined) return;
@@ -388,12 +392,12 @@ export function RepairLimitControl({
             .then((result) => {
               setNotice(
                 result._tag === "Success"
-                  ? "Additional repairs allowed."
-                  : "Could not allow additional repairs.",
+                  ? gt`Additional repairs allowed.`
+                  : gt`Could not allow additional repairs.`,
               );
             })
             .catch(() => {
-              setNotice("Could not allow additional repairs.");
+              setNotice(gt`Could not allow additional repairs.`);
             })
             .finally(() => {
               setPending(false);
@@ -401,7 +405,7 @@ export function RepairLimitControl({
         }}
       />
       {goal.revision === undefined ? (
-        <Text>Reload the goal before allowing more repairs.</Text>
+        <Text>{gt`Reload the goal before allowing more repairs.`}</Text>
       ) : null}
       {notice ? <Text>{notice}</Text> : null}
     </View>
@@ -430,6 +434,8 @@ export function CoordinatorSection({
   readonly environmentId: EnvironmentId;
   readonly compact?: boolean;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const { data, error } = useEnvironmentQuery(
     coordinatorEnvironment.snapshot({ environmentId, input: {} }),
   );
@@ -489,12 +495,12 @@ export function CoordinatorSection({
     setCommandNotice(
       result._tag === "Success"
         ? input.type === "stop.all" || input.type === "assignment.cancel"
-          ? "Cancellation requested; check destination status."
+          ? gt`Cancellation requested; check destination status.`
           : null
         : (coordinatorRefusal(
             Cause.squash(result.cause),
             data?.configuration.labels ?? DEFAULT_COORDINATOR_LABELS,
-          ) ?? "Could not complete the action."),
+          ) ?? gt`Could not complete the action.`),
     );
     return result._tag === "Success";
   };
@@ -517,7 +523,7 @@ export function CoordinatorSection({
           />
         )}
         <Button
-          label={data.pause.active ? "Resume all" : "Pause all"}
+          label={data.pause.active ? gt`Resume all` : gt`Pause all`}
           disabled={!allowed || pending}
           onPress={() => {
             void send({ type: data.pause.active ? "resume.all" : "pause.all" });
@@ -529,7 +535,9 @@ export function CoordinatorSection({
   if (data === null)
     return (
       <SettingsSection title={DEFAULT_COORDINATOR_LABELS.coordinatorSingular}>
-        <Text>{error ?? `Loading ${coordinatorInText(DEFAULT_COORDINATOR_LABELS)}…`}</Text>
+        <Text>
+          {error ?? gt`Loading ${{ coordinator: coordinatorInText(DEFAULT_COORDINATOR_LABELS) }}…`}
+        </Text>
       </SettingsSection>
     );
   const config = data.configuration;
@@ -547,7 +555,7 @@ export function CoordinatorSection({
     send({ type: "configure", configuration });
   const availabilityLine = coordinatorAvailabilityLine(
     data.availability,
-    `${coordinatorInText(config.labels, true)} is unavailable.`,
+    gt`${{ coordinator: coordinatorInText(config.labels, true) }} is unavailable.`,
   );
   return (
     <SettingsSection title={config.labels.coordinatorSingular}>
@@ -562,44 +570,53 @@ export function CoordinatorSection({
           />
         )}
         <Text>
-          Give {coordinatorInText(config.labels)} a desired outcome. You can still open and direct
-          every work thread.
+          {gt`Give ${{ coordinator: coordinatorInText(config.labels) }} a desired outcome. You can still open and direct every work thread.`}
         </Text>
         {availabilityLine && <Text>{availabilityLine}</Text>}
         <CoordinatorDashboardSwitch labels={config.labels} />
         <Button
-          label={`${config.enabled ? "Disable" : "Enable"} ${config.labels.coordinatorSingular}`}
+          label={
+            config.enabled
+              ? gt`Disable ${{ name: config.labels.coordinatorSingular }}`
+              : gt`Enable ${{ name: config.labels.coordinatorSingular }}`
+          }
           disabled={disabled}
           onPress={() => {
             void configure({ enabled: !config.enabled });
           }}
         />
         <Button
-          label={data.pause.active ? "Resume all" : "Pause all"}
+          label={data.pause.active ? gt`Resume all` : gt`Pause all`}
           disabled={disabled}
           onPress={() => {
             void send({ type: data.pause.active ? "resume.all" : "pause.all" });
           }}
         />
         <Button
-          label="Stop all supervised work"
+          label={gt`Stop all supervised work`}
           disabled={disabled}
           onPress={() => {
             void send({ type: "stop.all" });
           }}
         />
         <Text>
-          Stop requests cancellation; cloud or unreachable work may remain running until confirmed.
-          Pause keeps work resumable where supported.
+          <T>
+            Stop requests cancellation; cloud or unreachable work may remain running until
+            confirmed. Pause keeps work resumable where supported.
+          </T>
         </Text>
         <Button
-          label={`${config.coordinatorPaused ? "Resume" : "Pause"} ${config.labels.coordinatorSingular}`}
+          label={
+            config.coordinatorPaused
+              ? gt`Resume ${{ name: config.labels.coordinatorSingular }}`
+              : gt`Pause ${{ name: config.labels.coordinatorSingular }}`
+          }
           disabled={disabled}
           onPress={() => {
             void configure({ coordinatorPaused: !config.coordinatorPaused });
           }}
         />
-        {config.enabled && <Text>Grants · {data.grants?.length ?? 0}</Text>}
+        {config.enabled && <Text>{gt`Grants · ${{ count: data.grants?.length ?? 0 }}`}</Text>}
         {config.enabled &&
           data.grants?.map((grant) => (
             <View key={grant.id} className="gap-1">
@@ -612,7 +629,7 @@ export function CoordinatorSection({
                 )}
               </Text>
               <Button
-                label="Withdraw"
+                label={gt`Withdraw`}
                 disabled={disabled}
                 onPress={() => {
                   void send({ type: "grant.withdraw", grantId: grant.id });
@@ -625,15 +642,15 @@ export function CoordinatorSection({
           key === "coordinatorPlural" && nameKind === "given" ? null : (
             <Fragment key={key}>
               <Field
-                label={label}
+                label={m(label)}
                 value={labels[key] ?? config.labels[key]}
                 onChange={(value) => setLabels({ ...labels, [key]: value })}
               />
               {key === "coordinatorSingular" ? (
                 <SegmentedControl
                   options={[
-                    { value: "role", label: "Role (the Conductor)" },
-                    { value: "given", label: "Given name (Claudia)" },
+                    { value: "role", label: gt`Role (the Conductor)` },
+                    { value: "given", label: gt`Given name (Claudia)` },
                   ]}
                   selected={nameKind}
                   onSelect={(kind) =>
@@ -652,14 +669,14 @@ export function CoordinatorSection({
           ),
         )}
         <Button
-          label="Save titles"
+          label={gt`Save titles`}
           disabled={disabled || LABELS.some(([key]) => !(labels[key] ?? config.labels[key]).trim())}
           onPress={() => {
             void configure({ labels: { ...config.labels, ...labels } });
           }}
         />
         <Button
-          label="Restore default titles"
+          label={gt`Restore default titles`}
           disabled={disabled}
           onPress={() => {
             setLabels(DEFAULT_COORDINATOR_LABELS);
@@ -667,9 +684,11 @@ export function CoordinatorSection({
           }}
         />
         <Text>
-          {config.labels.coordinatorSingular} project:{" "}
-          {data.projects?.find((project) => project.id === config.coordinatorProjectId)?.title ??
-            "Not selected"}
+          {gt`${{ name: config.labels.coordinatorSingular }} project: ${{
+            project:
+              data.projects?.find((project) => project.id === config.coordinatorProjectId)?.title ??
+              gt`Not selected`,
+          }}`}
         </Text>
         {data.projects?.map((project) => (
           <Button
@@ -681,7 +700,7 @@ export function CoordinatorSection({
             }}
           />
         ))}
-        <Text>Choose a provider</Text>
+        <Text>{gt`Choose a provider`}</Text>
         {serverConfig?.providers.map((item) => (
           <Button
             key={item.instanceId}
@@ -693,7 +712,7 @@ export function CoordinatorSection({
             }}
           />
         ))}
-        <Field label="Provider instance" value={provider} onChange={setProvider} />
+        <Field label={gt`Provider instance`} value={provider} onChange={setProvider} />
         {serverConfig?.providers
           .find((item) => item.instanceId === provider)
           ?.models.map((item) => (
@@ -701,7 +720,7 @@ export function CoordinatorSection({
               key={item.slug}
               label={
                 data.fleetPassed?.includes(item.slug)
-                  ? `${item.name} · passed the fleet eval`
+                  ? gt`${{ model: item.name }} · passed the fleet eval`
                   : item.name
               }
               disabled={disabled}
@@ -709,30 +728,32 @@ export function CoordinatorSection({
             />
           ))}
         <Field
-          label={`${config.labels.coordinatorSingular} model`}
+          label={gt`${{ name: config.labels.coordinatorSingular }} model`}
           value={model}
           onChange={setModel}
         />
         <Button
-          label={`Set ${config.labels.coordinatorSingular} model`}
+          label={gt`Set ${{ name: config.labels.coordinatorSingular }} model`}
           disabled={disabled || !provider || !model}
           onPress={() => {
             void configure({ coordinatorProvider: provider, coordinatorModel: model });
           }}
         />
-        <Text>{capitalizedLabel(config.labels.profilePlural)} and Guild bindings</Text>
+        <Text>
+          {gt`${{ profiles: capitalizedLabel(config.labels.profilePlural) }} and Guild bindings`}
+        </Text>
         {config.guildBindings?.map((binding) => (
           <View key={binding.id} className="gap-1">
             <Text>
               {binding.guildProvider}/{binding.guildAccount ?? binding.profileId}
             </Text>
             <Field
-              label={`${capitalizedLabel(config.labels.profileSingular)} name`}
+              label={gt`${{ profile: capitalizedLabel(config.labels.profileSingular) }} name`}
               value={bindingNames[binding.id] ?? binding.name}
               onChange={(name) => setBindingNames({ ...bindingNames, [binding.id]: name })}
             />
             <Button
-              label={`Save ${config.labels.profileSingular} name`}
+              label={gt`Save ${{ profile: config.labels.profileSingular }} name`}
               disabled={
                 disabled ||
                 !bindingNames[binding.id]?.trim() ||
@@ -749,7 +770,7 @@ export function CoordinatorSection({
               }}
             />
             <Button
-              label="Remove binding"
+              label={gt`Remove binding`}
               disabled={disabled}
               onPress={() => {
                 void configure({
@@ -761,43 +782,47 @@ export function CoordinatorSection({
           </View>
         ))}
         <Field
-          label={`${capitalizedLabel(config.labels.profileSingular)} name`}
+          label={gt`${{ profile: capitalizedLabel(config.labels.profileSingular) }} name`}
           value={bindingName}
           onChange={setBindingName}
         />
-        <Field label="Guild provider" value={guildProvider} onChange={setGuildProvider} />
-        <Field label="Guild account" value={guildAccount} onChange={setGuildAccount} />
-        <Field label="Guild profile" value={profileId} onChange={setProfileId} />
+        <Field label={gt`Guild provider`} value={guildProvider} onChange={setGuildProvider} />
+        <Field label={gt`Guild account`} value={guildAccount} onChange={setGuildAccount} />
+        <Field label={gt`Guild profile`} value={profileId} onChange={setProfileId} />
         <Field
-          label="Local capacity template model (optional)"
+          label={gt`Local capacity template model (optional)`}
           value={capacityModel}
           onChange={setCapacityModel}
         />
         <Text>
-          The capacity template accounts for an unregistered manual model without changing the
-          selected model.
+          <T>
+            The capacity template accounts for an unregistered manual model without changing the
+            selected model.
+          </T>
         </Text>
-        <Text>Optional Codex cloud binding: complete all fields or leave them blank.</Text>
+        <Text>
+          <T>Optional Codex cloud binding: complete all fields or leave them blank.</T>
+        </Text>
         {(
           [
-            ["projectId", "Cloud project ID"],
-            ["guildModel", "Guild model"],
-            ["repository", "Repository"],
-            ["environment", "Cloud environment"],
-            ["branch", "Branch"],
-            ["head", "Head"],
-            ["base", "Base"],
+            ["projectId", msg("Cloud project ID")],
+            ["guildModel", msg("Guild model")],
+            ["repository", msg("Repository")],
+            ["environment", msg("Cloud environment")],
+            ["branch", msg("Branch")],
+            ["head", msg("Head")],
+            ["base", msg("Base")],
           ] as const
         ).map(([key, label]) => (
           <Field
             key={key}
-            label={label}
+            label={m(label)}
             value={cloud[key]}
             onChange={(value) => setCloud({ ...cloud, [key]: value })}
           />
         ))}
         <Button
-          label={`Add ${config.labels.profileSingular} binding`}
+          label={gt`Add ${{ profile: config.labels.profileSingular }} binding`}
           disabled={
             disabled ||
             !bindingName.trim() ||
@@ -830,8 +855,8 @@ export function CoordinatorSection({
         <Button
           label={
             config.allowUnverifiedCloudModels
-              ? "Disallow provider-selected cloud models"
-              : "Allow provider-selected cloud models"
+              ? gt`Disallow provider-selected cloud models`
+              : gt`Allow provider-selected cloud models`
           }
           disabled={disabled}
           onPress={() => {
@@ -841,8 +866,8 @@ export function CoordinatorSection({
         <Button
           label={
             config.manageOtherThreads
-              ? `Let ${coordinatorInText(config.labels)} manage only threads it started`
-              : `Let ${coordinatorInText(config.labels)} manage threads it did not start`
+              ? gt`Let ${{ coordinator: coordinatorInText(config.labels) }} manage only threads it started`
+              : gt`Let ${{ coordinator: coordinatorInText(config.labels) }} manage threads it did not start`
           }
           disabled={disabled}
           onPress={() => {
@@ -857,8 +882,8 @@ export function CoordinatorSection({
               key={project.id}
               label={
                 off
-                  ? `Merge reviewed work in ${project.title} automatically`
-                  : `Let me merge reviewed work in ${project.title}`
+                  ? gt`Merge reviewed work in ${{ project: project.title }} automatically`
+                  : gt`Let me merge reviewed work in ${{ project: project.title }}`
               }
               disabled={disabled}
               onPress={() => {
@@ -872,13 +897,13 @@ export function CoordinatorSection({
           );
         })}
         <Field
-          label="Check in on unsettled threads every (minutes)"
+          label={gt`Check in on unsettled threads every (minutes)`}
           value={checkIn ?? String(config.checkInMinutes ?? 15)}
           onChange={setCheckIn}
           disabled={disabled}
         />
         <Button
-          label="Save check-in interval"
+          label={gt`Save check-in interval`}
           disabled={
             disabled ||
             checkIn === null ||
@@ -890,15 +915,24 @@ export function CoordinatorSection({
             setCheckIn(null);
           }}
         />
-        <Text>Permissions: {MODES.find(([mode]) => mode === config.permissionMode)?.[1]}</Text>
         <Text>
-          Approve for me can handle routine requests within existing access. Broader or unverifiable
-          requests are sent to you.
+          {gt`Permissions: ${{
+            mode: (() => {
+              const found = MODES.find(([mode]) => mode === config.permissionMode);
+              return found ? m(found[1]) : "";
+            })(),
+          }}`}
+        </Text>
+        <Text>
+          <T>
+            Approve for me can handle routine requests within existing access. Broader or
+            unverifiable requests are sent to you.
+          </T>
         </Text>
         {MODES.map(([permissionMode, label]) => (
           <Button
             key={permissionMode}
-            label={label}
+            label={m(label)}
             disabled={disabled}
             onPress={() => {
               void configure({ permissionMode });
@@ -908,46 +942,50 @@ export function CoordinatorSection({
         <PermissionPreview environmentId={environmentId} />
         {config.permissionMode === "custom" && (
           <View className="gap-2">
-            <Text>Scope: {scope}</Text>
+            <Text>{gt`Scope: ${{ scope }}`}</Text>
             {COORDINATOR_PERMISSION_SCOPES.map((value) => (
               <Button key={value} label={value} onPress={() => setScope(value)} />
             ))}
-            {scope !== "global" && <Field label="Scope ID" value={scopeId} onChange={setScopeId} />}
-            <Text>Maximum access: {maxAccess || "inherit"}</Text>
+            {scope !== "global" && (
+              <Field label={gt`Scope ID`} value={scopeId} onChange={setScopeId} />
+            )}
+            <Text>{gt`Maximum access: ${{ access: maxAccess || gt`inherit` }}`}</Text>
             {["", "0", "1", "2"].map((value) => (
               <Button
                 key={value || "inherit"}
-                label={value || "Inherit access"}
+                label={value || gt`Inherit access`}
                 onPress={() => setMaxAccess(value)}
               />
             ))}
             <Button
-              label={allowIncrease ? "Disallow access increases" : "Allow access increases"}
+              label={allowIncrease ? gt`Disallow access increases` : gt`Allow access increases`}
               onPress={() => setAllowIncrease(!allowIncrease)}
             />
             <Field
-              label="Expiry (ISO date, optional)"
+              label={gt`Expiry (ISO date, optional)`}
               value={policyExpiry}
               onChange={setPolicyExpiry}
             />
-            <Text>Permission category: {category}</Text>
+            <Text>{gt`Permission category: ${{ category }}`}</Text>
             {COORDINATOR_PERMISSION_CATEGORIES.map((value) => (
               <Button key={value} label={value} onPress={() => setCategory(value)} />
             ))}
             <Text>
-              Resource-specific and network rules are unavailable because request details are not
-              supported.
+              <T>
+                Resource-specific and network rules are unavailable because request details are not
+                supported.
+              </T>
             </Text>
             {(["allow", "ask", "deny"] as const).map((value) => (
               <Button
                 key={value}
-                label={`${ruleEffect === value ? "Selected: " : ""}${value}`}
+                label={ruleEffect === value ? gt`Selected: ${{ label: value }}` : value}
                 disabled={disabled}
                 onPress={() => setRuleEffect(value)}
               />
             ))}
             <Button
-              label="Add rule"
+              label={gt`Add rule`}
               disabled={disabled}
               onPress={() =>
                 setRules([
@@ -962,28 +1000,31 @@ export function CoordinatorSection({
                   {rule.effect}: {rule.category}
                 </Text>
                 <Button
-                  label="Remove rule"
+                  label={gt`Remove rule`}
                   disabled={disabled}
                   onPress={() => setRules(rules.filter((item) => item.key !== rule.key))}
                 />
               </View>
             ))}
-            <Text>Saved policies may overlap; destination restrictions also apply.</Text>
+            <Text>
+              <T>Saved policies may overlap; destination restrictions also apply.</T>
+            </Text>
             {data.permissions.map((policy) => (
               <Text key={policy.id}>
-                Saved: {policy.mode}, {policy.scope.kind} {policy.scope.id ?? ""}, expires{" "}
-                {policy.expiresAt ? new Date(policy.expiresAt).toLocaleString() : "never"}
+                {gt`Saved: ${{ mode: policy.mode }}, ${{ kind: policy.scope.kind }} ${{ id: policy.scope.id ?? "" }}, expires ${{
+                  expires: policy.expiresAt
+                    ? new Date(policy.expiresAt).toLocaleString()
+                    : gt`never`,
+                }}`}
               </Text>
             ))}
             <Text>
-              Draft policy: {scope}
-              {scope !== "global" ? ` ${scopeId || "(choose ID)"}` : ""}; maximum access{" "}
-              {maxAccess || "inherited"};{" "}
-              {allowIncrease ? "access increases allowed" : "no access increases"}; expires{" "}
-              {policyExpiry || "never"}. Unmatched requests ask.
+              {gt`Draft policy: ${{ scope }}${{ target: scope !== "global" ? ` ${scopeId || gt`(choose ID)`}` : "" }}; maximum access ${{ maxAccess: maxAccess || gt`inherited` }}; ${{
+                increase: allowIncrease ? gt`access increases allowed` : gt`no access increases`,
+              }}; expires ${{ expires: policyExpiry || gt`never` }}. Unmatched requests ask.`}
             </Text>
             <Button
-              label="Save custom permissions"
+              label={gt`Save custom permissions`}
               disabled={
                 disabled ||
                 !category ||
@@ -1007,9 +1048,9 @@ export function CoordinatorSection({
                 });
               }}
             />
-            <Field label="Preset name" value={presetName} onChange={setPresetName} />
+            <Field label={gt`Preset name`} value={presetName} onChange={setPresetName} />
             <Button
-              label="Save reusable preset"
+              label={gt`Save reusable preset`}
               disabled={
                 disabled || !presetName.trim() || presetName.trim().length > 80 || !rules.length
               }
@@ -1027,12 +1068,14 @@ export function CoordinatorSection({
                 });
               }}
             />
-            <Text>Saving a preset grants nothing. Apply it explicitly to the selected scope.</Text>
+            <Text>
+              <T>Saving a preset grants nothing. Apply it explicitly to the selected scope.</T>
+            </Text>
             {(data.permissionPresets ?? []).map((preset) => (
               <View key={preset.id} className="gap-1">
                 <Text>{preset.name}</Text>
                 <Button
-                  label="Apply preset"
+                  label={gt`Apply preset`}
                   disabled={disabled || (scope !== "global" && !scopeId.trim())}
                   onPress={() => {
                     void send({
@@ -1043,7 +1086,7 @@ export function CoordinatorSection({
                   }}
                 />
                 <Button
-                  label="Delete preset"
+                  label={gt`Delete preset`}
                   disabled={disabled}
                   onPress={() => {
                     void send({ type: "permissions.preset.delete", presetId: preset.id });
@@ -1053,7 +1096,7 @@ export function CoordinatorSection({
             ))}
           </View>
         )}
-        <Text>Placement: {config.placement}</Text>
+        <Text>{gt`Placement: ${{ placement: config.placement }}`}</Text>
         {(["automatic", "prefer-cloud", "cloud-only", "local-only"] as const).map((placement) => (
           <Button
             key={placement}
@@ -1064,15 +1107,17 @@ export function CoordinatorSection({
             }}
           />
         ))}
-        <Field label="What would you like built?" value={purpose} onChange={setPurpose} />
+        <Field label={gt`What would you like built?`} value={purpose} onChange={setPurpose} />
         {Array.from(purpose).length > COORDINATOR_GOAL_PURPOSE_MAX_CHARS && (
           <Text>
-            Keep the goal within 4,000 characters; reference a file or thread for longer
-            requirements.
+            <T>
+              Keep the goal within 4,000 characters; reference a file or thread for longer
+              requirements.
+            </T>
           </Text>
         )}
         <Button
-          label="Add goal"
+          label={gt`Add goal`}
           disabled={
             disabled ||
             !purpose.trim() ||
@@ -1095,13 +1140,13 @@ export function CoordinatorSection({
           }}
         />
         <Button
-          label="Check in and coordinate"
+          label={gt`Check in and coordinate`}
           disabled={disabled || !config.enabled || data.pause.active}
           onPress={() => {
             void send({ type: "cycle.run" });
           }}
         />
-        <Text>Model override scope: {overrideScopeKind}</Text>
+        <Text>{gt`Model override scope: ${{ scope: overrideScopeKind }}`}</Text>
         {OVERRIDE_SCOPES.map((value) => (
           <Button
             key={value}
@@ -1117,10 +1162,10 @@ export function CoordinatorSection({
           <Field
             label={
               overrideScopeKind === "project"
-                ? "Project ID"
+                ? gt`Project ID`
                 : overrideScopeKind === "assignment"
-                  ? "Assignment ID"
-                  : "Thread ID"
+                  ? gt`Assignment ID`
+                  : gt`Thread ID`
             }
             value={overrideTargetId}
             onChange={setOverrideTargetId}
@@ -1128,10 +1173,14 @@ export function CoordinatorSection({
           />
         )}
         <Text>
-          Assignment overrides take precedence over thread, project, then global overrides. Global
-          applies to future work. Enter the exact ID for any other scope.
+          <T>
+            Assignment overrides take precedence over thread, project, then global overrides. Global
+            applies to future work. Enter the exact ID for any other scope.
+          </T>
         </Text>
-        <Text>Override provider: {overrideProvider || "Leave unchanged"}</Text>
+        <Text>
+          {gt`Override provider: ${{ provider: overrideProvider || gt`Leave unchanged` }}`}
+        </Text>
         {serverConfig?.providers.map((item) => (
           <Button
             key={item.instanceId}
@@ -1140,7 +1189,7 @@ export function CoordinatorSection({
             onPress={() => setOverrideProvider(item.instanceId)}
           />
         ))}
-        <Text>Named Guild binding (optional)</Text>
+        <Text>{gt`Named Guild binding (optional)`}</Text>
         {config.guildBindings?.map((binding) => (
           <Button
             key={binding.id}
@@ -1155,12 +1204,12 @@ export function CoordinatorSection({
           />
         ))}
         <Field
-          label="Override account (optional)"
+          label={gt`Override account (optional)`}
           value={overrideAccount}
           onChange={setOverrideAccount}
         />
         <Field
-          label="Override profile ID (optional)"
+          label={gt`Override profile ID (optional)`}
           value={overrideProfile}
           onChange={setOverrideProfile}
         />
@@ -1175,18 +1224,20 @@ export function CoordinatorSection({
             />
           ))}
         <Field
-          label="Override model (optional)"
+          label={gt`Override model (optional)`}
           value={overrideModel}
           onChange={setOverrideModel}
         />
         <Text>
-          Blank fields keep existing selections in this scope. Return to automatic removes only this
-          scope&apos;s override; broader overrides still apply.
+          <T>
+            Blank fields keep existing selections in this scope. Return to automatic removes only
+            this scope&apos;s override; broader overrides still apply.
+          </T>
         </Text>
-        <Field label="Reasoning effort" value={effort} onChange={setEffort} />
-        <Field label="Destination" value={destination} onChange={setDestination} />
+        <Field label={gt`Reasoning effort`} value={effort} onChange={setEffort} />
+        <Field label={gt`Destination`} value={destination} onChange={setDestination} />
         <Button
-          label="Apply manual model override"
+          label={gt`Apply manual model override`}
           disabled={
             disabled ||
             overrideTargetMissing ||
@@ -1222,7 +1273,7 @@ export function CoordinatorSection({
           }}
         />
         <Button
-          label="Return to automatic routing"
+          label={gt`Return to automatic routing`}
           disabled={disabled || overrideTargetMissing || !currentOverride}
           onPress={() => {
             void send({
@@ -1241,20 +1292,24 @@ export function CoordinatorSection({
             typeof request.id === "string" && (
               <View key={request.id} className="gap-2">
                 <Text>
-                  Permission request:{" "}
-                  {typeof request.category === "string"
-                    ? request.category
-                    : "Review requested access"}
+                  {gt`Permission request: ${{
+                    request:
+                      typeof request.category === "string"
+                        ? request.category
+                        : gt`Review requested access`,
+                  }}`}
                 </Text>
                 {origin?.detail && (
                   <Text numberOfLines={2} className="text-xs">
-                    Reason: {origin.detail}
+                    {gt`Reason: ${{ detail: origin.detail }}`}
                   </Text>
                 )}
                 {origin?.operation ? (
                   <>
                     <Text className="text-xs">
-                      {request.category === "command" ? "Command" : "Request"}
+                      {request.category === "command"
+                        ? gt({ context: "noun, a shell command awaiting approval" })`Command`
+                        : gt({ context: "noun, a permission request" })`Request`}
                     </Text>
                     <Text selectable className="font-mono text-xs">
                       {origin.operation}
@@ -1262,8 +1317,10 @@ export function CoordinatorSection({
                   </>
                 ) : (
                   <Text className="text-xs">
-                    This request doesn't show its whole operation. Review it in its thread to
-                    approve it.
+                    <T>
+                      This request doesn't show its whole operation. Review it in its thread to
+                      approve it.
+                    </T>
                   </Text>
                 )}
                 {origin && (
@@ -1272,7 +1329,7 @@ export function CoordinatorSection({
                       {origin.thread} · {origin.project}
                     </Text>
                     <Button
-                      label="Review in thread"
+                      label={gt`Review in thread`}
                       onPress={() =>
                         selectDetail({
                           name: "Thread",
@@ -1287,7 +1344,7 @@ export function CoordinatorSection({
                 )}
                 {origin?.operation && (
                   <Button
-                    label="Approve"
+                    label={gt`Approve`}
                     disabled={disabled}
                     onPress={() => {
                       void send({
@@ -1299,7 +1356,7 @@ export function CoordinatorSection({
                   />
                 )}
                 <Button
-                  label="Deny"
+                  label={gt`Deny`}
                   disabled={disabled}
                   onPress={() => {
                     void send({
@@ -1316,7 +1373,7 @@ export function CoordinatorSection({
         {data.goals.map((goal) => (
           <View key={goal.id} className="gap-1">
             <Text>
-              {goal.status ?? "active"}: {goal.purpose}
+              {gt`${{ status: goal.status ?? gt`active` }}: ${{ purpose: goal.purpose }}`}
             </Text>
             <RepairLimitControl
               environmentId={environmentId}
@@ -1332,12 +1389,12 @@ export function CoordinatorSection({
               <Text>{card.purpose}</Text>
               <Text>
                 {card.status}
-                {card.stale ? " · stale" : ""}
-                {card.blocker ? ` · ${card.blocker}` : ""}
+                {card.stale ? ` ${gt`· stale`}` : ""}
+                {card.blocker ? ` ${gt`· ${{ blocker: card.blocker }}`}` : ""}
               </Text>
               {card.assignmentId && !card.settled && (
                 <Button
-                  label="Cancel assignment"
+                  label={gt`Cancel assignment`}
                   disabled={disabled}
                   onPress={() => {
                     void send({ type: "assignment.cancel", assignmentId: card.assignmentId! });
@@ -1345,7 +1402,7 @@ export function CoordinatorSection({
                 />
               )}
               <Button
-                label={card.settled ? "Reopen" : "Settle verified work"}
+                label={card.settled ? gt`Reopen` : gt`Settle verified work`}
                 disabled={disabled || (!card.settled && !card.verified)}
                 onPress={() => {
                   void send({
@@ -1357,28 +1414,32 @@ export function CoordinatorSection({
             </View>
           ))}
         {commandNotice && <Text>{commandNotice}</Text>}
-        <Text>Model discovery and eligibility</Text>
+        <Text>{gt`Model discovery and eligibility`}</Text>
         {(data.catalogSources ?? []).map((source) => (
           <View key={source.id} className="gap-1">
             <Text>
-              {source.id}:{" "}
-              {source.discoverySupported === false
-                ? "discovery unsupported"
-                : source.refreshing
-                  ? "refreshing"
-                  : source.stale
-                    ? "stale"
-                    : source.lastSuccessAt
-                      ? "available"
-                      : "unknown"}
-              ; failures {source.failures ?? 0}; last success{" "}
-              {source.lastSuccessAt ? new Date(source.lastSuccessAt).toLocaleString() : "unknown"}
+              {gt`${{ id: source.id }}: ${{
+                status:
+                  source.discoverySupported === false
+                    ? gt`discovery unsupported`
+                    : source.refreshing
+                      ? gt`refreshing`
+                      : source.stale
+                        ? gt`stale`
+                        : source.lastSuccessAt
+                          ? gt`available`
+                          : gt`unknown`,
+              }}; failures ${{ failures: source.failures ?? 0 }}; last success ${{
+                lastSuccess: source.lastSuccessAt
+                  ? new Date(source.lastSuccessAt).toLocaleString()
+                  : gt`unknown`,
+              }}`}
             </Text>
             <Button
               label={
                 source.automaticDiscovery === false
-                  ? "Enable automatic discovery"
-                  : "Disable automatic discovery"
+                  ? gt`Enable automatic discovery`
+                  : gt`Disable automatic discovery`
               }
               disabled={disabled || source.discoverySupported === false}
               onPress={() => {
@@ -1392,8 +1453,8 @@ export function CoordinatorSection({
             <Button
               label={
                 source.automaticEligibility === false
-                  ? "Enable automatic eligibility"
-                  : "Disable automatic eligibility"
+                  ? gt`Enable automatic eligibility`
+                  : gt`Disable automatic eligibility`
               }
               disabled={disabled}
               onPress={() => {
@@ -1409,18 +1470,26 @@ export function CoordinatorSection({
         {data.catalog.map((model) => (
           <View key={model.id} className="gap-1">
             <Text>
-              {model.provider} / {model.model}: {model.state}
-              {model.stale ? " - stale" : ""}
-              {model.compatible ? "" : " - incompatible"}
-              {model.accessible ? "" : " - inaccessible"}
-              {model.policyAllowed ? "" : " - policy blocked"}
-              {model.qualificationVerified ? "" : " - qualification unverified"}
-              {model.identityVerified ? "" : " - identity unverified"}
-              {model.priceMicros === null ? " - price unknown" : ""}
+              {gt`${{ provider: model.provider }} / ${{ model: model.model }}: ${{ state: model.state }}${{
+                flags: [
+                  model.stale ? gt`stale` : "",
+                  model.compatible ? "" : gt`incompatible`,
+                  model.accessible ? "" : gt`inaccessible`,
+                  model.policyAllowed ? "" : gt`policy blocked`,
+                  model.qualificationVerified ? "" : gt`qualification unverified`,
+                  model.identityVerified ? "" : gt`identity unverified`,
+                  model.priceMicros === null ? gt`price unknown` : "",
+                ]
+                  .filter(Boolean)
+                  .map((flag) => ` - ${flag}`)
+                  .join(""),
+              }}`}
             </Text>
             {model.evidence.length > 0 && <Text>{model.evidence.join("; ")}</Text>}
             <Button
-              label={model.manuallyQuarantined ? "Remove manual quarantine" : "Quarantine model"}
+              label={
+                model.manuallyQuarantined ? gt`Remove manual quarantine` : gt`Quarantine model`
+              }
               disabled={disabled}
               onPress={() => {
                 void send({
@@ -1433,7 +1502,7 @@ export function CoordinatorSection({
           </View>
         ))}
         <Button
-          label="Discover models"
+          label={gt`Discover models`}
           disabled={disabled}
           onPress={() => {
             void send({ type: "catalog.refresh" });

@@ -127,7 +127,7 @@ export const makeCliLoginAuth = Effect.fn("makeCliLoginAuth")(function* (options
     } else {
       if (Option.isNone(pty))
         return yield* failure("start", "Interactive sign-in is unavailable on this environment.");
-      exitCode = yield* ProviderAuthFlow.runTerminal({
+      ({ exitCode } = yield* ProviderAuthFlow.runTerminal({
         pty: pty.value,
         command: options.command,
         args: method.args,
@@ -135,7 +135,7 @@ export const makeCliLoginAuth = Effect.fn("makeCliLoginAuth")(function* (options
         env: options.env,
         context,
         failure,
-      });
+      }));
       yield* context.verifying;
     }
     if (exitCode !== 0)

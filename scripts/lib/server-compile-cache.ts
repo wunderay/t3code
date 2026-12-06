@@ -55,8 +55,15 @@ export function seedPreparedCache(prepared: string, active: string, runtime: str
       );
       try {
         // Node replaces cache files atomically. A directory link would instead allow writes into signed resources.
-        if (process.platform === "win32") NodeFS.linkSync(source, destination);
-        else NodeFS.symlinkSync(source, destination);
+        if (prepared.endsWith(".asar")) {
+          // Electron's copyFileSync out of an archive leaves an extracted temporary file behind.
+          if (!NodeFS.existsSync(destination))
+            NodeFS.writeFileSync(destination, NodeFS.readFileSync(source), { flag: "wx" });
+        } else if (process.platform === "win32") {
+          NodeFS.linkSync(source, destination);
+        } else {
+          NodeFS.symlinkSync(source, destination);
+        }
       } catch {}
       if (!NodeFS.existsSync(destination)) return false;
     }
@@ -72,7 +79,10 @@ export function enablePreparedServerCache(entry: string, cacheRoot: string): boo
     if (!archive) return false;
     const resources = NodeFS.realpathSync(NodePath.dirname(archive));
     // Keep different installations and builds separate without reading or copying their source files.
-    const prepared = NodePath.join(resources, "server-compile-cache");
+    const directoryName = NodePath.join(resources, "server-compile-cache");
+    const packed = `${directoryName}.asar`;
+    // Only Windows packages ship the archive (prepare-server-compile-cache.cjs).
+    const prepared = NodeFS.existsSync(packed) ? packed : directoryName;
     if (process.env.APPIMAGE && !NodeFS.existsSync(NodePath.join(prepared, "manifest.json")))
       return false;
     const identity = NodeZlib.crc32(resources).toString(16);

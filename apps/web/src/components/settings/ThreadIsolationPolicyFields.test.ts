@@ -48,7 +48,7 @@ describe("thread isolation status", () => {
 
   it("names the sandbox in use and the providers it starts without isolation, by reason", () => {
     expect(threadIsolationStatusText(status)).toBe(
-      `In use: srt. Without isolation: Grok, Kiro: ${windows}.`,
+      `In use: srt. Without isolation: Grok Build (legacy ACP), Kiro: ${windows}.`,
     );
     expect(
       threadIsolationStatusText({ ...status, backend: null, detail: "srt cannot be used here: x" }),

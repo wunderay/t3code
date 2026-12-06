@@ -1,5 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
-import { RunId, ThreadId, type OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  type OrchestrationV2DomainEvent,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -8,13 +17,14 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
-import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
+import { limitRecoveryCommand, limitSwitchCommand } from "./UsageLimitRecoveryWorker.ts";
 
 it.effect("idle sweeps skip SQL until the next wake time or a relevant event", () =>
   Effect.gen(function* () {
@@ -49,6 +59,7 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
             } as never),
             streamChanges: Stream.never,
           }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.never }),
         ),
       ),
     );
@@ -72,11 +83,55 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
 
 const HOUR_MS = 60 * 60 * 1000;
 const nowMs = Date.parse("2026-10-19T12:00:00.000Z");
+const model = "gpt-6.1-sol";
+const driver = ProviderDriverKind.make("codex");
+const accountA = ProviderInstanceId.make("a");
+const accountB = ProviderInstanceId.make("b");
+
+const account = (instanceId: ProviderInstanceId, usedPercent: number): ServerProvider => ({
+  instanceId,
+  driver,
+  enabled: true,
+  installed: true,
+  version: null,
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-10-19T11:00:00.000Z",
+  models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
+  slashCommands: [],
+  skills: [],
+  continuation: { groupKey: "shared" },
+  usageLimits: {
+    checkedAt: "2026-10-19T11:00:00.000Z",
+    windows: [
+      {
+        id: "primary",
+        kind: "session",
+        label: "Session",
+        usedPercent,
+        resetsAt: "2026-10-19T14:00:00.000Z",
+      },
+    ],
+  },
+});
+
+const switchSettings = {
+  ...DEFAULT_SERVER_SETTINGS,
+  switchAccountOnUsageLimit: true,
+  autoResumeLimitedThreads: true,
+  providerInstances: {
+    [accountA]: { driver, enabled: true, config: {} },
+    [accountB]: { driver, enabled: true, config: {} },
+  },
+};
 
 const failedThread = (failedAgoMs: number, resetAgoMs: number) => {
   const failedAt = DateTime.makeUnsafe(nowMs - failedAgoMs);
   const candidate: ProjectionStore.ProjectionLimitRecoveryCandidate = {
     id: ThreadId.make("thread:limited"),
+    projectId: ProjectId.make("project"),
+    providerInstanceId: accountA,
+    modelSelection: { instanceId: accountA, model },
     status: "failed",
     lastErrorClass: "usage_limit",
     usageLimitResetAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs - resetAgoMs)),
@@ -115,4 +170,260 @@ describe("limitRecoveryCommand arming", () => {
     const thread = failedThread(30 * HOUR_MS, 24 * HOUR_MS + 1);
     assert.isNull(limitRecoveryCommand(thread, true, nowMs));
   });
+});
+
+describe("limitSwitchCommand", () => {
+  const limited = failedThread(HOUR_MS, -HOUR_MS);
+  const providers = [account(accountA, 20), account(accountB, 40)];
+  const limitSnooze = {
+    limitRecovery: {
+      runId: limited.latestRunId!,
+      resetAt: limited.usageLimitResetAt!,
+      autoResume: false,
+      snooze: true,
+    },
+    snoozedUntil: DateTime.makeUnsafe(nowMs + HOUR_MS),
+  };
+
+  it.each([
+    ["a thread inside its limit window", {}],
+    ["a thread the limit itself snoozed", limitSnooze],
+  ])("continues %s on the account with room", (_name, overrides) => {
+    const command = limitSwitchCommand(
+      { ...limited, ...overrides },
+      providers,
+      switchSettings,
+      nowMs,
+    );
+    assert.equal(command?.manualContinuationOfRunId, limited.latestRunId);
+    assert.deepEqual(command?.modelSelection, { instanceId: accountB, model });
+    assert.deepEqual(command?.dispatchMode, { type: "start_immediately" });
+  });
+
+  it.each<
+    [
+      string,
+      Partial<ProjectionStore.ProjectionLimitRecoveryCandidate>,
+      Partial<typeof switchSettings>,
+      ReadonlyArray<ProviderInstanceId>,
+    ]
+  >([
+    ["the setting is off", {}, { switchAccountOnUsageLimit: false }, []],
+    ["the limit has reset", failedThread(2 * HOUR_MS, HOUR_MS), {}, []],
+    ["the thread is settled", { settledOverride: "settled" }, {}, []],
+    ["the thread is archived", { archivedAt: DateTime.makeUnsafe(nowMs) }, {}, []],
+    ["the user snoozed the thread", { snoozedUntil: DateTime.makeUnsafe(nowMs + 60_000) }, {}, []],
+    [
+      "the user already chose another account",
+      { modelSelection: { instanceId: accountB, model } },
+      {},
+      [],
+    ],
+    ["a thread just stopped on the other account", {}, {}, [accountB]],
+  ])("leaves the thread alone when %s", (_name, overrides, settings, limitedAccounts) => {
+    assert.isNull(
+      limitSwitchCommand(
+        { ...limited, ...overrides },
+        providers,
+        { ...switchSettings, ...settings },
+        nowMs,
+        new Set(limitedAccounts),
+      ),
+    );
+  });
+});
+
+describe("usage limit sweep", () => {
+  const sweepActions = (
+    settings: typeof switchSettings,
+    providers: ReadonlyArray<ServerProvider>,
+    count: number,
+    candidates: ReadonlyArray<ProjectionStore.ProjectionLimitRecoveryCandidate> = [
+      failedThread(HOUR_MS, -HOUR_MS),
+    ],
+    firstDispatchFailure?: "transient" | "rejected",
+  ) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(nowMs);
+      const actions = yield* Queue.unbounded<string>();
+      const layer = UsageLimitRecoveryWorker.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Scheduler.layer,
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getLimitRecoveryCandidates: () => Effect.succeed(candidates),
+              getLimitRecoveryWakeAt: () => Effect.succeed(null),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              dispatch: Effect.fnUntraced(function* (command) {
+                yield* Queue.offer(
+                  actions,
+                  command.type === "message.dispatch"
+                    ? `continue on ${command.modelSelection?.instanceId}`
+                    : command.type,
+                );
+                if (firstDispatchFailure) {
+                  const failure = firstDispatchFailure;
+                  firstDispatchFailure = undefined;
+                  const identity = {
+                    commandId: command.commandId,
+                    commandType: command.type,
+                  };
+                  return yield* failure === "rejected"
+                    ? new Orchestrator.OrchestratorCommandPreviouslyRejectedError({
+                        ...identity,
+                        detail: "The switch was rejected.",
+                      })
+                    : new Orchestrator.OrchestratorDispatchError({
+                        ...identity,
+                        cause: "The store was temporarily unavailable.",
+                      });
+                }
+                return {} as never;
+              }),
+            }),
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              streamDomainEvents: Stream.never,
+              autoArmLimitRecovery: () => Queue.offer(actions, "arm").pipe(Effect.as({} as never)),
+            }),
+            Layer.mock(ServerSettings.ServerSettingsService)({
+              getSettings: Effect.succeed(settings),
+              streamChanges: Stream.never,
+            }),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({
+              getProviders: Effect.succeed(providers),
+              streamChanges: Stream.never,
+            }),
+          ),
+        ),
+      );
+      return yield* Effect.gen(function* () {
+        const seen = [yield* Queue.take(actions)];
+        while (seen.length < count) {
+          yield* TestClock.adjust("5 seconds");
+          seen.push(yield* Queue.take(actions));
+        }
+        return seen;
+      }).pipe(Effect.provide(layer));
+    });
+
+  it.effect("moves a limited thread at once, and the same stopped run only once", () =>
+    Effect.gen(function* () {
+      // The store keeps returning the thread, as when the move was refused.
+      assert.deepEqual(
+        yield* sweepActions(switchSettings, [account(accountA, 20), account(accountB, 40)], 2),
+        ["continue on b", "arm"],
+      );
+    }),
+  );
+
+  it.effect("moves an old untimed failure without waiting for a reset", () =>
+    Effect.gen(function* () {
+      const untimed = { ...failedThread(7 * 24 * HOUR_MS, 0), usageLimitResetAt: null };
+      assert.deepEqual(
+        yield* sweepActions(
+          { ...switchSettings, autoResumeLimitedThreads: false },
+          [account(accountA, 20), account(accountB, 40)],
+          1,
+          [untimed],
+        ),
+        ["continue on b"],
+      );
+    }),
+  );
+
+  it.effect.each([
+    {
+      label: "retries a switch after a transient dispatch failure",
+      firstDispatchFailure: "transient",
+      expected: ["continue on b", "continue on b", "arm"],
+    },
+    {
+      label: "stops retrying a switch after a recorded rejection",
+      firstDispatchFailure: "rejected",
+      expected: ["continue on b", "arm"],
+    },
+  ] as const)("$label", ({ firstDispatchFailure, expected }) =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        yield* sweepActions(
+          switchSettings,
+          [account(accountA, 20), account(accountB, 40)],
+          expected.length,
+          undefined,
+          firstDispatchFailure,
+        ),
+        [...expected],
+      );
+    }),
+  );
+
+  it.effect("waits for the reset when every account is limited", () =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        yield* sweepActions(switchSettings, [account(accountA, 100), account(accountB, 100)], 1),
+        ["arm"],
+      );
+    }),
+  );
+
+  it.effect.each([
+    { reading: "stale", expected: "arm" },
+    { reading: "missing windows", expected: "arm" },
+    { reading: "unrelated windows", expected: "arm" },
+    { reading: "applicable headroom", expected: "continue on b" },
+  ] as const)("requires headroom to revisit an untimed limit ($reading)", ({ reading, expected }) =>
+    Effect.gen(function* () {
+      const timed = failedThread(HOUR_MS / 2, -HOUR_MS);
+      const untimed = {
+        ...failedThread(HOUR_MS / 2, -HOUR_MS),
+        id: ThreadId.make("thread:limited-b"),
+        providerInstanceId: accountB,
+        modelSelection: { instanceId: accountB, model },
+        usageLimitResetAt: null,
+      };
+      const other = account(accountB, 40);
+      const limits = other.usageLimits!;
+      assert.deepEqual(
+        yield* sweepActions(
+          switchSettings,
+          [
+            account(accountA, 20),
+            {
+              ...other,
+              usageLimits: {
+                ...limits,
+                checkedAt:
+                  reading === "stale"
+                    ? limits.checkedAt
+                    : DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
+                windows:
+                  reading === "missing windows"
+                    ? []
+                    : reading === "unrelated windows"
+                      ? limits.windows.map((window) => ({ ...window, modelIds: ["another-model"] }))
+                      : limits.windows,
+              },
+            },
+          ],
+          1,
+          [timed, untimed],
+        ),
+        [expected],
+      );
+    }),
+  );
+
+  it.effect("waits for the reset when the setting is off", () =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        yield* sweepActions(
+          { ...switchSettings, switchAccountOnUsageLimit: false },
+          [account(accountA, 20), account(accountB, 40)],
+          1,
+        ),
+        ["arm"],
+      );
+    }),
+  );
 });

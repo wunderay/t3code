@@ -1,6 +1,7 @@
 import * as NodeAssert from "node:assert/strict";
 
 import {
+  T3_CODE_CLOUD_DELEGATION_INSTRUCTIONS,
   T3_CODE_COORDINATOR_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -83,10 +84,15 @@ describe("Codex device context", () => {
 });
 
 describe("Codex Coordinator context", () => {
-  const context = (coordinator?: boolean) =>
+  const context = (coordinator?: boolean, cloudDelegation?: boolean) =>
     buildCodexAdditionalContext(
       { model: "gpt-6.1-sol" },
-      { browser: true, device: false, ...(coordinator === undefined ? {} : { coordinator }) },
+      {
+        browser: true,
+        device: false,
+        ...(coordinator === undefined ? {} : { coordinator }),
+        ...(cloudDelegation === undefined ? {} : { cloudDelegation }),
+      },
     );
 
   it("gives only the Coordinator's session its rules, in one entry Codex keeps whole", () => {
@@ -98,6 +104,19 @@ describe("Codex Coordinator context", () => {
     // Any other thread's context is what it was before the role existed.
     NodeAssert.deepEqual(context(false), context());
     NodeAssert.ok(!("t3_code_coordinator" in context(false)));
+  });
+
+  it("gives the cloud delegation section only while the setting is on, in one entry Codex keeps whole", () => {
+    NodeAssert.equal(
+      context(undefined, true).t3_code_cloud_delegation?.value,
+      T3_CODE_CLOUD_DELEGATION_INSTRUCTIONS,
+    );
+    NodeAssert.ok(
+      new TextEncoder().encode(T3_CODE_CLOUD_DELEGATION_INSTRUCTIONS).length <=
+        CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
+    );
+    NodeAssert.deepEqual(context(undefined, false), context());
+    NodeAssert.ok(!JSON.stringify(context()).includes("cloud delegation"));
   });
 });
 

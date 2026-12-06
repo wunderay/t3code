@@ -43,7 +43,12 @@ const branchOf = (number: number) =>
 
 const harness = (
   summary: (branch: string) => Record<string, unknown> | null,
-  actions: Array<{ number: number; repository: string; expectedHeadSha?: string | undefined }>,
+  actions: Array<{
+    number: number;
+    repository: string;
+    expectedHeadSha?: string | undefined;
+    onlyWhenUnblocked?: true | undefined;
+  }>,
   local: Array<unknown> = [],
   // Holds the merge action of the named branch until released.
   hold?: { branch: string; entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> },
@@ -118,6 +123,7 @@ const harness = (
                 number: ref.number,
                 repository: ref.repository,
                 expectedHeadSha: ref.expectedHeadSha,
+                onlyWhenUnblocked: ref.onlyWhenUnblocked,
               });
               if (hold?.branch === branch) {
                 yield* Deferred.succeed(hold.entered, undefined);
@@ -188,14 +194,18 @@ it.effect("a pull request merges only when the host says its reviewed commit can
       );
     }
     // Only the reviewed commit is asked for, and only that commit landed counts as merged.
-    const pinned: Array<{ expectedHeadSha?: string | undefined }> = [];
+    const pinned: Array<{
+      expectedHeadSha?: string | undefined;
+      onlyWhenUnblocked?: true | undefined;
+    }> = [];
     yield* Effect.gen(function* () {
       const moved = yield* (yield* Merges.Merges).merge(input());
       assert.equal(moved.merged, false);
     }).pipe(Effect.provide(harness(() => open, pinned as never, [], undefined, "c".repeat(40))));
     assert.deepEqual(
-      pinned.map((action) => action.expectedHeadSha),
-      [HEAD],
+      // The host refuses it unless nothing blocks the merge, required reviews and checks included.
+      pinned.map((action) => [action.expectedHeadSha, action.onlyWhenUnblocked]),
+      [[HEAD, true]],
     );
     // An open pull request moved past the reviewed commit says to which head.
     const pushed = yield* attempt({ headSha: "b".repeat(40) });

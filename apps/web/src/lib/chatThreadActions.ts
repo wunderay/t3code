@@ -4,6 +4,7 @@ import type {
   EnvironmentId,
   ModelSelection,
   ProjectId,
+  RuntimeMode,
   ScopedProjectRef,
 } from "@t3tools/contracts";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
@@ -49,11 +50,31 @@ export function resolveNewThreadModelSelectionOverride(input: {
   readonly carrySelection: ModelSelection | null;
   readonly carrySourceDraftId: string | null;
   readonly destinationDraftId: string;
+  /** Set once the user picked a model; that pick, applied as sticky state, beats the open thread's. */
+  readonly hasStickyPick: boolean;
 }): ModelSelection | null {
   return (
     input.projectDefaultSelection ??
-    (input.carrySourceDraftId === input.destinationDraftId ? null : input.carrySelection)
+    (input.hasStickyPick || input.carrySourceDraftId === input.destinationDraftId
+      ? null
+      : input.carrySelection)
   );
+}
+
+/**
+ * A new thread's permissions live on its draft session, which New Thread reseeds when it reuses
+ * an empty draft; the composer's own copy can be older there.
+ */
+export function resolveComposerRuntimeMode(input: {
+  readonly isServerThread: boolean;
+  readonly draftRuntimeMode: RuntimeMode | undefined;
+  readonly composerRuntimeMode: RuntimeMode | null;
+  readonly threadRuntimeMode: RuntimeMode | undefined;
+  readonly defaultRuntimeMode: RuntimeMode;
+}): RuntimeMode {
+  return input.isServerThread
+    ? (input.composerRuntimeMode ?? input.threadRuntimeMode ?? input.defaultRuntimeMode)
+    : (input.draftRuntimeMode ?? input.composerRuntimeMode ?? input.defaultRuntimeMode);
 }
 
 export function hasExplicitComposerModelSelection(

@@ -25,6 +25,33 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
     electronPlatformName !== process.platform ||
     (targetArch !== process.arch && !runsWithRosetta)
   ) {
+    // Releases package Windows on Linux; a Windows runner generated this archive from the same bundle.
+    const generated = process.env.T3CODE_SERVER_COMPILE_CACHE_ARCHIVE;
+    if (electronPlatformName === "win32" && generated) {
+      const resources = path.join(appOutDir, "resources");
+      const asar = await import("@electron/asar");
+      const manifest = JSON.parse(asar.extractFile(generated, "manifest.json").toString("utf8"));
+      const archives = new Set(manifest.entries.map((entry) => entry.module.split("/")[0]));
+      const packaged = new Set(
+        [...archives].flatMap((archive) =>
+          asar
+            .listPackage(path.join(resources, archive))
+            .map((file) => `${archive}${file.replaceAll("\\", "/")}`),
+        ),
+      );
+      const missing = manifest.entries.filter((entry) => !packaged.has(entry.module));
+      if (
+        !manifest.runtime.startsWith(`${packager.info.framework.version}-`) ||
+        !manifest.runtime.includes(`-win32-${targetArch}-`) ||
+        missing.length > 0
+      )
+        throw new Error(
+          `${generated} does not match this ${targetArch} package (${manifest.runtime}, missing ${missing.map((entry) => entry.module).join(", ")})`,
+        );
+      fs.copyFileSync(generated, path.join(resources, "server-compile-cache.asar"));
+      console.log(`[server-compile-cache] Copied ${generated}`);
+      return;
+    }
     console.log(
       `[server-compile-cache] Skipping unexecutable target ${electronPlatformName}/${targetArch}`,
     );
@@ -70,5 +97,12 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   }
   if (result.status !== 0)
     throw new Error(`Server compile cache generation failed: ${result.error || result.stderr}`);
+  if (electronPlatformName === "win32") {
+    // Keep the prebuilt cache within the Windows installer's loose-file budget.
+    const { createPackage } = await import("@electron/asar");
+    const prepared = path.join(resources, "server-compile-cache");
+    await createPackage(prepared, `${prepared}.asar`);
+    fs.rmSync(prepared, { recursive: true });
+  }
   console.log("[server-compile-cache] Prepared server bytecode with packaged Electron");
 };

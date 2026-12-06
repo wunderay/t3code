@@ -11,6 +11,7 @@ import {
   type CoordinatorLabels,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { T, useMessages, Var } from "gt-react";
 import { WaypointsIcon } from "lucide-react";
 import { Navigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
@@ -114,17 +115,20 @@ export function CoordinatorEmptyState({
 }: {
   readonly labels: typeof CoordinatorLabels.Type;
 }) {
+  const messages = useMessages();
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
       <span className="mb-4 inline-flex size-10 items-center justify-center rounded-full bg-primary/10 [@media(max-height:28rem)]:hidden">
         <CoordinatorMark className="size-5" />
       </span>
       <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
-        {coordinatorEmptyHeading(labels)}
+        {coordinatorEmptyHeading(labels, messages)}
       </h1>
       <p className="mt-2 max-w-xl text-balance text-center text-muted-foreground text-sm">
-        Plans the work, hands it to {labels.threadPlural} and follows them to merge. Dangerous or
-        irreversible steps come to you.
+        <T>
+          Plans the work, hands it to <Var>{labels.threadPlural}</Var> and follows them to merge.
+          Dangerous or irreversible steps come to you.
+        </T>
       </p>
     </div>
   );

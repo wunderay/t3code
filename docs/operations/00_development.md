@@ -1,0 +1,149 @@
+# Development
+
+## First checkout
+
+Install [Vite+](https://viteplus.dev/guide/) (`vp` provides the pinned Node version from `package.json`):
+
+```sh
+curl -fsSL https://vite.plus | bash
+# Windows PowerShell: irm https://vite.plus/ps1 | iex
+```
+
+On Windows, clone with long paths enabled so `.repos/` checks out cleanly:
+
+```powershell
+git clone -c core.longpaths=true https://github.com/pingdotgg/t3code.git
+```
+
+From the repository root:
+
+```sh
+vp i
+vp run dev
+```
+
+Open the pairing URL printed by the dev runner (the bare origin does not authenticate a new browser). Prefer a container? See [Dev container](./01_devcontainer.md).
+
+## Forge mirror (optional)
+
+GitHub is the source of truth; [source.tanstack.com/@pingdotgg/t3code](https://source.tanstack.com/@pingdotgg/t3code) is a two-way mirror for parallel agent work:
+
+```sh
+git remote set-url origin https://source.tanstack.com/@pingdotgg/t3code.git
+git remote add github https://github.com/pingdotgg/t3code.git
+src auth login --web && src auth setup-git
+```
+
+With `origin` on the mirror, use `src` instead of `gh`. PRs into `main` still merge on GitHub, and numbers can differ between forges—use the GitHub number in text that reaches GitHub.
+
+## Running dev servers
+
+- `vp run dev` (server + web), `vp run dev:desktop` (Electron), `vp run dev:server`, `vp run dev:web`. See [apps/mobile/README.md](../../apps/mobile/README.md) for mobile.
+- Pass flags directly after the task name (e.g. `vp run dev --home-dir /tmp/t3code-dev`, `--browser`).
+- **State and ports:** Linked worktrees default to `<worktree>/.t3/userdata` (outranking `T3CODE_HOME`) and seed on first start from a read-only snapshot of `~/.t3/userdata/statev2.sqlite` when it is at most 500 MiB (`--no-seed` or `T3CODE_DEV_SEED=0` skips; `vp run migrate-dev-db` refreshes manually). Plain clones and the main checkout default to `~/.t3/dev`. Never point a dev server at `~/.t3/userdata`. Read actual ports from `[dev-runner]` output (`T3CODE_PORT_OFFSET` / `T3CODE_DEV_INSTANCE` override).
+- **Resource monitor:** First start builds `native/resource-monitor` via Cargo when missing; without Rust, dev starts without process telemetry.
+- **Sharing:** `vp run dev --share` exposes the web port over Tailscale and prints a pairing URL. Add `--built` to serve `apps/web/dist` via `vp build --watch` (no HMR, faster over slow links). Never set `VITE_HTTP_URL` or `VITE_WS_URL` in dev—Vite proxies `/api` and `/ws` single-origin.
+- **Startup profiling:** `vp run profile:startup` captures the first 20 s of Node processes under `.t3/startup-profiles/<timestamp>`.
+
+### Replay provider
+
+`vp run dev` registers `Replay (dev)` ([dev-replay-agent.ts](../../apps/server/scripts/dev-replay-agent.ts)), a local ACP agent that streams recorded transcripts without calling a paid model. Add scenarios under `SCENARIOS` pointing at a generic ACP fixture (`registry_transcript.ndjson`) or a file in `apps/server/scripts/dev-replay`.
+
+### Reusable dev credential
+
+Only use this on a hostname where you trust every service (browsers share cookies across ports on the same hostname). Generate one secret once and put it in the main checkout's gitignored `.env` (which `t3.json` links into worktrees):
+
+```sh
+openssl rand -hex 32
+# Add to .env: T3CODE_DEV_AUTH_TOKEN=<value>
+```
+
+Restart `vp run dev --share` and open its printed pairing URL once per browser profile. Never commit or publish the token or startup URLs. Desktop and non-dev servers ignore it; see [environment auth](../internals/04_environment-auth.md#reusable-dev-credential).
+
+## Checks
+
+- `vp run check:changed` — CI's fast checks for your branch (format, lint, knip, affected typechecks, nearby tests, and React Compiler coverage).
+- Focused iteration: `vp test run <files>`, `vp lint <files>`, `vp run --filter <pkg> typecheck`, `vp run knip:check`, `vp run lint:mobile`.
+- `apps/web` uses real Chromium (`*.browser.test.{ts,tsx}`) for DOM/React tests (no jsdom) and Node for `*.test.ts`.
+- Typechecking uses `effect-tsgo tsrs --noEmit` (`@effect/tsgo`), not `typescript` (except `apps/marketing` for Astro). On Windows, open the workspace through WSL for VS Code's `.vscode/tsdk/tsgo`.
+
+## Desktop artifacts
+
+Unsigned local builds write to `release/`:
+
+```sh
+vp run dist:desktop:dmg
+vp run dist:desktop:linux
+vp run dist:desktop:win
+# Linux ARM64: vp run dist:desktop:artifact --platform linux --target AppImage --arch arm64
+```
+
+Run `vp run dist:desktop:artifact --help` for `--arch`, `--signed`, and `--keep-stage`.
+
+### Linux AppImage prerequisites
+
+Build on Linux (the browser-secret helper links against `libsecret`). Install Rust stable (`rustup`), C/C++ build tools, `libsecret` dev headers, `pkg-config`, ImageMagick, and Electron runtime libs (`gtk3`, `nss`, `alsa`, `gbm`):
+
+```sh
+# Ubuntu 24.04 / Debian 13 (on 22.04/Debian 12 use libgtk-3-0 and libasound2)
+sudo apt-get install build-essential libsecret-1-dev pkg-config imagemagick libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+
+# Fedora
+sudo dnf install gcc gcc-c++ make libsecret-devel pkgconf-pkg-config ImageMagick gtk3 nss alsa-lib mesa-libgbm
+
+# Arch
+sudo pacman -S base-devel libsecret pkgconf imagemagick gtk3 nss alsa-lib mesa
+```
+
+### macOS DMG prerequisites
+
+Install Xcode Command Line Tools (`xcode-select --install`) and Rust. For cross-arch/universal builds:
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+```
+
+### Windows installer prerequisites
+
+The installer builds on Linux too, as release CI does, which needs no Python, Visual Studio or Windows Rust toolchain. From WSL, the Avalon dev container or any Linux machine with this repository set up, install [cargo-xwin](https://github.com/rust-cross/cargo-xwin), clang, lld, llvm (for `llvm-lib`), the libsecret headers and the Rust target, then run `vp run dist:desktop:win:x64`:
+
+```sh
+sudo apt-get install clang lld llvm libsecret-1-dev pkg-config
+rustup target add x86_64-pc-windows-msvc
+cargo install --locked cargo-xwin
+```
+
+cargo-xwin downloads the MSVC runtime and Windows SDK itself. A Linux build skips the native-load checks that need a Windows host. For WSL support, build the Linux CLI archive in the same shell first (`patchelf` is also needed; `<version>` is `apps/desktop/package.json`'s) and pass it in:
+
+```sh
+sudo apt-get install patchelf
+cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml
+cargo build --locked --release --manifest-path native/coordinator/Cargo.toml
+mkdir -p release/cli/resource-monitor release/cli/coordinator
+cp native/resource-monitor/target/release/t3-resource-monitor release/cli/resource-monitor/
+cp native/coordinator/target/release/t3-coordinator release/cli/coordinator/
+node apps/server/scripts/cli.ts build-exe
+node scripts/build-cli-archive.ts --platform linux --arch x64 --version <version> \
+  --resource-monitor-dir release/cli/resource-monitor \
+  --coordinator-dir release/cli/coordinator --output-dir release/cli
+vp run dist:desktop:win:x64 --wsl-runtime release/cli/t3-<version>-linux-x64.tar.gz
+```
+
+To build on Windows itself, install Rust, Python 3, and Visual Studio Build Tools (**Desktop development with C++**, Windows SDK, MSVC build tools, Spectre-mitigated libraries), then add the Rust target:
+
+```powershell
+rustup target add x86_64-pc-windows-msvc   # or aarch64-pc-windows-msvc
+```
+
+WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md) and [Connect setup](./02_connect-setup.md#desktop-passkeys).
+
+### Updating a local Windows install
+
+`scripts/update-desktop.ps1` installs a build into the desktop app with nobody at the keyboard: it records the threads at work, closes the app, backs up the build and the database, installs a `server.asar` (with its `.unpacked` folder when one sits beside it) or a full installer, starts the app, and puts the old build back if the new server does not answer. The server continues interrupted threads itself; the script sends them nothing, since a message could race that and queue a second turn, and lists those still interrupted as `stalled` in `result.json`. Run it with `-Detach` from inside the app, such as from an agent's thread, so the update outlives the app closing:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/update-desktop.ps1 -ServerAsar <path>\server.asar -Detach
+powershell -ExecutionPolicy Bypass -File scripts/update-desktop.ps1 -Installer release\T3-Code-<version>-x64.exe -Detach
+```
+
+Each run writes `update.log` and `result.json` under `~/.t3/updates/<time>`; the two newest keep their backups. The thread check needs a `t3` with `thread list --all`; with an older one the script still updates and leaves continuing to the server. A full installer replaces `srt-win.exe`, so thread isolation may need **Set up** again.

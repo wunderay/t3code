@@ -16,6 +16,7 @@ import {
   type CoordinatorCommand,
   type CoordinatorSnapshot,
 } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -52,6 +53,8 @@ function MobileCoordinatorThread({
   readonly threadId: string;
   readonly children: ReactNode;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const { data } = useEnvironmentQuery(
     coordinatorEnvironment.snapshot({ environmentId, input: {} }),
   );
@@ -85,26 +88,28 @@ function MobileCoordinatorThread({
       <>
         <View className="gap-2 p-2">
           <Button
-            label={`${data.configuration.labels.coordinatorSingular} permissions`}
+            label={gt`${{ coordinator: data.configuration.labels.coordinatorSingular }} permissions`}
             onPress={() => setShowPermissions(!showPermissions)}
           />
           {showPermissions && (
             <View className="gap-2">
               <Text>
-                Approve for me can handle routine requests within existing access; broader or
-                unverifiable requests are sent to you.
+                <T>
+                  Approve for me can handle routine requests within existing access; broader or
+                  unverifiable requests are sent to you.
+                </T>
               </Text>
               {MODES.map(([value, label]) => (
                 <Button
                   key={value}
-                  label={`${mode === value ? "Selected: " : ""}${label}`}
+                  label={mode === value ? gt`Selected: ${{ label: m(label) }}` : m(label)}
                   disabled={!allowed || pending}
                   onPress={() => setMode(value)}
                 />
               ))}
               {mode === "custom" && (
                 <>
-                  <Text>Permission category: {permissionCategory}</Text>
+                  <Text>{gt`Permission category: ${{ category: permissionCategory }}`}</Text>
                   {COORDINATOR_PERMISSION_CATEGORIES.map((value) => (
                     <Button
                       key={value}
@@ -113,21 +118,23 @@ function MobileCoordinatorThread({
                     />
                   ))}
                   <Text>
-                    Resource-specific and network rules are unavailable because request details are
-                    not supported.
+                    <T>
+                      Resource-specific and network rules are unavailable because request details
+                      are not supported.
+                    </T>
                   </Text>
                   {(["ask", "allow", "deny"] as const).map((value) => (
                     <Button
                       key={value}
-                      label={`${permissionEffect === value ? "Selected: " : ""}${value}`}
+                      label={permissionEffect === value ? gt`Selected: ${{ label: value }}` : value}
                       onPress={() => setPermissionEffect(value)}
                     />
                   ))}
                 </>
               )}
-              <Field label="Expiry (ISO date, optional)" value={expiry} onChange={setExpiry} />
+              <Field label={gt`Expiry (ISO date, optional)`} value={expiry} onChange={setExpiry} />
               <Button
-                label="Save thread permissions"
+                label={gt`Save thread permissions`}
                 disabled={
                   !allowed ||
                   pending ||
@@ -161,7 +168,9 @@ function MobileCoordinatorThread({
                   }).finally(() => {
                     setPending(false);
                   });
-                  setNotice(result._tag === "Success" ? "Saved." : "Could not save permissions.");
+                  setNotice(
+                    result._tag === "Success" ? gt`Saved.` : gt`Could not save permissions.`,
+                  );
                 }}
               />
               {notice && <Text>{notice}</Text>}
@@ -184,7 +193,7 @@ function MobileCoordinatorThread({
           void execute({ environmentId, input }).then((result) => {
             if (result._tag === "Failure")
               setNeedsFailure(
-                coordinatorFailure(Cause.squash(result.cause), data.configuration.labels),
+                coordinatorFailure(Cause.squash(result.cause), data.configuration.labels, m),
               );
           });
         }}
@@ -207,11 +216,12 @@ function NeedsYou({
   readonly failure: string | null;
   readonly send: (input: CoordinatorCommand) => void;
 }) {
+  const gt = useGT();
   const items = coordinatorNeedsOwner(data);
   if (items.length === 0) return null;
   return (
     <View className="gap-2 p-2">
-      <Text>Needs you · {items.length}</Text>
+      <Text>{gt`Needs you · ${{ count: items.length }}`}</Text>
       {failure && <Text>{failure}</Text>}
       {items.map((item) => (
         <View key={`${item.kind}:${item.id}`} className="gap-1">
@@ -225,7 +235,7 @@ function NeedsYou({
             />
           ) : item.kind === "grant" ? (
             <>
-              <Text>Grant asked for: {item.reason}</Text>
+              <Text>{gt`Grant asked for: ${{ reason: item.reason }}`}</Text>
               {/* Grant sends this grant as it stands, so all its authority is shown. */}
               <Text>
                 {describeCoordinatorGrant(
@@ -236,12 +246,12 @@ function NeedsYou({
                 )}
               </Text>
               <Button
-                label="Grant"
+                label={gt`Grant`}
                 disabled={disabled}
                 onPress={() => send({ type: "grant.set", grant: item.grant })}
               />
               <Button
-                label="Dismiss"
+                label={gt`Dismiss`}
                 disabled={disabled}
                 onPress={() => send({ type: "grant.dismiss", grantId: item.id })}
               />
@@ -251,7 +261,7 @@ function NeedsYou({
               <Text>{item.reason}</Text>
               {item.goalId !== undefined && (
                 <Button
-                  label="Remove cap"
+                  label={gt`Remove cap`}
                   disabled={disabled}
                   onPress={() =>
                     send({
@@ -265,31 +275,31 @@ function NeedsYou({
             </>
           ) : item.kind === "merge" ? (
             <>
-              <Text>Reviewed and waiting for you to merge: {item.reason}</Text>
+              <Text>{gt`Reviewed and waiting for you to merge: ${{ reason: item.reason }}`}</Text>
               {item.canMerge ? (
                 <Button
-                  label="Merge"
+                  label={gt`Merge`}
                   disabled={disabled}
                   onPress={() => send({ type: "goal.merge", goalId: item.id })}
                 />
               ) : (
                 <Text>
-                  Merge it yourself; {coordinatorInText(data.configuration.labels)} sees the merge.
+                  {gt`Merge it yourself; ${{ coordinator: coordinatorInText(data.configuration.labels) }} sees the merge.`}
                 </Text>
               )}
             </>
           ) : (
             <>
-              <Text>Finished work held by its result check: {item.reason}</Text>
+              <Text>{gt`Finished work held by its result check: ${{ reason: item.reason }}`}</Text>
               <Button
-                label="Release to merge"
+                label={gt`Release to merge`}
                 disabled={disabled}
                 onPress={() =>
                   send({ type: "result.accept", assignmentId: item.id, head: item.head })
                 }
               />
               <Button
-                label="Discard"
+                label={gt`Discard`}
                 disabled={disabled}
                 onPress={() => send({ type: "result.discard", assignmentId: item.id })}
               />
@@ -315,10 +325,13 @@ function Approval({
   readonly disabled: boolean;
   readonly send: (input: CoordinatorCommand) => void;
 }) {
+  const gt = useGT();
   return (
     <>
       <Text>
-        Approval in {origin ? `${origin.thread} · ${origin.project}` : "a thread"}: {reason}
+        {origin
+          ? gt`Approval in ${{ thread: origin.thread }} · ${{ project: origin.project }}: ${{ reason }}`
+          : gt`Approval in a thread: ${{ reason }}`}
       </Text>
       {origin?.operation ? (
         <>
@@ -326,18 +339,20 @@ function Approval({
             {origin.operation}
           </Text>
           <Button
-            label="Approve"
+            label={gt`Approve`}
             disabled={disabled}
             onPress={() => send({ type: "permission.respond", requestId: id, decision: "approve" })}
           />
         </>
       ) : (
         <Text className="text-xs">
-          This request doesn't show its whole operation. Review it in its thread to approve it.
+          <T>
+            This request doesn't show its whole operation. Review it in its thread to approve it.
+          </T>
         </Text>
       )}
       <Button
-        label="Deny"
+        label={gt`Deny`}
         disabled={disabled}
         onPress={() => send({ type: "permission.respond", requestId: id, decision: "deny" })}
       />

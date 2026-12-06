@@ -67,7 +67,6 @@ export class DesktopBackendOutputLogFactory extends Context.Service<
 >()("@t3tools/desktop/app/DesktopObservability/DesktopBackendOutputLogFactory") {}
 
 const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
 
 export type DesktopLogAnnotations = Record<string, unknown>;
 
@@ -271,7 +270,8 @@ export const makeRotatingLogFileWriter = Effect.fn("makeRotatingLogFileWriter")(
     }
   });
 
-  const rotate = Effect.gen(function* () {
+  const staged = `${input.filePath}.rotating`;
+  const publishStaged = Effect.gen(function* () {
     yield* fileSystem.remove(withSuffix(maxFiles), { force: true }).pipe(Effect.ignore);
     for (let index = maxFiles - 1; index >= 1; index -= 1) {
       const source = withSuffix(index);
@@ -280,11 +280,18 @@ export const makeRotatingLogFileWriter = Effect.fn("makeRotatingLogFileWriter")(
         yield* fileSystem.rename(source, withSuffix(index + 1));
       }
     }
-    const currentExists = yield* fileSystem
-      .exists(input.filePath)
-      .pipe(Effect.orElseSucceed(() => false));
-    if (currentExists) {
-      yield* fileSystem.rename(input.filePath, withSuffix(1));
+    yield* fileSystem.rename(staged, withSuffix(1));
+  });
+
+  const rotate = Effect.gen(function* () {
+    const exists = (filePath: string) =>
+      fileSystem.exists(filePath).pipe(Effect.orElseSucceed(() => false));
+    // A log left staged by an interrupted rotation becomes a backup first.
+    if (yield* exists(staged)) yield* publishStaged;
+    // Move the active log aside before touching backups: while it cannot move, none is aged out.
+    if (yield* exists(input.filePath)) {
+      yield* fileSystem.rename(input.filePath, staged);
+      yield* publishStaged;
     }
     yield* Ref.set(currentSize, 0);
   }).pipe(
@@ -467,6 +474,7 @@ const makeBackendOutputLogShape = (
       const writeFailure = Effect.fn("desktop.observability.backendOutput.writeFailure")(function* (
         session: BackendOutputSession,
         details: string,
+        terminal: boolean,
       ) {
         yield* writeBackendChildLogRecord(logFile, {
           message: "backend child process failure output start",
@@ -479,7 +487,14 @@ const makeBackendOutputLogShape = (
             details: session.startDetails,
           },
         });
-        for (const output of session.chunks) {
+        // Pipe reads can split a UTF-8 character, so each stream decodes across its chunks.
+        // A snapshot leaves a trailing partial character for the next read to complete.
+        const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
+        const lastIndex = {
+          stdout: session.chunks.findLastIndex((output) => output.streamName === "stdout"),
+          stderr: session.chunks.findLastIndex((output) => output.streamName === "stderr"),
+        };
+        for (const [index, output] of session.chunks.entries()) {
           yield* writeBackendChildLogRecord(logFile, {
             message: "backend child process output",
             level: output.streamName === "stderr" ? "ERROR" : "INFO",
@@ -488,7 +503,9 @@ const makeBackendOutputLogShape = (
               runId: session.runId,
               instanceId: id,
               stream: output.streamName,
-              text: textDecoder.decode(output.chunk.subarray(output.offset)),
+              text: decoders[output.streamName].decode(output.chunk.subarray(output.offset), {
+                stream: !terminal || index !== lastIndex[output.streamName],
+              }),
             },
           });
         }
@@ -533,7 +550,7 @@ const makeBackendOutputLogShape = (
         )(function* ({ details }) {
           const session = yield* Ref.get(sessionRef);
           if (Option.isSome(session)) {
-            yield* writeFailure(session.value, details);
+            yield* writeFailure(session.value, details, false);
           }
         }),
         persistFailure: Effect.fn("desktop.observability.backendOutput.persistFailure")(function* ({
@@ -541,7 +558,7 @@ const makeBackendOutputLogShape = (
         }) {
           const session = yield* Ref.modify(sessionRef, (current) => [current, Option.none()]);
           if (Option.isNone(session)) return;
-          yield* writeFailure(session.value, details);
+          yield* writeFailure(session.value, details, true);
         }),
         discardSession: Ref.set(sessionRef, Option.none()),
       } satisfies DesktopBackendOutputLogShape;
