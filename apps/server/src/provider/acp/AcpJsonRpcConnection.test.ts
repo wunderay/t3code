@@ -625,7 +625,9 @@ describe("AcpSessionRuntime", () => {
         }),
       );
       yield* runtime.initialize();
-      expect(asked).toEqual([{ provider: "grok", threadId: "thread-1", command: "node" }]);
+      expect(asked).toEqual([
+        { provider: "grok", threadId: "thread-1", command: mockAgentCommand },
+      ]);
       expect(yield* runtime.request("_test/environment", {})).toEqual({
         inherited: false,
         explicit: true,
