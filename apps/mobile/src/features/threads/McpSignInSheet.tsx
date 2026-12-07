@@ -5,10 +5,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { useAtomValue } from "@effect/atom-react";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
-import { ScrollView } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
@@ -171,5 +172,87 @@ export function McpSignInSheet(props: {
         <Button label={gt`Cancel`} tone="secondary" onPress={close} fullWidth />
       </ScrollView>
     </Sheet>
+  );
+}
+
+/** Lists the servers one notice groups, such as an installed plugin's; each opens its sign-in. */
+export function McpSignInListSheet(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly providerThreadId: ProviderThreadId;
+  readonly servers: ReadonlyArray<string>;
+  /** When the environment raised the notice, in epoch milliseconds. */
+  readonly noticeAt: number;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const insets = useSafeAreaInsets();
+  const [server, setServer] = useState<string | null>(null);
+  if (server !== null) {
+    return (
+      <McpSignInSheet
+        environmentId={props.environmentId}
+        target={{ threadId: props.threadId, providerThreadId: props.providerThreadId, server }}
+        onClose={() => setServer(null)}
+      />
+    );
+  }
+  return (
+    <Sheet title={gt`Sign in to MCP servers`} onClose={props.onClose}>
+      <ScrollView
+        className="flex-1 bg-sheet-solid"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="p-5"
+        contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
+      >
+        {props.servers.map((name) => (
+          <McpSignInListRow key={name} {...props} server={name} onPress={() => setServer(name)} />
+        ))}
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+function McpSignInListRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly server: string;
+  readonly noticeAt: number;
+  readonly onPress: () => void;
+}) {
+  const gt = useGT();
+  const signedIn = useAtomValue(
+    threadEnvironment.mcpSignedInAtom(props.environmentId, {
+      threadId: props.threadId,
+      server: props.server,
+      noticeAt: props.noticeAt,
+    }),
+  );
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={
+        signedIn
+          ? gt`${{ server: props.server }}, signed in`
+          : gt`Sign in to ${{ server: props.server }}`
+      }
+      disabled={signedIn}
+      onPress={props.onPress}
+    >
+      <View className="flex-row items-center gap-3 py-3">
+        <Text className="min-w-0 flex-1 font-sans text-sm text-foreground" numberOfLines={1}>
+          {props.server}
+        </Text>
+        <Text
+          className={
+            signedIn
+              ? "font-t3-medium text-sm text-adaptive-emerald-600-400"
+              : "font-t3-medium text-sm text-primary"
+          }
+        >
+          {signedIn ? <T>Signed in</T> : <T>Sign in</T>}
+        </Text>
+      </View>
+    </Pressable>
   );
 }

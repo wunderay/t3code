@@ -10,7 +10,7 @@ import {
   WorkLogPressable,
 } from "./work-log-layout";
 import { QuestionAnswerHistory } from "./QuestionAnswerHistory";
-import { McpSignInSheet, type McpSignInTarget } from "./McpSignInSheet";
+import { McpSignInListSheet, McpSignInSheet, type McpSignInTarget } from "./McpSignInSheet";
 import { ThreadCommandOutput, useCommandOutputStreaming } from "./thread-command-output";
 import {
   getQuestionAnswerPreview,
@@ -1115,8 +1115,21 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           server: notice.mcpSignIn.server,
         }
       : null;
+  const mcpSignInList =
+    canSignInToMcp &&
+    notice.type === "system_notice" &&
+    notice.mcpSignIns !== undefined &&
+    notice.mcpSignIns.length > 0 &&
+    notice.providerThreadId !== null
+      ? {
+          threadId: notice.threadId,
+          providerThreadId: notice.providerThreadId,
+          servers: notice.mcpSignIns.map((signIn) => signIn.server),
+          noticeAt: DateTime.toEpochMillis(notice.updatedAt),
+        }
+      : null;
   // Signed in, the notice is an ordinary row again.
-  const opensMcpSignIn = mcpSignInTarget !== null && !mcpSignedIn;
+  const opensMcpSignIn = (mcpSignInTarget !== null && !mcpSignedIn) || mcpSignInList !== null;
   // A sign-in notice opens its sheet instead; a nested button would be out of VoiceOver's reach.
   const canExpand = row.canExpand && notifiedSubagentThreadId === undefined && !opensMcpSignIn;
   const reasoning = row.projectedItem.item.type === "reasoning" ? row.projectedItem.item : null;
@@ -1332,7 +1345,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             <Text className="pr-1 font-t3-medium text-3xs text-adaptive-emerald-600-400">
               <T>Copied</T>
             </Text>
-          ) : mcpSignInTarget !== null ? (
+          ) : mcpSignInTarget !== null || mcpSignInList !== null ? (
             <Text
               className={cn(
                 "pr-1 font-t3-medium text-sm",
@@ -1372,6 +1385,13 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
         <McpSignInSheet
           environmentId={props.environmentId}
           target={mcpSignInTarget}
+          onClose={() => setMcpSignInOpen(false)}
+        />
+      ) : null}
+      {mcpSignInOpen && mcpSignInList !== null ? (
+        <McpSignInListSheet
+          environmentId={props.environmentId}
+          {...mcpSignInList}
           onClose={() => setMcpSignInOpen(false)}
         />
       ) : null}

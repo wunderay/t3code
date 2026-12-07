@@ -6677,6 +6677,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const announcedMcpSignIns = new Set<string>();
   const mcpSignInKey = (nativeThreadId: string, server: string) =>
     `${nativeThreadId}\u0000${server}`;
+  // Every installed plugin's servers report needs-auth until used, so they share one notice per
+  // native thread, updated in place until none is left.
+  const pluginMcpSignInNotices = new Map<
+    string,
+    Extract<OrchestrationV2TurnItem, { readonly type: "system_notice" }>
+  >();
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
@@ -9682,6 +9688,62 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           return liveQuery;
         });
 
+        const updatePluginMcpSignInNotice = Effect.fn(
+          "ClaudeAdapterV2.updatePluginMcpSignInNotice",
+        )(function* (
+          liveQuery: ClaudeLiveQueryContext,
+          context: ActiveClaudeTurnContext,
+          statuses: ReadonlyArray<ClaudeMcpServerStatus>,
+        ) {
+          const servers = statuses.flatMap((status) =>
+            status.source === "plugin" && status.status === "needs-auth" ? [status.name] : [],
+          );
+          const notice = pluginMcpSignInNotices.get(liveQuery.nativeThreadId);
+          const listed = notice?.mcpSignIns?.map((signIn) => signIn.server) ?? [];
+          if (servers.length === listed.length && servers.every((name) => listed.includes(name)))
+            return;
+          const now = yield* DateTime.now;
+          // A configured server may be named "plugins", so the group takes its own prefix.
+          const nativeItemId = `mcp-sign-in-plugins:${context.providerTurnId}`;
+          const title =
+            servers.length === 1
+              ? "1 plugin MCP server needs a sign-in"
+              : `${servers.length} plugin MCP servers need a sign-in`;
+          const turnItem: Extract<OrchestrationV2TurnItem, { readonly type: "system_notice" }> = {
+            ...(notice ?? {
+              id: idAllocator.derive.turnItemFromProviderItem({
+                driver: CLAUDE_PROVIDER,
+                nativeItemId,
+              }),
+              threadId: context.input.threadId,
+              runId: context.input.runId,
+              nodeId: context.input.rootNodeId,
+              providerThreadId: context.input.providerThread.id,
+              providerTurnId: context.providerTurnId,
+              nativeItemRef: { driver: CLAUDE_PROVIDER, nativeId: nativeItemId, strength: "weak" },
+              parentItemId: null,
+              ordinal: yield* resolveItemOrdinal(context, nativeItemId),
+              type: "system_notice",
+              status: "completed",
+              startedAt: now,
+              completedAt: now,
+            }),
+            title,
+            message: `${title} before Claude can use ${servers.length === 1 ? "it" : "them"}.`,
+            mcpSignIns: servers.map((server) => ({ server })),
+            updatedAt: now,
+          };
+          if (servers.length === 0) pluginMcpSignInNotices.delete(liveQuery.nativeThreadId);
+          else pluginMcpSignInNotices.set(liveQuery.nativeThreadId, turnItem);
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver: CLAUDE_PROVIDER,
+            turnItem,
+            // The run that raised it may have ended, and no longer takes its updates.
+            ...(turnItem.runId === context.input.runId ? {} : { sessionScoped: true }),
+          });
+        });
+
         /** Claude reports a server that needs a sign-in only in its status, which settles after start. */
         const announceMcpSignIns = Effect.fn("ClaudeAdapterV2.announceMcpSignIns")(function* (
           liveQuery: ClaudeLiveQueryContext,
@@ -9691,16 +9753,24 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const statuses = yield* liveQuery.query.mcpServerStatus.pipe(
             Effect.timeoutOrElse({
               duration: "2 seconds",
-              orElse: () => Effect.succeed<ReadonlyArray<ClaudeMcpServerStatus>>([]),
+              orElse: () => Effect.undefined,
             }),
-            Effect.orElseSucceed((): ReadonlyArray<ClaudeMcpServerStatus> => []),
+            Effect.orElseSucceed(() => undefined),
           );
+          // No answer is not an empty list: keep every notice and ask again after the next turn.
+          if (statuses === undefined) return;
           liveQuery.checkMcpSignIns = statuses.some((status) => status.status === "pending");
+          yield* updatePluginMcpSignInNotice(liveQuery, context, statuses);
           for (const status of statuses) {
             const key = mcpSignInKey(liveQuery.nativeThreadId, status.name);
             if (status.status === "connected") announcedMcpSignIns.delete(key);
             // Every claude.ai connector the user never connected reports this too.
-            if (status.status !== "needs-auth" || status.scope === "claudeai") continue;
+            if (
+              status.status !== "needs-auth" ||
+              status.scope === "claudeai" ||
+              status.source === "plugin"
+            )
+              continue;
             if (announcedMcpSignIns.has(key)) continue;
             announcedMcpSignIns.add(key);
             const nativeItemId = `mcp-sign-in:${context.providerTurnId}:${status.name}`;
@@ -14831,12 +14901,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       }
                     }
                     // Recorded frames from older CLIs can omit the list.
-                    context.checkMcpSignIns = (message.mcp_servers ?? []).some(
-                      (server) =>
-                        (server.status === "pending" || server.status === "needs-auth") &&
-                        // claude.ai connectors the user never connected need a sign-in too.
-                        !server.name.startsWith("claude.ai "),
-                    );
+                    context.checkMcpSignIns =
+                      // An open plugin notice drops servers that have connected since.
+                      pluginMcpSignInNotices.has(context.nativeThreadId) ||
+                      (message.mcp_servers ?? []).some(
+                        (server) =>
+                          (server.status === "pending" || server.status === "needs-auth") &&
+                          // claude.ai connectors the user never connected need a sign-in too.
+                          !server.name.startsWith("claude.ai "),
+                      );
                   }
                   if (
                     message.type === "system" &&

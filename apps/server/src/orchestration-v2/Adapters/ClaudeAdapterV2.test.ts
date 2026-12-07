@@ -8167,6 +8167,265 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  it.effect("groups plugin MCP sign-ins into one notice that drops servers as they connect", () =>
+    Effect.gen(function* () {
+      let connected: ReadonlyArray<string> = [];
+      const statuses = () =>
+        ["plugin:design:figma", "plugin:design:notion"].map((name) => ({
+          name,
+          status: connected.includes(name) ? ("connected" as const) : ("needs-auth" as const),
+          source: "plugin" as const,
+        }));
+      const harness = yield* makeWakeHarnessWithOptions({
+        mcp: {
+          mcpServerStatus: Effect.sync(() => [
+            ...statuses(),
+            { name: "linear", status: "needs-auth" as const },
+          ]),
+          readMcpResource: () => Effect.die("unexpected MCP resource read"),
+          callMcpTool: () => Effect.die("unexpected MCP tool call"),
+        },
+      });
+      for (const [index, nowConnected] of [
+        [],
+        ["plugin:design:figma"],
+        ["plugin:design:figma", "plugin:design:notion"],
+      ].entries()) {
+        connected = nowConnected;
+        const ordinal = index + 1;
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(`mcp-plugin-sign-in-${ordinal}`),
+            providerTurnOrdinal: ordinal,
+            nativeThreadHasTurns: ordinal > 1,
+            text: "Plan the sprint",
+            attachments: [],
+          }),
+        );
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: "system",
+            subtype: "init",
+            uuid: `mcp-plugin-sign-in-init-${ordinal}`,
+            session_id: WAKE_NATIVE_SESSION,
+            mcp_servers: [...statuses(), { name: "linear", status: "needs-auth" }],
+          }),
+        );
+        yield* harness.offerAndWait(
+          makeResultFrame({ uuid: `mcp-plugin-sign-in-result-${ordinal}`, result: "Planned" }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+      }
+      const noticeEvents = harness.events.flatMap((event) =>
+        event.type === "turn_item.updated" && event.turnItem.type === "system_notice"
+          ? [{ notice: event.turnItem, sessionScoped: event.sessionScoped }]
+          : [],
+      );
+      const notices = noticeEvents.map(({ notice }) => notice);
+      const grouped = notices.filter((notice) => notice.mcpSignIns !== undefined);
+      // Later runs update the first run's row, which that run no longer takes.
+      assert.deepEqual(
+        noticeEvents.flatMap(({ notice, sessionScoped }) =>
+          notice.mcpSignIns === undefined ? [] : [sessionScoped],
+        ),
+        [undefined, true, true],
+      );
+      assert.deepEqual(
+        grouped.map((notice) => notice.mcpSignIns?.map((signIn) => signIn.server)),
+        [["plugin:design:figma", "plugin:design:notion"], ["plugin:design:notion"], []],
+      );
+      assert.equal(
+        grouped[0]?.message,
+        "2 plugin MCP servers need a sign-in before Claude can use them.",
+      );
+      assert.deepEqual(new Set(grouped.map((notice) => notice.id)).size, 1);
+      assert.deepEqual(
+        notices.flatMap((notice) => (notice.mcpSignIn ? [notice.mcpSignIn.server] : [])),
+        ["linear"],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("keeps the plugin MCP sign-in row when Claude's status times out or fails", () =>
+    Effect.gen(function* () {
+      let answer: "list" | "timeout" | "error" = "list";
+      let connected: ReadonlyArray<string> = [];
+      const asked = yield* Deferred.make<void>();
+      const statuses = () =>
+        ["plugin:design:figma", "plugin:design:notion"].map((name) => ({
+          name,
+          status: connected.includes(name) ? ("connected" as const) : ("needs-auth" as const),
+          source: "plugin" as const,
+        }));
+      const harness = yield* makeWakeHarnessWithOptions({
+        mcp: {
+          mcpServerStatus: Effect.suspend(() =>
+            answer === "timeout"
+              ? Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never))
+              : answer === "error"
+                ? Effect.fail(
+                    new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+                      method: "mcpServerStatus",
+                      cause: new Error("refused"),
+                    }),
+                  )
+                : Effect.succeed(statuses()),
+          ),
+          readMcpResource: () => Effect.die("unexpected MCP resource read"),
+          callMcpTool: () => Effect.die("unexpected MCP tool call"),
+        },
+      });
+      const runTurn = Effect.fnUntraced(function* (ordinal: number) {
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(`mcp-plugin-status-lost-${ordinal}`),
+            providerTurnOrdinal: ordinal,
+            nativeThreadHasTurns: ordinal > 1,
+            text: "Plan the sprint",
+            attachments: [],
+          }),
+        );
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: "system",
+            subtype: "init",
+            uuid: `mcp-plugin-status-lost-init-${ordinal}`,
+            session_id: WAKE_NATIVE_SESSION,
+            mcp_servers: statuses(),
+          }),
+        );
+        const result = yield* harness
+          .offerAndWait(
+            makeResultFrame({
+              uuid: `mcp-plugin-status-lost-result-${ordinal}`,
+              result: "Planned",
+            }),
+          )
+          .pipe(Effect.forkChild);
+        if (answer === "timeout") {
+          yield* Deferred.await(asked);
+          yield* TestClock.adjust("2 seconds");
+        }
+        yield* Fiber.join(result);
+        yield* Queue.take(harness.terminalReceipts);
+      });
+      yield* runTurn(1);
+      answer = "timeout";
+      yield* runTurn(2);
+      answer = "error";
+      yield* runTurn(3);
+      // The next answer still updates the same row.
+      answer = "list";
+      connected = ["plugin:design:figma"];
+      yield* runTurn(4);
+      const grouped = harness.events.flatMap((event) =>
+        event.type === "turn_item.updated" &&
+        event.turnItem.type === "system_notice" &&
+        event.turnItem.mcpSignIns !== undefined
+          ? [event.turnItem]
+          : [],
+      );
+      assert.deepEqual(
+        grouped.map((notice) => notice.mcpSignIns?.map((signIn) => signIn.server)),
+        [["plugin:design:figma", "plugin:design:notion"], ["plugin:design:notion"]],
+      );
+      assert.equal(new Set(grouped.map((notice) => notice.id)).size, 1);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("keeps the plugin MCP sign-in row apart from a configured server named plugins", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions({
+        mcp: {
+          mcpServerStatus: Effect.succeed([
+            { name: "plugins", status: "needs-auth" },
+            { name: "plugin:design:figma", status: "needs-auth", source: "plugin" },
+          ]),
+          readMcpResource: () => Effect.die("unexpected MCP resource read"),
+          callMcpTool: () => Effect.die("unexpected MCP tool call"),
+        },
+      });
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("mcp-plugins-name"),
+          text: "Plan the sprint",
+          attachments: [],
+        }),
+      );
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "system",
+          subtype: "init",
+          uuid: "mcp-plugins-name-init",
+          session_id: WAKE_NATIVE_SESSION,
+          mcp_servers: [
+            { name: "plugins", status: "pending" },
+            { name: "plugin:design:figma", status: "pending" },
+          ],
+        }),
+      );
+      yield* harness.offerAndWait(
+        makeResultFrame({ uuid: "mcp-plugins-name-result", result: "Planned" }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      const notices = harness.events.flatMap((event) =>
+        event.type === "turn_item.updated" && event.turnItem.type === "system_notice"
+          ? [event.turnItem]
+          : [],
+      );
+      assert.deepEqual(
+        notices.map((notice) => [
+          notice.mcpSignIn?.server,
+          notice.mcpSignIns?.map((signIn) => signIn.server),
+        ]),
+        [
+          [undefined, ["plugin:design:figma"]],
+          ["plugins", undefined],
+        ],
+      );
+      assert.equal(new Set(notices.map((notice) => notice.id)).size, 2);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect(
     "asks to sign in to an MCP server once per lost sign-in, even after an idle release reopens Claude",
     () =>

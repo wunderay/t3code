@@ -633,6 +633,8 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     const { item } = row;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "checkpoint") continue;
+    // A grouped sign-in notice whose servers have all connected.
+    if (item.type === "system_notice" && item.mcpSignIns?.length === 0) continue;
     if (turnItemIsWithdrawnReply(item)) continue;
     if (
       item.type === "user_message" &&

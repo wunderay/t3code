@@ -52,6 +52,22 @@ it.each(["info", "warning", "error", undefined] as const)(
   },
 );
 
+it("drops a grouped sign-in notice once none of its servers needs one", () => {
+  const notice = {
+    ...base("plugin-sign-ins", "2026-08-29T00:00:00.000Z", 1),
+    type: "system_notice" as const,
+    message: "1 plugin MCP server needs a sign-in before Claude can use it.",
+  };
+  const summaries = (mcpSignIns: ReadonlyArray<{ readonly server: string }>) =>
+    buildThreadFeed([projected({ ...notice, mcpSignIns }, 0)]).flatMap((entry) =>
+      entry.type === "activity-group" ? entry.activities.map((activity) => activity.summary) : [],
+    );
+  expect([summaries([{ server: "plugin:design:figma" }]), summaries([])]).toEqual([
+    [notice.message],
+    [],
+  ]);
+});
+
 it("shows a captured MCP app for a failed deferred write", () => {
   const mcpApp = {
     attachmentId: "deferred-app-html",

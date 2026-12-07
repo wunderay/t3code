@@ -527,6 +527,13 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         noticeAt={DateTime.toEpochMillis(payload.updatedAt)}
       />
     ) : null;
+  const mcpSignIns =
+    payload?.type === "system_notice" &&
+    payload.mcpSignIns !== undefined &&
+    payload.mcpSignIns.length > 0 &&
+    payload.providerThreadId !== null
+      ? { ...payload, providerThreadId: payload.providerThreadId, servers: payload.mcpSignIns }
+      : null;
   const skill =
     payload?.type === "dynamic_tool"
       ? claudeSkillInvocation(payload.toolName, payload.input)
@@ -577,15 +584,17 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     plainOutput !== undefined &&
     workEntry.projectedItem !== undefined &&
     turnItemNeedsDetailFetch(workEntry.projectedItem.item);
-  const canExpandProjectedItem = labelOnly
-    ? expanded || labelCutOff
-    : plainOutput !== undefined
-      ? Boolean(plainOutput || viewedImage || workEntry.questionAnswer || plainOutputFetches)
-      : item === undefined
-        ? canExpand
-        : isReasoning
-          ? Boolean(workEntry.detail?.trim())
-          : Boolean(viewedImage || workEntry.questionAnswer || inspectorHasDetail(item));
+  const canExpandProjectedItem = mcpSignIns
+    ? true
+    : labelOnly
+      ? expanded || labelCutOff
+      : plainOutput !== undefined
+        ? Boolean(plainOutput || viewedImage || workEntry.questionAnswer || plainOutputFetches)
+        : item === undefined
+          ? canExpand
+          : isReasoning
+            ? Boolean(workEntry.detail?.trim())
+            : Boolean(viewedImage || workEntry.questionAnswer || inspectorHasDetail(item));
   const iconWrapperClass = cn(
     "flex size-4 items-center justify-center",
     showWarningIndicator
@@ -793,7 +802,26 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         />
       ) : null}
       {expanded && isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
+      {expanded && mcpSignIns ? (
+        <WorkLogDetails kind="panel">
+          <ul className="grid gap-1">
+            {mcpSignIns.servers.map(({ server }) => (
+              <li key={server} className="flex min-w-0 items-baseline gap-2 text-sm">
+                <span className="min-w-0 flex-1 truncate">{server}</span>
+                <McpSignInAction
+                  environmentId={ctx.activeThreadEnvironmentId}
+                  threadId={mcpSignIns.threadId}
+                  providerThreadId={mcpSignIns.providerThreadId}
+                  server={server}
+                  noticeAt={DateTime.toEpochMillis(mcpSignIns.updatedAt)}
+                />
+              </li>
+            ))}
+          </ul>
+        </WorkLogDetails>
+      ) : null}
       {expanded &&
+      !mcpSignIns &&
       !isReasoning &&
       !labelOnly &&
       !workEntry.questionAnswer &&

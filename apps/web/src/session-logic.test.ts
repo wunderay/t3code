@@ -691,6 +691,42 @@ describe("V2 session presentation", () => {
     ).toEqual([workspacePreparationItem.id]);
   });
 
+  it("drops a grouped sign-in notice once none of its servers needs one", () => {
+    const now = DateTime.makeUnsafe("2026-09-04T00:00:00.000Z");
+    const notice = {
+      id: TurnItemId.make("plugin-sign-ins"),
+      threadId: ThreadId.make("thread-sign-ins"),
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: "completed",
+      title: null,
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "system_notice",
+      message: "1 plugin MCP server needs a sign-in before Claude can use it.",
+    } as const;
+    const ids = (mcpSignIns: ReadonlyArray<{ readonly server: string }>) =>
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          {
+            position: 0,
+            visibility: "local",
+            sourceThreadId: notice.threadId,
+            sourceItemId: notice.id,
+            item: { ...notice, mcpSignIns },
+          },
+        ],
+        optimisticMessages: [],
+      }).map((entry) => entry.id);
+    expect([ids([{ server: "plugin:design:figma" }]), ids([])]).toEqual([[notice.id], []]);
+  });
+
   it.each(["pending", "running", "completed"] as const)(
     "shows a %s todo update in the timeline where the agent wrote it",
     (stepStatus) => {

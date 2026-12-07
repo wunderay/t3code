@@ -132,7 +132,10 @@ When an MCP server you added to Claude needs you to sign in, the thread shows a 
 browser then goes to a page that may not load, especially when Claude runs on another machine:
 copy that page's address, paste it into T3 Code, and choose **Finish sign-in**. Claude keeps the
 sign-in and reconnects the server. Connectors you added on claude.ai are signed in on claude.ai,
-so T3 Code doesn't ask about them. Signing in needs permission to manage providers.
+so T3 Code doesn't ask about them. Servers that installed Claude plugins ship share one row,
+such as **14 plugin MCP servers need a sign-in**: open it for each server's **Sign in**. A server
+drops off the row once it connects, and the row goes when none is left. Signing in needs
+permission to manage providers.
 
 ## Claude in Chrome
 

@@ -458,6 +458,29 @@ describe("MessagesTimeline work rows", () => {
     expect(screen.text()).not.toContain("Maximum update depth exceeded");
   });
 
+  it("opens a grouped sign-in notice into its list of servers", async () => {
+    const notice = "2 plugin MCP servers need a sign-in before Claude can use them.";
+    const projectedItem = v2Item("system_notice", {
+      message: notice,
+      providerThreadId: "provider-thread-1",
+      updatedAt: DateTime.makeUnsafe(CREATED_AT),
+      mcpSignIns: [{ server: "plugin:design:figma" }, { server: "plugin:design:notion" }],
+    });
+    await using screen = await renderTimeline([
+      work("plugin-sign-ins", {
+        tone: "info",
+        itemType: "system_notice",
+        label: notice,
+        projectedItem,
+        structuredPayload: (projectedItem as { item: unknown }).item,
+      }),
+    ]);
+    expect(screen.text()).not.toContain("plugin:design:figma");
+    await click(screen.button(notice));
+    expect(screen.text()).toContain("plugin:design:figma");
+    expect(screen.text()).toContain("plugin:design:notion");
+  });
+
   it("wraps a clipped notice in place and collapses it again", async () => {
     const notice = "MCP client failed to start. ".repeat(14).trim();
     const projectedItem = v2Item("system_notice", { message: notice, level: "warning" });

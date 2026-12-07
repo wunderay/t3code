@@ -5234,11 +5234,29 @@ it.effect(
           }),
           runId: idAllocator.derive.run({ threadId, ordinal: 1 }),
         };
+        // A sign-in notice an earlier run raised, updated after that run ended.
+        const signInNotice = {
+          ...anchored,
+          id: idAllocator.derive.turnItemFromProviderItem({
+            driver: CODEX_DRIVER,
+            nativeItemId: "mcp-sign-in:plugins",
+          }),
+          type: "system_notice" as const,
+          status: "completed" as const,
+          message: "1 plugin MCP server needs a sign-in before Claude can use it.",
+          mcpSignIns: [{ server: "plugin:design:figma" }],
+        };
         const commandEvents = [
           {
             type: "turn_item.updated" as const,
             driver: CODEX_DRIVER,
             turnItem: anchored,
+            sessionScoped: true,
+          },
+          {
+            type: "turn_item.updated" as const,
+            driver: CODEX_DRIVER,
+            turnItem: signInNotice,
             sessionScoped: true,
           },
           {
@@ -5335,6 +5353,10 @@ it.effect(
         assert.deepInclude(
           projection.turnItems.find((item) => item.id === anchored.id),
           { runId: anchored.runId, output: "retained" },
+        );
+        assert.deepInclude(
+          projection.turnItems.find((item) => item.id === signInNotice.id),
+          { runId: anchored.runId, mcpSignIns: signInNotice.mcpSignIns },
         );
         assert.isEmpty(projection.runs);
         const unrelated = yield* projectionStore.getThreadProjection(otherThreadId);
