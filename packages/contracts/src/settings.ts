@@ -747,6 +747,28 @@ export function makeProviderSettingsSchema<const Fields extends Schema.Struct.Fi
   );
 }
 
+// An account keeps its sign-in and its API key; "Bill to" picks the one the CLI uses.
+const ACCOUNT_CREDENTIALS = [
+  { value: "apiKey", label: "API key, when one is set" },
+  { value: "subscription", label: "Subscription sign-in" },
+] as const;
+const accountCredentialSetting = (
+  description: string,
+  defaultCredential: (typeof ACCOUNT_CREDENTIALS)[number]["value"],
+) =>
+  Schema.Literals(ACCOUNT_CREDENTIALS.map((credential) => credential.value)).pipe(
+    Schema.withDecodingDefault(Effect.succeed(defaultCredential)),
+    Schema.annotateKey({
+      title: "Bill to",
+      description,
+      providerSettingsForm: {
+        control: "select",
+        options: ACCOUNT_CREDENTIALS,
+        clearWhenEmpty: "omit",
+      },
+    }),
+  );
+
 export const CodexSettings = makeProviderSettingsSchema(
   {
     setupMode: Schema.optionalKey(Schema.Literals(["managed", "existing"])).pipe(
@@ -762,6 +784,12 @@ export const CodexSettings = makeProviderSettingsSchema(
         description: "Path to the Codex binary used by this instance.",
         providerSettingsForm: { placeholder: "codex", clearWhenEmpty: "omit" },
       }),
+    ),
+    // Managed ChatGPT mode ignores this: it bills only its own sign-in. The sign-in is the default
+    // because Codex used it over an OPENAI_API_KEY variable before this setting existed.
+    credential: accountCredentialSetting(
+      "Which of this account's ChatGPT sign-in and OpenAI API key Codex uses.",
+      "subscription",
     ),
     homePath: TrimmedString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
@@ -799,7 +827,7 @@ export const CodexSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "homePath", "shadowHomePath", "launchArgs"],
+    order: ["credential", "binaryPath", "homePath", "shadowHomePath", "launchArgs"],
   },
 );
 export type CodexSettings = typeof CodexSettings.Type;
@@ -838,6 +866,11 @@ export const ClaudeSettings = makeProviderSettingsSchema(
         description: "Path to the Claude binary used by this instance.",
         providerSettingsForm: { placeholder: "claude", clearWhenEmpty: "omit" },
       }),
+    ),
+    // Claude Code already preferred an ANTHROPIC_API_KEY variable to its sign-in.
+    credential: accountCredentialSetting(
+      "Which of this account's sign-in and API key Claude uses.",
+      "apiKey",
     ),
     homePath: TrimmedString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
@@ -892,7 +925,14 @@ export const ClaudeSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "homePath", "autoCompactWindow", "idleCompaction", "launchArgs"],
+    order: [
+      "credential",
+      "binaryPath",
+      "homePath",
+      "autoCompactWindow",
+      "idleCompaction",
+      "launchArgs",
+    ],
   },
 );
 export type ClaudeSettings = typeof ClaudeSettings.Type;

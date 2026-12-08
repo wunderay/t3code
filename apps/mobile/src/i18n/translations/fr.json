@@ -308,6 +308,10 @@
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " activé"],
   "c3ebf54d06929c29": [["label"], " désactivé"],
+  "e4b1818f78af0092": "Clé d’API OpenAI",
+  "fa2ca27175c03825": "Facultatif. Conservée à côté de la connexion ; utilisée seulement si « Facturer à » est la clé d’API.",
+  "c54aab087fcd882f": "Clé d’API Anthropic",
+  "530878da7c6e85e8": "Facultatif. Conservée à côté de la connexion ; « Facturer à » choisit ce que Claude utilise.",
   "a4656c0da1840e7b": [
     ["names"],
     " nécessite ",

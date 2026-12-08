@@ -1703,6 +1703,15 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:provider:install-remove",
       tag: WS_METHODS.providerInstallRemove,
     }),
+    localModels: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:provider:local-models",
+      tag: WS_METHODS.providerLocalModelsSubscribe,
+      idleTtlMs: 0,
+    }),
+    stopLocalModel: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:provider:local-model-stop",
+      tag: WS_METHODS.providerLocalModelsStop,
+    }),
     // Short-lived so opening a mode picker shows a setting changed a moment ago.
     providerRuntimeModeLimits: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:provider-runtime-mode-limits",

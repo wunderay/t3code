@@ -1,9 +1,14 @@
 import * as NodeAssert from "node:assert/strict";
 
+import { it as effectIt } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
 import { describe, it } from "vite-plus/test";
 
 import {
+  applyCodexCredential,
   codexAppServerArgs,
+  mergeCodexProcessEnvironment,
   codexExecLaunchArgs,
   codexMcpListLaunchArgs,
   resolveCodexLaunchArgs,
@@ -138,4 +143,111 @@ describe.each(["", "="])("codex exec and mcp list launch args with -p%swork", (s
       "foo",
     ]);
   });
+});
+
+describe("applyCodexCredential", () => {
+  const key = [{ name: "OPENAI_API_KEY", value: "sk-openai", sensitive: true }];
+  const other = [{ name: "HTTPS_PROXY", value: "http://proxy", sensitive: false }];
+  const provider = "t3-openai-key";
+  const apply = (
+    config: { readonly credential: "apiKey" | "subscription"; readonly launchArgs: string },
+    environment: typeof key,
+    platform: NodeJS.Platform = "linux",
+  ) =>
+    applyCodexCredential(config, environment).pipe(
+      Effect.provideService(HostProcess.Platform, platform),
+    );
+
+  effectIt.effect(
+    "bills the account's key through a provider that reads it from the environment",
+    () =>
+      Effect.gen(function* () {
+        const { config, environment } = yield* apply(
+          { credential: "apiKey", launchArgs: '-c model=\\"gpt-6\\"' },
+          [...key, ...other],
+        );
+        const args = codexAppServerArgs(resolveCodexLaunchArgs(config.launchArgs, {}));
+        NodeAssert.ok(args.includes(`model_provider="${provider}"`));
+        NodeAssert.ok(
+          args.includes(
+            `model_providers.${provider}={name="OpenAI API key",base_url="https://api.openai.com/v1",env_key="OPENAI_API_KEY",wire_api="responses"}`,
+          ),
+        );
+        // The user's own overrides come last, so a provider set there still wins.
+        NodeAssert.deepStrictEqual(args.slice(-2), ["-c", 'model="gpt-6"']);
+        NodeAssert.deepStrictEqual(environment, [...key, ...other]);
+        // Text generation runs `codex exec`, which must bill the same key.
+        NodeAssert.ok(
+          codexExecLaunchArgs(config.launchArgs).includes(`model_provider="${provider}"`),
+        );
+      }),
+  );
+
+  effectIt.effect("bills a key whose name Windows reads in any case", () =>
+    Effect.gen(function* () {
+      const windowsKey = [{ ...key[0]!, name: "Openai_Api_Key" }];
+      const { config, environment } = yield* apply(
+        { credential: "apiKey", launchArgs: "" },
+        windowsKey,
+        "win32",
+      );
+      NodeAssert.ok(codexAppServerArgs(config.launchArgs).includes(`model_provider="${provider}"`));
+      const processEnv = yield* mergeCodexProcessEnvironment("apiKey", environment, {
+        PATH: "/bin",
+      }).pipe(Effect.provideService(HostProcess.Platform, "win32"));
+      NodeAssert.equal(processEnv.OPENAI_API_KEY, key[0]!.value);
+      // Elsewhere the name is another variable, which Codex does not read.
+      NodeAssert.equal(
+        (yield* apply({ credential: "apiKey", launchArgs: "" }, windowsKey)).config.launchArgs,
+        "",
+      );
+    }),
+  );
+
+  effectIt.effect("leaves Codex on its sign-in when no key is set", () =>
+    Effect.gen(function* () {
+      const config = { credential: "apiKey" as const, launchArgs: "" };
+      NodeAssert.deepStrictEqual(yield* apply(config, other), { config, environment: other });
+      NodeAssert.deepStrictEqual(
+        (yield* apply(config, [{ ...key[0]!, value: " " }])).config,
+        config,
+      );
+    }),
+  );
+
+  effectIt.effect("bills the subscription without changing Codex's launch args", () =>
+    Effect.gen(function* () {
+      const config = { credential: "subscription" as const, launchArgs: "--strict-config" };
+      NodeAssert.deepStrictEqual((yield* apply(config, [...key, ...other])).config, config);
+    }),
+  );
+
+  effectIt.effect("launches a subscription-billed Codex with no API key, not even the host's", () =>
+    Effect.gen(function* () {
+      const launchEnvironment = (
+        credential: "apiKey" | "subscription",
+        platform: NodeJS.Platform,
+        environment: typeof key,
+      ) =>
+        mergeCodexProcessEnvironment(credential, environment, {
+          OPENAI_API_KEY: "sk-host",
+          Openai_Api_Key: "sk-host-mixed",
+          PATH: "/bin",
+        }).pipe(Effect.provideService(HostProcess.Platform, platform));
+      // The host's key is merged in after the account's, and is dropped all the same.
+      NodeAssert.deepStrictEqual(yield* launchEnvironment("subscription", "linux", key), {
+        Openai_Api_Key: "sk-host-mixed",
+        PATH: "/bin",
+      });
+      // Windows reads either spelling as the key, so neither is left.
+      const windowsKey = [{ ...key[0]!, name: "Openai_Api_Key" }];
+      NodeAssert.deepStrictEqual(yield* launchEnvironment("subscription", "win32", windowsKey), {
+        PATH: "/bin",
+      });
+      NodeAssert.equal(
+        (yield* launchEnvironment("apiKey", "win32", windowsKey)).OPENAI_API_KEY,
+        key[0]!.value,
+      );
+    }),
+  );
 });

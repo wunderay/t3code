@@ -68,6 +68,7 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as OpenCode2Client from "./OpenCode2Client.ts";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
 import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
+import * as OllamaRuntime from "../OllamaRuntime.ts";
 import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -865,8 +866,19 @@ const turnTokenUsage = (turn: ActiveTurn, status: OrchestrationV2ProviderTurn["s
       };
 };
 
-export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: ProviderInstanceId) {
+export const make = Effect.fn("OpenCode2Adapter.make")(function* (
+  instanceId: ProviderInstanceId,
+  ollamaLaunch?: {
+    readonly binaryPath: string;
+    readonly serverUrl: string;
+    readonly environment: NodeJS.ProcessEnv;
+  },
+) {
   const server = yield* OpenCode2Server.OpenCode2Server;
+  const ollama =
+    ollamaLaunch !== undefined && OllamaRuntime.openCodeRunsOnThisHost(ollamaLaunch.serverUrl)
+      ? Option.getOrUndefined(yield* Effect.serviceOption(OllamaRuntime.OllamaRuntime))
+      : undefined;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -915,6 +927,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     // Project config changes model limits; key by directory because this runtime serves all instance threads.
     const contextWindows = new Map<string, Map<string, number>>();
     const modelVariants = new Map<string, Map<string, ReadonlySet<string>>>();
+    const localOllamaModels = new Map<
+      string,
+      { readonly endpoint: string; readonly runtimeModel: string }
+    >();
     const directoryOf = (cwd: string | null | undefined) => cwd ?? host.paths.cwd;
     const windowOf = (cwd: string | null | undefined, model: string) =>
       contextWindows.get(directoryOf(cwd))?.get(model);
@@ -4166,6 +4182,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                 const slug = `${model.providerID}/${model.id}`;
                 windows.set(slug, model.limit.input ?? model.limit.context);
                 variants.set(slug, new Set(model.variants.map((variant) => variant.id)));
+                const baseURL = model.settings?.baseURL;
+                const endpoint = OllamaRuntime.localOllamaEndpoint({
+                  providerID: model.providerID,
+                  baseUrl: typeof baseURL === "string" ? baseURL : undefined,
+                });
+                if (endpoint === null) localOllamaModels.delete(slug);
+                else localOllamaModels.set(slug, { endpoint, runtimeModel: model.modelID });
               }
             }),
           ),
@@ -5277,6 +5300,35 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               providerSessionId: input.providerSessionId,
               cause: streamFailure,
             });
+          }
+          const localOllama = localOllamaModels.get(turnInput.modelSelection.model);
+          if (
+            ollama !== undefined &&
+            ollamaLaunch !== undefined &&
+            localOllama !== undefined &&
+            !isContinuation(turnInput)
+          ) {
+            yield* ollama
+              .ensure({
+                instanceId,
+                model: turnInput.modelSelection.model,
+                ...localOllama,
+                binaryPath: ollamaLaunch.binaryPath,
+                environment: ollamaLaunch.environment,
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterTurnStartError({
+                      driver,
+                      threadId: turnInput.threadId,
+                      providerThreadId: turnInput.providerThread.id,
+                      runId: turnInput.runId,
+                      cause,
+                      refusedBeforePrompt: true,
+                    }),
+                ),
+              );
           }
           // Gate checks/setup so rollback/fork sees either no turn or the installed turn; prompt outside it.
           const started = yield* exclusive(turnInput.providerThread)(

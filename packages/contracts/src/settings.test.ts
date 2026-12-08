@@ -12,6 +12,7 @@ import {
   ClientSettingsPatch,
   ClientServerSettingsPatch,
   ClaudeSettings,
+  CodexSettings,
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
   idleCompactionPatch,
@@ -32,6 +33,7 @@ const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
 const decodeProviderInstanceEnvironment = Schema.decodeSync(ProviderInstanceEnvironment);
+const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 // The environment variable shape builds released before secret references decode.
 const decodeStringOnlyEnvironment = Schema.decodeUnknownSync(
   Schema.Array(
@@ -609,5 +611,13 @@ describe("thread isolation policy", () => {
         [...requiredScopesForServerSettingsPatch(decodeServerSettingsPatch(patch))].sort(),
       ).toEqual(["providers:manage", "settings:write"]);
     }
+  });
+});
+
+describe("account Bill to", () => {
+  it("keeps each CLI's old preference when unset", () => {
+    // Claude Code preferred an ANTHROPIC_API_KEY variable; Codex preferred its ChatGPT sign-in.
+    expect(decodeClaudeSettings({}).credential).toBe("apiKey");
+    expect(decodeCodexSettings({}).credential).toBe("subscription");
   });
 });

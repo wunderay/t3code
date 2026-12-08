@@ -181,6 +181,33 @@ export const ProviderInstallCancelInput = Schema.Struct({
 export type ProviderInstallCancelInput = typeof ProviderInstallCancelInput.Type;
 
 /** Safe setup failure text. Never include OAuth codes, URLs, or native token data. */
+/** A model a provider reaches through a runtime on this host, such as Ollama, while it is live. */
+export const LocalModel = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  /** The model as the thread selects it, e.g. `ollama/qwen3:8b`. */
+  model: TrimmedNonEmptyString,
+  /** The model as the runtime names it, e.g. `qwen3:8b`. */
+  runtimeModel: TrimmedNonEmptyString,
+  loaded: Schema.Boolean,
+  /** T3 Code started the runtime's server, so the user may stop it with `stopServer`. */
+  serverStartedByT3: Schema.Boolean,
+});
+export type LocalModel = typeof LocalModel.Type;
+
+export const LocalModelsState = Schema.Struct({
+  models: Schema.Array(LocalModel),
+});
+export type LocalModelsState = typeof LocalModelsState.Type;
+
+/** Stop unloads the model only. The runtime cannot tell which other clients use its server, so stopping it is an explicit choice. */
+export const LocalModelStopInput = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyString,
+  /** Also stop the server T3 Code started for the model, ending any other client's use of it. */
+  stopServer: Schema.optionalKey(Schema.Boolean),
+});
+export type LocalModelStopInput = typeof LocalModelStopInput.Type;
+
 export class ProviderSetupError extends Schema.TaggedError<ProviderSetupError>()(
   "ProviderSetupError",
   {

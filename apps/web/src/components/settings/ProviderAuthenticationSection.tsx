@@ -12,11 +12,9 @@ import type {
   ProviderInstanceId,
   ServerProvider,
 } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { lazy, Suspense, useRef, useState } from "react";
-import { CopyIcon } from "lucide-react";
 
-import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { isWebUrl } from "../../browser/webUrl";
 import { ensureLocalApi } from "../../localApi";
 import { useEnvironmentQuery } from "../../state/query";
@@ -27,7 +25,8 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingsRow } from "./settingsLayout";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { CopySignInLinkButton, SignInLinkText } from "./ProviderSignInLink";
+import { lastSignInLink } from "./ProviderSignInLink.logic";
 
 const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
@@ -106,10 +105,14 @@ export function ProviderAuthenticationSection({
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
+  // Only the buttons record consent, so a link that needs it is not shown as text to copy by hand.
+  const linkText = active && !(interaction?.type === "browser" && interaction.requiresConsent);
   const url =
     interaction?.type === "browser" || interaction?.type === "deviceCode"
       ? interaction.url
-      : auth?.authorizationUrl;
+      : interaction?.type === "terminal"
+        ? lastSignInLink(interaction.output)
+        : auth?.authorizationUrl;
 
   async function run(command: () => Promise<AtomCommandResult<unknown, unknown>>) {
     if (pendingRef.current) return false;
@@ -239,40 +242,16 @@ export function ProviderAuthenticationSection({
               >
                 <T>Open browser</T>
               </Button>
-              <SharedTooltipTrigger
-                render={
-                  <Button
-                    aria-label={gt`Copy sign-in link`}
-                    size="icon-sm"
-                    variant="ghost-muted"
-                    disabled={disabled}
-                    onClick={() => {
-                      // Copy during the click to retain clipboard activation; consent must still be
-                      // recorded before use.
-                      const copied = writeTextToClipboard(url, {
-                        target: "Provider sign-in link",
-                        unavailableMessage: msg(
-                          "Clipboard API is unavailable while copying Provider sign-in link.",
-                        ),
-                        failureMessage: msg(
-                          "Failed to copy Provider sign-in link to the clipboard.",
-                        ),
-                      });
-                      void (async () => {
-                        await copied;
-                        if (interaction?.type === "browser" && interaction.requiresConsent)
-                          await send({ type: "browser", action: "accept" });
-                      })().catch(() => setError(gt`Could not copy the sign-in link.`));
-                    }}
-                  >
-                    <CopyIcon />
-                  </Button>
+              <CopySignInLinkButton
+                url={url}
+                disabled={disabled}
+                // Consent must still be recorded before the copied link is used.
+                onCopied={() =>
+                  interaction?.type === "browser" && interaction.requiresConsent
+                    ? send({ type: "browser", action: "accept" })
+                    : Promise.resolve()
                 }
-                label={
-                  <>
-                    <T>Copy sign-in link</T>
-                  </>
-                }
+                onError={() => setError(gt`Could not copy the sign-in link.`)}
               />
             </>
           ) : null}
@@ -353,13 +332,15 @@ export function ProviderAuthenticationSection({
         </div>
       }
     >
-      {interaction?.type === "terminal" ||
+      {(linkText && url) ||
+      interaction?.type === "terminal" ||
       interaction?.type === "credentials" ||
       interaction?.type === "deviceCode" ||
       (url && (interaction?.type === "browser" ? interaction.acceptsCallback : !interaction)) ||
       error ||
       query.error ? (
         <>
+          {linkText && url ? <SignInLinkText url={url} /> : null}
           {interaction?.type === "deviceCode" ? (
             <p className="py-2 text-sm text-muted-foreground">
               <T>

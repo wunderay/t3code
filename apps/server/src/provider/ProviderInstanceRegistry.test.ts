@@ -107,6 +107,7 @@ const layerBackgroundPolicyAlwaysRun = Layer.mock(BackgroundPolicy.BackgroundPol
 const makeCodexConfig = (overrides: Partial<CodexSettings>): CodexSettings => ({
   enabled: false,
   binaryPath: "codex",
+  credential: "apiKey",
   homePath: "",
   shadowHomePath: "",
   launchArgs: "",
@@ -122,6 +123,7 @@ const makeClaudeConfig = (overrides: Partial<ClaudeSettings>): ClaudeSettings =>
   launchArgs: "",
   autoCompactWindow: "",
   idleCompaction: "default",
+  credential: "apiKey",
   ...overrides,
 });
 
@@ -1166,8 +1168,8 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           // The host running the suite may hold a Claude credential of its own.
         )
         .pipe(Effect.provideService(HostProcess.Environment, {}));
-      // A credential in the environment wins over any login, so there is nothing to sign in.
-      expect((yield* registry.getInstance(keyedId))?.auth).toBeUndefined();
+      // An account keeps its API key beside its sign-in; "Bill to" picks which one Claude uses.
+      expect((yield* registry.getInstance(keyedId))?.auth).toBeDefined();
       const work = yield* registry.getInstance(workId);
       expect((yield* work!.snapshot.getSnapshot).setup?.canAuthenticate).toBe(true);
 
@@ -1189,6 +1191,13 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         args: ["auth", "logout"],
         env: { CLAUDE_CONFIG_DIR: claudeHome },
       });
+
+      // Signing in a keyed account must log in, not hand the CLI the key.
+      const keyed = yield* registry.getInstance(keyedId);
+      yield* keyed!.auth!.start("owner", Effect.void, "claudeai");
+      yield* authState(keyed, (state) => state.interaction?.type === "terminal");
+      expect(cli.terminals.at(-1)?.args).toEqual(["auth", "login", "--claudeai"]);
+      expect(cli.terminals.at(-1)?.env).not.toHaveProperty("ANTHROPIC_API_KEY");
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -1210,6 +1219,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
             [codexId]: {
               driver: ProviderDriverKind.make("codex"),
               enabled: false,
+              environment: [{ name: "OPENAI_API_KEY", value: "sk-openai", sensitive: true }],
               config: makeCodexConfig({
                 binaryPath: "codex",
                 homePath: sharedHome,
@@ -1231,21 +1241,14 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       cli.exit(0);
       yield* authState(codex, (state) => state.phase === "failed");
 
-      const flow = yield* codex!.auth!.start("owner", Effect.void, "apiKey");
-      yield* authState(codex, (state) => state.interaction?.type === "credentials");
-      yield* codex!.auth!.respond!("owner", {
-        instanceId: codexId,
-        flowId: flow.flowId!,
-        interactionId: "credentials",
-        response: { type: "credentials", values: { apiKey: "sk-openai" } },
-      });
-      yield* cli.finishStdinLogin;
-      yield* authState(codex, (state) => state.phase === "failed");
-      expect(cli.commands.at(-1)).toMatchObject({
-        args: ["login", "--with-api-key"],
-        env: { CODEX_HOME: shadowHome },
-        stdin: "sk-openai",
-      });
+      // The key sits beside the sign-in as OPENAI_API_KEY; `codex login --with-api-key` would
+      // replace the ChatGPT login in auth.json, so ChatGPT is the only way to sign in.
+      expect(
+        (yield* authState(codex, (state) => state.methods !== undefined)).methods?.map(
+          (method) => method.id,
+        ),
+      ).toEqual(["chatgpt"]);
+      expect(cli.terminals[0]?.env).not.toHaveProperty("OPENAI_API_KEY");
 
       yield* codex!.auth!.logout(Effect.void);
       expect(cli.commands.at(-1)).toMatchObject({

@@ -36,6 +36,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import { isWindowsCommandNotFound } from "@t3tools/provider-core/server/snapshotProbe";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
+import { localOllamaEndpoint } from "./OllamaRuntime.ts";
 import { collectStreamAsString } from "@t3tools/provider-core/server/snapshotProbe";
 import * as NetService from "@t3tools/shared/Net";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -275,6 +276,8 @@ export interface ParsedOpenCodeModelSlug {
 export interface OpenCodeCatalogModel {
   readonly variants: ReadonlySet<string>;
   readonly contextWindow: number | undefined;
+  /** Set when the model is served by an Ollama on this host. */
+  readonly localOllama?: { readonly endpoint: string; readonly runtimeModel: string };
 }
 
 export type OpenCodeVariantCache = Map<string, OpenCodeCatalogModel | undefined>;
@@ -299,11 +302,21 @@ export const readOpenCodeCatalogModel = Effect.fnUntraced(function* (
   );
   if (response?.data === undefined) return undefined;
 
-  const catalogModel = response.data.all.find((provider) => provider.id === model.providerID)
-    ?.models[model.modelID];
+  const provider = response.data.all.find((candidate) => candidate.id === model.providerID);
+  const catalogModel = provider?.models[model.modelID];
+  const baseURL = provider?.options?.baseURL;
+  const endpoint = localOllamaEndpoint({
+    providerID: model.providerID,
+    baseUrl: typeof baseURL === "string" ? baseURL : catalogModel?.api?.url,
+  });
   const entry: OpenCodeCatalogModel | undefined = catalogModel && {
     variants: new Set(Object.keys(catalogModel.variants ?? {})),
     contextWindow: catalogModel.limit?.input ?? catalogModel.limit?.context,
+    ...(endpoint === null
+      ? {}
+      : {
+          localOllama: { endpoint, runtimeModel: catalogModel.api?.id || model.modelID },
+        }),
   };
   // Keep only what this model needs; provider.list can return several megabytes.
   cache?.set(key, entry);

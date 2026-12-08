@@ -75,6 +75,8 @@ import {
   ProviderInstallState,
   ProviderSetupError,
   ProviderSetupInput,
+  LocalModelsState,
+  LocalModelStopInput,
 } from "./providerSetup.ts";
 
 import {
@@ -568,6 +570,8 @@ export const WS_METHODS = {
   providerInstallCancel: "provider.install.cancel",
   providerInstallSubscribe: "provider.install.subscribe",
   providerInstallRemove: "provider.install.remove",
+  providerLocalModelsSubscribe: "provider.localModels.subscribe",
+  providerLocalModelsStop: "provider.localModels.stop",
 
   vcsPull: "vcs.pull",
   vcsRefreshStatus: "vcs.refreshStatus",
@@ -960,6 +964,19 @@ const WsProviderInstallSubscribeRpc = Rpc.make(WS_METHODS.providerInstallSubscri
 const WsProviderInstallRemoveRpc = Rpc.make(WS_METHODS.providerInstallRemove, {
   payload: ProviderSetupInput,
   success: ProviderInstallState,
+  error: ProviderSetupRpcError,
+});
+
+const WsProviderLocalModelsSubscribeRpc = Rpc.make(WS_METHODS.providerLocalModelsSubscribe, {
+  payload: Schema.Struct({}),
+  success: LocalModelsState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsProviderLocalModelsStopRpc = Rpc.make(WS_METHODS.providerLocalModelsStop, {
+  payload: LocalModelStopInput,
+  success: LocalModelsState,
   error: ProviderSetupRpcError,
 });
 
@@ -2687,6 +2704,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderInstallCancelRpc,
   WsProviderInstallSubscribeRpc,
   WsProviderInstallRemoveRpc,
+  WsProviderLocalModelsSubscribeRpc,
+  WsProviderLocalModelsStopRpc,
   WsServerUpdateServerRpc,
   WsServerGetNpmReleaseRpc,
   WsServerUpdateServerWithProgressRpc,

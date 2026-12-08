@@ -357,13 +357,15 @@ function ProviderEnvironmentFieldRow(props: {
   readonly environmentId?: EnvironmentId | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const label = m(props.field.label);
   const inputId = `${props.idPrefix}-environment-${props.field.name}`;
   const value = props.variable?.valueRedacted ? "" : (props.variable?.value ?? "");
 
   return (
     <SettingsRow
-      title={<label htmlFor={inputId}>{props.field.label}</label>}
-      description={props.field.description}
+      title={<label htmlFor={inputId}>{label}</label>}
+      description={props.field.description && m(props.field.description)}
       managed={props.managedReason}
       control={
         <div className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-56">
@@ -388,7 +390,7 @@ function ProviderEnvironmentFieldRow(props: {
               placeholder={props.field.placeholder}
               configured={props.variable?.valueRedacted === true}
               spellCheck={false}
-              aria-label={props.field.label}
+              aria-label={label}
               sources={props.secretSources}
               environmentId={props.environmentId}
               onSecretChange={(secret) => props.onSecretChange(props.field, secret)}
@@ -400,7 +402,7 @@ function ProviderEnvironmentFieldRow(props: {
               size="icon-sm"
               variant="ghost-destructive"
               onClick={() => props.onRemove(props.field)}
-              aria-label={gt`Clear ${{ field: props.field.label }}`}
+              aria-label={gt`Clear ${{ field: label }}`}
             >
               <XIcon className="size-3.5" />
             </Button>
@@ -1022,6 +1024,11 @@ export function ProviderInstanceCard({
   };
   const environmentFields = driverOption?.environmentFields ?? [];
   const environmentFieldNames = new Set(environmentFields.map((field) => field.name));
+  // Managed ChatGPT Codex bills only its own sign-in, so a key field there would do nothing.
+  const shownEnvironmentFields =
+    instance.driver === "codex" && readCodexSetupMode(instance.config) === "managed"
+      ? []
+      : environmentFields;
   const genericEnvironment = providerEnvironmentWithoutNames(
     instance.environment,
     environmentFieldNames,
@@ -1463,16 +1470,16 @@ export function ProviderInstanceCard({
         ) : null}
       </SettingsSection>
 
-      {setup || environmentFields.length > 0 ? (
+      {setup || shownEnvironmentFields.length > 0 ? (
         <SettingsSection title={gt`Setup`}>
           {setup}
-          {environmentFields.length > 0 ? (
+          {shownEnvironmentFields.length > 0 ? (
             <div
               inert={readOnly}
               aria-disabled={readOnly || undefined}
               className={readOnly ? "opacity-50 select-none" : undefined}
             >
-              {environmentFields.map((field) => (
+              {shownEnvironmentFields.map((field) => (
                 <ProviderEnvironmentFieldRow
                   key={field.name}
                   field={field}

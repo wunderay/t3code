@@ -1,5 +1,16 @@
+import type {
+  CodexSettings,
+  ProviderInstanceEnvironment,
+  ResolvedProviderInstanceEnvironment,
+} from "@t3tools/contracts";
+import {
+  environmentVariableNameMatcher,
+  mergeProviderInstanceEnvironment,
+  omitEnvironmentVariable,
+} from "@t3tools/provider-core/server/instanceEnvironment";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
+import * as Effect from "effect/Effect";
 
 const T3CODE_CODEX_LAUNCH_ARGS_ENV = "T3CODE_CODEX_LAUNCH_ARGS";
 
@@ -21,6 +32,47 @@ export const resolveCodexLaunchArgs = (
     .join(" ")
     .trim();
 };
+
+export const CODEX_API_KEY_VARIABLE = "OPENAI_API_KEY";
+
+// auth.json holds one login, so the account's key reaches Codex through a model provider that
+// reads it from the environment, leaving a ChatGPT sign-in in auth.json for "Bill to" to return to.
+const API_KEY_PROVIDER_ARGS = [
+  'model_provider="t3-openai-key"',
+  `model_providers.t3-openai-key={name="OpenAI API key",base_url="https://api.openai.com/v1",env_key="${CODEX_API_KEY_VARIABLE}",wire_api="responses"}`,
+]
+  .map((value) => `-c ${JSON.stringify(value)}`)
+  .join(" ");
+
+/** The launch args that bill the account's "Bill to" choice. */
+export const applyCodexCredential = Effect.fn("applyCodexCredential")(function* <
+  Config extends Pick<CodexSettings, "credential" | "launchArgs">,
+>(config: Config, environment: ResolvedProviderInstanceEnvironment) {
+  const unchanged = { config, environment };
+  if (config.credential === "subscription") return unchanged;
+  // The merge passes a Windows name in any case through as the key, so the provider must follow.
+  const isKey = yield* environmentVariableNameMatcher(CODEX_API_KEY_VARIABLE);
+  if (!environment.some((variable) => isKey(variable.name) && variable.value.trim())) {
+    return unchanged;
+  }
+  // The user's own launch args come later, so a provider they set there still wins.
+  const launchArgs = config.launchArgs
+    ? `${API_KEY_PROVIDER_ARGS} ${config.launchArgs}`
+    : API_KEY_PROVIDER_ARGS;
+  return { config: { ...config, launchArgs }, environment };
+});
+
+/** A Codex process's environment; one billed to its sign-in gets no API key, not even the host's. */
+export const mergeCodexProcessEnvironment = Effect.fn(function* (
+  credential: CodexSettings["credential"],
+  environment: ProviderInstanceEnvironment | undefined,
+  hostEnvironment: NodeJS.ProcessEnv,
+) {
+  const merged = yield* mergeProviderInstanceEnvironment(environment, hostEnvironment);
+  return credential === "subscription"
+    ? yield* omitEnvironmentVariable(merged, CODEX_API_KEY_VARIABLE)
+    : merged;
+});
 
 const codexLaunchArgv = (launchArgs?: string): ReadonlyArray<string> => tokenizeCliArgs(launchArgs);
 

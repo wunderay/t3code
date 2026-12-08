@@ -35,13 +35,18 @@ import {
   probeCodexUsageLimits,
   withCodexAppServerClient,
 } from "../CodexProvider.ts";
-import { resolveCodexLaunchArgs } from "../codexLaunchArgs.ts";
+import {
+  applyCodexCredential,
+  CODEX_API_KEY_VARIABLE,
+  mergeCodexProcessEnvironment,
+  resolveCodexLaunchArgs,
+} from "../codexLaunchArgs.ts";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import { applyCodexModelCatalog } from "../codexModelCatalog.ts";
 import type { ProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import { omitEnvironmentVariable } from "@t3tools/provider-core/server/instanceEnvironment";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
   makeCachedProviderMaintenanceResolution,
@@ -167,19 +172,23 @@ export const CodexDriver: ProviderDriver<
     instanceId,
     displayName,
     accentColor,
-    environment,
+    environment: instanceEnvironment,
     enabled,
-    config,
+    config: instanceConfig,
   }) {
-    if (config.setupMode === "managed")
+    if (instanceConfig.setupMode === "managed")
       return yield* makeManagedCodexProvider({
         instanceId,
         displayName,
         accentColor,
-        environment,
+        environment: instanceEnvironment,
         enabled,
-        config,
+        config: instanceConfig,
       });
+    const { config, environment } = yield* applyCodexCredential(
+      instanceConfig,
+      instanceEnvironment,
+    );
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const resetCreditCoordinator = yield* ResetCreditCoordinator.ResetCreditCoordinator;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -190,7 +199,8 @@ export const CodexDriver: ProviderDriver<
     const installation = yield* CodexInstallation.CodexInstallation;
     const modelCatalog = yield* ModelCatalog.ModelCatalog;
     const currentCatalog = modelCatalog.current(DRIVER_KIND);
-    const processEnv = yield* mergeProviderInstanceEnvironment(
+    const processEnv = yield* mergeCodexProcessEnvironment(
+      config.credential,
       environment,
       yield* HostProcess.Environment,
     );
@@ -231,9 +241,11 @@ export const CodexDriver: ProviderDriver<
       instanceId,
       command: effectiveConfig.binaryPath,
       cwd: (yield* ServerConfig.ServerConfig).stateDir,
-      env: effectiveConfig.homePath
-        ? { ...processEnv, CODEX_HOME: effectiveConfig.homePath }
-        : processEnv,
+      // Signing in stores a ChatGPT login; the account's key stays out of it.
+      env: {
+        ...(yield* omitEnvironmentVariable(processEnv, CODEX_API_KEY_VARIABLE)),
+        ...(effectiveConfig.homePath ? { CODEX_HOME: effectiveConfig.homePath } : {}),
+      },
       configDir: accountKey,
       methods: [
         {
@@ -241,13 +253,6 @@ export const CodexDriver: ProviderDriver<
           name: "ChatGPT",
           description: "Sign in with a device code.",
           args: ["login", "--device-auth"],
-        },
-        {
-          id: "apiKey",
-          name: "OpenAI API key",
-          description: null,
-          args: ["login", "--with-api-key"],
-          stdinField: { name: "apiKey", label: "OpenAI API key" },
         },
       ],
       logoutArgs: ["logout"],

@@ -144,6 +144,28 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           (yield* mergeClaudeProcessEnvironment({ homePath, enabled: false }, instance, host))
             .CLAUDE_CODE_ENTRYPOINT,
         ).toBe("instance");
+
+        const keyed = [{ name: "ANTHROPIC_API_KEY", value: "sk-ant-test", sensitive: true }];
+        expect(
+          (yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, keyed, host))
+            .ANTHROPIC_API_KEY,
+        ).toBe("sk-ant-test");
+        expect(
+          yield* mergeClaudeProcessEnvironment(
+            { homePath, enabled: true, credential: "subscription" },
+            keyed,
+            { ...host, ANTHROPIC_API_KEY: "sk-ant-host" },
+          ),
+        ).not.toHaveProperty("ANTHROPIC_API_KEY");
+        // Windows reads names without regard to case, so no spelling of the key is left.
+        const windows = yield* mergeClaudeProcessEnvironment(
+          { homePath, enabled: true, credential: "subscription" },
+          undefined,
+          { ...host, Anthropic_Api_Key: "sk-ant-host" },
+        ).pipe(Effect.provideService(HostProcess.Platform, "win32"));
+        expect(Object.keys(windows).map((name) => name.toUpperCase())).not.toContain(
+          "ANTHROPIC_API_KEY",
+        );
       }),
   );
 });

@@ -5,6 +5,7 @@ import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
+import { ComposerLocalModelControl } from "../LocalModelControls";
 import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
@@ -266,6 +267,14 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      {selectedProvider === "opencode" ? (
+        <ComposerLocalModelControl
+          environmentId={environmentId}
+          instanceId={selectedInstanceId}
+          model={selectedModel}
+          size={controlSize}
+        />
+      ) : null}
 
       <>
         {restingBlockDefs.map((def, index) => {

@@ -103,6 +103,7 @@ import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
+import { LocalModelSettingsRows, useLiveLocalModels } from "../LocalModelControls";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
@@ -1349,6 +1350,10 @@ function ProviderInstanceRow({
       }
     : undefined;
   const codexSetupMode = driver === "codex" ? readCodexSetupMode(instance.config) : null;
+  const liveLocalModels = useLiveLocalModels(
+    mode === "editor" && driver === "opencode" ? environmentId : null,
+    instanceId,
+  );
   const recommendedVersion = liveProvider?.compatibilityAdvisory?.recommendedVersion;
   const canInstallRecommended =
     !readOnly &&
@@ -1440,6 +1445,8 @@ function ProviderInstanceRow({
             title={gt`Grok Build account`}
             description={gt`Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.`}
           />
+        ) : liveLocalModels.length > 0 ? (
+          <LocalModelSettingsRows environmentId={environmentId} models={liveLocalModels} />
         ) : null
       }
       onUpdate={(next) => actions.updateInstance(instanceId, instance, next)}

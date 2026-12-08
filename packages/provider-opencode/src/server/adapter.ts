@@ -71,6 +71,7 @@ import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
+import * as OllamaRuntime from "./OllamaRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -1065,6 +1066,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const messageIdClock = yield* Ref.make({ epochMillis: -1, counter: 0 });
+  const ollama = Option.getOrUndefined(yield* Effect.serviceOption(OllamaRuntime.OllamaRuntime));
 
   // The user's skill switches ride along, or a turn would drop them. Subagents
   // get their root thread's.
@@ -3860,6 +3862,40 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 return yield* protocolError(
                   `OpenCode model '${turnInput.modelSelection.model}' must use provider/model format`,
                 );
+              }
+              const localOllama =
+                ollama === undefined ||
+                continuation ||
+                !OllamaRuntime.openCodeRunsOnThisHost(options.settings.serverUrl)
+                  ? undefined
+                  : (yield* OpenCodeRuntime.readOpenCodeCatalogModel(
+                      client,
+                      parsedModel,
+                      undefined,
+                      variantCache,
+                    ))?.localOllama;
+              if (ollama !== undefined && localOllama !== undefined) {
+                yield* ollama
+                  .ensure({
+                    instanceId: options.instanceId,
+                    model: turnInput.modelSelection.model,
+                    ...localOllama,
+                    binaryPath: options.settings.ollamaBinaryPath,
+                    environment: options.environment,
+                  })
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new ProviderAdapter.ProviderAdapterTurnStartError({
+                          driver: OPENCODE_PROVIDER,
+                          threadId: turnInput.threadId,
+                          providerThreadId: turnInput.providerThread.id,
+                          runId: turnInput.runId,
+                          cause,
+                          refusedBeforePrompt: true,
+                        }),
+                    ),
+                  );
               }
               yield* applyPermissionRules(state, turnInput.runtimePolicy);
               // A continuation admits a wake OpenCode is already running, so it sends no prompt.

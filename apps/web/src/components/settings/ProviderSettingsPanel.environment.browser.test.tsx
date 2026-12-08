@@ -451,7 +451,11 @@ describe("EnvironmentProviderSettings routing", () => {
     ]);
     await using _screen = await render(panel({ targetInstanceId: codexId }));
     await expect.element(page.getByRole("button", { name: "Reconnect account" })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Use existing CLI" }).element());
+    // Managed ChatGPT bills only its own sign-in; the key lives on the CLI mode's card.
+    expect(page.getByLabelText("OpenAI API key", { exact: true }).elements()).toHaveLength(0);
+    await userEvent.click(
+      page.getByRole("button", { name: "Use existing CLI or an API key" }).element(),
+    );
 
     expect(state.mutateProviderInstance).toHaveBeenCalledWith(
       {
@@ -465,6 +469,71 @@ describe("EnvironmentProviderSettings routing", () => {
       },
       {},
     );
+  });
+
+  it("keeps an OpenAI API key and Bill to beside the existing Codex CLI's sign-in", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [codexId]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          config: { enabled: true, setupMode: "existing" },
+        },
+      },
+    };
+    await setProviders([
+      {
+        ...provider(),
+        auth: { status: "unauthenticated" },
+        setup: { canAuthenticate: true, canInstall: false },
+      },
+    ]);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+
+    await expect.element(page.getByLabelText("OpenAI API key", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Bill to", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  });
+
+  it("offers a Claude API key beside the sign-in and the link a terminal sign-in printed", async () => {
+    await setup();
+    const instanceId = ProviderInstanceId.make("claudeAgent");
+    const url = "https://claude.ai/oauth/authorize?code=true&state=abc";
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [instanceId]: { driver: ProviderDriverKind.make("claudeAgent"), enabled: true },
+      },
+    };
+    state.providerAuth = {
+      instanceId,
+      phase: "waiting",
+      flowId: "flow-1",
+      authorizationUrl: null,
+      expiresAt: null,
+      message: null,
+      interaction: {
+        type: "terminal",
+        id: "terminal",
+        output: `Browser didn't open? Use the url below to sign in:\r\n\u001b]8;;${url}\u0007${url}\u001b]8;;\u0007\r\n`,
+      },
+    };
+    await setProviders([
+      {
+        ...provider(),
+        instanceId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        auth: { status: "unauthenticated" },
+        setup: { canAuthenticate: true, canInstall: false },
+      },
+    ]);
+    await using _screen = await render(panel({ targetInstanceId: instanceId }));
+
+    await expect.element(page.getByLabelText("Anthropic API key", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Copy sign-in link" })).toBeVisible();
+    await expect.element(page.getByText(url, { exact: true })).toBeVisible();
   });
 });
 

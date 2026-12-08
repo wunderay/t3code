@@ -280,6 +280,10 @@
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " On"],
   "c3ebf54d06929c29": [["label"], " Off"],
+  "e4b1818f78af0092": "OpenAI API key",
+  "fa2ca27175c03825": "Optional. Kept beside the sign-in; used only when Bill to is API key.",
+  "c54aab087fcd882f": "Anthropic API key",
+  "530878da7c6e85e8": "Optional. Kept beside the sign-in; Bill to picks which one Claude uses.",
   "a4656c0da1840e7b": [
     "Using ",
     ["names"],

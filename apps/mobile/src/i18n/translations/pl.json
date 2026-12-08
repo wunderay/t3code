@@ -316,6 +316,10 @@
   "ecc6d3027eee509d": "Zwykły",
   "4d4fa2e9cff279f9": [["label"], " wł."],
   "c3ebf54d06929c29": [["label"], " wył."],
+  "e4b1818f78af0092": "Klucz API OpenAI",
+  "fa2ca27175c03825": "Opcjonalnie. Przechowywany obok logowania; używany tylko, gdy „Rozliczaj przez” to klucz API.",
+  "c54aab087fcd882f": "Klucz API Anthropic",
+  "530878da7c6e85e8": "Opcjonalnie. Przechowywany obok logowania; „Rozliczaj przez” wybiera, czego używa Claude.",
   "a4656c0da1840e7b": [
     "Używanie ",
     ["names"],

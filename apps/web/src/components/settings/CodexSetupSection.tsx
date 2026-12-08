@@ -49,6 +49,7 @@ import { Input } from "../ui/input";
 import { OpenAI } from "../Icons";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SettingsRow } from "./settingsLayout";
+import { CopySignInLinkButton, SignInLinkText } from "./ProviderSignInLink";
 import { AddCodexAccountDialog } from "./AddCodexAccountDialog";
 import { getOnboardingProviderState } from "../../onboarding/providerReadiness.logic";
 import { getProviderSummary } from "./providerStatus";
@@ -690,7 +691,7 @@ function ManagedCodexSetup({
           import.meta.env.DEV,
         )
       : null;
-  const waitingControl = (
+  const openPageButton = (
     <Button
       size="sm"
       variant={remoteWeb ? "default" : "outline"}
@@ -721,9 +722,24 @@ function ManagedCodexSetup({
               : gt`Signing in...`}
     </Button>
   );
+  // The page opens on its own; the link stays copyable for another browser or device.
+  const waitingControl =
+    url && auth?.phase === "waiting" && !handoff ? (
+      <span className="inline-flex items-center gap-1">
+        {openPageButton}
+        <CopySignInLinkButton
+          url={url}
+          disabled={pending}
+          onError={() => setError(gt`Could not copy the sign-in link.`)}
+        />
+      </span>
+    ) : (
+      openPageButton
+    );
   const callbackCompletion =
     !handoff && auth?.phase === "waiting" && url ? (
       <div className="flex w-full flex-col gap-3 text-xs leading-relaxed text-muted-foreground">
+        <SignInLinkText url={url} />
         <p>
           <T>If sign-in doesn't return to T3 Code, paste the URL from the final localhost page.</T>
         </p>
@@ -1044,6 +1060,16 @@ function ManagedCodexSetup({
                 >
                   <T>Disconnect</T>
                 </Button>
+                {allowExistingCli ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={readOnly || busy}
+                    onClick={() => onModeChange("existing")}
+                  >
+                    <T>Use existing CLI or an API key</T>
+                  </Button>
+                ) : null}
               </>
             ) : (
               <>
@@ -1082,7 +1108,7 @@ function ManagedCodexSetup({
                     disabled={readOnly || busy}
                     onClick={() => onModeChange("existing")}
                   >
-                    <T>Use existing CLI</T>
+                    <T>Use existing CLI or an API key</T>
                   </Button>
                 ) : null}
               </>

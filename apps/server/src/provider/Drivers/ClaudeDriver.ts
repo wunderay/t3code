@@ -74,6 +74,7 @@ import {
   type ProviderSnapshotSettings,
 } from "@t3tools/provider-core/server/snapshotSettings";
 import {
+  CLAUDE_API_KEY_VARIABLE,
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
   makeClaudeEnvironment,
@@ -81,14 +82,15 @@ import {
   resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { omitEnvironmentVariable } from "@t3tools/provider-core/server/instanceEnvironment";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const CAPABILITIES_PROBE_TTL = Duration.minutes(5);
 // Claude Code uses these before any login in its config folder, so signing in there changes nothing.
+// An API key is not among them: the account's "Bill to" setting can switch back to the sign-in.
 const ENVIRONMENT_CREDENTIALS = [
-  "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
   "CLAUDE_CODE_OAUTH_TOKEN",
   "CLAUDE_CODE_USE_BEDROCK",
@@ -233,7 +235,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           instanceId,
           command: effectiveConfig.binaryPath,
           cwd: stateDir,
-          env: yield* makeClaudeEnvironment(effectiveConfig, processEnv),
+          env: yield* makeClaudeEnvironment(
+            effectiveConfig,
+            yield* omitEnvironmentVariable(processEnv, CLAUDE_API_KEY_VARIABLE),
+          ),
           configDir,
           methods: [
             {

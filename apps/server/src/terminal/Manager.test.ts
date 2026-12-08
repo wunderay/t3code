@@ -3403,6 +3403,44 @@ it.layer(
     ),
   );
 
+  it.effect.each([
+    { driver: "claudeAgent", variable: "ANTHROPIC_API_KEY" },
+    { driver: "codex", variable: "OPENAI_API_KEY" },
+  ])(
+    "keeps a $driver account's API key out of its terminal when it bills the sign-in",
+    ({ driver, variable }) =>
+      Effect.gen(function* () {
+        const serverSettings = yield* ServerSettings.ServerSettingsService;
+        const path = yield* Path.Path;
+        const resolve = (rawProviderInstanceId: string) =>
+          TerminalManager.resolveProviderInstanceTerminalEnvironment({
+            deriveProviderInstanceConfigMap,
+            serverSettings,
+            path,
+            rawProviderInstanceId,
+            // The host's own key must not reach a terminal billed to the sign-in either.
+            env: { [variable]: "sk-host" },
+          });
+        expect((yield* resolve("billed_key"))[variable]).toBe("sk-test");
+        expect(yield* resolve("billed_sign_in")).not.toHaveProperty(variable);
+      }).pipe(
+        Effect.provide(
+          ServerSettings.layerTest({
+            providerInstances: Object.fromEntries(
+              (["apiKey", "subscription"] as const).map((credential) => [
+                ProviderInstanceId.make(credential === "apiKey" ? "billed_key" : "billed_sign_in"),
+                {
+                  driver: ProviderDriverKind.make(driver),
+                  environment: [{ name: variable, value: "sk-test", sensitive: true }],
+                  config: { credential },
+                },
+              ]),
+            ),
+          }),
+        ),
+      ),
+  );
+
   it.effect("restarts a running terminal when the resolved provider environment changes", () =>
     Effect.gen(function* () {
       const providerInstanceId = ProviderInstanceId.make("codex_work");

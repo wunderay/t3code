@@ -77,9 +77,13 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import {
+  mergeProviderInstanceEnvironment,
+  omitEnvironmentVariable,
+} from "@t3tools/provider-core/server/instanceEnvironment";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
-import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
+import { CLAUDE_API_KEY_VARIABLE, makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
+import { CODEX_API_KEY_VARIABLE } from "../provider/codexLaunchArgs.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
@@ -1865,6 +1869,9 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
       );
       if (layout.effectiveHomePath)
         resolved = { ...resolved, CODEX_HOME: layout.effectiveHomePath };
+      // An account billed to its sign-in keeps its API key out of the shell too.
+      if (config.value.credential === "subscription")
+        resolved = yield* omitEnvironmentVariable(resolved, CODEX_API_KEY_VARIABLE);
     }
   } else if (instance.driver === "claudeAgent") {
     const config = decodeClaudeSettings(instance.config ?? {});
@@ -1872,6 +1879,8 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
       resolved = yield* makeClaudeEnvironment(config.value, resolved).pipe(
         Effect.provideService(Path.Path, input.path),
       );
+      if (config.value.credential === "subscription")
+        resolved = yield* omitEnvironmentVariable(resolved, CLAUDE_API_KEY_VARIABLE);
     }
   }
 

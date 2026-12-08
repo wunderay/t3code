@@ -110,6 +110,17 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["CLAUDE_CONFIG_DIR path", msg("CLAUDE_CONFIG_DIR path")],
   ["Auto-compact after", msg("Auto-compact after")],
   ["Compact idle threads", msg("Compact idle threads")],
+  ["Bill to", msg({ context: "setting, which credential pays for the provider" })`Bill to`],
+  [
+    "Which of this account's sign-in and API key Claude uses.",
+    msg("Which of this account's sign-in and API key Claude uses."),
+  ],
+  [
+    "Which of this account's ChatGPT sign-in and OpenAI API key Codex uses.",
+    msg("Which of this account's ChatGPT sign-in and OpenAI API key Codex uses."),
+  ],
+  ["API key, when one is set", msg("API key, when one is set")],
+  ["Subscription sign-in", msg("Subscription sign-in")],
   ["Sign-in method", msg("Sign-in method")],
   ["API key", msg("API key")],
   ["GCP project", msg("GCP project")],
@@ -120,6 +131,7 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Authentication method", msg("Authentication method")],
   ["Server URL", msg("Server URL")],
   ["Server password", msg("Server password")],
+  ["Ollama binary path", msg("Ollama binary path")],
   ["Access token", msg("Access token")],
   ["Atlassian account email", msg("Atlassian account email")],
   ["API token", msg("API token")],
@@ -215,6 +227,10 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     msg("Leave blank to let T3 Code spawn the server when needed."),
   ],
   ["Stored separately on the host.", msg("Stored separately on the host.")],
+  [
+    "Started when a model served by Ollama on this host is used and Ollama is not running.",
+    msg("Started when a model served by Ollama on this host is used and Ollama is not running."),
+  ],
   ["Path to the Pi coding agent binary.", msg("Path to the Pi coding agent binary.")],
   [
     "Additional CLI arguments passed to pi --mode rpc on session start.",

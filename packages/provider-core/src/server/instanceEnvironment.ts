@@ -34,3 +34,20 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   }
   return next;
 });
+
+/** Whether a variable name means `name` to the host: regardless of case on Windows. */
+export const environmentVariableNameMatcher = Effect.fn(function* (name: string) {
+  const windows = (yield* HostProcess.Platform) === "win32";
+  return (key: string) => (windows ? key.toUpperCase() === name.toUpperCase() : key === name);
+});
+
+/** `environment` without `name`, matched as the host matches names. */
+export const omitEnvironmentVariable = Effect.fn(function* (
+  environment: NodeJS.ProcessEnv,
+  name: string,
+) {
+  const matches = yield* environmentVariableNameMatcher(name);
+  return Object.fromEntries(
+    Object.entries(environment).filter(([key]) => !matches(key)),
+  ) as NodeJS.ProcessEnv;
+});

@@ -5,6 +5,7 @@ import {
   isProviderDriverKind,
   ProviderDriverKind,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider-core/client";
 import { modelShortName } from "@t3tools/provider-core/modelShortName";
@@ -47,6 +48,16 @@ export const providerClients = makeProviderClientRegistry([
     modelFamilies: ["GPT-", "GPT "],
     acpRegistryAgentIds: ["codex-acp"],
     settingsSchema: CodexSettings,
+    // The ChatGPT sign-in stays in auth.json; the server hands Codex this key per "Bill to".
+    environmentFields: [
+      {
+        name: "OPENAI_API_KEY",
+        label: msg("OpenAI API key"),
+        description: msg("Optional. Kept beside the sign-in; used only when Bill to is API key."),
+        placeholder: "sk-…",
+        sensitive: true,
+      },
+    ],
   },
   {
     driverKind: ProviderDriverKind.make("claudeAgent"),
@@ -54,6 +65,16 @@ export const providerClients = makeProviderClientRegistry([
     modelFamilies: ["Claude "],
     acpRegistryAgentIds: ["claude-acp"],
     settingsSchema: ClaudeSettings,
+    // The same variable an account added with a key stores (planProviderAccount).
+    environmentFields: [
+      {
+        name: "ANTHROPIC_API_KEY",
+        label: msg("Anthropic API key"),
+        description: msg("Optional. Kept beside the sign-in; Bill to picks which one Claude uses."),
+        placeholder: "sk-ant-…",
+        sensitive: true,
+      },
+    ],
   },
   cursorClient,
   fxClient,

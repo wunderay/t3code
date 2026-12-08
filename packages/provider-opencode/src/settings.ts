@@ -50,13 +50,24 @@ export const OpenCodeSettings = makeProviderSettingsSchema(
         },
       }),
     ),
+    ollamaBinaryPath: makeBinaryPathSetting("ollama").pipe(
+      Schema.annotateKey({
+        title: "Ollama binary path",
+        description:
+          "Started when a model served by Ollama on this host is used and Ollama is not running.",
+        providerSettingsForm: {
+          placeholder: "ollama",
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
     customModels: Schema.Array(CustomModelSetting).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
   {
-    order: ["binaryPath", "serverUrl", "serverPassword"],
+    order: ["binaryPath", "serverUrl", "serverPassword", "ollamaBinaryPath"],
   },
 );
 export type OpenCodeSettings = typeof OpenCodeSettings.Type;

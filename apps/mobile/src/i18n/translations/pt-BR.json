@@ -300,6 +300,10 @@
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " ativado"],
   "c3ebf54d06929c29": [["label"], " desativado"],
+  "e4b1818f78af0092": "Chave de API da OpenAI",
+  "fa2ca27175c03825": "Opcional. Fica ao lado do login; usada apenas quando “Cobrar de” é a chave de API.",
+  "c54aab087fcd882f": "Chave de API da Anthropic",
+  "530878da7c6e85e8": "Opcional. Fica ao lado do login; “Cobrar de” escolhe qual o Claude usa.",
   "a4656c0da1840e7b": [
     "Usar ",
     ["names"],

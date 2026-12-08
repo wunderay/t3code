@@ -20,3 +20,9 @@ T3 Code detects your installed version automatically. OpenCode 1.x has **Limited
 - **Compaction**: Send `/compact` manually, or configure `compaction` (`auto`, `buffer`, `keep.tokens`) in `opencode.json` on OpenCode 2.
 - **Approvals**: Follows [permission modes](./permission-modes.md); **Auto** behaves like **Supervised**. Reading `.env` / `.env.local` asks for approval in restricted modes (`.env.example` is allowed). **Allow for workspace** applies across all OpenCode sessions sharing that workspace—use **Allow once** on shared servers.
 - **Refreshing config**: Click **Refresh provider status** (web/desktop) or **Refresh models** (mobile) after auth/config changes. Local helper caches clear after 30 seconds of inactivity; external servers may need a restart. Project-specific models in `opencode.json` load when opening that project's model picker.
+
+## Local Ollama models
+
+When the selected model comes from an Ollama provider in your OpenCode config whose base URL is on the server machine (for example `http://127.0.0.1:11434/v1`), T3 Code starts `ollama serve` if Ollama is not running and loads the model before sending your message. Set **Ollama binary path** if `ollama` is not on `PATH`.
+
+While the model is live, a power button beside the composer's model picker (web and desktop) and a row on the OpenCode provider card in **Settings → Providers** unload it; Ollama keeps running. If T3 Code started Ollama, both places also offer **Stop Ollama**, which stops that server, ending any other app's use of it. T3 Code never stops an Ollama it did not start. Ollama also unloads an idle model on its own after its keep-alive time. Other local runtimes, such as LM Studio, are not started.
