@@ -109,6 +109,7 @@ import { FLEET_RESULTS_FILE, passedModels } from "./fleetResults.ts";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
 import * as Supervisor from "./Supervisor.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { continuesAfterLimit } from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as ServerConfig from "../config.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
@@ -3550,6 +3551,7 @@ const make = Effect.gen(function* () {
         let asking: OrchestrationV2ThreadShell | undefined;
         let blockedReason: string | undefined;
         let limited: { reason: string; until: number | null } | undefined;
+        let waitsOnLimit = false;
         if (card.environmentId === environmentId) {
           const shell = yield* threads
             .getThreadShell(ThreadId.make(card.threadId))
@@ -3579,6 +3581,21 @@ const make = Effect.gen(function* () {
             : shell.activeRunId || shell.pendingBackgroundTasks?.length
               ? "running"
               : cardStatus(latest?.status ?? shell.status);
+          // T3 Code moves a limited thread to another account or resumes it itself; work given
+          // to another route as well would be done twice.
+          if (
+            status === "failed" &&
+            continuesAfterLimit(
+              shell,
+              yield* settings.getSettings.pipe(Effect.mapError(mapError("observe"))),
+              DateTime.toEpochMillis(yield* DateTime.now),
+            )
+          ) {
+            status = "blocked";
+            waitsOnLimit = true;
+            blockedReason =
+              "It stopped at a usage limit; T3 Code continues it on another account or when the limit resets.";
+          }
           independentlyPaused =
             latest?.status === "interrupted" && assignment.groupPauseRevision === null;
         } else {
@@ -3663,7 +3680,7 @@ const make = Effect.gen(function* () {
         const ended = changed && ["completed", "failed", "cancelled"].includes(status);
         // A login the provider limited takes no new work until its window resets; the work's
         // failure says nothing of its route's skill.
-        if (ended && limited)
+        if ((ended || (changed && waitsOnLimit)) && limited)
           yield* supervisor.request("account.hold", {
             hold: {
               account: assignment.route.account ?? assignment.route.provider,

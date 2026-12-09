@@ -28,6 +28,10 @@ import { OrchestratorCommandRejectedError } from "../orchestration-v2/Orchestrat
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import {
+  continuesAfterLimit,
+  limitContinuationOf,
+} from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -45,6 +49,9 @@ import { withoutRoutineSpans } from "@t3tools/shared/observability";
 
 // A turn can run for hours. Each look is bounded so a wait that lost its event is asked again.
 const WAIT_SLICE = Duration.minutes(10);
+
+// How often a turn stopped at a usage limit is checked for the turn that continues it.
+const LIMIT_RECOVERY_LOOK = Duration.minutes(1);
 
 // A message refused before it was stored says why (such as its length), so the script can fix it.
 const isRejected = Schema.is(OrchestratorCommandRejectedError);
@@ -263,6 +270,29 @@ const make = Effect.gen(function* () {
           reason: `Thread ${turn.threadId} no longer exists.`,
         });
       }
+      // The turn that continues one a usage limit stopped, once T3 Code starts it.
+      const limitContinuation = Effect.fnUntraced(function* (stopped: RunId) {
+        while (true) {
+          const { runs } = yield* threads
+            .getThreadRecords(threadId, ["runs"])
+            .pipe(Effect.mapError(failed("Could not read the thread's turns")));
+          const next = limitContinuationOf(runs, stopped);
+          if (next !== undefined) return next.id;
+          const ordinal = runs.find((candidate) => candidate.id === stopped)?.ordinal ?? Infinity;
+          if (runs.some((candidate) => candidate.ordinal > ordinal)) return undefined;
+          const current = yield* threads
+            .getThreadShell(threadId)
+            .pipe(Effect.mapError(failed("Could not read the thread")));
+          const preferences = yield* settings.getSettings.pipe(
+            Effect.mapError(failed("Could not read settings")),
+          );
+          const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+          if (current === null || !continuesAfterLimit(current, preferences, nowMs))
+            return undefined;
+          yield* Effect.sleep(LIMIT_RECOVERY_LOOK);
+        }
+      });
+      let runId = turn.turnId as RunId;
       // The newest turn already seen to end without the result, so quiet is not restarted by it.
       let quietSince = -1;
       while (true) {
@@ -270,7 +300,7 @@ const make = Effect.gen(function* () {
           .waitForThread({
             projectId: shell.projectId,
             threadId,
-            runId: turn.turnId as RunId,
+            runId,
             timeoutMs: Duration.toMillis(WAIT_SLICE),
           })
           .pipe(Effect.mapError(failed("Could not wait for the turn")));
@@ -309,6 +339,13 @@ const make = Effect.gen(function* () {
           quietSince = latest.timedOut ? quietSince : latest.run.ordinal;
         }
         yield* noteLinked(threadId, turn.startedAt);
+        if (run.status === "failed") {
+          const continuation = yield* limitContinuation(run.id);
+          if (continuation !== undefined) {
+            runId = continuation;
+            continue;
+          }
+        }
         if (run.status !== "completed") {
           // Interrupted or cancelled is someone stopping it; the rest is the turn dying.
           const ending = run.status === "failed" ? ("failed" as const) : ("stopped" as const);

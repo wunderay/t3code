@@ -76,11 +76,12 @@ import {
 import {
   CLAUDE_API_KEY_VARIABLE,
   makeClaudeCapabilitiesCacheKey,
-  makeClaudeContinuationGroupKey,
+  CLAUDE_CONTINUATION_KEY,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
+import { claudeSessionHomes } from "./ClaudeSessionCarry.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { omitEnvironmentVariable } from "@t3tools/provider-core/server/instanceEnvironment";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
@@ -139,6 +140,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const host = yield* ProviderHost.ProviderHost;
+    const hostEnvironment = yield* HostProcess.Environment;
     // The server cwd is $HOME in packaged desktop builds, and `claude`
     // wrappers that scope themselves to their cwd refuse to run there.
     const { stateDir, baseDir } = yield* ServerConfig.ServerConfig;
@@ -163,7 +165,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const baseEnvironment = yield* mergeClaudeProcessEnvironment(
       { ...config, enabled },
       privateEnvironment,
-      yield* HostProcess.Environment,
+      hostEnvironment,
     );
     const processEnv = yield* resolveWindowsSandboxClaudeEnvironment(
       baseEnvironment,
@@ -214,7 +216,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.provideService(Path.Path, path),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
-    const continuationGroupKey = yield* makeClaudeContinuationGroupKey(effectiveConfig, processEnv);
     const configDir = yield* resolveClaudeHomePath(effectiveConfig, processEnv);
     const accountConfigPath = yield* ClaudeResetCredits.claudeAccountConfigPath(
       effectiveConfig.homePath.trim() || processEnv.CLAUDE_CONFIG_DIR?.trim()
@@ -226,7 +227,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       driverKind: DRIVER_KIND,
       displayName,
       accentColor,
-      continuationGroupKey,
+      continuationGroupKey: CLAUDE_CONTINUATION_KEY,
     });
 
     const auth = ENVIRONMENT_CREDENTIALS.some((name) => processEnv[name]?.trim())
@@ -286,7 +287,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     // The SDK's user source is the host's home, not a custom one; same rule as the adapter.
     const customHome =
       effectiveConfig.homePath.trim().length > 0 ||
-      processEnv.CLAUDE_CONFIG_DIR !== (yield* HostProcess.Environment).CLAUDE_CONFIG_DIR;
+      processEnv.CLAUDE_CONFIG_DIR !== hostEnvironment.CLAUDE_CONFIG_DIR;
     // Only a successful probe records routes, so a failed one never sends turns back to slugs
     // the backend rejects.
     const modelRoutes = yield* makeClaudeCodeModelRoutes(
@@ -318,6 +319,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
+        sessionHomes: host.settings.get.pipe(
+          Effect.flatMap((settings) => claudeSessionHomes(settings, hostEnvironment)),
+          Effect.provideService(Path.Path, path),
+          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+        ),
       },
     ).pipe(
       Effect.mapError(
@@ -633,7 +639,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       driverKind: DRIVER_KIND,
       continuationIdentity: {
         ...fallbackContinuationIdentity,
-        continuationKey: continuationGroupKey,
+        continuationKey: CLAUDE_CONTINUATION_KEY,
       },
       displayName,
       accentColor,

@@ -24,7 +24,12 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
-import { limitRecoveryCommand, limitSwitchCommand } from "./UsageLimitRecoveryWorker.ts";
+import {
+  continuesAfterLimit,
+  limitContinuationOf,
+  limitRecoveryCommand,
+  limitSwitchCommand,
+} from "./UsageLimitRecoveryWorker.ts";
 
 it.effect("idle sweeps skip SQL until the next wake time or a relevant event", () =>
   Effect.gen(function* () {
@@ -426,4 +431,92 @@ describe("usage limit sweep", () => {
       );
     }),
   );
+});
+
+describe("waiting out a usage limit", () => {
+  const off = { switchAccountOnUsageLimit: false, autoResumeLimitedThreads: false };
+  const switching = { ...off, switchAccountOnUsageLimit: true };
+  const resetAt = DateTime.formatIso(DateTime.makeUnsafe(nowMs + HOUR_MS));
+  const limit = {
+    lastErrorClass: "usage_limit",
+    usageLimitResetAt: null,
+    archivedAt: null,
+    settledOverride: null,
+    pendingRuntimeRequest: null,
+    updatedAt: DateTime.makeUnsafe(nowMs),
+  } as const;
+
+  it("goes on when another account takes over, or the thread resumes at a known reset", () => {
+    assert.isTrue(continuesAfterLimit(limit, switching, nowMs));
+    assert.isTrue(
+      continuesAfterLimit(
+        { ...limit, usageLimitResetAt: resetAt },
+        { ...off, autoResumeLimitedThreads: true },
+        nowMs,
+      ),
+    );
+  });
+
+  it("stops for another failure, an unknown reset without a switch, or both settings off", () => {
+    const both = { switchAccountOnUsageLimit: true, autoResumeLimitedThreads: true };
+    assert.isFalse(
+      continuesAfterLimit({ ...limit, lastErrorClass: "provider_error" }, both, nowMs),
+    );
+    assert.isFalse(continuesAfterLimit(limit, { ...off, autoResumeLimitedThreads: true }, nowMs));
+    assert.isFalse(continuesAfterLimit({ ...limit, usageLimitResetAt: resetAt }, off, nowMs));
+  });
+
+  it("stops for a put-away or waiting thread, and a day after the reset or the failure", () => {
+    const later = DateTime.makeUnsafe(nowMs);
+    assert.isFalse(continuesAfterLimit({ ...limit, archivedAt: later }, switching, nowMs));
+    assert.isFalse(continuesAfterLimit({ ...limit, settledOverride: "settled" }, switching, nowMs));
+    assert.isFalse(continuesAfterLimit({ ...limit, pendingRuntimeRequest: {} }, switching, nowMs));
+    const dayAfter = nowMs + 24 * HOUR_MS;
+    assert.isTrue(continuesAfterLimit(limit, switching, dayAfter));
+    assert.isFalse(continuesAfterLimit(limit, switching, dayAfter + 1));
+    const resuming = { ...off, autoResumeLimitedThreads: true };
+    assert.isTrue(
+      continuesAfterLimit({ ...limit, usageLimitResetAt: resetAt }, resuming, dayAfter + 1),
+    );
+    assert.isFalse(
+      continuesAfterLimit(
+        { ...limit, usageLimitResetAt: resetAt },
+        resuming,
+        dayAfter + HOUR_MS + 1,
+      ),
+    );
+  });
+
+  it("stops once a known reset passes when only a switch, and no armed resume, could act", () => {
+    const passed = { ...limit, usageLimitResetAt: resetAt };
+    const afterReset = nowMs + 2 * HOUR_MS;
+    assert.isTrue(continuesAfterLimit(passed, switching, nowMs));
+    assert.isFalse(continuesAfterLimit(passed, switching, afterReset));
+    assert.isTrue(
+      continuesAfterLimit(
+        { ...passed, limitRecovery: { resetAt, autoResume: true } },
+        switching,
+        afterReset,
+      ),
+    );
+    assert.isFalse(
+      continuesAfterLimit(
+        { ...passed, limitRecovery: { resetAt: "2026-10-19T11:00:00.000Z", autoResume: true } },
+        switching,
+        afterReset,
+      ),
+    );
+  });
+
+  it("finds the run a switch or a resume continued a stopped run with", () => {
+    const stopped = RunId.make("stopped");
+    const runs = [
+      { id: RunId.make("other") },
+      { id: RunId.make("switched"), manualContinuationOfRunId: stopped },
+      { id: RunId.make("resumed"), usageLimitContinuationOfRunId: RunId.make("earlier") },
+    ] as never as ReadonlyArray<Parameters<typeof limitContinuationOf>[0][number]>;
+    assert.equal(limitContinuationOf(runs, stopped)?.id, "switched");
+    assert.equal(limitContinuationOf(runs, RunId.make("earlier"))?.id, "resumed");
+    assert.isUndefined(limitContinuationOf(runs, RunId.make("other")));
+  });
 });

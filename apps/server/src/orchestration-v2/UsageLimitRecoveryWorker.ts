@@ -2,7 +2,9 @@ import {
   CommandId,
   MessageId,
   type OrchestrationV2Command,
+  type OrchestrationV2Run,
   type ProviderInstanceId,
+  type RunId,
   type ServerProvider,
   type ServerSettings as ServerSettingsContract,
 } from "@t3tools/contracts";
@@ -23,6 +25,57 @@ import * as ThreadManagement from "./ThreadManagementService.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether this worker may still go on, by itself, with a thread stopped at a usage limit. It
+ * stops trying a day past the reset, or a day past the failure when the reset is unknown.
+ */
+export const continuesAfterLimit = (
+  thread: {
+    readonly lastErrorClass?: string | null | undefined;
+    readonly usageLimitResetAt?: string | null | undefined;
+    readonly archivedAt: DateTime.Utc | null;
+    readonly settledOverride: "settled" | "active" | null;
+    readonly pendingRuntimeRequest: unknown;
+    readonly updatedAt: DateTime.Utc;
+    readonly limitRecovery?:
+      | { readonly resetAt: string; readonly autoResume: boolean }
+      | null
+      | undefined;
+  },
+  settings: Pick<ServerSettingsContract, "switchAccountOnUsageLimit" | "autoResumeLimitedThreads">,
+  nowMs: number,
+) => {
+  if (
+    thread.lastErrorClass !== "usage_limit" ||
+    thread.archivedAt != null ||
+    thread.settledOverride === "settled" ||
+    thread.pendingRuntimeRequest != null
+  )
+    return false;
+  const resetMs = thread.usageLimitResetAt == null ? null : Date.parse(thread.usageLimitResetAt);
+  const from = resetMs ?? DateTime.toEpochMillis(thread.updatedAt);
+  if (!(nowMs <= from + MAX_OVERDUE_ARM_MS)) return false;
+  // A switch moves only a thread still inside its limit window (limitSwitchCommand).
+  const switches = settings.switchAccountOnUsageLimit && (resetMs === null || resetMs > nowMs);
+  // A resume needs a known reset, and the setting or a resume already armed for that reset.
+  const resumes =
+    resetMs !== null &&
+    (settings.autoResumeLimitedThreads ||
+      (thread.limitRecovery?.autoResume === true &&
+        thread.limitRecovery.resetAt === thread.usageLimitResetAt));
+  return switches || resumes;
+};
+
+/** The run this worker, or "Continue on", started in place of a run a usage limit stopped. */
+export const limitContinuationOf = <R extends OrchestrationV2Run>(
+  runs: ReadonlyArray<R>,
+  stopped: RunId,
+) =>
+  runs.find(
+    (run) =>
+      run.usageLimitContinuationOfRunId === stopped || run.manualContinuationOfRunId === stopped,
+  );
 
 export function limitRecoveryCommand(
   thread: ProjectionStore.ProjectionLimitRecoveryCandidate,

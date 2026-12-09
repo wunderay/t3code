@@ -10,7 +10,6 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   claudeLocalSettingsDirectory,
   makeClaudeCapabilitiesCacheKey,
-  makeClaudeContinuationGroupKey,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
@@ -34,7 +33,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
   );
 
   describe("Claude home resolution", () => {
-    it.effect("resolves configured Claude HOME and stamps continuation/cache keys with it", () =>
+    it.effect("resolves configured Claude HOME and stamps the cache key with it", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
         const homePath = "~/.claude-work";
@@ -42,7 +41,6 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
 
         expect(yield* resolveClaudeHomePath({ homePath })).toBe(resolved);
         expect((yield* makeClaudeEnvironment({ homePath })).CLAUDE_CONFIG_DIR).toBe(resolved);
-        expect(yield* makeClaudeContinuationGroupKey({ homePath })).toBe(`claude:home:${resolved}`);
         expect(yield* makeClaudeCapabilitiesCacheKey({ binaryPath: "claude", homePath })).toBe(
           `claude\0${resolved}\0`,
         );
@@ -56,35 +54,12 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         const environment = { CLAUDE_CONFIG_DIR: inherited };
 
         expect(yield* resolveClaudeHomePath({ homePath: "" }, environment)).toBe(inherited);
-        expect(yield* makeClaudeContinuationGroupKey({ homePath: "" }, environment)).toBe(
-          `claude:home:${inherited}`,
-        );
 
         const explicit = path.resolve(NodeOS.homedir(), ".claude-work");
         expect(yield* resolveClaudeHomePath({ homePath: "~/.claude-work" }, environment)).toBe(
           explicit,
         );
       }),
-    );
-
-    it.effect("gives a symlinked Claude home the continuation key of its target", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const root = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped());
-        const target = path.join(root, ".claude");
-        const link = path.join(root, ".claude-second-account");
-        yield* fileSystem.makeDirectory(target);
-        yield* fileSystem.symlink(target, link);
-
-        const direct = yield* makeClaudeContinuationGroupKey({ homePath: target });
-        expect(yield* makeClaudeContinuationGroupKey({ homePath: link })).toBe(direct);
-        expect(
-          yield* makeClaudeContinuationGroupKey({ homePath: "" }, { CLAUDE_CONFIG_DIR: link }),
-        ).toBe(direct);
-        // The spawned process keeps the literal path, because Claude keys its login by that path.
-        expect((yield* makeClaudeEnvironment({ homePath: link })).CLAUDE_CONFIG_DIR).toBe(link);
-      }).pipe(Effect.scoped),
     );
 
     it.effect("separates capability probes by cwd", () =>

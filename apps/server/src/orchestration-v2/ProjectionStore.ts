@@ -5324,6 +5324,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     )
                   )
                 )
+                -- A provider's own subagent refuses messages; it goes on only with its parent.
+                AND NOT (
+                  json_extract(t.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
+                  AND json_extract(t.payload_json, '$.creationSource') IS 'provider'
+                )
                 -- A subagent of a settled, archived or deleted parent is abandoned work.
                 AND NOT EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_threads parent

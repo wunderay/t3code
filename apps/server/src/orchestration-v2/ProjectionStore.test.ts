@@ -9920,10 +9920,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         threadId: ThreadId,
         parentThreadId: ThreadId | null,
         state: ParentState,
+        creationSource: "web" | "provider" = "web",
       ) =>
         ({
           createdBy: "user",
-          creationSource: "web",
+          creationSource,
           id: threadId,
           projectId: ProjectId.make("project:settled-parent-limit"),
           title: "Settled parent limit recovery",
@@ -9952,21 +9953,26 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         threadId: ThreadId,
         parentThreadId: ThreadId | null,
         state: ParentState,
+        creationSource: "web" | "provider" = "web",
       ) =>
         store.apply({
           id: EventId.make(`event:${threadId}:created`),
           type: "thread.created",
           threadId,
           occurredAt: now,
-          payload: threadPayload(threadId, parentThreadId, state),
+          payload: threadPayload(threadId, parentThreadId, state, creationSource),
         });
-      const addLimitedChild = Effect.fnUntraced(function* (name: string, parentState: ParentState) {
+      const addLimitedChild = Effect.fnUntraced(function* (
+        name: string,
+        parentState: ParentState,
+        creationSource: "web" | "provider" = "web",
+      ) {
         const parentId = ThreadId.make(`thread:settled-parent-limit:${name}:parent`);
         const childId = ThreadId.make(`thread:settled-parent-limit:${name}:child`);
         const runId = RunId.make(`run:settled-parent-limit:${name}`);
         const rootNodeId = NodeId.make(`node:settled-parent-limit:${name}`);
         yield* createThread(parentId, null, parentState);
-        yield* createThread(childId, parentId, null);
+        yield* createThread(childId, parentId, null, creationSource);
         const run = {
           id: runId,
           threadId: childId,
@@ -10031,7 +10037,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const archivedParentChild = yield* addLimitedChild("archived", "archived");
       const deletedParentChild = yield* addLimitedChild("deleted", "deleted");
       const activeParentChild = yield* addLimitedChild("active", null);
+      // The provider's own subagent goes on only with its parent, which takes no message for it.
+      const nativeChild = yield* addLimitedChild("native", null, "provider");
       const children = [
+        nativeChild,
         settledParentChild,
         archivedParentChild,
         deletedParentChild,

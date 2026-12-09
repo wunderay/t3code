@@ -8,6 +8,7 @@ import {
   type CoordinatorSnapshot,
   CoordinatorError,
   DEFAULT_COORDINATOR_LABELS,
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -2203,12 +2204,60 @@ it.effect(
                 providerTurns: [],
               } as never),
           },
-          { usage: { priceTokens: () => Effect.succeed(0) } },
+          { usage: { priceTokens: () => Effect.succeed(0) }, settings: limitSettings() },
         ),
       ),
     );
   },
 );
+
+const limitSettings = (switchAccountOnUsageLimit = false) => ({
+  getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, switchAccountOnUsageLimit }),
+});
+
+it.effect("work T3 Code moves to another account waits there instead of failing", () => {
+  const work = {
+    ...assignment("work", "t1"),
+    goalId: "goal",
+    route: { provider: "claude-a", account: "claude-a", model: "model", destination: "local" },
+    receipt: { threadId: "t1", startedAt: 0 },
+  };
+  const requests: Array<{ method: string; params: unknown }> = [];
+  return Effect.gen(function* () {
+    yield* (yield* Coordinator.Coordinator).command({ type: "cycle.run" });
+    const sent = (method: string) =>
+      requests.filter((request) => request.method === method).map((request) => request.params);
+    assert.lengthOf(sent("account.hold"), 1);
+    assert.lengthOf(sent("outcomes.record"), 0);
+    assert.deepInclude(sent("assignments.update")[0] as object, { id: "work", status: "blocked" });
+  }).pipe(
+    Effect.provide(
+      harness(
+        { cards: [card("t1")], assignments: [work], actions: [] },
+        requests,
+        {
+          getThreadShell: (threadId) =>
+            Effect.succeed({
+              id: threadId,
+              pendingRuntimeRequest: null,
+              activeRunId: null,
+              status: "failed",
+              lastError: "You've hit your limit",
+              lastErrorClass: "usage_limit",
+              usageLimitResetAt: "2026-11-12T15:00:00.000Z",
+            } as never),
+          getThreadRecords: () =>
+            Effect.succeed({
+              runs: [{ id: "run", ordinal: 1, status: "failed" }],
+              runtimeRequests: [],
+              providerTurns: [],
+            } as never),
+        },
+        { usage: { priceTokens: () => Effect.succeed(0) }, settings: limitSettings(true) },
+      ),
+    ),
+  );
+});
 
 it.effect("a reviewer's usage limit leaves its author's outcome counted", () => {
   const author = {
@@ -2258,7 +2307,7 @@ it.effect("a reviewer's usage limit leaves its author's outcome counted", () => 
               providerTurns: [],
             } as never),
         },
-        { usage: { priceTokens: () => Effect.succeed(0) } },
+        { usage: { priceTokens: () => Effect.succeed(0) }, settings: limitSettings() },
       ),
     ),
   );
@@ -2299,6 +2348,7 @@ it.effect("an assignment the store refuses to settle never stops the pass over t
                     activeRunId: null,
                     status: "failed",
                     lastErrorClass: "usage_limit",
+                    updatedAt: DateTime.makeUnsafe(0),
                   }
                 : {
                     id: threadId,
@@ -2314,7 +2364,7 @@ it.effect("an assignment the store refuses to settle never stops the pass over t
               providerTurns: [],
             } as never),
         },
-        { usage: { priceTokens: () => Effect.succeed(0) } },
+        { usage: { priceTokens: () => Effect.succeed(0) }, settings: limitSettings() },
       ),
     ),
   );

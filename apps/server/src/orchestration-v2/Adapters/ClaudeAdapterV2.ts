@@ -217,6 +217,7 @@ import {
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
 } from "../../provider/Drivers/ClaudeHome.ts";
+import { carryClaudeSession } from "../../provider/Drivers/ClaudeSessionCarry.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   resolveClaudeCatalogContextWindowTokens,
@@ -6461,6 +6462,8 @@ export interface ClaudeAdapterV2Options {
     ) => Effect.Effect<void>;
   };
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
+  /** Every Claude account's home, from which a resume carries a session another account left. */
+  readonly sessionHomes?: Effect.Effect<ReadonlyArray<string>>;
 }
 
 export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
@@ -16036,6 +16039,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     detail: `Claude Code has no conversation ${nativeThreadId} to resume.`,
                   });
                 }
+                if (adapterOptions.sessionHomes !== undefined) {
+                  yield* carryClaudeSession({
+                    projectsDir: yield* claudeProjectsDir,
+                    homes: yield* adapterOptions.sessionHomes,
+                    sessionId: nativeThreadId,
+                  }).pipe(
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                    Effect.provideService(Path.Path, path),
+                    Effect.catchCause((cause) =>
+                      Effect.logWarning("claude.session-carry.failed", { nativeThreadId, cause }),
+                    ),
+                  );
+                }
                 // An unreadable transcript leaves the resume to the CLI.
                 const transcript = yield* claudeTranscriptState(nativeThreadId).pipe(
                   Effect.orElseSucceed(() => "missing" as const),
@@ -16661,7 +16677,12 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterV2Options,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
+      | "sessionHomes"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;
