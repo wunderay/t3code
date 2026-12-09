@@ -2148,6 +2148,7 @@ export const layerAppServerClientFactory: Layer.Layer<
             key: input.providerSessionId,
             thread: input.threadId,
             session: input.initialNativeThreadId,
+            ...ProviderAdapter.runtimeIsolationFolders(input.runtimePolicy),
           })
           .pipe(
             Effect.mapError(

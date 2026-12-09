@@ -564,6 +564,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               cwd,
               env: launch.env,
               readable: [extensionPath],
+              ...ProviderAdapter.runtimeIsolationFolders(input.runtimePolicy),
             })
             .pipe(
               Effect.mapError(

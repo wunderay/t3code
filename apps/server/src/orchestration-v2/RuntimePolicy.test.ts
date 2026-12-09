@@ -12,10 +12,13 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { acpPermissionDisposition } from "@t3tools/provider-acp/server/clientPolicy";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -100,8 +103,10 @@ const layerWorkspaceFoldersTest = Layer.mock(WorkspaceFolders.WorkspaceFolders)(
 const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   layerWorkspaceFolders: Layer.Layer<WorkspaceFolders.WorkspaceFolders> = layerWorkspaceFoldersTest,
+  workspaceRoot = "/project-root",
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
+    Layer.provide(NodeServices.layer),
     Layer.provide(ServerSettings.layerTest({}, policy)),
     Layer.provide(layerWorkspaceFolders),
     Layer.provide(
@@ -119,7 +124,7 @@ const layerWithPolicy = (
           Effect.succeedSome({
             projectId,
             title: "Project",
-            workspaceRoot: "/project-root",
+            workspaceRoot,
             defaultModelSelection: null,
             defaultThreadEnvMode: null,
             hasCustomTitle: false,
@@ -220,7 +225,78 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       assert.notProperty(yield* resolve("/work"), "workspace");
     }),
   );
+
+  it.effect("names the project's folder for a thread in a worktree of it, which it may read", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      const resolve = (worktreePath: string | null) =>
+        policy.resolve({ thread: makeThread({ now, worktreePath }), modelSelection });
+
+      assert.strictEqual((yield* resolve("/work")).projectRoot, "/project-root");
+      assert.notProperty(yield* resolve(null), "projectRoot");
+    }),
+  );
 });
+
+it.effect(
+  "starts a monorepo package's worktree thread in its package, with the whole worktree",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const base = yield* fs.makeTempDirectoryScoped();
+      const project = path.join(base, "repo/packages/app");
+      const worktree = path.join(base, "wt");
+      yield* fs.makeDirectory(path.join(base, "repo/.git"), { recursive: true });
+      yield* fs.makeDirectory(project, { recursive: true });
+      yield* fs.makeDirectory(path.join(worktree, "packages/app"), { recursive: true });
+      yield* fs.writeFileString(path.join(worktree, ".git"), "gitdir: ../repo/.git/worktrees/wt\n");
+      const policy = yield* RuntimePolicy.RuntimePolicyV2.pipe(
+        Effect.provide(layerWithPolicy(undefined, layerWorkspaceFoldersTest, project)),
+      );
+      const now = yield* DateTime.now;
+      const resolve = (worktreePath: string | null) =>
+        policy.resolve({ thread: makeThread({ now, worktreePath }), modelSelection });
+
+      const inWorktree = yield* resolve(worktree);
+      assert.strictEqual(inWorktree.cwd, path.join(worktree, "packages/app"));
+      assert.strictEqual(inWorktree.worktreeRoot, worktree);
+      assert.deepEqual(inWorktree.workspace?.extraRoots, [worktree]);
+      assert.strictEqual(RuntimePolicy.checkpointFolder(inWorktree), worktree);
+      assert.deepEqual(ProviderAdapter.runtimeIsolationFolders(inWorktree), {
+        folders: [project],
+        root: worktree,
+      });
+      const local = yield* resolve(null);
+      assert.strictEqual(local.cwd, project);
+      assert.notProperty(local, "worktreeRoot");
+      assert.strictEqual(RuntimePolicy.checkpointFolder(local), project);
+      // The empty .git a sandboxed local thread leaves in the package, and a link to the package.
+      yield* fs.writeFileString(path.join(project, ".git"), "");
+      const linked = path.join(base, "app-link");
+      yield* fs.symlink(project, linked);
+      const throughLink = yield* RuntimePolicy.RuntimePolicyV2.pipe(
+        Effect.provide(layerWithPolicy(undefined, layerWorkspaceFoldersTest, linked)),
+      );
+      assert.strictEqual(
+        (yield* throughLink.resolve({
+          thread: makeThread({ now, worktreePath: worktree }),
+          modelSelection,
+        })).cwd,
+        path.join(worktree, "packages/app"),
+      );
+      // A worktree whose package is a file, or absent, refuses to start rather than run at its root.
+      yield* fs.remove(path.join(worktree, "packages/app"), { recursive: true });
+      yield* fs.writeFileString(path.join(worktree, "packages/app"), "");
+      const asFile = yield* resolve(worktree).pipe(Effect.flip);
+      assert.instanceOf(asFile, RuntimePolicy.RuntimePolicyResolveError);
+      assert.include(String(asFile.cause), path.join("packages", "app"));
+      yield* fs.remove(path.join(worktree, "packages"), { recursive: true });
+      const absent = yield* resolve(worktree).pipe(Effect.flip);
+      assert.instanceOf(absent, RuntimePolicy.RuntimePolicyResolveError);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.layer(layerTaskFolderPolicy)("RuntimePolicyV2 in a task folder", (it) => {
   it.effect("reaches the task folder's worktrees, never the checkouts they were made from", () =>

@@ -1,0 +1,5 @@
+# Thread worktrees leave out the vendored reference repositories (24k files, 190 MB);
+# AGENTS.md says how to read them with git show.
+/*
+!/.repos/
+/.repos/effect/LLMS.md

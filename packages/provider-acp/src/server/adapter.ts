@@ -9290,7 +9290,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               Effect.provideService(AgentIsolation, agentIsolation),
               Effect.provideService(
                 AgentIsolationTarget,
-                threadId === null ? undefined : { provider: driver, threadId },
+                threadId === null
+                  ? undefined
+                  : {
+                      provider: driver,
+                      threadId,
+                      ...ProviderAdapter.runtimeIsolationFolders(latestRuntimePolicy),
+                    },
               ),
             );
         });
@@ -9379,7 +9385,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 Effect.provideService(AgentIsolation, agentIsolation),
                 Effect.provideService(
                   AgentIsolationTarget,
-                  threadId === null ? undefined : { provider: driver, threadId },
+                  threadId === null
+                    ? undefined
+                    : {
+                        provider: driver,
+                        threadId,
+                        ...ProviderAdapter.runtimeIsolationFolders(latestRuntimePolicy),
+                      },
                 ),
               );
             yield* replacementRuntime.handleSessionUpdate((notification) =>

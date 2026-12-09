@@ -57,10 +57,26 @@ export const ProviderAdapterV2RuntimeWorkspace = Schema.Struct({
       isGitRepository: Schema.Boolean,
     }),
   ),
-  /** Folder paths outside `cwd`. Adapters grant them as writable roots where the provider can. */
+  /** Folder paths besides `cwd`, such as the worktree holding it. Adapters grant them as writable roots where the provider can. */
   extraRoots: Schema.Array(Schema.String),
 });
 export type ProviderAdapterV2RuntimeWorkspace = typeof ProviderAdapterV2RuntimeWorkspace.Type;
+
+/**
+ * What a thread's sandbox holds besides `cwd`: the worktree it may write when it works in a
+ * package inside one, and the folders it may read: its project's and its others.
+ */
+export const runtimeIsolationFolders = (policy: {
+  readonly projectRoot?: string | undefined;
+  readonly worktreeRoot?: string | undefined;
+  readonly workspace?: ProviderAdapterV2RuntimeWorkspace | undefined;
+}): { readonly folders: ReadonlyArray<string>; readonly root?: string } => ({
+  folders: [
+    ...(policy.projectRoot === undefined ? [] : [policy.projectRoot]),
+    ...(policy.workspace?.extraRoots ?? []),
+  ].filter((folder) => folder !== policy.worktreeRoot),
+  ...(policy.worktreeRoot === undefined ? {} : { root: policy.worktreeRoot }),
+});
 
 export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   runtimeMode: RuntimeMode,
@@ -74,6 +90,13 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
   workspace: Schema.optional(ProviderAdapterV2RuntimeWorkspace),
+  /** The project's folder, when the thread works in a worktree of it: isolation lets it read there. */
+  projectRoot: Schema.optional(Schema.String),
+  /**
+   * The thread's worktree, when `cwd` is its project's package folder inside it: also an extra
+   * root, and what its checkpoints cover.
+   */
+  worktreeRoot: Schema.optional(Schema.String),
 });
 export type ProviderAdapterV2RuntimePolicy = typeof ProviderAdapterV2RuntimePolicy.Type;
 

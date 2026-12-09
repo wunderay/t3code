@@ -1636,6 +1636,41 @@ it.effect("keeps Claude's transcripts for this folder in the real Claude folder,
   ),
 );
 
+it.effect("keeps a package thread's transcripts under its package, where Claude starts", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, recorded, cwd, fs, path, realClaude } = yield* isolation({
+        enabled: true,
+        tools: [],
+      });
+      const pkg = path.join(cwd, "packages", "app");
+      yield* fs.makeDirectory(pkg, { recursive: true });
+      const launch = yield* claude({ cwd: pkg, root: cwd });
+      const privateClaude = launch?.env.CLAUDE_CONFIG_DIR ?? "";
+      const transcripts = path.join(realClaude, "projects", claudeProjectFolder(pkg));
+      assert.strictEqual(
+        yield* fs.readLink(path.join(privateClaude, "projects", claudeProjectFolder(pkg))),
+        transcripts,
+      );
+      const filesystem = lastWrap(recorded);
+      assert.include(paths(filesystem.allowWrite), cwd);
+      assert.include(paths(filesystem.allowWrite), transcripts);
+    }),
+  ),
+);
+
+it.effect("refuses a package thread whose folder is outside its worktree", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, cwd, fs, path } = yield* isolation({ enabled: true, tools: [] });
+      const outside = path.join(path.dirname(cwd), "elsewhere");
+      yield* fs.makeDirectory(outside, { recursive: true });
+      const error = yield* claude({ cwd: outside, root: cwd }).pipe(Effect.flip);
+      assert.include(String(error.detail), "inside its worktree");
+    }),
+  ),
+);
+
 it.effect("brings the owner's whole Claude configuration and this folder's MCP servers", () =>
   live(
     Effect.gen(function* () {
@@ -2113,6 +2148,13 @@ it.effect("launches a thread on Windows exactly as T3 Code's per-provider switch
       });
       assert.deepEqual(yield* wrap({ env }), expected("codex", "codex", ["app-server"]));
       assert.deepEqual(yield* claude({ env }), expected("claude", "claude", []));
+      // The bridge takes a single folder, so it refuses a package start it would run at the root.
+      const inPackage = yield* claude({
+        env,
+        cwd: path.join(cwd, "packages", "app"),
+        root: cwd,
+      }).pipe(Effect.flip);
+      assert.include(inPackage.message, "cannot start a thread in a package of its worktree");
       // Title and commit-message runs ran outside it, and still do.
       assert.isUndefined(yield* wrap({ key: "codex-text:1", thread: undefined }));
       // Nothing of srt, Docker or the private state is used; git is only asked its version.

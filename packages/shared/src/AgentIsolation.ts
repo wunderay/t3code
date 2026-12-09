@@ -36,6 +36,10 @@ export interface AgentIsolationShape {
     readonly shell?: boolean | undefined;
     /** Files T3 Code gives the provider besides its own folders, such as an extension. */
     readonly readable?: ReadonlyArray<string> | undefined;
+    /** The thread's project and attached folders, which it may read. */
+    readonly folders?: ReadonlyArray<string> | undefined;
+    /** The worktree holding `cwd`, which it may write, when it works in a package inside it. */
+    readonly root?: string | undefined;
   }) => Effect.Effect<AgentIsolationLaunch | undefined, AgentIsolationError, Scope.Scope>;
 }
 
@@ -46,5 +50,13 @@ export const AgentIsolation = Context.Reference<AgentIsolationShape>(
 
 /** The provider and thread an ACP runtime is started for; none for probes and sign-in. */
 export const AgentIsolationTarget = Context.Reference<
-  { readonly provider: string; readonly threadId: string } | undefined
+  | {
+      readonly provider: string;
+      readonly threadId: string;
+      /** The thread's project and attached folders, which it may read. */
+      readonly folders?: ReadonlyArray<string> | undefined;
+      /** The worktree holding `cwd`, which it may write, when it works in a package inside it. */
+      readonly root?: string | undefined;
+    }
+  | undefined
 >("@t3tools/shared/AgentIsolation/Target", { defaultValue: () => undefined });

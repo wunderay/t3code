@@ -128,7 +128,7 @@ Most code changes do not need an internal documentation change. Agents can read 
 - `packages/contracts` - Effect/Schema wire contracts plus small derived helpers. No heavy runtime logic.
 - `packages/shared` - shared runtime utils, subpath exports, no barrel.
 - `packages/client-runtime` - client connection and domain state shared by web and mobile.
-- `.repos/` - vendored read-only references. Never edit or import from them (`vpr sync:repos` updates them; if sparse-checked-out, read via `git show origin/main:projects/t3code/.repos/<path>`). It holds no submodule links: a link with no entry in a root `.gitmodules` makes `git submodule` fail, and with it every `actions/checkout` that drops its credentials (the first Guild CI run in Avalon died there); `git rm --cached` any that a sync brings back.
+- `.repos/` - vendored read-only references. Never edit or import from them (`vpr sync:repos` updates them; thread worktrees leave them out (`scripts/worktree-sparse-checkout`): read via `git show origin/main:projects/t3code/.repos/<path>`, or bring one in with `git sparse-checkout add`). It holds no submodule links: a link with no entry in a root `.gitmodules` makes `git submodule` fail, and with it every `actions/checkout` that drops its credentials (the first Guild CI run in Avalon died there); `git rm --cached` any that a sync brings back.
 
 ### Internal docs by area
 

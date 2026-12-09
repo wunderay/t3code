@@ -49,6 +49,7 @@ import {
   isNonRepositoryGitStderr,
   makeGitVcsDriverCore,
   parseGitCheckoutProgressLine,
+  projectSparsePatterns,
   splitNullSeparatedGitStdoutPaths,
   windowsLongPathConfigEnv,
 } from "./GitVcsDriverCore.ts";
@@ -8988,6 +8989,117 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.equal(yield* git(repo, ["branch", "--list", "feature/failed"]), "");
       }),
     );
+
+    it.effect("layers a package's own sparse patterns on the source worktree's", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const repo = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(repo);
+        yield* writeTextFile(repo, "tools/run", "run\n");
+        yield* writeTextFile(repo, "packages/other/index.ts", "export {};\n");
+        yield* writeTextFile(repo, "packages/app/src/app.ts", "export {};\n");
+        yield* writeTextFile(repo, "packages/app/vendor/lib/a.ts", "export {};\n");
+        yield* writeTextFile(repo, "packages/app/vendor/lib/README.md", "# lib\n");
+        yield* writeTextFile(repo, "packages/app/src/vendor/b.ts", "export {};\n");
+        yield* writeTextFile(
+          repo,
+          "packages/app/sparse",
+          "# kept as written\n/*\n!/vendor/\n/vendor/lib/README.md\n!vendor/\n",
+        );
+        yield* writeTextFile(
+          repo,
+          "packages/app/t3.json",
+          `{ "worktreeSparsePatternsPath": "./sparse" }`,
+        );
+        yield* git(repo, ["add", "."]);
+        yield* git(repo, ["commit", "-m", "package"]);
+        // The source checkout holds the tools and this package, not the other one.
+        yield* git(repo, ["sparse-checkout", "set", "--cone", "tools", "packages/app"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const worktree = pathService.join(yield* makeTmpDir("git-worktrees-"), "package");
+        yield* driver.createWorktree({
+          cwd: pathService.join(repo, "packages", "app"),
+          path: worktree,
+          refName: initialBranch,
+          newRefName: "feature/package",
+        });
+        const has = (file: string) => fileSystem.exists(pathService.join(worktree, file));
+        assert.isTrue(yield* has("tools/run"));
+        assert.isTrue(yield* has("packages/app/src/app.ts"));
+        assert.isTrue(yield* has("packages/app/t3.json"));
+        assert.isTrue(yield* has("packages/app/vendor/lib/README.md"));
+        assert.isFalse(yield* has("packages/app/vendor/lib/a.ts"));
+        assert.isFalse(yield* has("packages/app/src/vendor/b.ts"));
+        assert.isFalse(yield* has("packages/other/index.ts"));
+      }),
+    );
+
+    it.effect("keeps a package's sibling whose name its folder's glob would match", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const repo = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(repo);
+        yield* writeTextFile(repo, "pkga/index.ts", "export {};\n");
+        yield* writeTextFile(repo, "pkg[ab]/vendor/a.ts", "export {};\n");
+        yield* writeTextFile(repo, "pkg[ab]/sparse", "/*\n!/vendor/\n");
+        yield* writeTextFile(repo, "pkg[ab]/t3.json", `{ "worktreeSparsePatternsPath": "sparse" }`);
+        yield* git(repo, ["add", "."]);
+        yield* git(repo, ["commit", "-m", "packages"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const worktree = pathService.join(yield* makeTmpDir("git-worktrees-"), "package");
+        yield* driver.createWorktree({
+          cwd: pathService.join(repo, "pkg[ab]"),
+          path: worktree,
+          refName: initialBranch,
+          newRefName: "feature/literal",
+        });
+        const has = (file: string) => fileSystem.exists(pathService.join(worktree, file));
+        assert.isTrue(yield* has("pkga/index.ts"));
+        assert.isTrue(yield* has("pkg[ab]/t3.json"));
+        assert.isFalse(yield* has("pkg[ab]/vendor/a.ts"));
+      }),
+    );
+
+    it.effect("refuses a package worktree when the sparse source's patterns cannot be read", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const repo = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(repo);
+        yield* writeTextFile(repo, "pkg/sparse", "/*\n");
+        yield* writeTextFile(repo, "pkg/t3.json", `{ "worktreeSparsePatternsPath": "sparse" }`);
+        yield* git(repo, ["add", "."]);
+        yield* git(repo, ["commit", "-m", "package"]);
+        yield* git(repo, ["config", "core.sparseCheckout", "true"]);
+        yield* fileSystem.remove(pathService.join(repo, ".git", "info", "sparse-checkout"), {
+          force: true,
+        });
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const error = yield* Effect.flip(
+          driver.createWorktree({
+            cwd: pathService.join(repo, "pkg"),
+            path: pathService.join(yield* makeTmpDir("git-worktrees-"), "package"),
+            refName: initialBranch,
+            newRefName: "feature/unreadable",
+          }),
+        );
+        assert.include(error.message, "sparse-checkout patterns could not be read");
+      }),
+    );
+
+    it("roots a package's sparse patterns at its folder", () => {
+      assert.equal(
+        projectSparsePatterns("# note\n\n/*\n!/vendor/\n!build/\na/b\nlogs/*.log\n", "pkg/app/"),
+        "# note\n\n/pkg/app/*\n!/pkg/app/vendor/\n!/pkg/app/**/build/\n/pkg/app/a/b\n/pkg/app/logs/*.log\n",
+      );
+      // A trailing space git drops does not anchor the line; the folder's name is no glob.
+      assert.equal(
+        projectSparsePatterns("build/  \n/*\n", "pkg/[x]*/"),
+        "/pkg/\\[x]\\*/**/build/\n/pkg/\\[x]\\*/*\n",
+      );
+    });
 
     it.effect("fails without a worktree when the t3.json sparse pattern path is not a file", () =>
       Effect.gen(function* () {

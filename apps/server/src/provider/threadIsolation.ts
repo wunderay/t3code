@@ -761,6 +761,8 @@ export function providerAccess(
 export interface IsolationPolicy {
   /** The thread's working folder: the only project folder it may write. */
   readonly cwd: string;
+  /** Where the command starts, inside cwd, when not cwd itself: a package of the worktree. */
+  readonly workdir?: string;
   /** Besides cwd: private HOME, TMPDIR and provider folder, and what a commit writes. */
   readonly writable: ReadonlyArray<string>;
   /** Install folders, git metadata, the owner's provider settings and git identity. */
@@ -997,7 +999,7 @@ export function dockerCommand(input: {
       "--user",
       `${input.uid}:${input.gid}`,
       "--workdir",
-      policy.cwd,
+      policy.workdir ?? policy.cwd,
       ...input.system.flatMap((path) => bindMount(path, true)),
       ...bindMount(policy.cwd, false),
       ...policy.writable.flatMap((path) => bindMount(path, false)),
@@ -1496,6 +1498,13 @@ export interface WrapInput {
   readonly thread?: string | undefined;
   /** Claude's session id (whose task list T3 Code reads), or the Codex thread being resumed. */
   readonly session?: string | undefined;
+  /** The thread's project and attached folders, which it may read; refused ones are left out. */
+  readonly folders?: ReadonlyArray<string> | undefined;
+  /**
+   * The worktree holding `cwd` when the thread works in a package inside it: the folder it may
+   * write and where its git is. The command still starts in `cwd`.
+   */
+  readonly root?: string | undefined;
   /** Host files the command reads or writes besides its folder. */
   readonly readable?: ReadonlyArray<string> | undefined;
   readonly writable?: ReadonlyArray<string> | undefined;
@@ -1969,6 +1978,7 @@ const make = Effect.gen(function* () {
     }),
   );
   let refreshing = false;
+  let prepared = false;
   const current = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     if (known !== undefined) {
@@ -2337,6 +2347,30 @@ const make = Effect.gen(function* () {
       // folder (a worktree's, its HEAD and index) as another checkout's.
       protected: git.flatMap((entry) => entry.protected).filter((entry) => !ownGit(entry)),
     };
+  });
+
+  /**
+   * The thread's project and attached folders, read-only, as real paths. One isolation must not
+   * expose (the home folder, T3 Code's data such as every thread's attachments) is left out.
+   */
+  const threadFolders = Effect.fn("ThreadIsolation.threadFolders")(function* (
+    folders: ReadonlyArray<string> | undefined,
+    cwd: string,
+  ) {
+    const readable: Array<string> = [];
+    for (const folder of new Set(folders ?? [])) {
+      if (!path.isAbsolute(folder)) continue;
+      const found = yield* fs.realPath(folder).pipe(Effect.option);
+      if (found._tag === "None") continue;
+      // Its own folder, or one in it, is the thread's already.
+      const relative = path.relative(cwd, found.value);
+      if (relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))) continue;
+      const refused = yield* folderRefusal(found.value, false);
+      if (refused === undefined) readable.push(found.value);
+      else
+        yield* Effect.logDebug("Thread isolation leaves a thread folder out", { folder, refused });
+    }
+    return readable;
   });
 
   const policyFor = Effect.fn("ThreadIsolation.policyFor")(function* (
@@ -3041,6 +3075,16 @@ const make = Effect.gen(function* () {
       marks.clear();
       return undefined;
     }
+    // A first launch otherwise waits for these (the PATH scan took 0.3 s); warm sees the setting on.
+    // srt-win launches read neither the PATH's tools nor the git identity.
+    if (!prepared) {
+      prepared = true;
+      const once = platform === "win32" ? [gitTooOld] : [toolRoots, identity, gitTooOld];
+      yield* Effect.all(once, { concurrency: "unbounded" }).pipe(
+        Effect.ignore,
+        Effect.forkIn(layerScope),
+      );
+    }
     const choice = Option.match(stored, {
       onNone: () => "automatic" as const,
       onSome: (value) => value.threadIsolationPolicy.backend,
@@ -3148,7 +3192,8 @@ const make = Effect.gen(function* () {
       });
     }
     if (!input.cwd) return yield* fail("Thread isolation needs this thread's project folder.");
-    if (detection.backend === "docker" && !(yield* isRepositoryFolder(input.cwd))) {
+    const folder = input.root ?? input.cwd;
+    if (detection.backend === "docker" && !(yield* isRepositoryFolder(folder))) {
       return yield* new NotIsolated({
         reason: "Docker isolation needs the thread's folder to be a Git repository",
       });
@@ -3180,15 +3225,21 @@ const make = Effect.gen(function* () {
       // The prepared bridge runs a thread's provider in its sandbox, exactly as T3 Code did with
       // its per-provider switch; runs outside a thread (titles, commit messages) ran outside it.
       if (input.thread === undefined || provider === undefined) return undefined;
+      // The bridge takes one folder, its sandbox's workspace and start alike.
+      if (folder !== input.cwd) {
+        return yield* fail(
+          `Thread isolation's srt on Windows cannot start a thread in a package of its worktree, ${TURN_OFF}.`,
+        );
+      }
       // Its changes return to the project, where the server's git then runs.
-      yield* markFolder([input.cwd]).pipe(
+      yield* markFolder([folder]).pipe(
         Effect.mapError(failWith("Thread isolation could not record this thread's folder.")),
       );
       const launch = yield* resolveWindowsSandboxLaunch({
         provider,
         command: input.command,
         args: input.args,
-        cwd: input.cwd,
+        cwd: folder,
         threadId: input.thread,
         folder: baseDir,
       }).pipe(
@@ -3215,7 +3266,11 @@ const make = Effect.gen(function* () {
     const found = yield* realPath(resolved);
     const start = platform === "win32" ? yield* windowsStart(found, baseEnv) : undefined;
     const executable = start?.entry ?? found;
-    const cwd = yield* realPath(input.cwd);
+    const workdir = yield* realPath(input.cwd);
+    const cwd = yield* realPath(folder);
+    if (cwd !== workdir && !workdir.startsWith(`${cwd}${path.sep}`)) {
+      return yield* fail("Thread isolation needs the thread's folder to be inside its worktree.");
+    }
     const stateKey = keyOf(input.key);
     const fresh = !launches.has(stateKey);
     const launched: Launched = launches.get(stateKey) ?? {
@@ -3232,6 +3287,7 @@ const make = Effect.gen(function* () {
       executable,
       start: start?.argv,
       cwd,
+      workdir,
       stateKey,
       launched,
     };
@@ -3270,6 +3326,7 @@ const make = Effect.gen(function* () {
       executable,
       start,
       cwd,
+      workdir,
       stateKey,
       launched,
     }: {
@@ -3280,6 +3337,7 @@ const make = Effect.gen(function* () {
       readonly executable: string;
       readonly start: ReadonlyArray<string> | undefined;
       readonly cwd: string;
+      readonly workdir: string;
       readonly stateKey: string;
       readonly launched: Launched;
     },
@@ -3335,6 +3393,7 @@ const make = Effect.gen(function* () {
     const folders = yield* ownerFolders(chosen, place, git.writable);
     const policy: IsolationPolicy = {
       cwd,
+      ...(workdir === cwd ? {} : { workdir }),
       writable: [
         privateHome,
         tmp,
@@ -3347,6 +3406,7 @@ const make = Effect.gen(function* () {
         ...new Set([...roots, ...git.readable, ...read, ...(gitconfig ? [gitconfig] : [])]),
         ...(input.readable ?? []),
         ...folders.readable,
+        ...(yield* threadFolders(input.folders, cwd)),
       ],
       protected: [...git.protected, ...folders.protected],
     };
@@ -3398,6 +3458,7 @@ const make = Effect.gen(function* () {
       executable,
       start,
       cwd,
+      workdir,
       stateKey,
       layout,
       launched,
@@ -3409,6 +3470,7 @@ const make = Effect.gen(function* () {
       readonly executable: string;
       readonly start: ReadonlyArray<string> | undefined;
       readonly cwd: string;
+      readonly workdir: string;
       readonly stateKey: string;
       readonly layout: ProviderLayout;
       readonly launched: Launched;
@@ -3417,7 +3479,7 @@ const make = Effect.gen(function* () {
     yield* markFolder([...new Set([cwd, ...(input.cwd ? [input.cwd] : [])])]).pipe(
       Effect.mapError(failWith("Thread isolation could not record this thread's folder.")),
     );
-    const prepared = yield* prepareState(input, launched, stateKey, cwd).pipe(
+    const prepared = yield* prepareState(input, launched, stateKey, workdir).pipe(
       Effect.mapError(failWith("Thread isolation could not prepare this thread's private folder.")),
     );
     const { roots, git } = yield* policyFor(input, executable, cwd).pipe(
@@ -3443,6 +3505,7 @@ const make = Effect.gen(function* () {
     const folders = yield* ownerFolders(chosen, place, git.writable);
     const policy: IsolationPolicy = {
       cwd,
+      ...(workdir === cwd ? {} : { workdir }),
       writable: [
         prepared.privateHome,
         prepared.config,
@@ -3463,6 +3526,7 @@ const make = Effect.gen(function* () {
         ]),
         ...(input.readable ?? []),
         ...folders.readable,
+        ...(yield* threadFolders(input.folders, cwd)),
       ],
       protected: [...git.protected, ...prepared.sharedParents, ...folders.protected],
     };
@@ -3547,7 +3611,7 @@ const make = Effect.gen(function* () {
         undefined,
         { filesystem: { denyRead: [], allowWrite: [], denyWrite: policy.protected.map(literal) } },
         undefined,
-        policy.cwd,
+        policy.workdir ?? policy.cwd,
       ),
     );
     const appData = path.join(input.privateHome, "AppData", "Roaming");

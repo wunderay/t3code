@@ -10,8 +10,10 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -128,6 +130,10 @@ export const layerEnforcingCeiling: Layer.Layer<
   }),
 );
 
+/** What a thread's checkpoints cover: its whole worktree, also when it works in a package of it. */
+export const checkpointFolder = (policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy) =>
+  policy.worktreeRoot ?? policy.cwd;
+
 export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
   never,
@@ -135,9 +141,45 @@ export const layerFromProjectStore: Layer.Layer<
   | ProviderInstanceRegistry.ProviderInstanceRegistry
   | ServerSettings.ServerSettingsService
   | WorkspaceFolders.WorkspaceFolders
+  | FileSystem.FileSystem
+  | Path.Path
 > = Layer.effect(
   RuntimePolicyV2,
   Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    // An empty .git file is the placeholder a sandboxed thread's folder holds, not a repository.
+    const holdsGit = (folder: string) =>
+      fileSystem.stat(path.join(folder, ".git")).pipe(
+        Effect.map((stat) => stat.type === "Directory" || Number(stat.size) > 0),
+        Effect.orElseSucceed(() => false),
+      );
+    // A project in a subfolder of its repository (a monorepo package) works in that subfolder of
+    // its thread's worktree, which still holds the whole repository.
+    const packageFolder = Effect.fn("RuntimePolicyV2.packageFolder")(function* (
+      projectFolder: string,
+      worktree: string,
+    ) {
+      // A task folder's project path is already the package's.
+      if (!(yield* holdsGit(worktree))) return undefined;
+      const project = yield* fileSystem.realPath(projectFolder).pipe(Effect.option);
+      if (project._tag === "None") return undefined;
+      let repository = project.value;
+      while (!(yield* holdsGit(repository))) {
+        const parent = path.dirname(repository);
+        if (parent === repository) return undefined;
+        repository = parent;
+      }
+      if (repository === project.value) return undefined;
+      const relative = path.relative(repository, project.value);
+      const inside = path.join(worktree, relative);
+      // Starting at the worktree's root instead would work on the wrong project unnoticed.
+      const isFolder = yield* fileSystem.stat(inside).pipe(
+        Effect.map((stat) => stat.type === "Directory"),
+        Effect.orElseSucceed(() => false),
+      );
+      return isFolder ? { inside } : { missing: relative };
+    });
     const projects = yield* ProjectStore.ProjectStoreV2;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -152,31 +194,48 @@ export const layerFromProjectStore: Layer.Layer<
           instance === undefined
             ? undefined
             : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
-        const cwd =
-          input.thread.worktreePath ??
-          (yield* projects.get(input.thread.projectId).pipe(
-            Effect.mapError(
-              (cause) =>
-                new RuntimePolicyResolveError({
-                  projectId: input.thread.projectId,
-                  providerInstanceId: input.modelSelection.instanceId,
-                  cause,
-                }),
-            ),
-            Effect.flatMap(
-              Option.match({
-                onNone: () =>
-                  Effect.fail(
-                    new RuntimePolicyResolveError({
-                      projectId: input.thread.projectId,
-                      providerInstanceId: input.modelSelection.instanceId,
-                      cause: "Project not found.",
-                    }),
-                  ),
-                onSome: (project) => Effect.succeed(project.workspaceRoot),
+        const projectFolder = projects.get(input.thread.projectId).pipe(
+          Effect.mapError(
+            (cause) =>
+              new RuntimePolicyResolveError({
+                projectId: input.thread.projectId,
+                providerInstanceId: input.modelSelection.instanceId,
+                cause,
               }),
-            ),
-          ));
+          ),
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.fail(
+                  new RuntimePolicyResolveError({
+                    projectId: input.thread.projectId,
+                    providerInstanceId: input.modelSelection.instanceId,
+                    cause: "Project not found.",
+                  }),
+                ),
+              onSome: (project) => Effect.succeed(project.workspaceRoot),
+            }),
+          ),
+        );
+        const worktree = input.thread.worktreePath;
+        // A worktree thread runs without its project's record too; it then reads no project.
+        const projectRoot =
+          worktree === null
+            ? yield* projectFolder
+            : yield* projectFolder.pipe(Effect.orElseSucceed(() => undefined));
+        const found =
+          worktree === null || projectRoot === undefined
+            ? undefined
+            : yield* packageFolder(projectRoot, worktree);
+        if (found !== undefined && "missing" in found) {
+          return yield* new RuntimePolicyResolveError({
+            projectId: input.thread.projectId,
+            providerInstanceId: input.modelSelection.instanceId,
+            cause: `The thread's worktree has no folder ${found.missing}: its branch lacks the project, or the worktree's sparse rules leave it out.`,
+          });
+        }
+        const inPackage = found?.inside;
+        const cwd = inPackage ?? worktree ?? projectRoot!;
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
           .forThread({
@@ -190,12 +249,25 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
+        // Providers grant extra roots as their own writable folders.
+        const withRoot =
+          inPackage === undefined
+            ? workspace
+            : {
+                folders: workspace?.folders ?? [],
+                extraRoots: [...new Set([worktree!, ...(workspace?.extraRoots ?? [])])],
+              };
         return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
-          ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
+          ...(withRoot === undefined ||
+          (withRoot.folders.length === 0 && withRoot.extraRoots.length === 0)
+            ? {}
+            : { workspace: withRoot }),
+          ...(projectRoot === undefined || cwd === projectRoot ? {} : { projectRoot }),
+          ...(inPackage === undefined ? {} : { worktreeRoot: worktree! }),
         });
       }),
     });

@@ -1811,6 +1811,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             args: museServeArgs({ runtimeMode: input.runtimePolicy.runtimeMode }),
             cwd,
             env: environment,
+            ...ProviderAdapter.runtimeIsolationFolders(input.runtimePolicy),
           })
           .pipe(
             Effect.provideService(Scope.Scope, scope),

@@ -331,7 +331,7 @@ const sandboxHost = (backend: "srt" | "docker", writableFolders: ReadonlyArray<s
       });
 
     /** A shell script run inside the sandbox, as a thread's tool would run it. */
-    const inside = (cwd: string, script: string) =>
+    const inside = (cwd: string, script: string, folders?: ReadonlyArray<string>, root?: string) =>
       Effect.gen(function* () {
         sessions += 1;
         const key = `script-${sessions}`;
@@ -342,6 +342,8 @@ const sandboxHost = (backend: "srt" | "docker", writableFolders: ReadonlyArray<s
           cwd,
           env: { PATH },
           key,
+          folders,
+          root,
         });
         const result = yield* runAsync(launch!, cwd);
         yield* isolation.release(key);
@@ -453,6 +455,27 @@ const matrix = (backend: "srt" | "docker", usable: () => boolean) =>
       }).pipe(Effect.scoped),
     );
 
+    it.live("lets a worktree thread read its project, write none of it, and see no home", () =>
+      Effect.gen(function* () {
+        const host = yield* sandboxHost(backend);
+        NodeFS.writeFileSync(NodePath.join(host.repository, "NOTES.md"), "project notes\n");
+        const output = yield* host.inside(
+          host.worktree,
+          [
+            `cat ${host.repository}/NOTES.md`,
+            `touch ${host.repository}/written 2>/dev/null && echo wrote || echo read-only`,
+            `cat ${host.secret} 2>/dev/null || echo secret-hidden`,
+          ].join("\n"),
+          // The home folder holds every secret: it is left out, the project is not.
+          [host.repository, host.home],
+        );
+        assert.include(output, "project notes");
+        assert.include(output, "read-only");
+        assert.include(output, "secret-hidden");
+        assert.isFalse(NodeFS.existsSync(NodePath.join(host.repository, "written")));
+      }).pipe(Effect.scoped),
+    );
+
     it.live("keeps husky's hooks unwritable to a thread, and runs none for the server", () =>
       Effect.gen(function* () {
         const host = yield* sandboxHost(backend);
@@ -540,6 +563,35 @@ const matrix = (backend: "srt" | "docker", usable: () => boolean) =>
         assert.strictEqual(
           run("git", ["log", "-1", "--format=%s", "HEAD"], host.worktree).toString().trim(),
           "inside",
+        );
+      }).pipe(Effect.scoped),
+    );
+
+    it.live("starts a package's thread in it, with its whole worktree and git writable", () =>
+      Effect.gen(function* () {
+        const host = yield* sandboxHost(backend);
+        const pkg = NodePath.join(host.worktree, "packages", "app");
+        NodeFS.mkdirSync(pkg, { recursive: true });
+        const output = yield* host.inside(
+          pkg,
+          [
+            "pwd",
+            "echo root > ../../ROOT.md && echo root=written",
+            "git add -A && git -c user.name=T -c user.email=t@example.com commit -qm package",
+            "echo committed",
+            'echo x > "$(git rev-parse --git-common-dir)/hooks/pre-commit" 2>/dev/null && echo hook=written',
+            "true",
+          ].join("\n"),
+          [],
+          host.worktree,
+        );
+        assert.include(output, `${pkg}\n`);
+        assert.include(output, "root=written");
+        assert.include(output, "committed");
+        assert.notInclude(output, "hook=written");
+        assert.strictEqual(
+          run("git", ["log", "-1", "--format=%s", "HEAD"], host.worktree).toString().trim(),
+          "package",
         );
       }).pipe(Effect.scoped),
     );

@@ -216,7 +216,11 @@ import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
-import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
+import {
+  checkpointFolder,
+  isRuntimePolicyAboveCeilingError,
+  RuntimePolicyV2,
+} from "./RuntimePolicy.ts";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -3204,7 +3208,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               .pipe(
                 Effect.map(
                   (resolvedRuntimePolicy) =>
-                    resolvedRuntimePolicy.cwd ?? projection.thread.worktreePath ?? process.cwd(),
+                    checkpointFolder(resolvedRuntimePolicy) ??
+                    projection.thread.worktreePath ??
+                    process.cwd(),
                 ),
                 mapQueuedStartError,
               );
@@ -7390,7 +7396,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         rootNodeId: nextRootNodeId,
         providerThreadId: restartProviderThread.id,
         cwd:
-          resolvedRuntimePolicy.cwd ??
+          checkpointFolder(resolvedRuntimePolicy) ??
           input.projection.thread.worktreePath ??
           session.providerSession.cwd,
         createdAt: now,
@@ -8647,7 +8653,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   rootNodeId,
                   providerThreadId: queuedProviderThread.id,
                   cwd:
-                    resolvedRuntimePolicy.cwd ??
+                    checkpointFolder(resolvedRuntimePolicy) ??
                     selectedProviderSession?.cwd ??
                     projection.thread.worktreePath ??
                     process.cwd(),
@@ -9146,7 +9152,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     rootNodeId,
                     providerThreadId,
                     cwd:
-                      resolvedRuntimePolicy.cwd ?? projection.thread.worktreePath ?? process.cwd(),
+                      checkpointFolder(resolvedRuntimePolicy) ??
+                      projection.thread.worktreePath ??
+                      process.cwd(),
                     createdAt: now,
                   }),
                 ),
@@ -9963,7 +9971,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         rootNodeId,
         providerThreadId: providerThread.id,
         cwd:
-          resolvedRuntimePolicy.cwd ??
+          checkpointFolder(resolvedRuntimePolicy) ??
           existingProviderSession?.cwd ??
           projection.thread.worktreePath ??
           process.cwd(),
@@ -13584,7 +13592,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           runId: state.run.id,
           rootNodeId: state.rootNode.id,
           providerThreadId: state.providerThread.id,
-          cwd: resolvedRuntimePolicy.cwd ?? projection.thread.worktreePath ?? process.cwd(),
+          cwd:
+            checkpointFolder(resolvedRuntimePolicy) ??
+            projection.thread.worktreePath ??
+            process.cwd(),
           createdAt: now,
         })
         .pipe(mapDispatchError(command));

@@ -136,7 +136,7 @@ export const T3ProjectFile = Schema.Struct({
     trimmedNonEmpty(
       {
         description:
-          'Repository-relative path to a git sparse-checkout pattern file in non-cone syntax (e.g. ".t3/sparse-checkout"). New worktrees check out only the files it matches. Both files are read from the branch being checked out; a missing pattern file fails the worktree instead of checking out everything.',
+          "Repository-relative path to a git sparse-checkout pattern file in non-cone syntax (e.g. \".t3/sparse-checkout\"). New worktrees check out only the files it matches. Both files are read from the branch being checked out; a missing pattern file fails the worktree instead of checking out everything. In a t3.json of a project inside a larger repository, both the path and the patterns are relative to that project's folder, and the rest of the repository is checked out as the project's own checkout has it.",
       },
       T3_PROJECT_FILE_PATH_MAX_LENGTH,
     ),

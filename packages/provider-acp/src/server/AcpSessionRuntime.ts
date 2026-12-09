@@ -1484,6 +1484,8 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           .wrap({
             provider: isolationTarget.provider,
             threadId: isolationTarget.threadId,
+            folders: isolationTarget.folders,
+            root: isolationTarget.root,
             command: plainCommand.command,
             args: plainCommand.args,
             shell: plainCommand.shell,

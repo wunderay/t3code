@@ -440,6 +440,34 @@ const refuseOptionLikeRefName = (operation: string, cwd: string, refName: string
       )
     : Effect.void;
 
+/**
+ * A package's sparse-checkout patterns (non-cone, gitignore syntax) rewritten from its folder to
+ * the repository root: `prefix` ends in "/". A pattern without a slash before its end matches at
+ * any depth below the package, as it would in a .gitignore there.
+ */
+/** A folder path as a sparse-checkout pattern matches it: literally, not as a glob. */
+const literalSparsePath = (folder: string) => folder.replace(/[*?[\\]/g, "\\$&");
+
+export function projectSparsePatterns(patterns: string, prefix: string): string {
+  const folder = literalSparsePath(prefix);
+  return patterns
+    .split(/\r?\n/)
+    .map((raw) => {
+      // Git drops trailing spaces unless escaped, before it looks for a slash.
+      const line = raw.replace(/(?<!\\) +$/, "");
+      if (line === "" || line.startsWith("#")) return raw;
+      const negated = line.startsWith("!");
+      const body = negated ? line.slice(1) : line;
+      const rooted = body.startsWith("/")
+        ? `/${folder}${body.slice(1)}`
+        : body.replace(/\/$/, "").includes("/")
+          ? `/${folder}${body}`
+          : `/${folder}**/${body}`;
+      return `${negated ? "!" : ""}${rooted}`;
+    })
+    .join("\n");
+}
+
 function sanitizeRemoteName(value: string): string {
   const sanitized = value
     .trim()
@@ -6776,27 +6804,41 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   );
 
   // A new worktree has no files yet, so t3.json and its pattern file come from the ref itself.
+  // `prefix` is the project's folder in the repository ("" at its root, else ending in "/").
   const readWorktreeSparsePatterns = Effect.fn("readWorktreeSparsePatterns")(function* (
     cwd: string,
     refName: string,
+    prefix: string,
   ) {
     // `git show` does not read a lone - as the previous checkout either.
     const ref = refName === "-" ? "@{-1}" : refName;
-    const projectFile = yield* executeGit(
-      "GitVcsDriver.createWorktree.readProjectFile",
-      cwd,
-      ["show", `${ref}:${T3_PROJECT_FILE_NAME}`],
-      { allowNonZeroExit: true },
-    );
-    if (projectFile.exitCode !== 0) return null;
-    const file = parseT3ProjectFile(projectFile.stdout);
-    if (file === null) {
-      yield* Effect.logWarning("t3.json is invalid; checking out the full worktree", { cwd, ref });
-      return null;
-    }
-    if (file.worktreeSparsePatternsPath === undefined) return null;
+    const readFile = (folder: string) =>
+      executeGit(
+        "GitVcsDriver.createWorktree.readProjectFile",
+        cwd,
+        ["show", `${ref}:${folder}${T3_PROJECT_FILE_NAME}`],
+        { allowNonZeroExit: true },
+      ).pipe(
+        Effect.flatMap((result) => {
+          if (result.exitCode !== 0) return Effect.succeed(null);
+          const parsed = parseT3ProjectFile(result.stdout);
+          return parsed === null
+            ? Effect.logWarning("t3.json is invalid; checking out the full worktree", {
+                cwd,
+                ref,
+                folder,
+              }).pipe(Effect.as(null))
+            : Effect.succeed(parsed);
+        }),
+      );
+    // A monorepo package's own t3.json names patterns relative to its folder; else the root's.
+    const own = prefix === "" ? null : yield* readFile(prefix);
+    const projectRelative = own?.worktreeSparsePatternsPath !== undefined;
+    const file = projectRelative ? own : yield* readFile("");
+    if (file === null || file.worktreeSparsePatternsPath === undefined) return null;
     // Git reads <ref>:./path from the working directory, so keep the path repository-relative.
-    const patternsPath = file.worktreeSparsePatternsPath.replace(/^(?:\.\/)+/, "");
+    const patternsPath =
+      (projectRelative ? prefix : "") + file.worktreeSparsePatternsPath.replace(/^(?:\.\/)+/, "");
     const patterns = patternsPath.split("/").includes("..")
       ? null
       : yield* executeGit(
@@ -6813,7 +6855,39 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         detail: `t3.json names the sparse-checkout pattern file "${file.worktreeSparsePatternsPath}", which is not a file in ${refName}.`,
       });
     }
-    return patterns.stdout;
+    if (!projectRelative) return patterns.stdout;
+    // Outside the package the checkout stays as the source worktree has it, sparse or whole.
+    const sparse = yield* readConfigValue(cwd, "core.sparseCheckout");
+    const base =
+      sparse !== null && !["false", "no", "off", "0"].includes(sparse.toLowerCase())
+        ? yield* fileSystem
+            .readFileString(
+              path.resolve(
+                cwd,
+                yield* runGitStdout("GitVcsDriver.createWorktree.sparseFile", cwd, [
+                  "rev-parse",
+                  "--git-path",
+                  "info/sparse-checkout",
+                ]).pipe(Effect.map((stdout) => stdout.trim())),
+              ),
+            )
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new GitCommandError({
+                    operation: "GitVcsDriver.createWorktree",
+                    command: "git worktree add",
+                    cwd,
+                    detail: `This checkout is sparse, but its sparse-checkout patterns could not be read, so the new worktree could not keep them: ${cause.message}`,
+                  }),
+              ),
+            )
+        : "/*\n";
+    return [
+      base.trimEnd(),
+      `!/${literalSparsePath(prefix)}*`,
+      projectSparsePatterns(patterns.stdout, prefix),
+    ].join("\n");
   });
 
   // A checkout stamps most files in the second it writes the index, and Git re-reads every file
@@ -7261,7 +7335,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     // Later steps run git inside the worktree, so resolve a relative path the way worktree add does.
     worktreePath = path.resolve(input.cwd, worktreePath);
     // Read before the branch exists, so a missing pattern file leaves nothing behind.
-    const sparsePatterns = yield* readWorktreeSparsePatterns(input.cwd, input.refName);
+    const sparsePatterns = yield* readWorktreeSparsePatterns(
+      input.cwd,
+      input.refName,
+      prefix.stdout.trim(),
+    );
     const newRefName = input.newRefName;
     // Older Git still creates worktrees normally, but cannot prove ownership for cancellation.
     const addHelp = newRefName

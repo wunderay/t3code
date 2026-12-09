@@ -26,6 +26,8 @@ export const layer = Layer.effect(
             key,
             thread: input.threadId,
             readable: input.readable,
+            folders: input.folders,
+            root: input.root,
             shell: input.shell,
           })
           .pipe(Effect.mapError((error) => new AgentIsolationError({ detail: error.detail })));

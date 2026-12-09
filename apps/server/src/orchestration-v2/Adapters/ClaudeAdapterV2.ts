@@ -829,6 +829,10 @@ export interface ClaudeAgentSdkQueryOpenInput {
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
+  /** The thread's project and attached folders, which isolation lets it read. */
+  readonly folders?: ReadonlyArray<string>;
+  /** The worktree holding `cwd`, which it may write, when it works in a package inside it. */
+  readonly root?: string;
   /** Reports the step the CLI is on before the turn can start, such as `mcp`; `undefined` ends it. */
   readonly onStartupPhase?: (phase: string | undefined) => Effect.Effect<void>;
 }
@@ -1841,6 +1845,10 @@ export const layerQueryRunner: Layer.Layer<
           key: input.providerSessionId,
           thread: input.threadId,
           session: queryOptions.sessionId ?? queryOptions.resume,
+          folders: [...(queryOptions.additionalDirectories ?? []), ...(input.folders ?? [])].filter(
+            (folder) => folder !== input.root,
+          ),
+          root: input.root,
         })
         .pipe(Effect.mapError((cause) => queryRunnerError(cause, "open")));
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
@@ -14768,6 +14776,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   threadId: turnInput.threadId,
                   providerSessionId: input.providerSessionId,
                   options: queryOptions,
+                  ...(turnInput.runtimePolicy.projectRoot === undefined
+                    ? {}
+                    : { folders: [turnInput.runtimePolicy.projectRoot] }),
+                  ...(turnInput.runtimePolicy.worktreeRoot === undefined
+                    ? {}
+                    : { root: turnInput.runtimePolicy.worktreeRoot }),
                   ...(turnInput.resume ? { resume: true } : {}),
                   onStartupPhase: reportStartupPhase,
                 })
