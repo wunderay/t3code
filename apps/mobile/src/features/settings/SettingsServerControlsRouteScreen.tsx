@@ -633,6 +633,21 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onValueChange={(value) => write({ keepAwakeWhileAgentsWork: value })}
                     />
                   </View>
+                  <View className="border-t border-border-subtle">
+                    <SettingsSwitchRow
+                      icon="eye.slash"
+                      label={gt`Hide agent console windows`}
+                      subtitle={managedSubtitle(
+                        "hideAgentConsoleWindows",
+                        projectSelected
+                          ? gt`Environment-wide setting. Select All projects to change it.`
+                          : gt`On Windows, commands agents run open no console windows. Takes effect when T3 Code restarts.`,
+                      )}
+                      value={uniform("hideAgentConsoleWindows")}
+                      disabled={disabledFor("hideAgentConsoleWindows")}
+                      onValueChange={(value) => write({ hideAgentConsoleWindows: value })}
+                    />
+                  </View>
                 </SettingsSection>
               </>
             ) : null}

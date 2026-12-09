@@ -46,6 +46,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
+import * as HiddenAgentWindows from "./process/HiddenAgentWindows.ts";
 import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -315,10 +316,15 @@ const layerProviderEventLoggers = Layer.effect(
 
 const layerPtyAdapter = NodePtyAdapter.layer;
 
-const layerServerSettings = ServerSettings.layer.pipe(
-  Layer.provide(ServerSecretStore.layer),
-  Layer.provideMerge(ManagedPolicy.layer),
-  Layer.provideMerge(SqlitePersistence.layerConfig),
+// Provider drivers copy the environment when built, so the preload goes in before settings are served.
+const layerServerSettings = HiddenAgentWindows.layer.pipe(
+  Layer.provideMerge(
+    ServerSettings.layer.pipe(
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provideMerge(ManagedPolicy.layer),
+      Layer.provideMerge(SqlitePersistence.layerConfig),
+    ),
+  ),
 );
 
 const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(

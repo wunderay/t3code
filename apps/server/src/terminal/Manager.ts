@@ -93,6 +93,7 @@ import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import { withoutAgentPreload } from "../process/HiddenAgentWindows.ts";
 
 export {
   TerminalCwdError,
@@ -1761,6 +1762,7 @@ function createTerminalSpawnEnv(
     }
     spawnEnv[key] = value;
   }
+  withoutAgentPreload(spawnEnv);
   // The server inherits its launcher's identity (e.g. Apple_Terminal); shells
   // and tools inside the integrated terminal should see T3 Code instead.
   spawnEnv.TERM_PROGRAM = "t3code";

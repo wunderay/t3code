@@ -412,7 +412,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-concurrent-build-" });
       yield* fs.writeFileString(
         path.join(root, "package.json"),
-        '{ "scripts": { "build:desktop": "node build.cjs" } }',
+        `{ "engines": { "node": "${process.versions.node}" }, "scripts": { "build:desktop": "node build.cjs" } }`,
       );
       const original = '{ "version": "0.0.42", "private": true }\n';
       for (const relativePath of releasePackageFiles) {
@@ -555,6 +555,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const packageJson = `{
           "name": "desktop-version-fixture",
           "version": "0.0.42",
+          "engines": { "node": "${process.versions.node}" },
           "scripts": { "build:desktop": "node build.cjs" }
         }`;
         yield* fs.writeFileString(path.join(root, "package.json"), packageJson);
@@ -632,7 +633,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       yield* fs.writeFileString(
         path.join(root, "package.json"),
         `{
-          "name": "restore-fixture", "scripts": { "build:desktop": "node build.cjs" }
+          "name": "restore-fixture", "engines": { "node": "${process.versions.node}" }, "scripts": { "build:desktop": "node build.cjs" }
         }`,
       );
       yield* fs.writeFileString(path.join(root, "build.cjs"), "process.exit(0);");

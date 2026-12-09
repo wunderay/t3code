@@ -653,6 +653,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.keepAwakeWhileAgentsWork !== DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork
       ? [gt`Keep awake while agents work`]
       : []),
+    ...(settings.hideAgentConsoleWindows !== DEFAULT_UNIFIED_SETTINGS.hideAgentConsoleWindows
+      ? [gt`Hide agent console windows`]
+      : []),
     ...(settings.defaultThreadEnvMode !== DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode
       ? [gt`New thread mode`]
       : []),
@@ -786,6 +789,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
       keepAwakeWhileAgentsWork: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork,
+      hideAgentConsoleWindows: DEFAULT_UNIFIED_SETTINGS.hideAgentConsoleWindows,
       backgroundActivityProfile: DEFAULT_UNIFIED_SETTINGS.backgroundActivityProfile,
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
       providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
@@ -2521,6 +2525,35 @@ export function MaintenanceSettingsPanel() {
                 updateSettings({ keepAwakeWhileAgentsWork: Boolean(checked) })
               }
               aria-label={gt`Keep awake while agents work`}
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["hideAgentConsoleWindows"]}
+          {...setting("hide-agent-console-windows")}
+          description={gt`On Windows, commands agents run open no console windows. Takes effect when T3 Code restarts.`}
+          resetAction={
+            settings.hideAgentConsoleWindows !==
+            DEFAULT_UNIFIED_SETTINGS.hideAgentConsoleWindows ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset hide agent console windows to default`}
+                onClick={() =>
+                  updateSettings({
+                    hideAgentConsoleWindows: DEFAULT_UNIFIED_SETTINGS.hideAgentConsoleWindows,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["hideAgentConsoleWindows"]}
+              checked={settings.hideAgentConsoleWindows}
+              onCheckedChange={(checked) =>
+                updateSettings({ hideAgentConsoleWindows: Boolean(checked) })
+              }
+              aria-label={gt`Hide agent console windows`}
             />
           }
         />

@@ -946,6 +946,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("caffeinate sleep prevent stay awake power laptop lid inhibit")],
   },
   {
+    id: "hide-agent-console-windows",
+    title: msg("Hide agent console windows"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+    searchTerms: [msg("windows terminal popup flash cmd powershell conhost headless hidden")],
+  },
+  {
     id: "background-activity",
     title: msg("Background activity"),
     to: "/settings/maintenance",
