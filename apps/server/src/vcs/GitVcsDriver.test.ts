@@ -1254,7 +1254,7 @@ it.effect.each([
 );
 
 // The independent config probe can run anywhere among the initial repository reads.
-function withConfigProbeFirst(commands: readonly string[], probeCount: number): string[] {
+function withConfigProbeFirst(commands: readonly (string | undefined)[], probeCount: number) {
   const probes = commands.slice(0, probeCount);
   return [
     ...probes.filter((command) => command === "config"),
