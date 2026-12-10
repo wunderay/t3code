@@ -236,6 +236,7 @@ it.effect.each([
           Layer.mock(CheckpointStore.CheckpointStore)({
             isGitRepository: () => Effect.succeed(true),
             hasCheckpointRef: () => Effect.succeed(false),
+            needsBaseline: () => Effect.succeed(true),
             copyCheckpointRef: () =>
               record("copy").pipe(
                 Effect.andThen(row.copy === undefined ? Effect.never : Effect.succeed(row.copy)),
@@ -327,6 +328,11 @@ it.effect(
                 }),
               hasCheckpointRef: ({ checkpointRef }) =>
                 Ref.get(refs).pipe(Effect.map((current) => current.has(checkpointRef))),
+              needsBaseline: ({ cwd, checkpointRef }) =>
+                record(`probe ${cwd}`).pipe(
+                  Effect.andThen(Ref.get(refs)),
+                  Effect.map((current) => cwd !== "/wrapper" && !current.has(checkpointRef)),
+                ),
               captureHeadCheckpoint: ({ cwd, head, checkpointRef }) =>
                 record(`snapshot ${cwd} at ${head[0]}`).pipe(
                   Effect.andThen(
@@ -535,6 +541,7 @@ it.effect("backs off only baseline retries after repeated workspace capture time
           Layer.mock(CheckpointStore.CheckpointStore)({
             isGitRepository: () => Effect.succeed(true),
             hasCheckpointRef: () => Effect.succeed(false),
+            needsBaseline: () => Effect.succeed(true),
             captureCheckpoint: () =>
               Effect.suspend(() => {
                 attempts++;
@@ -704,6 +711,7 @@ it.effect("skips post-turn captures that waited out another capture's timeout in
           Layer.mock(CheckpointStore.CheckpointStore)({
             isGitRepository: () => Effect.succeed(true),
             hasCheckpointRef: () => Effect.succeed(false),
+            needsBaseline: () => Effect.succeed(true),
             resolveCleanHead: () => Effect.succeed(null),
             copyCheckpointRefIfUnchanged: () => Effect.succeed(false),
             captureCheckpoint: ({ cwd }) =>

@@ -1797,18 +1797,22 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
               ordinal,
               edits.pipe(Effect.andThen(thread.takeGitCommands)),
             );
+            const commands = (yield* thread.takeGitCommands).map(gitSubcommand);
+            const probes = commands.slice(0, 3);
+            // The config read runs independently; the reflog still follows HEAD resolution.
+            assert.isBelow(probes.indexOf("rev-parse"), probes.indexOf("log"));
             return {
               files: recorded.flatMap((entry) => entry.files ?? []),
-              commands: (yield* thread.takeGitCommands).map(gitSubcommand),
+              commands: [...probes.toSorted(), ...commands.slice(3)],
             };
           });
         // Turn 1 kept the scope's index, so no read-tree or ls-files rebuilds it. diff-tree
         // lists where it differs from HEAD, cat-file checks its blobs survived gc, and the
         // second diff-tree checks no .gitattributes changed under it.
         const snapshot = [
-          "rev-parse",
-          "log",
           "config",
+          "log",
+          "rev-parse",
           "diff-tree",
           "cat-file",
           "add",
