@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ScopedThreadRef, ThreadIsolationOverride } from "@t3tools/contracts";
+import {
+  isThreadIsolationRequired,
+  type ScopedThreadRef,
+  type ThreadIsolationOverride,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { T, useGT, useMessages, Var } from "gt-react";
+import { useRef, useState } from "react";
 
 import { useNativeFolderPicker } from "~/hooks/useNativeFolderPicker";
 import { isRecentNewThread, rememberNewThreadIsolation } from "~/lib/newThreadPicks";
@@ -17,6 +22,7 @@ import {
   LIST_FIELDS,
   ListEditor,
   NETWORK_CHOICES,
+  SANDBOX_CHOICES,
   threadNotIsolatedReason,
   threadStartedUnisolated,
   UNISOLATED_CHOICES,
@@ -75,8 +81,15 @@ function ThreadIsolationDialog({
     (settings) => settings.threadIsolationOverrides[threadRef.threadId] ?? NO_OVERRIDE,
   );
   const updateSettings = useUpdateEnvironmentSettings(threadRef.environmentId);
-  // The settings write takes a thread's choices whole, so they are written whole.
-  const { value: override, edit } = useLatestEdit(storedOverride, (next, _previous, options) =>
+  const writesInFlight = useRef(0);
+  const [saving, setSaving] = useState(false);
+  const { value: override, edit } = useLatestEdit(storedOverride, (next, _previous, options) => {
+    writesInFlight.current += 1;
+    setSaving(true);
+    const finish = () => {
+      writesInFlight.current -= 1;
+      if (writesInFlight.current === 0) setSaving(false);
+    };
     updateSettings(
       {
         threadIsolationOverrides: {
@@ -84,18 +97,21 @@ function ThreadIsolationDialog({
         },
       },
       {
-        ...options,
+        onFailed: () => {
+          finish();
+          options.onFailed();
+        },
         onSaved: () => {
+          finish();
           options.onSaved?.();
           if (isRecentNewThread(threadRef.environmentId, threadRef.threadId)) {
             rememberNewThreadIsolation(threadRef.environmentId, next);
           }
         },
       },
-    ),
-  );
+    );
+  });
   const config = useServerConfigs().get(threadRef.environmentId);
-  const os = config?.environment.platform.os;
   const shell = useThreadShell(threadRef);
   const driver = useAtomValue(
     serverEnvironment.providersValueAtom(threadRef.environmentId),
@@ -105,17 +121,18 @@ function ThreadIsolationDialog({
   const browseFolder = useNativeFolderPicker(threadRef.environmentId);
   const started = threadStartedUnisolated(config?.threadIsolation, threadRef.threadId);
   const missing = driver === undefined ? undefined : config?.threadIsolation?.partlyKnown?.[driver];
-  const notIsolated = threadNotIsolatedReason(
-    config?.threadIsolation,
-    override.backend ?? policy.backend,
-    driver,
-  );
+  const isolationRequired = isThreadIsolationRequired(config?.managedPolicy);
+  const canOptOut = config?.threadIsolation?.supportsOptOut === true && !isolationRequired;
+  const isolationDisabled = override.disabled === true && canOptOut;
+  const notIsolated = isolationDisabled
+    ? undefined
+    : threadNotIsolatedReason(config?.threadIsolation, override.backend ?? policy.backend, driver);
 
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && writesInFlight.current === 0) onClose();
       }}
     >
       <DialogPopup className="max-w-xl">
@@ -130,7 +147,12 @@ function ThreadIsolationDialog({
             </T>
           </DialogDescription>
         </DialogHeader>
-        <DialogPanel>
+        <DialogPanel aria-busy={saving}>
+          {saving ? (
+            <p role="status" className="mb-2 text-sm text-muted-foreground">
+              <T>Saving sandbox settings…</T>
+            </p>
+          ) : null}
           {started === undefined ? null : (
             <p className="mb-2 text-sm text-warning-foreground">
               <T>
@@ -150,17 +172,30 @@ function ThreadIsolationDialog({
               <T>Sandbox</T>
             </span>
             <ChoiceSelect
-              choices={BACKEND_CHOICES}
-              value={override.backend ?? null}
+              choices={canOptOut ? SANDBOX_CHOICES : BACKEND_CHOICES}
+              value={isolationDisabled ? "none" : (override.backend ?? null)}
               inherited={policy.backend}
               disabled={false}
               wide
               label={gt`Sandbox for this thread`}
               onChange={(backend) =>
-                edit((current) => withOverride(current, "backend", backend ?? undefined))
+                edit((current) =>
+                  backend === "none"
+                    ? withOverride(current, "disabled", true)
+                    : withOverride(
+                        withOverride(current, "disabled", undefined),
+                        "backend",
+                        backend ?? undefined,
+                      ),
+                )
               }
             />
           </label>
+          {isolationDisabled ? (
+            <p className="mb-4 text-sm text-muted-foreground">
+              <T>This thread will start without T3 Code sandboxing.</T>
+            </p>
+          ) : null}
           <label className="mb-4 flex flex-col gap-1.5 text-sm">
             <span className="font-medium">
               <T>If it cannot be sandboxed</T>
@@ -173,7 +208,7 @@ function ThreadIsolationDialog({
                   : unisolatedChoice(override.refuseUnisolated)
               }
               inherited={unisolatedChoice(policy.refuseUnisolated)}
-              disabled={false}
+              disabled={isolationDisabled}
               wide
               label={gt`If this thread cannot be sandboxed`}
               onChange={(choice) =>
@@ -187,11 +222,11 @@ function ThreadIsolationDialog({
               }
             />
           </label>
-          {os === "windows" ? (
+          {config?.threadIsolation?.bridge ? (
             <p className="mb-4 text-muted-foreground text-sm">
               <T>
-                srt on Windows applies only the defaults below: any other choice stops Claude and
-                Codex threads until it is reset here or in Settings.
+                The Windows bridge prepared before srt applies only the defaults below: any other
+                choice stops Claude and Codex threads until it is reset here or in Settings.
               </T>
             </p>
           ) : null}
@@ -204,7 +239,7 @@ function ThreadIsolationDialog({
                 choices={NETWORK_CHOICES}
                 value={override.network ?? null}
                 inherited={policy.network}
-                disabled={false}
+                disabled={isolationDisabled}
                 wide
                 label={gt`Network access for this thread`}
                 onChange={(network) =>
@@ -220,7 +255,7 @@ function ThreadIsolationDialog({
                   entries={override[field.key]}
                   inherited={policy[field.key]}
                   placeholder={field.placeholder}
-                  disabled={false}
+                  disabled={isolationDisabled}
                   wide
                   label={gt`${{ field: m(field.title) }} for this thread`}
                   onBrowse={isFolderField(field.key) ? browseFolder : undefined}

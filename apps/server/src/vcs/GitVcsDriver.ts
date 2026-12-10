@@ -1353,11 +1353,21 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           ? undefined
           : yield* filterIgnoredPaths(input.cwd, input.excludePaths),
       );
-      const { gitCommonDir, indexPath, topLevel, prefix, headExists, head } =
-        yield* resolveCaptureRepository(input.cwd);
-      // Read before the snapshot and pinned to the same HEAD: a switch that lands while files are
-      // being staged then belongs to the next checkpoint instead of being applied to this one.
-      const headMoves = head === undefined ? [] : yield* readHeadMoves(input.cwd);
+      const [repository, sparseConfig] = yield* Effect.all(
+        [
+          Effect.gen(function* () {
+            const paths = yield* resolveCaptureRepository(input.cwd);
+            // Pin the reflog read to the HEAD resolved here, before staging any files.
+            const headMoves = paths.head === undefined ? [] : yield* readHeadMoves(input.cwd);
+            return { ...paths, headMoves };
+          }),
+          readCaptureConfig(input.cwd).pipe(Effect.result),
+        ],
+        { concurrency: 2 },
+      );
+      const { gitCommonDir, indexPath, topLevel, prefix, headExists, head, headMoves } = repository;
+      // One read for sparse checkout and the config deciding the blobs of unchanged files.
+      const config = yield* Effect.fromResult(sparseConfig);
       const lastMove = headMoves.at(0);
       // Moves share a second, so the mark also counts how many of that second it has seen.
       const headMark =
@@ -1486,7 +1496,6 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       );
 
       const range = yield* Effect.gen(function* () {
-        const config = yield* readCaptureConfig(input.cwd);
         const sparseValue = CheckpointCaptureIndex.lastConfigValue(
           config.stdout,
           "core.sparsecheckout",

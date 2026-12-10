@@ -101,6 +101,12 @@ export function ProviderAuthenticationSection({
           : usesCredentials
             ? gt`Connect on ${{ environment: environmentLabel }} to load models.`
             : gt`Sign in on ${{ environment: environmentLabel }}.`;
+  // Key-based methods get their own buttons so they are not hidden behind the sign-in picker.
+  const pickerMethods = auth?.methods?.filter((method) => method.type !== "credentials") ?? [];
+  const keyMethods =
+    pickerMethods.length > 0
+      ? (auth?.methods?.filter((method) => method.type === "credentials") ?? [])
+      : [];
   const statusMessage = auth?.phase === "failed" ? auth.message : null;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
@@ -208,15 +214,15 @@ export function ProviderAuthenticationSection({
       }
       control={
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {!active && (auth?.methods?.length ?? 0) > 1 ? (
+          {!active && pickerMethods.length > 1 ? (
             <Select
-              value={auth?.methods?.some((method) => method.id === methodId) ? methodId : ""}
+              value={pickerMethods.some((method) => method.id === methodId) ? methodId : ""}
               disabled={disabled}
               onValueChange={(value) => setMethodId(value ?? "")}
             >
               <SelectTrigger size="sm" aria-label={gt`Sign-in method`} className="w-44">
                 <SelectValue>
-                  {auth?.methods?.find((method) => method.id === methodId)?.name ??
+                  {pickerMethods.find((method) => method.id === methodId)?.name ??
                     gt`Provider default`}
                 </SelectValue>
               </SelectTrigger>
@@ -224,7 +230,7 @@ export function ProviderAuthenticationSection({
                 <SelectItem value="">
                   <T>Provider default</T>
                 </SelectItem>
-                {auth?.methods?.map((method) => (
+                {pickerMethods.map((method) => (
                   <SelectItem key={method.id} value={method.id}>
                     {method.name}
                   </SelectItem>
@@ -291,7 +297,7 @@ export function ProviderAuthenticationSection({
                       environmentId,
                       input: {
                         instanceId,
-                        ...(methodId && auth?.methods?.some((method) => method.id === methodId)
+                        ...(methodId && pickerMethods.some((method) => method.id === methodId)
                           ? { methodId }
                           : {}),
                       },
@@ -310,6 +316,23 @@ export function ProviderAuthenticationSection({
                       : gt`Sign in`}
               </Button>
             ) : null}
+            {!active && !needsExternalSetup
+              ? keyMethods.map((method) => (
+                  <Button
+                    key={method.id}
+                    size="sm"
+                    variant="outline"
+                    disabled={disabled || !provider.enabled || !provider.installed}
+                    onClick={() =>
+                      void run(() =>
+                        start({ environmentId, input: { instanceId, methodId: method.id } }),
+                      )
+                    }
+                  >
+                    {signedIn ? gt`Use ${{ method: method.name }}` : method.name}
+                  </Button>
+                ))
+              : null}
             {!active && signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (
               <Button
                 size="sm"

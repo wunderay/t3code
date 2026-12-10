@@ -1516,8 +1516,7 @@ export const ThreadIsolationPolicy = Schema.Struct({
   readableFolders: ThreadIsolationNames.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ThreadIsolationPolicy = typeof ThreadIsolationPolicy.Type;
-/** One thread's choices; a field left out takes the global one. */
-export const ThreadIsolationOverride = Schema.Struct({
+const ThreadIsolationPolicyPatch = Schema.Struct({
   backend: Schema.optionalKey(ThreadIsolationBackendChoice),
   refuseUnisolated: Schema.optionalKey(Schema.Boolean),
   network: Schema.optionalKey(ThreadIsolationNetwork),
@@ -1525,6 +1524,11 @@ export const ThreadIsolationOverride = Schema.Struct({
   environment: Schema.optionalKey(ThreadIsolationNames),
   writableFolders: Schema.optionalKey(ThreadIsolationNames),
   readableFolders: Schema.optionalKey(ThreadIsolationNames),
+});
+/** One thread's choices; a field left out takes the global one. */
+export const ThreadIsolationOverride = Schema.Struct({
+  ...ThreadIsolationPolicyPatch.fields,
+  disabled: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ThreadIsolationOverride = typeof ThreadIsolationOverride.Type;
 
@@ -2069,7 +2073,7 @@ export const ServerSettingsPatch = Schema.Struct({
   delegateToCloud: Schema.optionalKey(Schema.Boolean),
   threadIsolation: Schema.optionalKey(Schema.Boolean),
   /** Replaces the fields given. */
-  threadIsolationPolicy: Schema.optionalKey(ThreadIsolationOverride),
+  threadIsolationPolicy: Schema.optionalKey(ThreadIsolationPolicyPatch),
   /** Replaces each thread's choices; null removes them. */
   threadIsolationOverrides: Schema.optionalKey(
     Schema.Record(ThreadId, Schema.NullOr(ThreadIsolationOverride)),

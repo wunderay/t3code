@@ -61,6 +61,9 @@ describe("thread isolation status", () => {
         threads: { a: docker, b: docker },
       }),
     ).toBe(`In use: srt. Started without isolation: 2 threads: ${docker}.`);
+    expect(threadIsolationStatusText({ ...status, srt: { notIsolated: {} }, bridge: true })).toBe(
+      "In use: the Windows bridge prepared before srt.",
+    );
     expect(threadStartedUnisolated({ ...status, threads: { a: docker } }, "a")).toBe(docker);
   });
 

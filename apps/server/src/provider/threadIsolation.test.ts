@@ -172,8 +172,13 @@ describe("choosing the sandbox: choice x what runs here x system", () => {
     assert.isUndefined(status.srt.notIsolated.codex);
     assert.include(status.docker.unavailable, "which Windows does not have");
     assert.isUndefined(status.canSetUp);
+    // srt-win applies every choice; only the bridge prepared before refuses all but the defaults.
+    assert.isUndefined(status.bridge);
     const notSetUp = { ...linux, platform: "win32" as const, srtReason: WINDOWS_NOT_SET_UP };
-    assert.isTrue(statusOf(probeBackends(notSetUp), "win32", "automatic").canSetUp);
+    const bridged = statusOf(probeBackends(notSetUp), "win32", "automatic");
+    assert.isTrue(bridged.canSetUp);
+    assert.isTrue(bridged.bridge);
+    assert.isUndefined(statusOf(probeBackends(notSetUp), "win32", "docker").bridge);
     // What setting srt-win up cannot fix offers no administrator prompt.
     for (const srtReason of [
       "the isolation proxy could not start",
@@ -547,6 +552,7 @@ const isolation = (options: {
   readonly firstHold?: { readonly started: () => void; readonly answer: Promise<void> };
   /** srt-win's first grant says it started, then waits for `answer`. */
   readonly firstGrant?: { readonly started: () => void; readonly answer: Promise<void> };
+  readonly recovery?: { readonly started: () => void; readonly answer: Promise<void> };
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -648,12 +654,19 @@ const isolation = (options: {
     };
     const srtRuns = options.srtRuns ?? { ok: true };
     // srt's bridge to the server's proxy: it answers while srt works, and hangs up when not.
-    const bridgePath = path.join(root, "bridge.sock");
-    const bridge = NodeNet.createServer((socket) =>
-      srtRuns.ok ? socket.end("HTTP/1.1 403 Forbidden\r\n\r\n") : socket.destroy(),
-    );
-    yield* Effect.promise(() => new Promise<void>((resolve) => bridge.listen(bridgePath, resolve)));
-    yield* Effect.addFinalizer(() => Effect.sync(() => bridge.close()));
+    const bridgePath =
+      (yield* HostProcess.Platform) === "win32"
+        ? `\\\\.\\pipe\\t3-isolation-test-${NodeCrypto.randomUUID()}`
+        : path.join(root, "bridge.sock");
+    if (options.srt !== false && options.platform !== "win32") {
+      const bridge = NodeNet.createServer((socket) =>
+        srtRuns.ok ? socket.end("HTTP/1.1 403 Forbidden\r\n\r\n") : socket.destroy(),
+      );
+      yield* Effect.promise(
+        () => new Promise<void>((resolve) => bridge.listen(bridgePath, resolve)),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => bridge.close()));
+    }
     const manager = {
       isSupportedPlatform: () => true,
       checkDependencies: () => ({
@@ -711,11 +724,15 @@ const isolation = (options: {
     let grantsAsked = 0;
     const runner = Layer.succeed(ProcessRunner.ProcessRunner, {
       run: (input) =>
-        (input.args[1] === "grant" && grantsAsked++ === 0 && options.firstGrant !== undefined
-          ? Effect.sync(options.firstGrant.started).pipe(
-              Effect.andThen(Effect.promise(() => options.firstGrant!.answer)),
+        (input.args[1] === "recover" && options.recovery !== undefined
+          ? Effect.sync(options.recovery.started).pipe(
+              Effect.andThen(Effect.promise(() => options.recovery!.answer)),
             )
-          : Effect.void
+          : input.args[1] === "grant" && grantsAsked++ === 0 && options.firstGrant !== undefined
+            ? Effect.sync(options.firstGrant.started).pipe(
+                Effect.andThen(Effect.promise(() => options.firstGrant!.answer)),
+              )
+            : Effect.void
         ).pipe(
           Effect.andThen(
             Effect.sync(() => {
@@ -862,7 +879,12 @@ it.effect("does nothing at all while the setting is off: no process, file, folde
       });
       // Left by an earlier run with the setting on: still not looked at.
       yield* fs.makeDirectory(path.join(stateDir, "isolation", "old"), { recursive: true });
-      yield* service.check({ driver: cursor, thread: "thread-1", key: "cursor-0" });
+      yield* service.check({
+        driver: cursor,
+        thread: "thread-1",
+        key: "cursor-0",
+        session: "session-1",
+      });
       assert.isUndefined(yield* wrap());
       assert.isUndefined(yield* service.status);
       assert.isFalse(yield* service.enabled);
@@ -881,8 +903,18 @@ it.effect("refuses no provider or machine: what cannot be isolated starts as wit
   live(
     Effect.gen(function* () {
       const { service, wrap, claude } = yield* isolation({ enabled: true, srt: false, tools: [] });
-      yield* service.check({ driver: cursor, thread: "thread-1", key: "cursor-0" });
-      yield* service.check({ driver: codex, thread: "thread-1", key: "codex-0" });
+      yield* service.check({
+        driver: cursor,
+        thread: "thread-1",
+        key: "cursor-0",
+        session: "session-1",
+      });
+      yield* service.check({
+        driver: codex,
+        thread: "thread-1",
+        key: "codex-0",
+        session: "session-1",
+      });
       const status = yield* service.status;
       assert.strictEqual(status?.backend, null);
       assert.include(
@@ -1557,6 +1589,17 @@ it.effect("starts a thread without isolation, marked, where Git cannot be harden
       assert.isUndefined(yield* wrap());
       assert.include((yield* service.status)?.threads?.["thread-1"], "older than 2.31");
       assert.deepEqual(yield* isolatedGitConfig(cwd), []);
+      // Its session ends, and is opened again under the same id: marked again.
+      yield* service.release("session-1");
+      assert.isUndefined((yield* service.status)?.threads?.["thread-1"]);
+      yield* service.check({
+        driver: codex,
+        thread: "thread-1",
+        key: "session-1:open-2",
+        session: "session-1",
+      });
+      assert.isUndefined(yield* wrap());
+      assert.include((yield* service.status)?.threads?.["thread-1"], "older than 2.31");
       const strict = yield* isolation({
         ...old,
         settings: { threadIsolationPolicy: { refuseUnisolated: true } },
@@ -1835,6 +1878,31 @@ it.effect("probes from server start while the setting is on, before any client a
   ),
 );
 
+it.effect("recovers interrupted Windows grants from startup without blocking the status", () =>
+  live(
+    Effect.gen(function* () {
+      let recovering!: () => void;
+      let recovered!: () => void;
+      const started = new Promise<void>((resolve) => (recovering = resolve));
+      const answer = new Promise<void>((resolve) => (recovered = resolve));
+      const { service } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+        recovery: { started: recovering, answer },
+      });
+      yield* warm.pipe(Effect.provideService(ThreadIsolation, service));
+      try {
+        yield* Effect.promise(() => started);
+        assert.strictEqual((yield* service.status)?.backend, "srt");
+      } finally {
+        recovered();
+      }
+    }),
+  ),
+);
+
 it.effect("shows the last probe's answer while the next one runs, then tells clients", () =>
   live(
     Effect.gen(function* () {
@@ -1878,7 +1946,12 @@ it.effect("falls back to Docker when srt cannot start, and the next launch runs 
       assert.deepEqual(launch?.args.slice(-2), [path.join(tools, "codex"), "app-server"]);
       recorded.commands.length = 0;
       yield* wrap({ key: "session-2" });
-      yield* service.check({ driver: codex, thread: "thread-1", key: "codex-0" });
+      yield* service.check({
+        driver: codex,
+        thread: "thread-1",
+        key: "codex-0",
+        session: "session-1",
+      });
       // Only git, asked where the hooks are now and which files its configuration includes
       // (about 3 ms each), so a change is held at once.
       assert.deepEqual(
@@ -2178,7 +2251,12 @@ it.effect("starts threads on Windows without isolation until srt is set up, and 
       assert.strictEqual(status?.backend, null);
       assert.include(status?.detail, WINDOWS_NOT_SET_UP);
       assert.isTrue(status?.canSetUp);
-      yield* service.check({ driver: codex, thread: "thread-1", key: "codex-0" });
+      yield* service.check({
+        driver: codex,
+        thread: "thread-1",
+        key: "codex-0",
+        session: "session-1",
+      });
       assert.isUndefined(yield* wrap());
       assert.isUndefined(yield* claude());
     }),
@@ -2203,11 +2281,21 @@ const srtWinParts = (args: ReadonlyArray<string>) => {
 it.effect("runs Claude and Codex on Windows under srt-win, with no shell between", () =>
   live(
     Effect.gen(function* () {
+      const hostFs = yield* FileSystem.FileSystem;
+      const hostPath = yield* Path.Path;
+      const userProfile = yield* hostFs.realPath(yield* hostFs.makeTempDirectoryScoped());
+      const packageStore = hostPath.join(userProfile, "pnpm");
+      const toolBin = hostPath.join(userProfile, "tools");
+      yield* hostFs.makeDirectory(hostPath.join(packageStore, "store"), { recursive: true });
+      yield* hostFs.makeDirectory(toolBin);
+      yield* hostFs.writeFileString(hostPath.join(toolBin, "helper.CMD"), "");
       const harness = yield* isolation({
         enabled: true,
         tools: [],
         platform: "win32",
         srtWin: { ready: true },
+        environment: { PATH: `${packageStore};${toolBin}`, USERPROFILE: userProfile },
+        includes: [[".git/config", "../shared-config"]],
       });
       const { service, claude, wrap, recorded, home, cwd, bin, fs, path, srtWinProgram } = harness;
       const status = yield* service.status;
@@ -2239,14 +2327,24 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       assert.isFalse(launch!.args.some((arg) => arg.includes(proxyId![1]!)));
       assert.strictEqual(parts.node, "C:\\Program Files\\nodejs\\node.exe");
       assert.strictEqual(NodeFS.readFileSync(parts.launcher, "utf8"), SRT_WIN_LAUNCHER);
+      const launcherFileId = NodeFS.statSync(parts.launcher, { bigint: true }).ino;
       // What git runs stays read-only, for this command.
       assert.include(parts.denyWrite, path.join(cwd, ".git", "hooks"));
+      assert.include(parts.denyWrite, path.join(cwd, "shared-config"));
+      assert.strictEqual(yield* fs.readFileString(path.join(cwd, "shared-config")), "");
       // The folders it writes, and of what it reads only what Windows does not let it already.
       const grant = recorded.grants.at(-1)!;
-      assert.includeMembers(grant.write, [cwd, parts.env.HOME!, parts.env.TEMP!, `${cwd}/.git`]);
+      assert.includeMembers(grant.write, [
+        cwd,
+        parts.env.HOME!,
+        parts.env.TEMP!,
+        path.join(cwd, ".git"),
+      ]);
       assert.include(grant.read, path.dirname(claudeExe));
       assert.include(grant.read, parts.launcher);
       assert.notInclude(grant.read, bin);
+      assert.include(grant.read, toolBin);
+      assert.notInclude(grant.read, packageStore);
 
       // An npm shim's script starts with Node directly.
       const shim = path.join(bin, "codex.cmd");
@@ -2258,9 +2356,30 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
         shim,
         '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n',
       );
+      const ownerLocks = path.join(home, ".codex", "thread-writer-locks");
+      yield* fs.makeDirectory(ownerLocks, { recursive: true });
+      const guardName = ".codex-provisioning-a1b2.guard";
+      const hostGuard = path.join(home, ".codex", guardName);
+      yield* fs.writeFileString(hostGuard, "host provisioning is active");
       const codex = yield* wrap({ command: shim, key: "session-2" });
+      assert.isTrue(yield* service.validatePreparedWorkspace!("session-2", cwd));
+      assert.isFalse(yield* service.validatePreparedWorkspace!("session-2", bin));
+      assert.isFalse(yield* service.validatePreparedWorkspace!("unknown-session", cwd));
+      const secondLauncher = srtWinParts(codex!.args).launcher;
+      assert.strictEqual(secondLauncher, parts.launcher);
+      assert.strictEqual(NodeFS.statSync(secondLauncher, { bigint: true }).ino, launcherFileId);
       // Windows lets no ordinary user link a file: the sign-in and settings are copies.
-      const codexHome = srtWinParts(codex!.args).env.CODEX_HOME!;
+      const codexParts = srtWinParts(codex!.args);
+      assert.strictEqual(codexParts.launcher, parts.launcher);
+      assert.strictEqual(
+        NodeFS.statSync(codexParts.launcher, { bigint: true }).ino,
+        launcherFileId,
+      );
+      const codexHome = codexParts.env.CODEX_HOME!;
+      assert.isFalse(yield* fs.exists(path.join(codexHome, "thread-writer-locks")));
+      assert.notInclude(recorded.grants.at(-1)!.read, ownerLocks);
+      assert.isFalse(yield* fs.exists(path.join(codexHome, guardName)));
+      assert.notInclude(recorded.grants.at(-1)!.read, hostGuard);
       for (const name of ["auth.json", "config.toml"]) {
         assert.isTrue(
           (yield* Effect.exit(fs.readLink(path.join(codexHome, name))))._tag === "Failure",
@@ -2897,10 +3016,25 @@ it.effect(
           yield* refusal({ environment: ["HOME"] }),
           "HOME is set by thread isolation itself",
         );
+        // Every one this launch sets; srt-win's and another provider's own are the owner's here.
+        for (const name of ["HTTPS_PROXY", "ALL_PROXY", "all_proxy"]) {
+          assert.include(
+            yield* refusal({ environment: [name] }),
+            `${name} is set by thread isolation itself`,
+          );
+        }
+        yield* settings.updateSettings({
+          threadIsolationOverrides: { [thread]: { environment: ["TEMP", "GEMINI_HOME"] } },
+        });
+        assert.strictEqual((yield* wrap())?.backend, "srt");
+        yield* settings.updateSettings({
+          threadIsolationOverrides: { [thread]: { environment: ["GEMINI_HOME"] } },
+        });
         assert.include(
-          yield* refusal({ environment: ["HTTPS_PROXY"] }),
-          "set by thread isolation itself",
+          (yield* Effect.flip(wrap({ provider: "antigravity", command: "antigravity" }))).message,
+          "GEMINI_HOME is set by thread isolation itself",
         );
+        yield* settings.updateSettings({ threadIsolationOverrides: { [thread]: null } });
         assert.include(
           yield* refusal({ environment: ["A-B"] }),
           "not an environment variable name",
@@ -2942,8 +3076,10 @@ it.effect(
           tools: [],
           platform: "win32",
           settings: {
+            threadIsolationPolicy: { network: "any" },
             threadIsolationOverrides: byThread({
-              "thread-2": { network: "any", environment: ["EXTRA_TOKEN"] },
+              "thread-2": { environment: ["EXTRA_TOKEN"] },
+              "thread-4": { environment: ["TEMP"] },
               // Choices equal to the defaults leave the launch as it was.
               "thread-3": { network: "listed", hosts: [] },
             }),
@@ -2953,6 +3089,12 @@ it.effect(
         const refused = yield* Effect.flip(wrap({ key: "s2", thread: "thread-2" }));
         assert.include(refused.message, "cannot apply your network access, environment variables");
         assert.strictEqual((yield* wrap({ key: "s3", thread: "thread-3" }))?.backend, "windows");
+        assert.include(
+          (yield* Effect.flip(wrap({ key: "s4", thread: "thread-4" }))).message,
+          "TEMP is set by thread isolation itself",
+        );
+        // A title or commit-message run is not sandboxed by the bridge, so it is not refused.
+        assert.isUndefined(yield* wrap({ key: "titles", thread: undefined }));
       }),
     ),
 );
@@ -3038,6 +3180,15 @@ it.effect.each(
       if (own !== undefined) assert.isTrue(has(exposed.write, own), "its folder is writable");
       assert.isFalse(has(exposed.read, home), "the home folder stays hidden");
       assert.isFalse(has(exposed.read, path.join(home, ".codex")));
+      // A file it is sent, such as an attachment, reaches it as a copy it reads but cannot change.
+      const attachment = path.join(stateDir, "attachments", "a.pdf");
+      yield* fs.makeDirectory(path.dirname(attachment), { recursive: true });
+      yield* fs.writeFileString(attachment, "pdf");
+      const shared = yield* service.share(`${entry.provider}-1`, attachment);
+      assert.notStrictEqual(shared, attachment);
+      assert.strictEqual(yield* fs.readFileString(shared), "pdf");
+      assert.isTrue(has(exposed.read, path.dirname(shared)), "its copies are readable");
+      assert.isFalse(has(exposed.write, path.dirname(shared)), "and not writable");
       if (backend === "srt") {
         assert.include(
           recorded.wraps.at(-1)!.command,
@@ -3311,7 +3462,12 @@ it.effect.each(
         cause.admitted === undefined
           ? harness.wrap({ key: "cause", ...cause.input })
           : harness.service
-              .check({ driver: cause.admitted, thread: "thread-1", key: "cause" })
+              .check({
+                driver: cause.admitted,
+                thread: "thread-1",
+                key: "cause",
+                session: "session-1",
+              })
               .pipe(Effect.as(undefined));
       if (cause.refuse) {
         const refused = (yield* Effect.flip(launch)).message;
@@ -3373,6 +3529,71 @@ it.effect(
         assert.include((yield* Effect.flip(wrap())).message, "cannot sandbox this thread");
       }),
     ),
+);
+
+it.effect("starts only the opted-out thread without a sandbox", () =>
+  live(
+    Effect.gen(function* () {
+      const { service, wrap } = yield* isolation({
+        enabled: true,
+        srt: false,
+        tools: [],
+        settings: {
+          threadIsolationPolicy: { refuseUnisolated: true },
+          threadIsolationOverrides: byThread({ "thread-1": { disabled: true } }),
+        },
+      });
+      assert.isUndefined(yield* wrap({ thread: "thread-1", key: "opted-out" }));
+      assert.equal(
+        (yield* service.status)?.threads?.["thread-1"],
+        "sandbox disabled for this thread",
+      );
+      assert.include(
+        (yield* Effect.flip(wrap({ thread: "thread-2", key: "other" }))).message,
+        "cannot sandbox this thread",
+      );
+    }),
+  ),
+);
+
+it.effect("starts a delegated child without a sandbox when its parent opted out", () =>
+  live(
+    Effect.gen(function* () {
+      const { service, wrap } = yield* isolation({
+        enabled: true,
+        srt: false,
+        tools: [],
+        settings: {
+          threadIsolationPolicy: { refuseUnisolated: true },
+          threadIsolationOverrides: byThread({
+            parent: { disabled: true },
+            "own-choice": { network: "any" },
+          }),
+        },
+      });
+      yield* service.check({
+        driver: ProviderDriverKind.make("antigravity"),
+        thread: "child",
+        lineage: ["parent"],
+        key: "child-open",
+        session: "child-session",
+      });
+      assert.isUndefined(yield* wrap({ thread: "child", key: "child-session" }));
+      assert.equal((yield* service.status)?.threads?.["child"], "sandbox disabled for this thread");
+      // A child's own choices outrank its parent's.
+      yield* service.check({
+        driver: ProviderDriverKind.make("codex"),
+        thread: "own-choice",
+        lineage: ["parent"],
+        key: "own-open",
+        session: "own-session",
+      });
+      assert.include(
+        (yield* Effect.flip(wrap({ thread: "own-choice", key: "own-session" }))).message,
+        "cannot sandbox this thread",
+      );
+    }),
+  ),
 );
 
 it.effect("marks only threads with a launch running unsandboxed while the setting is on", () =>

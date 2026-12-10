@@ -5,24 +5,40 @@ import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 import { expect, it } from "vite-plus/test";
 
-it("agrees with an uncached run after a new file takes over an import or an imported type changes", () => {
+it("agrees with an uncached run after a new file takes over an import or an imported type changes", async () => {
   // Keeping the disposable project here gives it the same Effect installation as the scripts.
   const cwd = NodeFS.mkdtempSync(NodePath.join(import.meta.dirname, ".knip-test-"));
   const write = (file: string, content: string) => {
     NodeFS.mkdirSync(NodePath.dirname(NodePath.join(cwd, file)), { recursive: true });
     NodeFS.writeFileSync(NodePath.join(cwd, file), content);
   };
-  const run = () => {
-    const result = NodeChildProcess.spawnSync(
-      NodeProcess.execPath,
-      [NodePath.join(import.meta.dirname, "knip-check.ts"), "--cwd", cwd],
-      { encoding: "utf8" },
-    );
-    return { status: result.status, output: result.stdout + result.stderr };
-  };
-  const uncached = () => {
-    NodeFS.rmSync(NodePath.join(cwd, "node_modules"), { recursive: true, force: true });
-    return run();
+  const run = (dir = cwd) =>
+    new Promise<{ status: number | null; output: string }>((resolve, reject) => {
+      const child = NodeChildProcess.spawn(NodeProcess.execPath, [
+        NodePath.join(import.meta.dirname, "knip-check.ts"),
+        "--cwd",
+        dir,
+      ]);
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+      child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+      child.once("error", reject);
+      child.once("close", (status) => resolve({ status, output: stdout + stderr }));
+    });
+  // A copy without node_modules has no cache, and leaves this project's cache
+  // in place, so both runs go at once and no run has to rebuild the cache.
+  const withUncached = async () => {
+    const copy = NodeFS.mkdtempSync(NodePath.join(import.meta.dirname, ".knip-test-"));
+    try {
+      NodeFS.cpSync(cwd, copy, {
+        recursive: true,
+        filter: (source) => NodePath.basename(source) !== "node_modules",
+      });
+      return await Promise.all([run(), run(copy)]);
+    } finally {
+      NodeFS.rmSync(copy, { recursive: true, force: true });
+    }
   };
   try {
     write("package.json", JSON.stringify({ private: true, workspaces: ["apps/*"] }));
@@ -55,28 +71,27 @@ it("agrees with an uncached run after a new file takes over an import or an impo
       "apps/web/shape/index.ts",
       `import * as S from "effect/Schema"; export type Shape = typeof S.String;`,
     );
-    const first = run();
+    const first = await run();
     expect(first.status, first.output).toBe(0);
     // A second run answers from both caches.
-    expect(run()).toEqual(first);
+    expect(await run()).toEqual(first);
 
     // "./shape" now resolves here; entry.ts and shape/index.ts are untouched.
     write("apps/web/shape.ts", `export type Shape = { id: number };`);
-    const takenOver = run();
+    const [takenOver, takenOverUncached] = await withUncached();
     expect(takenOver.status, takenOver.output).toBe(1);
     expect(takenOver.output).toContain("Value");
     expect(takenOver.output).not.toContain("shape.ts");
-    expect(takenOver).toEqual(uncached());
+    expect(takenOver).toEqual(takenOverUncached);
 
     // Only a file that entry.ts imports changes.
-    run();
     write(
       "apps/web/shape.ts",
       `import * as S from "effect/Schema"; export type Shape = typeof S.Number;`,
     );
-    const schemaAgain = run();
+    const [schemaAgain, schemaAgainUncached] = await withUncached();
     expect(schemaAgain.status, schemaAgain.output).toBe(0);
-    expect(schemaAgain).toEqual(uncached());
+    expect(schemaAgain).toEqual(schemaAgainUncached);
   } finally {
     NodeFS.rmSync(cwd, { recursive: true, force: true });
   }

@@ -1,6 +1,7 @@
 import { WORKSPACE_MISSING_ERROR_CODE } from "@t3tools/contracts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
@@ -14,6 +15,7 @@ import {
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderThread,
+  type OrchestrationV2PrepareDraftInput,
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadProjection,
@@ -377,6 +379,8 @@ const startFailureMessage = (error: Error): string => {
 };
 
 export interface ProviderTurnStartServiceV2Shape {
+  readonly prepareOnOpen?: (threadId: ThreadId) => Effect.Effect<void>;
+  readonly prepareDraft?: (input: OrchestrationV2PrepareDraftInput) => Effect.Effect<void>;
   readonly start: (input: {
     readonly threadId: ThreadId;
     readonly runId: RunId;
@@ -436,6 +440,7 @@ export const layer: Layer.Layer<
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const windows = (yield* HostProcess.Platform) === "win32";
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -2901,6 +2906,117 @@ export const layer: Layer.Layer<
         ),
     );
     return ProviderTurnStartServiceV2.of({
+      prepareDraft: Effect.fn("ProviderTurnStartService.prepareDraft")(
+        function* (input) {
+          if (!windows || providerSessions.prepare === undefined) return;
+          const occupied = yield* projectionStore
+            .getThread(input.threadId)
+            .pipe(
+              Effect.as(true),
+              Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(false) }),
+            );
+          if (occupied) return;
+          const policy = yield* runtimePolicy.resolve({
+            thread: {
+              id: input.threadId,
+              projectId: input.projectId,
+              runtimeMode: input.runtimeMode,
+              interactionMode: input.interactionMode,
+              worktreePath: null,
+            },
+            modelSelection: input.modelSelection,
+          });
+          if (policy.cwd === null) return;
+          const providerSessionId = yield* idAllocator.allocate.providerSession({
+            threadId: input.threadId,
+            providerInstanceId: input.modelSelection.instanceId,
+          });
+          yield* withTurnStartReservation(
+            fileSystem,
+            path,
+            path.resolve(policy.cwd),
+            providerSessions.prepare(
+              {
+                threadId: input.threadId,
+                providerSessionId,
+                modelSelection: input.modelSelection,
+                runtimePolicy: policy,
+              },
+              { draft: true },
+            ),
+          );
+        },
+        Effect.catch((cause) => Effect.logDebug("Could not prepare the Codex draft", { cause })),
+      ),
+      prepareOnOpen: Effect.fn("ProviderTurnStartService.prepareOnOpen")(
+        function* (threadId) {
+          if (!windows || providerSessions.prepare === undefined) return;
+          const {
+            thread,
+            providerThreads,
+            providerSessions: recordedSessions,
+          } = yield* projectionStore.getThreadRecords(threadId, [
+            "providerThreads",
+            "providerSessions",
+          ]);
+          if (thread.archivedAt !== null || thread.deletedAt !== null) return;
+          const provider = providerThreads.find(({ id }) => id === thread.activeProviderThreadId);
+          if (provider === undefined) {
+            if (
+              thread.activeProviderThreadId !== null ||
+              providerThreads.length > 0 ||
+              recordedSessions.length > 0
+            )
+              return;
+          } else if (
+            provider.driver !== "codex" ||
+            (provider.status !== "idle" && provider.status !== "not_loaded") ||
+            provider.providerSessionId === null ||
+            provider.nativeThreadRef?.nativeId == null ||
+            provider.providerInstanceId !== thread.modelSelection.instanceId ||
+            provider.providerSessionId ===
+              idAllocator.derive.providerSession({
+                providerInstanceId: provider.providerInstanceId,
+              })
+          )
+            return;
+          const policy = yield* runtimePolicy.resolve({
+            thread,
+            modelSelection: thread.modelSelection,
+          });
+          if (policy.cwd === null) return;
+          const providerSessionId =
+            provider?.providerSessionId ??
+            (yield* idAllocator.allocate.providerSession({
+              threadId,
+              providerInstanceId: thread.modelSelection.instanceId,
+            }));
+          const resumeFromSession = recordedSessions.find(({ id }) => id === providerSessionId);
+          const nativeThreadId = provider?.nativeThreadRef?.nativeId;
+          const prepare = providerSessions.prepare({
+            threadId,
+            providerSessionId,
+            modelSelection: thread.modelSelection,
+            runtimePolicy: policy,
+            ...(nativeThreadId == null ? {} : { initialNativeThreadId: nativeThreadId }),
+            ...(resumeFromSession === undefined ? {} : { resumeFromSession }),
+            ...(provider?.nativeMetadata?.itemIdentityVersion === 2
+              ? { initialProviderItemIdentityVersion: 2 }
+              : {}),
+          });
+          yield* withTurnStartReservation(
+            fileSystem,
+            path,
+            path.resolve(policy.cwd),
+            thread.worktreePath === null
+              ? prepare
+              : withWorkspaceLease(path.resolve(thread.worktreePath), prepare),
+          );
+        },
+        Effect.catch((cause) =>
+          Effect.logDebug("Could not prepare the selected Codex session", { cause }),
+        ),
+      ),
       start: startWithWorkspaceLease,
       failStartingRun: Effect.fn("ProviderTurnStartService.failStartingRun")(
         function* ({ threadId, runId, attemptId, rootNodeId, message }) {

@@ -1877,10 +1877,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 providerInstanceId: input.providerInstanceId,
               }),
             )
-          : idAllocator.allocate.providerSession({
-              providerInstanceId: input.providerInstanceId,
-              threadId: input.threadId,
-            }),
+          : (
+              providerSessions.preparedFirstSession?.(input.threadId, input.providerInstanceId) ??
+              Effect.undefined
+            ).pipe(
+              Effect.filterOrElse(
+                (prepared) => prepared !== undefined,
+                () =>
+                  idAllocator.allocate.providerSession({
+                    providerInstanceId: input.providerInstanceId,
+                    threadId: input.threadId,
+                  }),
+              ),
+            ),
       ),
     );
 

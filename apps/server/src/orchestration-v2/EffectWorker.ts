@@ -510,6 +510,8 @@ export const layerExecutor: Layer.Layer<
                         providerSessionId: effect.request.providerSessionId,
                         threadId: effect.threadId,
                         detail: "Selection change requires a provider session restart.",
+                        // The dispatch already rebound it; the old runtime still holds it loaded.
+                        movedProviderThreadIds: [effect.request.providerThreadId],
                       })
                     : effect.request.sessionTransition?.type === "detach"
                       ? providerSessions.detach({

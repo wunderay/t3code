@@ -10687,7 +10687,6 @@
   ],
   "74e10e966c378336": "Sandbox",
   "78ba66c37fec1e55": "Se não puder ficar em sandbox",
-  "9c1feb0fd09a9b6c": "No Windows, o srt aplica apenas os padrões abaixo: qualquer outra escolha interrompe as threads do Claude e do Codex até ser redefinida aqui ou nas Configurações.",
   "775a1726d1022f4a": "Acesso à rede",
   "7ebe8d7572423344": [
     "T3 Code's code does not name this agent's own ",
@@ -15823,6 +15822,9 @@
   "cbff27b770de81c2": "Configuração necessária",
   "1c5879d287821457": "Definir como padrão",
   "4082cde5252183e6": "Acessível em",
+  "83e47377d76c81af": "Não foi possível alterar as atualizações automáticas",
+  "488894c9b68517b1": "Atualizações automáticas",
+  "c7e1912b1bbc3b7b": "Baixa novas versões em segundo plano e as instala quando nenhum agente está em execução e você está ausente há 5 minutos, ou quando você fecha o T3 Code.",
   "61918b75e76d6335": "Equilibrado",
   "60be730d7d5032dc": "Desempenho",
   "1cf82eac83527dee": "Economia de bateria",
@@ -18858,7 +18860,6 @@
   "8c1ea46356f640a8": "Diminuir o intervalo de verificação dos provedores",
   "a36126c542953a4f": "Intervalo de verificação dos provedores em segundos",
   "0992fd545f355637": "Aumentar o intervalo de verificação dos provedores",
-  "dafdcff7a36c60ef": "Conta do Grok Build",
   "5c1087e4c251fd0e": "Usando CURSOR_API_KEY. Remova-a do ambiente deste provedor para entrar pelo navegador.",
   "8692642720160391": ["Redefinir as configurações do provedor ", ["provider"], " para o padrão"],
   "1a0c999db1e9896a": "Adicionar provedor",
@@ -19716,11 +19717,6 @@
   "487cb8e319034ca3": "Adiar",
   "537b13fd9a0e132a": "Retoma as threads automaticamente quando os limites de uso delas forem redefinidos. Você pode cancelar a retomada automática em cada thread.",
   "a2311e0445c5d648": "Adia as threads até os limites de uso delas serem redefinidos. Ative a retomada automática para continuar o agente após a redefinição.",
-  "dc7eb40f41047460": [
-    "As novas threads iniciam na conta do ",
-    ["provider"],
-    " conectada com mais uso restante, a menos que você escolha uma conta no compositor."
-  ],
   "1efe699727bdd7bd": "Quando uma conta atinge o limite de uso, a conversa continua em outra conta do mesmo provedor.",
   "c3f360650bc87130": "Concluir automaticamente",
   "228fbe1ed8abbc08": "Conclui uma thread quando o pull request dela é mesclado. Pull requests fechados continuam sendo concluídos automaticamente.",
@@ -21208,12 +21204,10 @@
   "c86dc76ae9423817": "O prompt do administrador foi dispensado. Nada foi alterado.",
   "07f0907527793e02": "Aguardando o prompt do administrador…",
   "5737875718619901": "Sandbox",
-  "11663ac36b74542b": "O automático usa srt, depois Docker onde o srt não pode ser executado. Uma escolha que não pode ser executada aqui deixa as threads sem isolamento. As threads podem substituir isso.",
   "c1a1916e986b1ab3": ["Não pode ser executado aqui: ", ["reasons"]],
   "28eadd2cc8790000": "Threads que não podem ficar em sandbox",
   "a017968a4c676874": "Iniciá-las sem isolamento, marcadas na thread com o motivo, ou recusá-las com o motivo. As threads podem substituir isso.",
   "66c6a10af248c7cd": "Rede, variáveis e pastas",
-  "e71e07acd2250fcb": "No Windows, o srt aplica apenas os padrões abaixo: qualquer outra escolha interrompe as threads do Claude e do Codex até ser redefinida.",
   "58a065da212cdd50": "Acesso à rede",
   "1c488015b9b14d2a": "O que as threads isoladas podem acessar. Hosts comuns: o provedor, GitHub, PyPI, npm. Qualquer host: todos os hosts e portas, incluindo a rede local e os metadados da nuvem, nunca esta máquina. As threads podem substituir isso.",
   "101fae6e491fcc9e": "Acrescentado ao prompt de títulos de threads novos e regenerados.",
@@ -21732,6 +21726,7 @@
   "d503b7b5c884e329": "títulos gerados de threads prompt estilo personalizado nomenclatura renomear gerar novamente",
   "4a586e2689f2d497": "sobre verificar atualizações baixar instalar atualizar versão",
   "44d8a71d6a8af6ff": "canal de versões estável latest nightly pré-lançamento",
+  "be67ee9a90cc7d33": "automático atualização baixar instalar segundo plano versão",
   "57e546f4a6e5972e": "Comando t3",
   "53950e7deed2d40e": "cli terminal shell path instalar linha de comando",
   "91b2507cf21becbe": "App móvel",
@@ -23425,5 +23420,58 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "10c3638d0c60eb2d": "Sem sandbox",
+  "3a2dd8f9c917bd7b": "Esta conversa é executada em uma sandbox. Clique para executá-la sem sandbox a partir da próxima sessão.",
+  "22d0a350594e5ce6": "Esta conversa é executada sem sandbox. Clique para isolá-la em uma sandbox a partir da próxima sessão.",
+  "953e3d87ed1d9e32": "Sua organização exige uma sandbox para cada conversa.",
+  "3e74021523fdea38": [
+    "Opções de sandbox para esta conversa. Pastas compartilhadas: ",
+    ["count"],
+    "."
+  ],
+  "9a8df3d5164052b1": "Opções de sandbox para esta conversa",
+  "ea02aca81b857674": "A sandbox só acessa a pasta desta conversa. Clique para compartilhar mais pastas.",
+  "9fc4b88a9682f10f": "Pode alterar",
+  "b7e3d3d2adff929e": "Pode ler",
+  "5f35cdb6701a255d": "Automático",
+  "ea81d1766277da8a": "Salvando configurações da sandbox…",
+  "15b70822331bb046": "Esta conversa será iniciada sem a sandbox do T3 Code.",
+  "eb6c04f2ae4cadbe": "A ponte do Windows configurada antes do srt aplica apenas os padrões abaixo. Qualquer outra opção interrompe as conversas do Claude e do Codex até ser redefinida aqui ou nas configurações.",
+  "32e2c7bfb4d97a81": "Não foi possível adicionar a chave de API",
+  "acf028acf55e5538": [
+    "Adicione uma chave de API da ",
+    ["vendor"],
+    " ao lado deste login. As threads poderão então usar qualquer um dos dois."
+  ],
+  "c578531e7c803612": "Escolha-a no seletor de modelos de uma thread para cobrar essa thread na chave.",
+  "ec0e8456d49ea997": [
+    ["status"],
+    ". Escolha-a no seletor de modelos de uma thread para cobrar essa thread na chave."
+  ],
+  "78276ec3e83a7edb": "Adicionar chave de API",
+  "1752f61869f2ae27": "Os turnos são cobrados nesta chave de API da Anthropic, antes de qualquer login do Claude.",
+  "d851624c1c6383f4": [
+    "Cobre os turnos em uma chave de API da Anthropic em vez de um login do Claude. Armazenada como segredo em ",
+    ["environment"],
+    "."
+  ],
+  "aeb26bf6fcbadb8b": "Substituir chave",
+  "7445453823bb52a9": "Substituir",
+  "21ca7f88d7531cc6": [
+    "Remover a chave de API da Anthropic em ",
+    ["environment"],
+    "? O Claude passará a usar o login desta conta, se houver."
+  ],
+  "2a5148717b8d6446": ["Usar ", ["method"]],
+  "9dcb0815e0651796": "Conta do Cursor",
+  "fb4f18f26fcbfd6b": [
+    "O seletor de modelos mostra suas contas do ",
+    ["provider"],
+    " como uma só, e cada mensagem vai para a conta conectada com mais uso restante. Uma thread já iniciada fica nas contas que continuam sua conversa."
+  ],
+  "192f71916946ef6f": "Em uso: a ponte do Windows configurada antes do srt.",
+  "437a50a4466c0ed1": ["Não foi possível adicionar ", ["entries"], "."],
+  "61de20c9e97017e5": ["Não foi possível remover ", ["entry"], "."],
+  "47c4715d19dcb810": "A ponte do Windows configurada antes do srt aplica apenas os padrões abaixo. Qualquer outra opção interrompe as conversas do Claude e do Codex até ser redefinida ou até o srt ser configurado."
 }

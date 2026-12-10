@@ -38,6 +38,11 @@ export const BACKEND_CHOICES: ReadonlyArray<{
   { value: "docker", label: "Docker" },
 ];
 
+export const SANDBOX_CHOICES = [
+  ...BACKEND_CHOICES,
+  { value: "none", label: msg("No sandbox") },
+] as const;
+
 export type UnisolatedChoice = "start" | "refuse";
 export const UNISOLATED_CHOICES: ReadonlyArray<{
   readonly value: UnisolatedChoice;
@@ -60,7 +65,9 @@ export function threadIsolationStatusText(
   if (status === undefined) return undefined;
   const head =
     status.backend === "srt"
-      ? resolve(msg("In use: srt."))
+      ? status.bridge
+        ? resolve(msg("In use: the Windows bridge prepared before srt."))
+        : resolve(msg("In use: srt."))
       : status.backend === "docker"
         ? status.detail
           ? resolve(msg`In use: Docker, because ${{ detail: status.detail }}.`)
@@ -209,7 +216,7 @@ export function ListEditor({
    */
   readonly onChange: (
     update: (entries: ReadonlyArray<string> | undefined) => ReadonlyArray<string> | undefined,
-    options?: { readonly onSaved?: () => void },
+    options?: { readonly onSaved?: () => void; readonly onFailed?: () => void },
   ) => void;
 }) {
   const gt = useGT();
@@ -217,17 +224,21 @@ export function ListEditor({
   const [announced, setAnnounced] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const add = (added: ReadonlyArray<string>) => {
-    // Announced once saved: a change that fails is not one that happened.
+    // Said done once saved: a change that fails is not one that happened.
+    setAnnounced(`Adding ${added.join(", ")}…`);
     onChange((current) => withEntries(current, inherited, added) ?? current, {
       onSaved: () =>
         setAnnounced(
           gt`Added ${{ entries: added.join(", ") }} to ${{ list: label.toLowerCase() }}.`,
         ),
+      onFailed: () => setAnnounced(gt`Could not add ${{ entries: added.join(", ") }}.`),
     });
   };
   const remove = (entry: string) => {
+    setAnnounced(`Removing ${entry}…`);
     onChange((current) => current?.filter((other) => other !== entry), {
       onSaved: () => setAnnounced(gt`Removed ${{ entry }} from ${{ list: label.toLowerCase() }}.`),
+      onFailed: () => setAnnounced(gt`Could not remove ${{ entry }}.`),
     });
     // Its button is gone; the field that adds keeps the keyboard in the list.
     input.current?.focus();
@@ -327,9 +338,9 @@ export function ListEditor({
           {gt`Use the list in Settings`}
         </InlineButton>
       )}
-      <span aria-live="polite" className="sr-only">
+      <p role="status" aria-live="polite" className="text-muted-foreground text-xs empty:hidden">
         {announced}
-      </span>
+      </p>
     </div>
   );
 }
@@ -405,7 +416,10 @@ export function useLatestEdit<T>(
   edits.receive(value);
   const edit = (
     update: (current: T) => T,
-    options?: { readonly onSaved?: (() => void) | undefined },
+    options?: {
+      readonly onSaved?: (() => void) | undefined;
+      readonly onFailed?: (() => void) | undefined;
+    },
   ) => {
     const previous = edits.current();
     const next = edits.edit(update);
@@ -414,6 +428,7 @@ export function useLatestEdit<T>(
       onFailed: () => {
         edits.fail();
         setVersion((version) => version + 1);
+        options?.onFailed?.();
       },
       ...(options?.onSaved ? { onSaved: options.onSaved } : {}),
     });

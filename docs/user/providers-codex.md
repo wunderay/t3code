@@ -15,8 +15,11 @@ Connect during onboarding or in **Settings → Providers** (select your target e
 
 T3 Code can use your installed Codex and its existing login. To sign in or out from
 the app, use **Sign in** in the instance's settings: T3 Code runs `codex login
---device-auth` on the environment's machine and shows its link and code, or takes an
-OpenAI API key for `codex login --with-api-key`. [Provider setup](./install.md#providers)
+--device-auth` on the environment's machine and shows its link and code. To use an
+OpenAI API key beside that login, press **Add API key** in its settings, then **OpenAI
+API key**; T3 Code passes the key to `codex login --with-api-key` in a folder of its own,
+so threads can pick the login or the key in the model picker. A managed ChatGPT connection takes no API key: add a Codex
+instance with **Add Codex login** for one. [Provider setup](./install.md#providers)
 covers installation and custom configuration.
 
 If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` in the server environment and restart. See [Provider check timeouts](./install.md#provider-check-timeouts).
@@ -58,15 +61,15 @@ To switch accounts mid-thread, pick another compatible Codex instance sharing th
 
 ## Balance threads across accounts
 
-Turn on **Balance Codex accounts** in **Settings → Threads → Usage limits**. A new
-thread then starts on the signed-in Codex account with the most usage left for its
+Turn on **Balance Codex accounts** in **Settings → Threads → Usage limits**. The model
+picker then shows your Codex accounts as one, and each message goes to the signed-in Codex account with the most usage left for its
 model: the one whose tighter 5-hour or weekly window has the most left, with the
 sooner reset breaking a tie. Accounts that report no limits come after those with
 usage left; accounts out of usage are skipped. The readings are the ones
-**Usage → Limits** shows. Before you send, the composer names the account the thread
-will start on; pick an account in the model picker, or choose **Use**, to keep yours.
+**Usage → Limits** shows.
 Threads that agents start without naming a model follow the same setting; scheduled
-tasks run on the account they were saved with.
+tasks run on the account they were saved with. Once a thread has started, its messages
+only go to accounts that continue its conversation.
 
 When a thread hits a usage limit, its notice offers **Continue on** the account with
 the most usage left. An account that shares the thread's Codex home continues the

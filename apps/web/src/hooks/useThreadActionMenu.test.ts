@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   EnvironmentId,
   ThreadId,
   type ContextMenuItem,
@@ -19,6 +20,7 @@ function deferred<T>() {
 
 const state = vi.hoisted(() => ({
   granted: new Set<string>(),
+  isolation: false,
   effects: [] as string[],
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
   completed: deferred<void>(),
@@ -36,6 +38,9 @@ function recordEffect(action: string) {
 }
 
 vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
+vi.mock("../components/chat/ThreadIsolationDialog", () => ({
+  openThreadIsolationDialog: () => recordEffect("isolation"),
+}));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
@@ -45,11 +50,13 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("../state/session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
-    scope === AuthOrchestrationOperateScope && state.granted.has(environmentId),
+    (scope === AuthOrchestrationOperateScope && state.granted.has(environmentId)) ||
+    (scope === AuthProvidersManageScope && state.granted.has(`${environmentId}:providers`)),
   readEnvironmentScopeDenied: (environmentId: string) => !state.granted.has(environmentId),
 }));
 vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
+  readEnvironmentHasThreadIsolation: () => state.isolation,
   readEnvironmentSupportsAutoSettleOptOut: () => true,
   readThreadShell: () => ({
     id: "thread",
@@ -171,6 +178,7 @@ const createMenu = (options: { readonly onFind?: (threadRef: typeof target) => v
 
 beforeEach(() => {
   state.granted = new Set(["primary"]);
+  state.isolation = false;
   state.effects = [];
   state.latestRun = null;
   state.completed = deferred<void>();
@@ -209,6 +217,21 @@ describe("thread menu permissions", () => {
     expect(items[0]?.disabled).not.toBe(true);
     expect(state.effects).toEqual(["find"]);
     expect(onFind).toHaveBeenCalledExactlyOnceWith(target);
+  });
+
+  it("offers a thread's isolation choices where isolation is on and providers may be managed", async () => {
+    const offered = () => state.show.mock.calls.at(-1)![0].some((item) => item.id === "isolation");
+    createMenu().openMenu(position);
+    expect(offered()).toBe(false);
+    state.isolation = true;
+    createMenu().openMenu(position);
+    expect(offered()).toBe(false);
+    state.granted.add("secondary:providers");
+    state.show.mockResolvedValue("isolation");
+    createMenu().openMenu(position);
+    expect(offered()).toBe(true);
+    await state.completed.promise;
+    expect(state.effects).toEqual(["isolation"]);
   });
 });
 

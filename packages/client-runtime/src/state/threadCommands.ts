@@ -541,6 +541,11 @@ export function createThreadEnvironmentAtoms<R, E>(
           `history:${JSON.stringify([environmentId, input.threadId])}`,
       },
     }),
+    prepareDraft: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:thread:prepare-draft",
+      tag: ORCHESTRATION_V2_WS_METHODS.prepareDraft,
+      scheduler,
+    }),
     uploadFeedback: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:commands:thread:upload-feedback",
       tag: WS_METHODS.providerUploadFeedback,

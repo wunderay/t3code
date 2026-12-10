@@ -10490,7 +10490,6 @@
   ],
   "74e10e966c378336": "Sandbox",
   "78ba66c37fec1e55": "If it cannot be sandboxed",
-  "9c1feb0fd09a9b6c": "srt on Windows applies only the defaults below: any other choice stops Claude and Codex threads until it is reset here or in Settings.",
   "775a1726d1022f4a": "Network access",
   "7ebe8d7572423344": [
     "T3 Code's code does not name this agent's own ",
@@ -15596,6 +15595,9 @@
   "cbff27b770de81c2": "Setup required",
   "1c5879d287821457": "Set as default",
   "4082cde5252183e6": "Reachable at",
+  "83e47377d76c81af": "Could not change automatic updates",
+  "488894c9b68517b1": "Automatic updates",
+  "c7e1912b1bbc3b7b": "Download new releases in the background and install them when no agent is running and you have been away for 5 minutes, or when you quit T3 Code.",
   "61918b75e76d6335": "Balanced",
   "60be730d7d5032dc": "Performance",
   "1cf82eac83527dee": "Battery saver",
@@ -18611,7 +18613,6 @@
   "8c1ea46356f640a8": "Decrease provider health check interval",
   "a36126c542953a4f": "Provider health check interval in seconds",
   "0992fd545f355637": "Increase provider health check interval",
-  "dafdcff7a36c60ef": "Grok Build account",
   "5c1087e4c251fd0e": "Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.",
   "8692642720160391": ["Reset ", ["provider"], " provider settings to default"],
   "1a0c999db1e9896a": "Add provider",
@@ -19471,11 +19472,6 @@
   "487cb8e319034ca3": "Snooze",
   "537b13fd9a0e132a": "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.",
   "a2311e0445c5d648": "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.",
-  "dc7eb40f41047460": [
-    "New threads start on the signed-in ",
-    ["provider"],
-    " account with the most usage left, unless you pick an account in the composer."
-  ],
   "1efe699727bdd7bd": "When an account reaches its usage limit, continue the thread on another account of the same provider.",
   "c3f360650bc87130": "Auto-settle",
   "228fbe1ed8abbc08": "Settle a thread when its pull request merges. Closed pull requests still settle automatically.",
@@ -20950,12 +20946,10 @@
   "c86dc76ae9423817": "The administrator prompt was dismissed. Nothing changed.",
   "07f0907527793e02": "Waiting for the administrator prompt…",
   "5737875718619901": "Sandbox",
-  "11663ac36b74542b": "Automatic uses srt, then Docker where srt cannot run. A chosen one that cannot run here leaves threads without isolation. Threads can override it.",
   "c1a1916e986b1ab3": ["Cannot run here: ", ["reasons"]],
   "28eadd2cc8790000": "Threads that cannot be sandboxed",
   "a017968a4c676874": "Start them without isolation, marked on the thread with the reason, or refuse them with the reason. Threads can override it.",
   "66c6a10af248c7cd": "Network, variables and folders",
-  "e71e07acd2250fcb": "srt on Windows applies only the defaults below: any other choice stops Claude and Codex threads until it is reset.",
   "58a065da212cdd50": "Network access",
   "1c488015b9b14d2a": "What isolated threads may reach. Common hosts: the provider, GitHub, PyPI, npm. Any host: every host and port, local network and cloud metadata included, never this machine. Threads can override it.",
   "101fae6e491fcc9e": "Appended to the prompt for new and regenerated thread titles.",
@@ -21453,6 +21447,7 @@
   "d503b7b5c884e329": "generated thread titles prompt custom style naming rename regenerate",
   "4a586e2689f2d497": "about check for updates download install upgrade release",
   "44d8a71d6a8af6ff": "release channel stable latest nightly prerelease",
+  "be67ee9a90cc7d33": "auto update download install background release upgrade",
   "57e546f4a6e5972e": "t3 command",
   "53950e7deed2d40e": "cli terminal shell path install command line",
   "91b2507cf21becbe": "Mobile app",
@@ -23122,5 +23117,54 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "10c3638d0c60eb2d": "No sandbox",
+  "3a2dd8f9c917bd7b": "This thread runs sandboxed. Click to run it without a sandbox from its next session.",
+  "22d0a350594e5ce6": "This thread runs without a sandbox. Click to sandbox it from its next session.",
+  "953e3d87ed1d9e32": "Your organization requires the sandbox for every thread.",
+  "3e74021523fdea38": ["Sandbox options for this thread. Shared folders: ", ["count"], "."],
+  "9a8df3d5164052b1": "Sandbox options for this thread",
+  "ea02aca81b857674": "The sandbox reaches only this thread's folder. Click to share more.",
+  "9fc4b88a9682f10f": "Can change",
+  "b7e3d3d2adff929e": "Can read",
+  "5f35cdb6701a255d": "Automatic",
+  "ea81d1766277da8a": "Saving sandbox settings…",
+  "15b70822331bb046": "This thread will start without T3 Code sandboxing.",
+  "eb6c04f2ae4cadbe": "The Windows bridge prepared before srt applies only the defaults below: any other choice stops Claude and Codex threads until it is reset here or in Settings.",
+  "32e2c7bfb4d97a81": "Could not add the API key",
+  "acf028acf55e5538": [
+    "Add an ",
+    ["vendor"],
+    " API key beside this sign-in. Threads can then run on either one."
+  ],
+  "c578531e7c803612": "Pick it in a thread's model picker to bill that thread to the key.",
+  "ec0e8456d49ea997": [
+    ["status"],
+    ". Pick it in a thread's model picker to bill that thread to the key."
+  ],
+  "78276ec3e83a7edb": "Add API key",
+  "1752f61869f2ae27": "Turns bill to this Anthropic API key, ahead of any Claude sign-in.",
+  "d851624c1c6383f4": [
+    "Bill turns to an Anthropic API key instead of a Claude sign-in. Stored as a secret on ",
+    ["environment"],
+    "."
+  ],
+  "aeb26bf6fcbadb8b": "Replace key",
+  "7445453823bb52a9": "Replace",
+  "21ca7f88d7531cc6": [
+    "Remove the Anthropic API key on ",
+    ["environment"],
+    "? Claude then uses this account's sign-in, if it has one."
+  ],
+  "2a5148717b8d6446": ["Use ", ["method"]],
+  "9dcb0815e0651796": "Cursor account",
+  "fb4f18f26fcbfd6b": [
+    "The model picker shows your ",
+    ["provider"],
+    " accounts as one, and each message goes to the signed-in account with the most usage left. A started thread stays on accounts that continue its conversation."
+  ],
+  "192f71916946ef6f": "In use: the Windows bridge prepared before srt.",
+  "437a50a4466c0ed1": ["Could not add ", ["entries"], "."],
+  "61de20c9e97017e5": ["Could not remove ", ["entry"], "."],
+  "47c4715d19dcb810": "The Windows bridge prepared before srt applies only the defaults below: any other choice stops Claude and Codex threads until it is reset, or until srt is set up."
 }

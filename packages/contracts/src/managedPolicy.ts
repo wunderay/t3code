@@ -157,6 +157,13 @@ export function managedNightlyDeniedMessage(organization: string): string {
   return `${managedUpdatesMessage(organization)} Only stable releases can be installed.`;
 }
 
+export function isThreadIsolationRequired(summary: ManagedPolicySummary | undefined): boolean {
+  return (
+    isManagedSettingPath(summary, "threadIsolation") ||
+    isManagedSettingPath(summary, "threadIsolationPolicy")
+  );
+}
+
 /** Whether `path` is locked itself, sits inside a locked setting, or contains one. */
 export function isManagedSettingPath(
   summary: Pick<ManagedPolicySummary, "lockedSettings"> | undefined,

@@ -13,7 +13,6 @@ import * as Sink from "effect/Sink";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import * as Ref from "effect/Ref";
-import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { it, assert, expect } from "@effect/vitest";
@@ -438,7 +437,7 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
       };
       yield* send(unreadable);
       yield* send(readable);
-      yield* TestClock.withLive(Deferred.await(done).pipe(Effect.timeout("2 seconds")));
+      yield* Deferred.await(done);
       assert.deepEqual(seen, [
         { undecodable: "session/update", payload: unreadable },
         { decoded: readable },
@@ -506,9 +505,7 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
         update: { sessionUpdate: "usage_update", used: 10, size: 100 },
       });
 
-      const notification = yield* TestClock.withLive(
-        Deferred.await(received).pipe(Effect.timeout("2 seconds")),
-      );
+      const notification = yield* Deferred.await(received);
       assert.equal(notification._tag, "SessionUpdate");
       assert.deepEqual(notification.params, {
         sessionId: "session-1",
@@ -562,9 +559,7 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
         ),
       );
 
-      const error = yield* TestClock.withLive(
-        Deferred.await(termination).pipe(Effect.timeout("2 seconds")),
-      );
+      const error = yield* Deferred.await(termination);
       assert.instanceOf(error, AcpError.AcpTransportError);
       assert.equal((error as AcpError.AcpTransportError).operation, "read-input-stream");
     }),

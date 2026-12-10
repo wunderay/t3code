@@ -76,6 +76,7 @@ it.effect(
               Layer.mock(CheckpointStore.CheckpointStore)({
                 isGitRepository: () => Effect.succeed(true),
                 hasCheckpointRef: () => Effect.succeed(false),
+                needsBaseline: () => Effect.succeed(true),
                 captureCheckpoint: () => Effect.fail(captureError),
               }),
             ),
@@ -147,6 +148,8 @@ it.effect(
               isGitRepository: () => Effect.succeed(true),
               hasCheckpointRef: ({ checkpointRef }) =>
                 Ref.get(refs).pipe(Effect.map((current) => current.has(checkpointRef))),
+              needsBaseline: ({ checkpointRef }) =>
+                Ref.get(refs).pipe(Effect.map((current) => !current.has(checkpointRef))),
               captureCheckpoint: ({ checkpointRef }) =>
                 Effect.gen(function* () {
                   yield* Ref.update(snapshots, (count) => count + 1);

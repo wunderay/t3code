@@ -76,6 +76,8 @@ export function ComposerControlsBar(props: {
   onMultipleModelSelectionsChange: ChatComposerProps["onMultipleModelSelectionsChange"];
   selectedModelSelection: ModelSelection;
   onProviderModelSelect: ChatComposerProps["onProviderModelSelect"];
+  pinnedAccountId: ProviderInstanceId | null;
+  onPinnedAccountChange: (instanceId: ProviderInstanceId | null) => void;
   activeThreadModelSelection: ChatComposerProps["activeThreadModelSelection"];
   selectedModelForPickerWithCustomFallback: string;
   lockedProvider: ChatComposerProps["lockedProvider"];
@@ -120,6 +122,8 @@ export function ComposerControlsBar(props: {
     onMultipleModelSelectionsChange,
     selectedModelSelection,
     onProviderModelSelect,
+    pinnedAccountId,
+    onPinnedAccountChange,
     activeThreadModelSelection,
     selectedModelForPickerWithCustomFallback,
     lockedProvider,
@@ -199,6 +203,18 @@ export function ComposerControlsBar(props: {
       onMultipleModelSelectionsChange={onMultipleModelSelectionsChange}
       selectedModelSelection={selectedModelSelection}
       onProviderModelSelect={onProviderModelSelect}
+      pinnedAccountId={pinnedAccountId}
+      onSelectAccount={(provider, account) => {
+        const target = account ?? provider;
+        const model =
+          target.models.find((entry) => entry.slug === selectedModel)?.slug ??
+          target.models.find((entry) => entry.isDefault)?.slug ??
+          target.models[0]?.slug;
+        if (!model || getModelDisabledReason(target.instanceId, model)) return;
+        onPinnedAccountChange(account?.instanceId ?? null);
+        onMultipleModelSelectionsChange(null);
+        onProviderModelSelect(target.instanceId, model, { focusComposer: false });
+      }}
       activeInstanceId={
         providerCatalogPending
           ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)

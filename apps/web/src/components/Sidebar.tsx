@@ -150,6 +150,7 @@ import {
   usePrimaryEnvironmentId,
 } from "../state/environments";
 import {
+  readEnvironmentHasThreadIsolation,
   readThreadShell,
   useAllEnvironmentProjectSnapshotsReady,
   useDelegatedUnderParent,
@@ -2843,7 +2844,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canShareWithGuestAtom(threadRef.environmentId),
               ),
               canSetIsolation:
-                serverConfigs.get(thread.environmentId)?.threadIsolation !== undefined &&
+                readEnvironmentHasThreadIsolation(thread.environmentId) &&
                 readEnvironmentScope(threadRef.environmentId, AuthProvidersManageScope),
               canMoveWorkspace:
                 thread.lineage.relationshipToParent !== "subagent" &&

@@ -17,6 +17,45 @@ import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
+it("offers Automatic and each account on a pooled provider's hover menu", async () => {
+  const [personal, work] = deriveProviderInstanceEntries(
+    ["Personal", "Work"].map((name) => ({
+      instanceId: ProviderInstanceId.make(name.toLowerCase()),
+      driver: ProviderDriverKind.make("codex"),
+      displayName: name,
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready" as const,
+      auth: { status: "authenticated" as const },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [{ slug: "sample", name: "Sample model", isCustom: false, capabilities: {} }],
+      slashCommands: [],
+      skills: [],
+    })),
+  );
+  const provider = { ...personal!, displayName: "ChatGPT", balancedAccounts: [personal!, work!] };
+  const onSelectAccount = vi.fn();
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={provider.instanceId}
+      model="sample"
+      lockedProvider={null}
+      instanceEntries={[provider]}
+      modelOptionsByInstance={new Map([[provider.instanceId, provider.models]])}
+      onInstanceModelChange={() => {}}
+      onSelectAccount={onSelectAccount}
+    />,
+  );
+  await screen.getByRole("button", { name: "Sample model" }).click();
+  await userEvent.hover(page.getByRole("button", { name: "ChatGPT", exact: true }));
+  await expect.element(page.getByRole("menuitemradio", { name: "Automatic" })).toBeVisible();
+  await expect.element(page.getByRole("menuitemradio", { name: "Personal" })).toBeVisible();
+  await page.getByRole("menuitemradio", { name: "Work" }).click();
+  expect(onSelectAccount).toHaveBeenCalledExactlyOnceWith(provider, work);
+});
+
 it("keeps each registry image when adding a model from another ACP agent", async () => {
   // Registry icons load only where the user allows external icons.
   setPrivacyPreferences({ ...DEFAULT_PRIVACY_PREFERENCES, externalIcons: true });

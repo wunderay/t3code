@@ -10781,7 +10781,6 @@
   ],
   "74e10e966c378336": "Sandbox",
   "78ba66c37fec1e55": "Falls er nicht in einer Sandbox laufen kann",
-  "9c1feb0fd09a9b6c": "srt unter Windows wendet nur die unten stehenden Standardwerte an: Jede andere Auswahl hält Claude- und Codex-Threads an, bis sie hier oder in den Einstellungen zurückgesetzt wird.",
   "775a1726d1022f4a": "Netzwerkzugriff",
   "7ebe8d7572423344": [
     "T3 Code's code does not name this agent's own ",
@@ -15842,6 +15841,9 @@
   "cbff27b770de81c2": "Einrichtung erforderlich",
   "1c5879d287821457": "Als Standard festlegen",
   "4082cde5252183e6": "Erreichbar unter",
+  "83e47377d76c81af": "Automatische Updates konnten nicht geändert werden",
+  "488894c9b68517b1": "Automatische Updates",
+  "c7e1912b1bbc3b7b": "Neue Versionen im Hintergrund herunterladen und installieren, wenn kein Agent läuft und Sie 5 Minuten abwesend waren, oder beim Beenden von T3 Code.",
   "61918b75e76d6335": "Ausgewogen",
   "60be730d7d5032dc": "Leistung",
   "1cf82eac83527dee": "Energiesparen",
@@ -18908,7 +18910,6 @@
   "8c1ea46356f640a8": "Intervall der Anbieter-Zustandsprüfung verringern",
   "a36126c542953a4f": "Intervall der Anbieter-Zustandsprüfung in Sekunden",
   "0992fd545f355637": "Intervall der Anbieter-Zustandsprüfung erhöhen",
-  "dafdcff7a36c60ef": "Grok Build-Konto",
   "5c1087e4c251fd0e": "CURSOR_API_KEY wird verwendet. Entferne ihn aus der Umgebung dieses Anbieters, um die Browser-Anmeldung zu nutzen.",
   "8692642720160391": ["Anbietereinstellungen für ", ["provider"], " auf Standard zurücksetzen"],
   "1a0c999db1e9896a": "Anbieter hinzufügen",
@@ -19752,11 +19753,6 @@
   "487cb8e319034ca3": "Zurückstellen",
   "537b13fd9a0e132a": "Threads automatisch fortsetzen, wenn ihre Nutzungslimits zurückgesetzt werden. Du kannst das automatische Fortsetzen in jedem Thread abbrechen.",
   "a2311e0445c5d648": "Threads zurückstellen, bis ihre Nutzungslimits zurückgesetzt werden. Aktiviere automatisches Fortsetzen, damit der Agent nach dem Zurücksetzen weiterarbeitet.",
-  "dc7eb40f41047460": [
-    "Neue Threads starten mit dem angemeldeten ",
-    ["provider"],
-    "-Konto, das noch die meiste Nutzung übrig hat, sofern du im Composer kein Konto wählst."
-  ],
   "1efe699727bdd7bd": "Erreicht ein Konto sein Nutzungslimit, wird der Thread mit einem anderen Konto desselben Anbieters fortgesetzt.",
   "c3f360650bc87130": "Automatisch erledigen",
   "228fbe1ed8abbc08": "Einen Thread erledigen, wenn sein Pull Request gemergt wird. Geschlossene Pull Requests werden weiterhin automatisch erledigt.",
@@ -21259,12 +21255,10 @@
   "c86dc76ae9423817": "Die Administrator-Abfrage wurde geschlossen. Nichts wurde geändert.",
   "07f0907527793e02": "Warten auf die Administrator-Abfrage…",
   "5737875718619901": "Sandbox",
-  "11663ac36b74542b": "Automatisch nutzt srt, dann Docker, wo srt nicht laufen kann. Läuft die gewählte Option hier nicht, bleiben Threads ohne Isolation. Threads können es überschreiben.",
   "c1a1916e986b1ab3": ["Kann hier nicht ausgeführt werden: ", ["reasons"]],
   "28eadd2cc8790000": "Threads, die nicht in einer Sandbox laufen können",
   "a017968a4c676874": "Starte sie ohne Isolation, mit Markierung und Begründung am Thread, oder lehne sie mit Begründung ab. Threads können es überschreiben.",
   "66c6a10af248c7cd": "Netzwerk, Variablen und Ordner",
-  "e71e07acd2250fcb": "srt unter Windows wendet nur die unten stehenden Standardwerte an: Jede andere Auswahl hält Claude- und Codex-Threads an, bis sie zurückgesetzt wird.",
   "58a065da212cdd50": "Netzwerkzugriff",
   "1c488015b9b14d2a": "Worauf isolierte Threads zugreifen dürfen. Übliche Hosts: der Anbieter, GitHub, PyPI, npm. Beliebiger Host: jeder Host und Port, einschließlich lokalem Netzwerk und Cloud-Metadaten, nie dieser Rechner. Threads können es überschreiben.",
   "101fae6e491fcc9e": "Wird an den Prompt für neue und neu generierte Thread-Titel angehängt.",
@@ -21783,6 +21777,7 @@
   "d503b7b5c884e329": "generierte thread-titel prompt benutzerdefiniert stil benennung umbenennen neu generieren",
   "4a586e2689f2d497": "info nach updates suchen herunterladen installieren upgrade version",
   "44d8a71d6a8af6ff": "release-kanal stabil latest nightly vorabversion",
+  "be67ee9a90cc7d33": "automatisch update herunterladen installieren hintergrund version upgrade",
   "57e546f4a6e5972e": "t3-Befehl",
   "53950e7deed2d40e": "cli terminal shell pfad installieren kommandozeile",
   "91b2507cf21becbe": "Mobile App",
@@ -23484,5 +23479,54 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "10c3638d0c60eb2d": "Keine Sandbox",
+  "3a2dd8f9c917bd7b": "Dieser Thread läuft in der Sandbox. Klicken, damit er ab der nächsten Sitzung ohne Sandbox läuft.",
+  "22d0a350594e5ce6": "Dieser Thread läuft ohne Sandbox. Klicken, damit er ab der nächsten Sitzung in der Sandbox läuft.",
+  "953e3d87ed1d9e32": "Ihre Organisation verlangt die Sandbox für jeden Thread.",
+  "3e74021523fdea38": ["Sandbox-Optionen für diesen Thread. Freigegebene Ordner: ", ["count"], "."],
+  "9a8df3d5164052b1": "Sandbox-Optionen für diesen Thread",
+  "ea02aca81b857674": "Die Sandbox hat nur Zugriff auf den Ordner dieses Threads. Klicken, um weitere Ordner freizugeben.",
+  "9fc4b88a9682f10f": "Schreibzugriff",
+  "b7e3d3d2adff929e": "Lesezugriff",
+  "5f35cdb6701a255d": "Automatisch",
+  "ea81d1766277da8a": "Sandbox-Einstellungen werden gespeichert…",
+  "15b70822331bb046": "Dieser Thread startet ohne die Sandbox von T3 Code.",
+  "eb6c04f2ae4cadbe": "Die vor srt eingerichtete Windows-Bridge unterstützt nur die unten aufgeführten Standardeinstellungen. Andere Einstellungen verhindern den Start von Claude- und Codex-Threads, bis sie hier oder in den Einstellungen zurückgesetzt werden.",
+  "32e2c7bfb4d97a81": "Der API-Schlüssel konnte nicht hinzugefügt werden",
+  "acf028acf55e5538": [
+    "Füge neben dieser Anmeldung einen ",
+    ["vendor"],
+    "-API-Schlüssel hinzu. Threads können dann mit beiden laufen."
+  ],
+  "c578531e7c803612": "Wähle ihn in der Modellauswahl eines Threads, um diesen Thread über den Schlüssel abzurechnen.",
+  "ec0e8456d49ea997": [
+    ["status"],
+    ". Wähle ihn in der Modellauswahl eines Threads, um diesen Thread über den Schlüssel abzurechnen."
+  ],
+  "78276ec3e83a7edb": "API-Schlüssel hinzufügen",
+  "1752f61869f2ae27": "Turns werden über diesen Anthropic-API-Schlüssel abgerechnet, vor jeder Claude-Anmeldung.",
+  "d851624c1c6383f4": [
+    "Turns über einen Anthropic-API-Schlüssel statt über eine Claude-Anmeldung abrechnen. Wird als Secret auf ",
+    ["environment"],
+    " gespeichert."
+  ],
+  "aeb26bf6fcbadb8b": "Schlüssel ersetzen",
+  "7445453823bb52a9": "Ersetzen",
+  "21ca7f88d7531cc6": [
+    "Den Anthropic-API-Schlüssel auf ",
+    ["environment"],
+    " entfernen? Claude nutzt dann die Anmeldung dieses Kontos, falls vorhanden."
+  ],
+  "2a5148717b8d6446": [["method"], " verwenden"],
+  "9dcb0815e0651796": "Cursor-Konto",
+  "fb4f18f26fcbfd6b": [
+    "Die Modellauswahl zeigt deine ",
+    ["provider"],
+    "-Konten als eines, und jede Nachricht geht an das angemeldete Konto mit dem meisten verbleibenden Kontingent. Ein begonnener Thread bleibt bei Konten, die seine Unterhaltung fortsetzen."
+  ],
+  "192f71916946ef6f": "Verwendet wird die vor srt eingerichtete Windows-Bridge.",
+  "437a50a4466c0ed1": [["entries"], " konnte nicht hinzugefügt werden."],
+  "61de20c9e97017e5": [["entry"], " konnte nicht entfernt werden."],
+  "47c4715d19dcb810": "Die vor srt eingerichtete Windows-Bridge unterstützt nur die unten aufgeführten Standardeinstellungen. Andere Einstellungen verhindern den Start von Claude- und Codex-Threads, bis sie zurückgesetzt werden oder srt eingerichtet ist."
 }

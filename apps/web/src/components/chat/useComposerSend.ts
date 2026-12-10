@@ -250,6 +250,12 @@ interface ComposerSendInput {
   } | null;
   readonly logicalProjectEnvironments: ReturnType<typeof useLogicalProjectEnvironments>;
   readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  /** The account a send goes to when the picker groups its provider's accounts, else null. */
+  readonly balanceTurnAccount: (
+    selection: ModelSelection,
+    newThread: boolean,
+    now: number,
+  ) => ModelSelection | null;
   readonly composerRef: ComposerHandleRef;
   readonly composerDraftTarget: ComposerThreadTarget;
   readonly promptRef: { current: string };
@@ -350,6 +356,7 @@ export function useComposerSend(input: ComposerSendInput) {
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
     providerInstanceEntries,
+    balanceTurnAccount,
     composerRef,
     composerDraftTarget,
     promptRef,
@@ -1659,8 +1666,17 @@ export function useComposerSend(input: ComposerSendInput) {
                   ),
                 }),
               },
-              modelSelection: ctxSelectedModelSelection,
-              ...(balancesNewThreadAccount(draftBeforePreparation, isLocalDraftThread)
+              // A new thread is balanced by the server; a started one stays on its conversation.
+              modelSelection:
+                isLocalDraftThread ||
+                sendCtx?.pinnedAccountId === ctxSelectedModelSelection.instanceId
+                  ? ctxSelectedModelSelection
+                  : (balanceTurnAccount(ctxSelectedModelSelection, false, Date.now()) ??
+                    ctxSelectedModelSelection),
+              ...(sendCtx?.pinnedAccountId !== ctxSelectedModelSelection.instanceId &&
+              (balancesNewThreadAccount(draftBeforePreparation, isLocalDraftThread) ||
+                (isLocalDraftThread &&
+                  balanceTurnAccount(ctxSelectedModelSelection, true, Date.now()) !== null))
                 ? { balanceAccount: true }
                 : {}),
               titleSeed: title,

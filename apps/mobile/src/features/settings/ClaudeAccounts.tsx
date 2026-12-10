@@ -1,7 +1,11 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useGT } from "gt-react-native";
 import type { MenuAction } from "@react-native-menu/menu";
-import { ACCOUNT_DRIVERS, planProviderAccount } from "@t3tools/client-runtime/provider-accounts";
+import {
+  ACCOUNT_DRIVERS,
+  hasClaudeApiKey,
+  planProviderAccount,
+} from "@t3tools/client-runtime/provider-accounts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -29,7 +33,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import {
   CLAUDE_DRIVER,
   claudeConfigDir,
-  hasClaudeApiKey,
   planClaudeAccountSave,
   type ClaudeAccountDraft,
 } from "./claude-accounts";
@@ -206,7 +209,7 @@ export function AddProviderAccount({
       ...(isClaude ? { apiKey } : {}),
       folder,
       nonce: uuidv4(),
-      existingIds: Object.keys(environment.serverConfig.settings.providerInstances),
+      instances: environment.serverConfig.settings.providerInstances,
     });
     const policy = environment.serverConfig.managedPolicy;
     if (policy && isManagedSettingPath(policy, `providerInstances.${plan.instanceId}`)) {

@@ -2,6 +2,9 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   type EnvironmentId,
+  isManagedSettingPath,
+  type ServerSettingsPatch,
+  type ThreadIsolationBackendChoice,
   type ThreadIsolationPolicy,
 } from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
@@ -20,7 +23,6 @@ import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -31,6 +33,7 @@ import {
   LIST_FIELDS,
   ListEditor,
   NETWORK_CHOICES,
+  SANDBOX_CHOICES,
   threadIsolationStatusText,
   UNISOLATED_CHOICES,
   unisolatedChoice,
@@ -53,8 +56,9 @@ export function ThreadIsolationSection({
       <ThreadIsolationRow
         environmentId={environmentId}
         enabled={settings.threadIsolation}
+        backend={settings.threadIsolationPolicy.backend}
         canWrite={canWrite}
-        onChange={(threadIsolation) => updateSettings({ threadIsolation })}
+        onChange={updateSettings}
       />
       {settings.threadIsolation ? (
         <ThreadIsolationPolicyRows
@@ -73,18 +77,36 @@ export function ThreadIsolationSection({
 function ThreadIsolationRow({
   environmentId,
   enabled,
+  backend,
   canWrite,
   onChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly enabled: boolean;
+  readonly backend: ThreadIsolationBackendChoice;
   readonly canWrite: boolean;
-  readonly onChange: (enabled: boolean) => void;
+  readonly onChange: (patch: ServerSettingsPatch) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const searchableSetting = useSearchableSetting();
-  const status = useServerConfigs().get(environmentId)?.threadIsolation;
+  const config = useServerConfigs().get(environmentId);
+  const status = config?.threadIsolation;
+  const isolationLocked = isManagedSettingPath(config?.managedPolicy, "threadIsolation");
+  const backendLocked = isManagedSettingPath(
+    config?.managedPolicy,
+    "threadIsolationPolicy.backend",
+  );
+  const canOptOut = !isolationLocked;
+  const choices = (canOptOut || !enabled ? SANDBOX_CHOICES : BACKEND_CHOICES).filter(
+    (choice) => !backendLocked || choice.value === "none" || choice.value === backend,
+  );
+  const unavailable = (["srt", "docker"] as const).flatMap((backend) => {
+    const reason = status?.[backend].unavailable;
+    return reason === undefined
+      ? []
+      : [(backend === "srt" ? "srt" : "Docker") + ": " + reason + "."];
+  });
   return (
     <SettingsRow
       {...searchableSetting("thread-isolation")}
@@ -93,6 +115,9 @@ function ThreadIsolationRow({
         enabled ? (
           <>
             {threadIsolationStatusText(status, m)}
+            {unavailable.length > 0 ? (
+              <> {gt`Cannot run here: ${{ reasons: unavailable.join(" ") }}`}</>
+            ) : null}
             {status?.canSetUp ? (
               <>
                 {" "}
@@ -109,21 +134,34 @@ function ThreadIsolationRow({
         ) : undefined
       }
       resetAction={
-        enabled !== DEFAULT_UNIFIED_SETTINGS.threadIsolation ? (
+        canOptOut && enabled !== DEFAULT_UNIFIED_SETTINGS.threadIsolation ? (
           <span inert={!canWrite} className={!canWrite ? "opacity-50" : undefined}>
             <SettingResetButton
               ariaLabel={gt`Reset thread isolation to default`}
-              onClick={() => onChange(DEFAULT_UNIFIED_SETTINGS.threadIsolation)}
+              onClick={() =>
+                onChange({ threadIsolation: DEFAULT_UNIFIED_SETTINGS.threadIsolation })
+              }
             />
           </span>
         ) : null
       }
       control={
-        <Switch
-          checked={enabled}
-          disabled={!canWrite}
-          onCheckedChange={(checked) => onChange(Boolean(checked))}
-          aria-label={gt`Thread isolation`}
+        <ChoiceSelect
+          choices={choices}
+          value={enabled ? backend : "none"}
+          disabled={!canWrite || (isolationLocked && (!enabled || backendLocked))}
+          label={gt`Sandbox`}
+          onChange={(choice) => {
+            if (choice === null) return;
+            onChange(
+              choice === "none"
+                ? { threadIsolation: false }
+                : {
+                    ...(enabled ? {} : { threadIsolation: true }),
+                    ...(choice === backend ? {} : { threadIsolationPolicy: { backend: choice } }),
+                  },
+            );
+          }}
         />
       }
     />
@@ -220,37 +258,9 @@ function ThreadIsolationPolicyRows({
   const gt = useGT();
   const m = useMessages();
   const config = useServerConfigs().get(environmentId);
-  const status = config?.threadIsolation;
   const browseFolder = useNativeFolderPicker(environmentId);
-  const unavailable = (["srt", "docker"] as const).flatMap((backend) => {
-    const reason = status?.[backend].unavailable;
-    return reason === undefined ? [] : [`${backend === "srt" ? "srt" : "Docker"}: ${reason}.`];
-  });
-  const backendRow = (
-    <SettingsRow
-      title={gt`Sandbox`}
-      description={gt`Automatic uses srt, then Docker where srt cannot run. A chosen one that cannot run here leaves threads without isolation. Threads can override it.`}
-      status={
-        unavailable.length > 0
-          ? gt`Cannot run here: ${{ reasons: unavailable.join(" ") }}`
-          : undefined
-      }
-      control={
-        <ChoiceSelect
-          choices={BACKEND_CHOICES}
-          value={shown.backend}
-          disabled={!canWrite}
-          label={gt`Sandbox`}
-          onChange={(backend) => {
-            if (backend !== null) edit((current) => ({ ...current, backend }));
-          }}
-        />
-      }
-    />
-  );
   return (
     <>
-      {backendRow}
       <SettingsRow
         title={gt`Threads that cannot be sandboxed`}
         description={gt`Start them without isolation, marked on the thread with the reason, or refuse them with the reason. Threads can override it.`}
@@ -267,11 +277,11 @@ function ThreadIsolationPolicyRows({
           />
         }
       />
-      {/* srt on Windows is the prepared runtime: the choices stay visible so they can be reset. */}
-      {config?.environment.platform.os === "windows" ? (
+      {/* The bridge applies only the defaults: the choices stay visible so they can be reset. */}
+      {config?.threadIsolation?.bridge ? (
         <SettingsRow
           title={gt`Network, variables and folders`}
-          description={gt`srt on Windows applies only the defaults below: any other choice stops Claude and Codex threads until it is reset.`}
+          description={gt`The Windows bridge prepared before srt applies only the defaults below: any other choice stops Claude and Codex threads until it is reset, or until srt is set up.`}
         />
       ) : null}
       <SettingsRow

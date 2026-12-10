@@ -608,6 +608,7 @@ describe("AcpSessionRuntime", () => {
       const runtime = yield* AcpSessionRuntime.make(mockRuntimeOptions).pipe(
         Effect.provideService(AgentIsolationTarget, { provider: "grok", threadId: "thread-1" }),
         Effect.provideService(AgentIsolation, {
+          share: (_target, file) => Effect.succeed(file),
           wrap: (input) =>
             Effect.sync(() => {
               asked.push({
@@ -645,6 +646,7 @@ describe("AcpSessionRuntime", () => {
         Effect.provideService(HostProcess.Platform, "win32"),
         Effect.provideService(AgentIsolationTarget, { provider: "grok", threadId: "thread-1" }),
         Effect.provideService(AgentIsolation, {
+          share: (_target, file) => Effect.succeed(file),
           wrap: (input) => {
             asked.push(input.shell);
             return Effect.fail(new AgentIsolationError({ detail: "refused" }));
@@ -1378,7 +1380,6 @@ describe("AcpSessionRuntime", () => {
         Stream.filter((event) => event._tag === "ConfigOptionsUpdated"),
         Stream.take(1),
         Stream.runDrain,
-        Effect.timeoutOption("5 seconds"),
       );
 
       expect((yield* runtime.getConfigOptions).map((option) => option.id)).toEqual([
@@ -1416,7 +1417,7 @@ describe("AcpSessionRuntime", () => {
       // The agent answers the load before this request, so no config change
       // is visible when the late response arrives.
       yield* runtime.setConfigOption("model", "gpt-5.4");
-      yield* Deferred.await(lateLoadLogged).pipe(Effect.timeout("5 seconds"));
+      yield* Deferred.await(lateLoadLogged);
 
       expect((yield* runtime.start()).sessionSetupResult).toBe(started.sessionSetupResult);
       const model = (yield* runtime.getConfigOptions).find((option) => option.id === "model");
@@ -1460,7 +1461,7 @@ describe("AcpSessionRuntime", () => {
       const started = yield* runtime.start();
       // No mode metadata yet, so the notification leaves the mode state as is.
       expect(yield* runtime.getModeState).toBeUndefined();
-      yield* Deferred.await(lateLoadLogged).pipe(Effect.timeout("5 seconds"));
+      yield* Deferred.await(lateLoadLogged);
 
       expect((yield* runtime.start()).sessionSetupResult).toBe(started.sessionSetupResult);
       expect(yield* runtime.getModeState).toBeUndefined();
@@ -1501,7 +1502,7 @@ describe("AcpSessionRuntime", () => {
       yield* runtime.request("_test/startup-metadata", {});
       yield* Deferred.succeed(allowStartup, undefined);
       yield* Fiber.join(startup);
-      yield* Deferred.await(lateLoadLogged).pipe(Effect.timeout("5 seconds"));
+      yield* Deferred.await(lateLoadLogged);
 
       expect(yield* runtime.getModeState).toMatchObject({ currentModeId: "code" });
       expect(

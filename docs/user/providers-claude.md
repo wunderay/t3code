@@ -14,8 +14,11 @@ paste the code Claude shows into the sign-in terminal if it asks. **Sign out** a
 On mobile, enter a config folder when you add the account to use one already signed in,
 and use **Edit** on its row to rename it, change its folder, or replace its API key.
 
-To use an API key instead, enter it when you add the account. It is stored as the
-account's sensitive `ANTHROPIC_API_KEY` variable. An instance whose environment sets
+To use an API key beside a sign-in, press **Add API key** in that account's settings
+and enter the key there; threads then pick the account or its key in the model picker.
+To use only a key, enter it when you add the account; **Replace** and **Remove** are on
+its **API key** row. It is stored as the instance's sensitive `ANTHROPIC_API_KEY`
+variable and bills turns ahead of any Claude sign-in. An instance whose environment sets
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, Bedrock or
 Vertex uses that credential and has no in-app sign-in.
 
@@ -80,15 +83,14 @@ timestamp shows when the displayed wait started.
 
 ## Balance threads across accounts
 
-Turn on **Balance Claude accounts** in **Settings → Threads → Usage limits**. A new
-thread then starts on the signed-in Claude account with the most usage left for its
+Turn on **Balance Claude accounts** in **Settings → Threads → Usage limits**. The model
+picker then shows your Claude accounts as one, and each message goes to the signed-in Claude account with the most usage left for its
 model: the one whose tighter 5-hour or weekly window has the most left, with the
 sooner reset breaking a tie. Accounts that report no limits, such as API keys, come
 after those with usage left; accounts out of usage are skipped. The readings are the
-ones **Usage → Limits** shows. Before you send, the composer names the account the
-thread will start on; pick an account in the model picker, or choose **Use**, to keep
-yours. Threads that agents start without naming a model follow the same setting; scheduled
-tasks run on the account they were saved with.
+ones **Usage → Limits** shows. Threads that agents start without naming a model follow the same setting; scheduled
+tasks run on the account they were saved with. Once a thread has started, its messages
+only go to accounts that continue its conversation.
 
 When a thread hits a usage limit, its notice offers **Continue on** the account with
 the most usage left. Each account keeps its own config folder, so the thread's

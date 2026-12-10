@@ -2091,6 +2091,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           attachments: message.attachments,
           resolveAttachmentPath: providerHost.resolveAttachmentPath,
           resolveExtractedTextPath: providerHost.resolveExtractedTextPath,
+          shareWithProvider: (file) =>
+            agentIsolation.share({ provider: MUSE_PROVIDER, threadId: input.threadId }, file),
         });
         if (text) parts.push({ type: "text", text });
         for (const attachment of message.attachments)

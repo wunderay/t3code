@@ -129,7 +129,9 @@ export default defineConfig({
     env: { VP_REMOTE_CACHE: "off", VP_REMOTE_CACHE_URL: "" },
     exclude: TEST_EXCLUDE,
     hookTimeout: 60_000,
-    testTimeout: 60_000,
+    // scripts/knip-check.test.ts runs Knip on a real project six times: 10 s on an idle
+    // machine, over 60 s on a busy GitHub ubuntu-24.04 runner. As apps/server's ceiling.
+    testTimeout: 120_000,
     allowOnly: !process.env.CI,
     // Flaky tests are fixed, not retried.
     retry: 0,

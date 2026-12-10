@@ -3754,6 +3754,64 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     }),
   );
 
+  it.effect("dispatches the prompt when Codex does not answer the optional config read", () =>
+    Effect.gen(function* () {
+      const configPending = yield* Deferred.make<void>();
+      const replyToConfig = yield* Deferred.make<void>();
+      const turnRequested = yield* Deferred.make<void>();
+      const prompt = "Send without waiting for reasoning summary settings";
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "slow-reasoning-summary-config",
+          entries: codexReplayPreamble({
+            nativeThreadId: "slow-config-thread",
+            nativeTurnId: "slow-config-turn",
+            prompt,
+          }),
+        }),
+        undefined,
+        (method) =>
+          method === "turn/start"
+            ? Deferred.succeed(turnRequested, undefined).pipe(Effect.asVoid)
+            : Effect.void,
+        undefined,
+        (entry) =>
+          entry.label === "config/read"
+            ? Deferred.succeed(configPending, undefined).pipe(
+                Effect.andThen(Deferred.await(replyToConfig)),
+              )
+            : Effect.void,
+      );
+      const started = yield* harness.runtime
+        .startTurn(
+          makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("slow-config-attempt"),
+            text: prompt,
+          }),
+        )
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(configPending);
+      yield* TestClock.adjust("2 seconds");
+      assert.isTrue(yield* Deferred.isDone(turnRequested));
+      // Delivering a late config reply still allows the already queued turn to succeed.
+      yield* Deferred.succeed(replyToConfig, undefined);
+      yield* Fiber.join(started);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("waits for native start before interrupting an acknowledged queued turn", () =>
     Effect.gen(function* () {
       const nativeThreadId = "early-stop-thread";

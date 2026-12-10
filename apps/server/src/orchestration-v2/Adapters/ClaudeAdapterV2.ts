@@ -3737,6 +3737,7 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
   readonly pdfReservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>;
   readonly skills?: ReadonlyMap<string, ClaudeSkillTarget>;
   readonly skillMentionsFrom?: number;
+  readonly shareWithProvider?: (path: string) => Effect.Effect<string>;
 }) {
   if (input.attachments.length === 0) {
     const message = makeClaudeUserMessage({
@@ -3763,6 +3764,7 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
       ),
     resolveAttachmentPath: (attachment) =>
       resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment }),
+    shareWithProvider: input.shareWithProvider,
   });
 
   const dispatch =
@@ -6472,6 +6474,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   // `onElicitation` shows T3 Code's own requests and passes on the person's answer to each.
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
+  const threadIsolation = yield* ThreadIsolation;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
@@ -15150,6 +15153,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                           }),
                       attachments: turnInput.message.attachments,
                       attachmentsDir,
+                      shareWithProvider: (file) =>
+                        threadIsolation.share(input.providerSessionId, file),
                       fileSystem,
                       pdfReservation,
                       ...(skills === undefined ? {} : { skills }),
@@ -15732,6 +15737,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               priority: "next",
               uuid: steerUuid,
               attachmentsDir,
+              shareWithProvider: (file) => threadIsolation.share(input.providerSessionId, file),
               fileSystem,
               pdfReservation,
             }).pipe(

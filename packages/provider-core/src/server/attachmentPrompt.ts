@@ -166,15 +166,20 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
   readonly resolveExtractedTextPath?:
     | ((path: string) => Effect.Effect<string | undefined>)
     | undefined;
+  /** Where the provider reads a saved file: a sandbox reads none of T3 Code's data. */
+  readonly shareWithProvider?: ((path: string) => Effect.Effect<string>) | undefined;
 }) {
   let text = input.text;
+  const share = input.shareWithProvider ?? Effect.succeed;
   // The text-input budget must never hide the existence of an attachment.
   for (const attachment of input.attachments) {
-    const path = input.resolveAttachmentPath(attachment);
-    const extracted =
-      path === null || !input.resolveExtractedTextPath
+    const saved = input.resolveAttachmentPath(attachment);
+    const savedText =
+      saved === null || !input.resolveExtractedTextPath
         ? undefined
-        : yield* input.resolveExtractedTextPath(path);
+        : yield* input.resolveExtractedTextPath(saved);
+    const path = saved === null ? null : yield* share(saved);
+    const extracted = savedText === undefined ? undefined : yield* share(savedText);
     const context =
       path === null
         ? `[Attached ${attachment.type} "${attachment.name}" is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`

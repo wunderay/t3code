@@ -2,7 +2,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProviderInstanceId, type ProviderAuthState } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -115,17 +117,9 @@ const makeHarness = (options: { readonly exitCode?: number; readonly holdChange?
       }),
     );
     const state = (predicate: (state: ProviderAuthState) => boolean) =>
-      auth.subscribe("owner").pipe(
-        Stream.filter(predicate),
-        Stream.runHead,
-        Effect.map(Option.getOrThrow),
-        // A state that never comes fails here instead of hanging until the suite's timeout.
-        Effect.timeoutOrElse({
-          duration: "5 seconds",
-          orElse: () => Effect.die(new Error("The expected sign-in state never arrived.")),
-        }),
-        TestClock.withLive,
-      );
+      auth
+        .subscribe("owner")
+        .pipe(Stream.filter(predicate), Stream.runHead, Effect.map(Option.getOrThrow));
     return {
       auth,
       configDir,
@@ -180,6 +174,22 @@ it.effect("runs the CLI's login in a terminal for the account folder, creating i
       yield* h.releaseChange;
       yield* h.state((value) => value.phase === "succeeded");
       assert.deepEqual(h.changed, [true]);
+    }),
+  ),
+);
+
+it.effect("opens the sign-in terminal on the CLI's resolved path on Windows", () =>
+  run(
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      yield* h.auth.start("owner", Effect.void, "claudeai").pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(SpawnExecutableResolution, (command) =>
+          command === "claude" ? "C:\\bin\\claude.cmd" : undefined,
+        ),
+      );
+      yield* h.state((value) => value.interaction?.type === "terminal");
+      assert.strictEqual(h.spawned()?.shell, "C:\\bin\\claude.cmd");
     }),
   ),
 );

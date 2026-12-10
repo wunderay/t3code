@@ -10612,7 +10612,6 @@
   ],
   "74e10e966c378336": "Sandbox",
   "78ba66c37fec1e55": "Om den inte kan köras i sandbox",
-  "9c1feb0fd09a9b6c": "I Windows tillämpar srt bara standardvärdena nedan: alla andra val stoppar Claude- och Codex-trådar tills de återställs här eller i Inställningar.",
   "775a1726d1022f4a": "Nätverksåtkomst",
   "7ebe8d7572423344": [
     "T3 Code's code does not name this agent's own ",
@@ -15713,6 +15712,9 @@
   "cbff27b770de81c2": "Konfiguration krävs",
   "1c5879d287821457": "Ange som standard",
   "4082cde5252183e6": "Nås på",
+  "83e47377d76c81af": "Det gick inte att ändra automatiska uppdateringar",
+  "488894c9b68517b1": "Automatiska uppdateringar",
+  "c7e1912b1bbc3b7b": "Laddar ned nya versioner i bakgrunden och installerar dem när ingen agent körs och du har varit borta i 5 minuter, eller när du avslutar T3 Code.",
   "61918b75e76d6335": "Balanserad",
   "60be730d7d5032dc": "Prestanda",
   "1cf82eac83527dee": "Batterisparläge",
@@ -18733,7 +18735,6 @@
   "8c1ea46356f640a8": "Minska intervall för leverantörens hälsokontroll",
   "a36126c542953a4f": "Intervall för leverantörens hälsokontroll i sekunder",
   "0992fd545f355637": "Öka intervall för leverantörens hälsokontroll",
-  "dafdcff7a36c60ef": "Grok Build-konto",
   "5c1087e4c251fd0e": "Använder CURSOR_API_KEY. Ta bort den från leverantörens miljö för att logga in via webbläsaren.",
   "8692642720160391": ["Återställ leverantörsinställningar för ", ["provider"], " till standard"],
   "1a0c999db1e9896a": "Lägg till leverantör",
@@ -19590,11 +19591,6 @@
   "487cb8e319034ca3": "Snooza",
   "537b13fd9a0e132a": "Återuppta trådar automatiskt när deras användningsgränser återställs. Du kan avbryta automatisk återupptagning i varje tråd.",
   "a2311e0445c5d648": "Snooza trådar tills deras användningsgränser återställs. Aktivera automatisk återupptagning för att fortsätta agenten efter återställningen.",
-  "dc7eb40f41047460": [
-    "Nya trådar startar på det inloggade ",
-    ["provider"],
-    "-kontot med mest användning kvar, om du inte väljer ett konto i meddelanderutan."
-  ],
   "1efe699727bdd7bd": "När ett konto når sin användningsgräns fortsätter tråden på ett annat konto hos samma leverantör.",
   "c3f360650bc87130": "Markera som klar automatiskt",
   "228fbe1ed8abbc08": "Markera en tråd som klar när dess pull request mergas. Stängda pull requests markeras fortfarande som klara automatiskt.",
@@ -21093,12 +21089,10 @@
   "c86dc76ae9423817": "Administratörsprompten stängdes. Inget ändrades.",
   "07f0907527793e02": "Väntar på administratörsprompten…",
   "5737875718619901": "Sandbox",
-  "11663ac36b74542b": "Automatiskt använder srt, sedan Docker där srt inte kan köras. Ett val som inte kan köras här lämnar trådar utan isolering. Trådar kan åsidosätta det.",
   "c1a1916e986b1ab3": ["Kan inte köras här: ", ["reasons"]],
   "28eadd2cc8790000": "Trådar som inte kan köras i sandbox",
   "a017968a4c676874": "Starta dem utan isolering, markerade på tråden med orsaken, eller avvisa dem med orsaken. Trådar kan åsidosätta det.",
   "66c6a10af248c7cd": "Nätverk, variabler och mappar",
-  "e71e07acd2250fcb": "I Windows tillämpar srt bara standardvärdena nedan: alla andra val stoppar Claude- och Codex-trådar tills de återställs.",
   "58a065da212cdd50": "Nätverksåtkomst",
   "1c488015b9b14d2a": "Vad isolerade trådar får nå. Vanliga värdar: leverantören, GitHub, PyPI, npm. Valfri värd: alla värdar och portar, inklusive det lokala nätverket och molnets metadata, men aldrig den här maskinen. Trådar kan åsidosätta detta.",
   "101fae6e491fcc9e": "Läggs till i prompten för nya och omgenererade trådtitlar.",
@@ -21608,6 +21602,7 @@
   "d503b7b5c884e329": "genererade trådtitlar prompt anpassad stil namngivning byt namn generera om",
   "4a586e2689f2d497": "om sök efter uppdateringar ladda ner installera uppgradera version",
   "44d8a71d6a8af6ff": "versionskanal stabil latest nightly förhandsversion",
+  "be67ee9a90cc7d33": "automatisk uppdatering ladda ned installera bakgrund version",
   "57e546f4a6e5972e": "Kommandot t3",
   "53950e7deed2d40e": "cli terminal skal sökväg installera kommandorad",
   "91b2507cf21becbe": "Mobilapp",
@@ -23267,5 +23262,54 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "10c3638d0c60eb2d": "Ingen sandl?da",
+  "3a2dd8f9c917bd7b": "Den här tråden körs i en sandlåda. Klicka för att köra den utan sandlåda från nästa session.",
+  "22d0a350594e5ce6": "Den här tråden körs utan sandlåda. Klicka för att använda sandlåda från nästa session.",
+  "953e3d87ed1d9e32": "Din organisation kräver en sandlåda för alla trådar.",
+  "3e74021523fdea38": ["Alternativ för trådens sandlåda. Delade mappar: ", ["count"], "."],
+  "9a8df3d5164052b1": "Alternativ för trådens sandlåda",
+  "ea02aca81b857674": "Sandlådan kommer bara åt trådens mapp. Klicka för att dela fler mappar.",
+  "9fc4b88a9682f10f": "Kan ändra",
+  "b7e3d3d2adff929e": "Kan läsa",
+  "5f35cdb6701a255d": "Automatisk",
+  "ea81d1766277da8a": "Sparar sandlådeinställningar…",
+  "15b70822331bb046": "Den här tråden startar utan T3 Codes sandlåda.",
+  "eb6c04f2ae4cadbe": "Windows-bryggan som konfigurerades före srt använder bara standardvärdena nedan. Andra val stoppar Claude- och Codex-trådar tills värdena återställs här eller i inställningarna.",
+  "32e2c7bfb4d97a81": "Det gick inte att lägga till API-nyckeln",
+  "acf028acf55e5538": [
+    "Lägg till en ",
+    ["vendor"],
+    "-API-nyckel bredvid den här inloggningen. Trådar kan då köras på vilken som helst av dem."
+  ],
+  "c578531e7c803612": "Välj den i en tråds modellväljare för att debitera den tråden på nyckeln.",
+  "ec0e8456d49ea997": [
+    ["status"],
+    ". Välj den i en tråds modellväljare för att debitera den tråden på nyckeln."
+  ],
+  "78276ec3e83a7edb": "Lägg till API-nyckel",
+  "1752f61869f2ae27": "Turer debiteras den här Anthropic-API-nyckeln, före en eventuell Claude-inloggning.",
+  "d851624c1c6383f4": [
+    "Debitera turer på en Anthropic-API-nyckel i stället för en Claude-inloggning. Sparas som en hemlighet på ",
+    ["environment"],
+    "."
+  ],
+  "aeb26bf6fcbadb8b": "Ersätt nyckel",
+  "7445453823bb52a9": "Ersätt",
+  "21ca7f88d7531cc6": [
+    "Ta bort Anthropic-API-nyckeln på ",
+    ["environment"],
+    "? Claude använder då det här kontots inloggning, om det har någon."
+  ],
+  "2a5148717b8d6446": ["Använd ", ["method"]],
+  "9dcb0815e0651796": "Cursor-konto",
+  "fb4f18f26fcbfd6b": [
+    "Modellväljaren visar dina ",
+    ["provider"],
+    "-konton som ett, och varje meddelande går till det inloggade konto som har mest användning kvar. En påbörjad tråd stannar på konton som fortsätter dess konversation."
+  ],
+  "192f71916946ef6f": "Används: Windows-bryggan som konfigurerades före srt.",
+  "437a50a4466c0ed1": ["Det gick inte att lägga till ", ["entries"], "."],
+  "61de20c9e97017e5": ["Det gick inte att ta bort ", ["entry"], "."],
+  "47c4715d19dcb810": "Windows-bryggan som konfigurerades före srt använder bara standardvärdena nedan. Andra val stoppar Claude- och Codex-trådar tills värdena återställs eller srt konfigureras."
 }

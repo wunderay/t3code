@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   applyProviderInstanceSettings,
   brandProviderInstanceEntries,
+  collapseBalancedAccounts,
   deriveProviderEntriesByEnvironment,
   deriveProviderInstanceEntries,
   getDefaultProviderInstanceModel,
@@ -649,5 +650,55 @@ describe("provider icon metadata", () => {
     expect(restoredEntry?.acpRegistryAgentId).toBe("swe-agent");
     expect(restoredEntry?.acpRegistryIconUrl).toBe(iconUrl);
     expect(restoredEntry?.enabled).toBe(true);
+  });
+});
+
+describe("collapseBalancedAccounts", () => {
+  const codex = ProviderDriverKind.make("codex");
+  const claude = ProviderDriverKind.make("claudeAgent");
+  const entries = deriveProviderInstanceEntries([
+    provider({ provider: claude, instanceId: "claudeAgent", models: [model("opus")] }),
+    provider({ provider: codex, instanceId: "codex", models: [model("a")] }),
+    provider({ provider: codex, instanceId: "codex_work", models: [model("a"), model("b")] }),
+    provider({ provider: claude, instanceId: "claudeAgent_api", models: [model("opus")] }),
+  ]);
+  const ids = (list: ReturnType<typeof collapseBalancedAccounts>) =>
+    list.map((entry) => entry.instanceId);
+  const on = { balanceCodexAccounts: true, balanceClaudeAccounts: false };
+
+  it("puts pooled ChatGPT first and offers all its account models", () => {
+    const collapsed = collapseBalancedAccounts(entries, on, []);
+    expect(ids(collapsed)).toEqual(["codex", "claudeAgent", "claudeAgent_api"]);
+    expect(collapsed[0]?.displayName).toBe("ChatGPT");
+    expect(collapsed[0]?.models.map((entry) => entry.slug)).toEqual(["a", "b"]);
+  });
+
+  it("stands on the account in use", () => {
+    expect(
+      ids(
+        collapseBalancedAccounts(entries, on, [undefined, ProviderInstanceId.make("codex_work")]),
+      ),
+    ).toEqual(["codex_work", "claudeAgent", "claudeAgent_api"]);
+  });
+
+  it("lists disabled accounts and limits the model list to the selected account when pinned", () => {
+    const work = entries.find((entry) => entry.instanceId === "codex_work")!;
+    const updated = entries.map((entry) =>
+      entry.instanceId === "codex" ? { ...entry, enabled: false } : entry,
+    );
+    const pooled = collapseBalancedAccounts(updated, on, [], work.instanceId)[0];
+    expect(pooled?.instanceId).toBe(work.instanceId);
+    expect(pooled?.models).toBe(work.models);
+    expect(
+      pooled?.balancedAccounts?.map(({ instanceId, enabled }) => [instanceId, enabled]),
+    ).toEqual([
+      ["codex", false],
+      ["codex_work", true],
+    ]);
+  });
+
+  it("leaves providers without balancing alone", () => {
+    const off = { balanceCodexAccounts: false, balanceClaudeAccounts: false };
+    expect(collapseBalancedAccounts(entries, off, [])).toBe(entries);
   });
 });

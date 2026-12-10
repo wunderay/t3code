@@ -1,7 +1,12 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { planProviderAccount } from "./providerAccounts.ts";
+import {
+  apiKeyAccountParentId,
+  planApiKeyAccount,
+  planProviderAccount,
+  withClaudeApiKey,
+} from "./providerAccounts.ts";
 
 const claude = ProviderDriverKind.make("claudeAgent");
 const codex = ProviderDriverKind.make("codex");
@@ -18,13 +23,13 @@ describe("planProviderAccount", () => {
     const first = planProviderAccount({
       driver: claude,
       name: "Work",
-      existingIds: [],
+      instances: {},
       nonce: nonce(),
     });
     const second = planProviderAccount({
       driver: claude,
       name: "Work",
-      existingIds: [first.instanceId],
+      instances: { [first.instanceId]: first.instance },
       nonce: nonce(),
     });
     expect(first.instanceId).toBe("claudeAgent_work");
@@ -37,13 +42,13 @@ describe("planProviderAccount", () => {
     const before = planProviderAccount({
       driver: claude,
       name: "Work",
-      existingIds: [],
+      instances: {},
       nonce: nonce(),
     });
     const after = planProviderAccount({
       driver: claude,
       name: "Work",
-      existingIds: [],
+      instances: {},
       nonce: nonce(),
     });
     expect(after.instanceId).toBe(before.instanceId);
@@ -55,7 +60,7 @@ describe("planProviderAccount", () => {
       driver: codex,
       name: "Personal",
       apiKey: "sk-test",
-      existingIds: [],
+      instances: {},
       nonce: nonce(),
     });
     expect(plan.instance.config).toEqual({
@@ -67,13 +72,28 @@ describe("planProviderAccount", () => {
     expect(plan.instance.environment).toBeUndefined();
   });
 
+  it("runs the CLI the provider's default instance runs, which may not be on PATH", () => {
+    const cli = "/opt/codex/bin/codex";
+    const plan = (instances: Parameters<typeof planProviderAccount>[0]["instances"]) =>
+      planProviderAccount({ driver: codex, name: "Key", instances, nonce: nonce() }).instance
+        .config as { binaryPath?: string };
+    expect(plan({ codex: { driver: codex, config: { binaryPath: cli } } }).binaryPath).toBe(cli);
+    expect(
+      plan({
+        claudeAgent: { driver: claude, config: { binaryPath: "claude.exe" } },
+        codex_work: { driver: codex, config: { binaryPath: ` ${cli} ` } },
+      }).binaryPath,
+    ).toBe(cli);
+    expect(plan({ codex: { driver: codex, config: {} } }).binaryPath).toBeUndefined();
+  });
+
   it("uses an already-signed-in folder as the account's home", () => {
     expect(
       planProviderAccount({
         driver: claude,
         name: " Work ",
         folder: " ~/.claude-willy ",
-        existingIds: ["claudeAgent_work"],
+        instances: { claudeAgent_work: { driver: claude } },
         nonce: nonce(),
       }),
     ).toEqual({
@@ -90,7 +110,7 @@ describe("planProviderAccount", () => {
         driver: codex,
         name: "Old",
         folder: "~/.codex-old",
-        existingIds: [],
+        instances: {},
         nonce: nonce(),
       }).instance.config,
     ).toEqual({ enabled: true, setupMode: "existing", homePath: "~/.codex-old" });
@@ -101,11 +121,62 @@ describe("planProviderAccount", () => {
       driver: claude,
       name: "API",
       apiKey: " sk-ant-test ",
-      existingIds: [],
+      instances: {},
       nonce: nonce(),
     });
     expect(plan.instance.environment).toEqual([
       { name: "ANTHROPIC_API_KEY", value: "sk-ant-test", sensitive: true },
     ]);
+  });
+});
+
+describe("API key accounts", () => {
+  it("adds a key account beside its login, with a folder of its own", () => {
+    const plan = planApiKeyAccount({
+      parentId: ProviderInstanceId.make("codex_solenne"),
+      driver: codex,
+      parentName: "Solenne",
+      instances: { codex: { driver: codex, config: { binaryPath: "codex.exe" } } },
+      nonce: nonce(),
+    });
+    expect(plan.instanceId).toBe("codex_solenne_api");
+    expect(plan.instance.displayName).toBe("Solenne API");
+    expect(plan.instance.config).toMatchObject({
+      shadowHomePath: expect.stringMatching(/^~\/\.codex-solenne_api-[0-9a-f]{6}$/),
+      binaryPath: "codex.exe",
+    });
+  });
+
+  it("groups a key account only under an account of the same provider", () => {
+    const instances = {
+      codex_solenne: { driver: codex },
+      codex_solenne_api: { driver: codex },
+      codex_api: { driver: codex },
+      claudeAgent_x_api: { driver: claude },
+      codex_lone_api: { driver: codex },
+    };
+    expect(apiKeyAccountParentId("codex_solenne_api", instances)).toBe("codex_solenne");
+    // The default slot may have no entry of its own.
+    expect(apiKeyAccountParentId("codex_api", instances)).toBe("codex");
+    expect(apiKeyAccountParentId("claudeAgent_x_api", instances)).toBeUndefined();
+    expect(apiKeyAccountParentId("codex_lone_api", instances)).toBeUndefined();
+    expect(apiKeyAccountParentId("codex_solenne", instances)).toBeUndefined();
+  });
+});
+
+describe("withClaudeApiKey", () => {
+  const other = { name: "HTTPS_PROXY", value: "http://proxy", sensitive: false };
+  const old = { name: "ANTHROPIC_API_KEY", value: "sk-old", sensitive: true };
+
+  it("replaces the stored key and keeps other variables", () => {
+    expect(withClaudeApiKey([other, old], " sk-new ")).toEqual([
+      other,
+      { name: "ANTHROPIC_API_KEY", value: "sk-new", sensitive: true },
+    ]);
+  });
+
+  it("removes the key when given an empty or blank one", () => {
+    expect(withClaudeApiKey([other, old], "  ")).toEqual([other]);
+    expect(withClaudeApiKey(undefined, "")).toEqual([]);
   });
 });

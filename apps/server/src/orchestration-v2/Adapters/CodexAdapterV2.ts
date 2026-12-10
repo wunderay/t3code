@@ -2327,11 +2327,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
   const continuationRequests = adapterOptions.continuationRequests;
   const threadIsolation = yield* ThreadIsolation;
-  // An app-server srt or Docker isolates is sandboxed for one thread's folder, so it serves only
-  // that thread. The Windows sandbox keeps the sessions it had before isolation.
-  const windows = (yield* HostProcess.Platform) === "win32";
+  // The app-server inherits a workspace and per-thread provider state when isolated.
   const codexCapabilities = Effect.map(threadIsolation.enabled, (isolated) =>
-    isolated && !windows
+    isolated
       ? {
           ...CodexProviderCapabilitiesV2,
           sessions: {
@@ -4389,6 +4387,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ),
             resolveAttachmentPath: (attachment) =>
               resolveAttachmentPath({ attachmentsDir: serverConfig.attachmentsDir, attachment }),
+            shareWithProvider: (path) => threadIsolation.share(input.providerSessionId, path),
           });
           if (text.length > 0) {
             inputItems.push({
@@ -8480,6 +8479,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const config = yield* client
               .request("config/read", { cwd: turnInput.runtimePolicy.cwd, includeLayers: false })
               .pipe(
+                // A missing presentation setting must not block sending the prompt.
+                Effect.timeout("2 seconds"),
                 Effect.map((response) => response.config),
                 Effect.catch(() =>
                   Effect.logDebug("Codex config read failed.").pipe(Effect.as(undefined)),

@@ -1513,6 +1513,100 @@ it.effect("ProviderSessionManagerV2 opens a duplicate session only once", () =>
   }),
 );
 
+it.effect.each(["claim", "changed workspace", "expire", "unpublished draft"] as const)(
+  "ProviderSessionManagerV2 prepared session lifecycle: %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const preparing = yield* Deferred.make<void>();
+      const finishPreparing = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const cwd = yield* fileSystem.makeTempDirectoryScoped();
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-prepared-session");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const input = {
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy: { ...runtimePolicy, cwd },
+        };
+        const create = Effect.gen(function* () {
+          yield* eventSink.write({
+            events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+          });
+        });
+        if (scenario !== "unpublished draft") yield* create;
+        assert.isDefined(manager.prepare);
+        assert.isDefined(manager.preparedFirstSession);
+        const reserved = manager.preparedFirstSession!(threadId, modelSelection.instanceId);
+        assert.isUndefined(yield* reserved);
+        const preparingFiber = yield* manager.prepare!(input, {
+          draft: scenario === "unpublished draft",
+        }).pipe(Effect.forkScoped);
+        yield* Deferred.await(preparing);
+        assert.strictEqual(yield* reserved, providerSessionId);
+        yield* Deferred.succeed(finishPreparing, undefined);
+        yield* Fiber.join(preparingFiber);
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        assert.strictEqual(yield* reserved, providerSessionId);
+        assert.strictEqual((yield* Ref.get(state)).openCount, 1);
+
+        if (scenario === "expire") {
+          yield* TestClock.adjust("31 seconds");
+          assert.isFalse(yield* manager.isLive(providerSessionId));
+          assert.isUndefined(yield* reserved);
+          return;
+        }
+        if (scenario === "unpublished draft") {
+          const store = yield* ProjectionStore.ProjectionStoreV2;
+          assert.strictEqual((yield* Effect.result(store.getThread(threadId)))._tag, "Failure");
+          yield* create;
+        }
+        const requested =
+          scenario !== "changed workspace"
+            ? input
+            : {
+                ...input,
+                runtimePolicy: {
+                  ...input.runtimePolicy,
+                  cwd: yield* fileSystem.makeTempDirectoryScoped(),
+                },
+              };
+        yield* manager.open(requested);
+        assert.isUndefined(yield* reserved);
+        yield* TestClock.adjust("31 seconds");
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        assert.strictEqual(
+          (yield* Ref.get(state)).openCount,
+          scenario !== "changed workspace" ? 1 : 2,
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            NodeServices.layer,
+            layerTest({
+              state,
+              idleTimeoutMs: 60_000,
+              beforeOpen: () =>
+                Deferred.succeed(preparing, undefined).pipe(
+                  Effect.andThen(Deferred.await(finishPreparing)),
+                ),
+              serverSettingsLayer: ServerSettings.layerTest({ threadIsolation: true }),
+            }),
+          ),
+        ),
+      );
+    }),
+);
+
 it.effect(
   "ProviderSessionManagerV2 starts a thread's session without its last agent's OOM kill",
   () =>
@@ -5805,6 +5899,66 @@ it.effect(
           "native-parent",
           "native-child",
         ]);
+      });
+
+      yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
+    }),
+);
+
+// regression: a steering restart onto another account's Codex instance left the native thread
+// loaded in the old app-server, whose writer lock then refused every resume on the new one.
+it.effect(
+  "ProviderSessionManagerV2 detach unloads a thread already rebound to its replacement session",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-replaced-binding");
+        const oldSessionId = idAllocator.derive.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+        });
+        const replacementSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const movedProviderThread = makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId: replacementSessionId,
+          now,
+          nativeThreadId: "native-moved",
+        });
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now }),
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: CODEX_DRIVER,
+              occurredAt: now,
+              payload: movedProviderThread,
+            },
+          ],
+        });
+        yield* manager.open({
+          threadId,
+          providerSessionId: oldSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+
+        yield* manager.detach({
+          providerSessionId: oldSessionId,
+          threadId,
+          movedProviderThreadIds: [movedProviderThread.id],
+        });
+
+        assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ["native-moved"]);
       });
 
       yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));

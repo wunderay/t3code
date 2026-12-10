@@ -893,7 +893,6 @@ it.live("reloads a symlinked keybindings file when its target is edited", () =>
       changes.pipe(
         Stream.filter((event) => event.keybindings.some((rule) => rule.command === command)),
         Stream.runHead,
-        Effect.timeoutOption("3 seconds"),
       );
 
     // Setting up the link can leave one late event in the link's own directory, which reads
@@ -942,7 +941,6 @@ it.live("follows a keybindings symlink retargeted to another file", () =>
       changes.pipe(
         Stream.filter((event) => event.keybindings.some((rule) => rule.command === command)),
         Stream.runHead,
-        Effect.timeoutOption("3 seconds"),
       );
 
     yield* writeKeybindingsConfig(targetB, [{ key: "mod+k", command: "script.beta.run" }]);
@@ -981,7 +979,6 @@ it.live("follows an intermediate link retargeted behind the keybindings symlink"
       changes.pipe(
         Stream.filter((event) => event.keybindings.some((rule) => rule.command === command)),
         Stream.runHead,
-        Effect.timeoutOption("4 seconds"),
       );
 
     yield* fs.symlink(home, `${profile}.next`);

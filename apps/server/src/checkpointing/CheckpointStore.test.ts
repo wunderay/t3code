@@ -109,6 +109,23 @@ function buildLargeText(lineCount = 5_000): string {
 }
 
 it.layer(layerTest)("CheckpointStore.layer", (it) => {
+  it.effect("checks a missing or existing baseline in a Git worktree", () =>
+    Effect.gen(function* () {
+      const checkpointStore = yield* CheckpointStore.CheckpointStore;
+      const cwd = yield* makeTmpDir();
+      const checkpointRef = CheckpointRef.make("refs/t3/checkpoints/baseline-probe");
+      const input = { cwd, checkpointRef };
+
+      expect(yield* checkpointStore.needsBaseline(input)).toBe(false);
+      yield* git(cwd, ["init"]);
+      expect(yield* checkpointStore.needsBaseline(input)).toBe(true);
+
+      yield* writeTextFile(NodePath.join(cwd, "file.txt"), "baseline contents");
+      yield* checkpointStore.captureCheckpoint(input);
+      expect(yield* checkpointStore.needsBaseline(input)).toBe(false);
+    }),
+  );
+
   it.effect("detects a nested workspace without its own .git entry", () =>
     Effect.gen(function* () {
       const tmp = yield* makeTmpDir();

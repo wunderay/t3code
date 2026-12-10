@@ -3432,6 +3432,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       });
 
       const resolvePromptPayload = Effect.fnUntraced(function* (
+        threadId: string,
         text: string,
         attachments: ReadonlyArray<ChatAttachment>,
       ) {
@@ -3441,6 +3442,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           attachments,
           resolveAttachmentPath: host.resolveAttachmentPath,
           resolveExtractedTextPath: host.resolveExtractedTextPath,
+          shareWithProvider: (file) =>
+            agentIsolation.share({ provider: PI_PROVIDER, threadId }, file),
         });
         for (const attachment of attachments) {
           const path = host.resolveAttachmentPath(attachment);
@@ -3570,7 +3573,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               : parsePiCompactCommand(turnInput.message.text);
             const payload =
               !continuation && compactCommand === null
-                ? yield* resolvePromptPayload(turnInput.message.text, turnInput.message.attachments)
+                ? yield* resolvePromptPayload(
+                    turnInput.threadId,
+                    turnInput.message.text,
+                    turnInput.message.attachments,
+                  )
                 : null;
             const startedAt = yield* DateTime.now;
             const syntheticNativeTurnId = `${state.providerThread.id}:attempt:${turnInput.attemptId}`;
@@ -3733,6 +3740,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             const payload =
               compactCommand === null
                 ? yield* resolvePromptPayload(
+                    steerInput.threadId,
                     steerInput.message.text,
                     steerInput.message.attachments,
                   )

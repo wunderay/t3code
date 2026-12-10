@@ -10717,6 +10717,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             attachments: turnInput.message.attachments,
             resolveAttachmentPath: host.resolveAttachmentPath,
             resolveExtractedTextPath: host.resolveExtractedTextPath,
+            shareWithProvider: (file) =>
+              agentIsolation.share({ provider: driver, threadId: turnInput.threadId }, file),
           });
           const isNativeSlashCommand = userText.trimStart().startsWith("/");
           const attachmentBlocks = yield* promptAttachmentBlocks(
@@ -12082,6 +12084,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 attachments: turnInput.message.attachments,
                 resolveAttachmentPath: host.resolveAttachmentPath,
                 resolveExtractedTextPath: host.resolveExtractedTextPath,
+                shareWithProvider: (file) =>
+                  agentIsolation.share({ provider: driver, threadId: turnInput.threadId }, file),
               });
               const images = yield* imageAttachmentBlocks(turnInput.message.attachments);
               const isNativeSlashCommand = turnInput.message.text.trimStart().startsWith("/");

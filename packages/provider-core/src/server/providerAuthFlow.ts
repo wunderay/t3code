@@ -22,7 +22,9 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import type * as ProviderAuth from "./auth.ts";
 
@@ -558,9 +560,18 @@ export const runTerminal = Effect.fnUntraced(function* (options: {
 }) {
   const exited = yield* Deferred.make<number>();
   const output = yield* Queue.sliding<string>(64);
+  const platform = yield* HostProcess.Platform;
+  // node-pty on Windows tries no PATHEXT extension, so a bare `claude` is "File not found".
+  const resolveExecutable = yield* SpawnExecutableResolution;
+  const command =
+    platform === "win32"
+      ? ((yield* Effect.promise(async () =>
+          resolveExecutable(options.command, platform, options.env),
+        )) ?? options.command)
+      : options.command;
   const process = yield* options.pty
     .spawn({
-      shell: options.command,
+      shell: command,
       args: [...options.args],
       cwd: options.cwd,
       cols: 80,

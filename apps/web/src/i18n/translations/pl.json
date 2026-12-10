@@ -11628,7 +11628,6 @@
   ],
   "74e10e966c378336": "Sandbox",
   "78ba66c37fec1e55": "If it cannot be sandboxed",
-  "9c1feb0fd09a9b6c": "srt on Windows applies only the defaults below: any other choice stops Claude and Codex threads until it is reset here or in Settings.",
   "775a1726d1022f4a": "Network access",
   "7ebe8d7572423344": [
     "T3 Code's code does not name this agent's own ",
@@ -17113,6 +17112,9 @@
   "cbff27b770de81c2": "Wymagana konfiguracja",
   "1c5879d287821457": "Ustaw jako domyślne",
   "4082cde5252183e6": "Osiągalny pod",
+  "83e47377d76c81af": "Nie udało się zmienić automatycznych aktualizacji",
+  "488894c9b68517b1": "Automatyczne aktualizacje",
+  "c7e1912b1bbc3b7b": "Pobiera nowe wersje w tle i instaluje je, gdy żaden agent nie działa, a Ciebie nie ma od 5 minut, lub po zamknięciu T3 Code.",
   "61918b75e76d6335": "Zrównoważony",
   "60be730d7d5032dc": "Wydajność",
   "1cf82eac83527dee": "Oszczędzanie baterii",
@@ -20236,7 +20238,6 @@
   "8c1ea46356f640a8": "Zmniejsz interwał sprawdzania kondycji dostawcy",
   "a36126c542953a4f": "Interwał sprawdzania kondycji dostawcy w sekundach",
   "0992fd545f355637": "Zwiększ interwał sprawdzania kondycji dostawcy",
-  "dafdcff7a36c60ef": "Konto Grok Build",
   "5c1087e4c251fd0e": "Używa CURSOR_API_KEY. Usuń go ze środowiska tego dostawcy, aby użyć logowania przez przeglądarkę.",
   "8692642720160391": ["Przywróć domyślne ustawienia dostawcy ", ["provider"]],
   "1a0c999db1e9896a": "Dodaj dostawcę",
@@ -21118,11 +21119,6 @@
   "487cb8e319034ca3": "Uśpij",
   "537b13fd9a0e132a": "Automatycznie wznawiaj wątki po zresetowaniu ich limitów użycia. Automatyczne wznawianie możesz anulować w każdym wątku.",
   "a2311e0445c5d648": "Usypiaj wątki do zresetowania ich limitów użycia. Włącz automatyczne wznawianie, aby kontynuować agenta po resecie.",
-  "dc7eb40f41047460": [
-    "New threads start on the signed-in ",
-    ["provider"],
-    " account with the most usage left, unless you pick an account in the composer."
-  ],
   "1efe699727bdd7bd": "When an account reaches its usage limit, continue the thread on another account of the same provider.",
   "c3f360650bc87130": "Automatyczne dokańczanie",
   "228fbe1ed8abbc08": "Dokańczaj wątek po scaleniu jego pull requesta. Zamknięte pull requesty nadal są dokańczane automatycznie.",
@@ -22665,12 +22661,10 @@
   "c86dc76ae9423817": "The administrator prompt was dismissed. Nothing changed.",
   "07f0907527793e02": "Waiting for the administrator prompt…",
   "5737875718619901": "Sandbox",
-  "11663ac36b74542b": "Automatic uses srt, then Docker where srt cannot run. A chosen one that cannot run here leaves threads without isolation. Threads can override it.",
   "c1a1916e986b1ab3": ["Cannot run here: ", ["reasons"]],
   "28eadd2cc8790000": "Threads that cannot be sandboxed",
   "a017968a4c676874": "Start them without isolation, marked on the thread with the reason, or refuse them with the reason. Threads can override it.",
   "66c6a10af248c7cd": "Network, variables and folders",
-  "e71e07acd2250fcb": "srt on Windows applies only the defaults below: any other choice stops Claude and Codex threads until it is reset.",
   "58a065da212cdd50": "Dostęp sieciowy",
   "1c488015b9b14d2a": "What isolated threads may reach. Common hosts: the provider, GitHub, PyPI, npm. Any host: every host and port, local network and cloud metadata included, never this machine. Threads can override it.",
   "101fae6e491fcc9e": "Dołączane do promptu przy nowych i ponownie generowanych tytułach wątków.",
@@ -23195,6 +23189,7 @@
   "d503b7b5c884e329": "generowane tytuły wątków prompt własny styl nazewnictwo zmień nazwę wygeneruj ponownie",
   "4a586e2689f2d497": "o programie sprawdź aktualizacje pobierz zainstaluj uaktualnij wydanie",
   "44d8a71d6a8af6ff": "kanał wydań stable najnowszy nightly przedpremierowy",
+  "be67ee9a90cc7d33": "automatyczne aktualizacja pobierz zainstaluj tło wersja",
   "57e546f4a6e5972e": "komenda t3",
   "53950e7deed2d40e": "cli terminal shell ścieżka instalacja wiersz poleceń",
   "91b2507cf21becbe": "Aplikacja mobilna",
@@ -25031,5 +25026,54 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "10c3638d0c60eb2d": "Bez piaskownicy",
+  "3a2dd8f9c917bd7b": "Ten wątek działa w piaskownicy. Kliknij, aby od następnej sesji działał bez niej.",
+  "22d0a350594e5ce6": "Ten wątek działa bez piaskownicy. Kliknij, aby używać piaskownicy od następnej sesji.",
+  "953e3d87ed1d9e32": "Twoja organizacja wymaga piaskownicy dla każdego wątku.",
+  "3e74021523fdea38": ["Opcje piaskownicy dla tego wątku. Udostępnione foldery: ", ["count"], "."],
+  "9a8df3d5164052b1": "Opcje piaskownicy dla tego wątku",
+  "ea02aca81b857674": "Piaskownica ma dostęp tylko do folderu tego wątku. Kliknij, aby udostępnić więcej folderów.",
+  "9fc4b88a9682f10f": "Może zmieniać",
+  "b7e3d3d2adff929e": "Może odczytywać",
+  "5f35cdb6701a255d": "Automatycznie",
+  "ea81d1766277da8a": "Zapisywanie ustawień piaskownicy…",
+  "15b70822331bb046": "Ten wątek uruchomi się bez piaskownicy T3 Code.",
+  "eb6c04f2ae4cadbe": "Mostek Windows skonfigurowany przed srt stosuje tylko poniższe wartości domyślne. Inny wybór wstrzymuje wątki Claude i Codex do czasu przywrócenia wartości domyślnych tutaj lub w ustawieniach.",
+  "32e2c7bfb4d97a81": "Nie udało się dodać klucza API",
+  "acf028acf55e5538": [
+    "Dodaj klucz API dostawcy ",
+    ["vendor"],
+    " obok tego logowania. Wątki będą mogły korzystać z obu metod."
+  ],
+  "c578531e7c803612": "Wybierz klucz w selektorze modeli wątku, aby rozliczać ten wątek za jego pomocą.",
+  "ec0e8456d49ea997": [
+    ["status"],
+    ". Wybierz klucz w selektorze modeli wątku, aby rozliczać ten wątek za jego pomocą."
+  ],
+  "78276ec3e83a7edb": "Add API key",
+  "1752f61869f2ae27": "Tury są rozliczane za pomocą tego klucza API Anthropic, który ma pierwszeństwo przed logowaniem w Claude.",
+  "d851624c1c6383f4": [
+    "Rozliczaj tury za pomocą klucza API Anthropic zamiast logowania w Claude. Klucz jest przechowywany jako sekret w środowisku ",
+    ["environment"],
+    "."
+  ],
+  "aeb26bf6fcbadb8b": "Zastąp klucz",
+  "7445453823bb52a9": "Zastąp",
+  "21ca7f88d7531cc6": [
+    "Usunąć klucz API Anthropic ze środowiska ",
+    ["environment"],
+    "? Claude użyje wtedy logowania na tym koncie, jeśli jest dostępne."
+  ],
+  "2a5148717b8d6446": ["Użyj metody ", ["method"]],
+  "9dcb0815e0651796": "Konto Cursor",
+  "fb4f18f26fcbfd6b": [
+    "Selektor modeli pokazuje konta dostawcy ",
+    ["provider"],
+    " jako jedno. Każda wiadomość trafia na zalogowane konto z największym dostępnym limitem. Rozpoczęty wątek korzysta tylko z kont, które mogą kontynuować rozmowę."
+  ],
+  "192f71916946ef6f": "W użyciu: mostek Windows skonfigurowany przed srt.",
+  "437a50a4466c0ed1": ["Nie udało się dodać: ", ["entries"], "."],
+  "61de20c9e97017e5": ["Nie udało się usunąć: ", ["entry"], "."],
+  "47c4715d19dcb810": "Mostek Windows skonfigurowany przed srt stosuje tylko poniższe wartości domyślne. Inny wybór wstrzymuje wątki Claude i Codex do czasu przywrócenia wartości domyślnych lub skonfigurowania srt."
 }

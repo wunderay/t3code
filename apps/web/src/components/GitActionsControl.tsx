@@ -176,6 +176,8 @@ interface GitActionsControlProps extends GitActionsViewProps {
   quietUntilWork?: boolean;
   /** The ref the Changes row compares against, when the viewer picked one. */
   changesBaseRef?: string | null;
+  /** A draft, or a thread whose latest run has not completed. */
+  threadStarting?: boolean;
 }
 
 interface ThreadGitActionsControlProps extends GitActionsViewProps {
@@ -1012,6 +1014,7 @@ function CheckoutGitActionsControl({
   showChanges = true,
   onOpenChanges,
   workspaceMutationId = null,
+  threadStarting = false,
 }: GitActionsControlProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -1072,8 +1075,12 @@ function CheckoutGitActionsControl({
   // Same input and workspace revision as the Diff panel's branch query, so both read one
   // cached result, under the same status detail.
   const changesStatusRevision = branchChangesStatusRevision(gitStatusForActions) ?? null;
+  // Git status can populate the row while an isolated draft or turn is starting.
+  // The open Diff panel still computes its own comparison on demand.
+  const deferChangesPreview = serverConfig?.settings.threadIsolation === true && threadStarting;
   const changesPreview = useEnvironmentQuery(
     showChanges &&
+      !deferChangesPreview &&
       isRepo &&
       canReadFiles &&
       changesStatusRevision !== null &&
@@ -2181,6 +2188,9 @@ export default function ThreadGitActionsControl({
       {...view}
       target={gitCwd === null ? null : { key: gitCwd, cwd: gitCwd, name }}
       threadRef={activeThreadRef}
+      threadStarting={
+        isLocalDraftThread || activeServerThreadShell?.latestRun?.completedAt === null
+      }
       owner={{
         ...(activeServerThread ? { threadId: activeServerThread.id } : {}),
         ...(activeDraftThread ? { projectId: activeDraftThread.projectId } : {}),

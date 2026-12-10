@@ -70,9 +70,14 @@ export const RuntimePolicyV2Override = Schema.Struct({
 });
 export type RuntimePolicyV2Override = typeof RuntimePolicyV2Override.Type;
 
+type RuntimePolicyThread = Pick<
+  OrchestrationV2AppThread,
+  "id" | "projectId" | "runtimeMode" | "interactionMode" | "worktreePath"
+>;
+
 export interface RuntimePolicyV2Shape {
   readonly resolve: (input: {
-    readonly thread: OrchestrationV2AppThread;
+    readonly thread: OrchestrationV2AppThread | RuntimePolicyThread;
     readonly modelSelection: ModelSelection;
   }) => Effect.Effect<ProviderAdapter.ProviderAdapterV2RuntimePolicy, RuntimePolicyV2Error>;
 }
@@ -94,7 +99,7 @@ export function providerRuntimeMode(
 
 const refuseAboveCeiling = (
   managedPolicy: ServerSettings.ServerSettingsService["Service"]["managedPolicy"],
-  thread: OrchestrationV2AppThread,
+  thread: RuntimePolicyThread,
 ) => {
   const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
   return managedPolicy !== undefined &&

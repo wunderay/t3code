@@ -2152,6 +2152,7 @@ describe("PiAdapterV2", () => {
         }),
       }).pipe(
         Effect.provideService(AgentIsolation, {
+          share: (_target, file) => Effect.succeed(file),
           wrap: (input) =>
             Effect.sync(() => {
               asked.push({ command: input.command, readable: input.readable });

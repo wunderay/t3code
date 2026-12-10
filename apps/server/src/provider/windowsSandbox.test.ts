@@ -203,7 +203,7 @@ it("srt-win: the launcher starts the spec's program as given, and deletes the sp
     const spec = NodePath.join(folder, "linked", "launch.json");
     NodeFS.writeFileSync(launcher, SRT_WIN_LAUNCHER);
     const report =
-      "process.stdout.write(JSON.stringify([process.argv.slice(1), process.env.KEY, process.env.key ?? null, process.env.ELECTRON_RUN_AS_NODE ?? null]))";
+      'process.stdout.write(JSON.stringify([process.argv.slice(1), process.env.KEY, Object.entries(process.env).find(([name]) => name === "key")?.[1] ?? null, process.env.ELECTRON_RUN_AS_NODE ?? null]))';
     // As Node runs it by the path given, and as the Windows CLI's single executable runs it.
     const starts = [
       [...NODE_KEEPS_PATHS, launcher],

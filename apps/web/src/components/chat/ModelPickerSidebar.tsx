@@ -4,6 +4,7 @@ import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useS
 import { msg, T, useMessages } from "gt-react";
 import { StarIcon } from "lucide-react";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "../../i18n/messages";
@@ -50,6 +51,11 @@ const PICKER_TOOLTIP_SIDE_OFFSET = 8;
 const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   entry: ProviderInstanceEntry;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  pinnedAccountId: ProviderInstanceId | null | undefined;
+  onSelectAccount:
+    | ((provider: ProviderInstanceEntry, account: ProviderInstanceEntry | null) => void)
+    | undefined;
+  canSelectAccount: ((account: ProviderInstanceEntry) => boolean) | undefined;
   selected: boolean;
   hovered: boolean;
   disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
@@ -71,6 +77,8 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
       ? (props.getDisabledInstanceTooltip?.(props.entry) ?? props.entry.displayName)
       : props.entry.displayName;
 
+  const accountMenu =
+    !isDisabled && props.onSelectAccount ? props.entry.balancedAccounts : undefined;
   const button = (
     <Toolbar.Button
       className={cn(
@@ -78,7 +86,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         isDisabled && "opacity-50 cursor-not-allowed hover:bg-transparent",
       )}
       data-provider-accent-color={props.entry.accentColor}
-      onClick={() => !isDisabled && props.onSelectInstance(props.entry.instanceId)}
+      onClick={() => !isDisabled && !accountMenu && props.onSelectInstance(props.entry.instanceId)}
       onMouseEnter={() => props.setHoveredInstanceId(props.entry.instanceId)}
       onMouseLeave={() =>
         props.setHoveredInstanceId((current) =>
@@ -118,6 +126,51 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     </Toolbar.Button>
   );
 
+  if (accountMenu) {
+    const activeAccount = accountMenu.find(
+      (account) => account.instanceId === props.pinnedAccountId,
+    );
+    return (
+      <div
+        key={props.entry.driverKind}
+        className="relative w-full"
+        data-model-picker-provider={props.entry.instanceId}
+      >
+        <Menu modal={false}>
+          <MenuTrigger openOnHover render={button} />
+          <MenuPopup
+            aria-label={props.entry.displayName + " accounts"}
+            side="left"
+            align="start"
+            sideOffset={0}
+          >
+            <MenuRadioGroup value={activeAccount?.instanceId ?? "automatic"}>
+              <MenuRadioItem
+                value="automatic"
+                onClick={() => props.onSelectAccount?.(props.entry, null)}
+              >
+                <T>Automatic</T>
+              </MenuRadioItem>
+              {accountMenu.map((account) => (
+                <MenuRadioItem
+                  key={account.instanceId}
+                  value={account.instanceId}
+                  disabled={
+                    !isProviderInstancePickerReady(account) ||
+                    props.canSelectAccount?.(account) === false
+                  }
+                  onClick={() => props.onSelectAccount?.(props.entry, account)}
+                >
+                  {account.displayName}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuPopup>
+        </Menu>
+      </div>
+    );
+  }
+
   const trigger = isDisabled ? <span className="relative block w-full">{button}</span> : button;
 
   return (
@@ -141,6 +194,12 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
   onFocusSearch: () => void;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  pinnedAccountId?: ProviderInstanceId | null;
+  onSelectAccount?: (
+    provider: ProviderInstanceEntry,
+    account: ProviderInstanceEntry | null,
+  ) => void;
+  canSelectAccount?: (account: ProviderInstanceEntry) => boolean;
   showFavorites?: boolean;
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
   selectableUnavailableInstanceIds?: ReadonlySet<ProviderInstanceId>;
@@ -232,6 +291,9 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             <ModelPickerSidebarItem
               key={entry.instanceId}
               entry={entry}
+              pinnedAccountId={props.pinnedAccountId}
+              onSelectAccount={props.onSelectAccount}
+              canSelectAccount={props.canSelectAccount}
               instanceEntries={props.instanceEntries}
               selected={props.selectedInstanceId === entry.instanceId}
               hovered={hoveredInstanceId === entry.instanceId}

@@ -325,6 +325,19 @@ export function srtWinLaunch(input: {
   };
 }
 
+/** The variables srt-win's launch sets for itself. */
+export const SRT_WIN_VARIABLES = [
+  "HOME",
+  "USERPROFILE",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "TEMP",
+  "TMP",
+  "HTTPS_PROXY",
+  "HTTP_PROXY",
+  "ALL_PROXY",
+] as const;
+
 /**
  * What a Windows program reads instead of HOME and TMPDIR, inside the thread's private state,
  * and the proxy, under the launch's own id: srt-win starts it with the sandbox account's own
@@ -338,16 +351,16 @@ export function srtWinEnvironment(input: {
   readonly localAppData: string;
   readonly proxy: string;
 }): Record<string, string> {
-  return {
-    ...input.env,
+  const set: Record<(typeof SRT_WIN_VARIABLES)[number], string> = {
     HOME: input.home,
     USERPROFILE: input.home,
     APPDATA: input.appData,
     LOCALAPPDATA: input.localAppData,
     TEMP: input.tmp,
     TMP: input.tmp,
-    ...Object.fromEntries(
-      ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"].map((name) => [name, input.proxy]),
-    ),
+    HTTPS_PROXY: input.proxy,
+    HTTP_PROXY: input.proxy,
+    ALL_PROXY: input.proxy,
   };
+  return { ...input.env, ...set };
 }

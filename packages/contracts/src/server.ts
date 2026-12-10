@@ -746,6 +746,7 @@ export type ThreadIsolationBackendStatus = typeof ThreadIsolationBackendStatus.T
  * null and why none can (threads then start without isolation), and each backend's state.
  */
 export const ThreadIsolationStatus = Schema.Struct({
+  supportsOptOut: Schema.optionalKey(Schema.Boolean),
   backend: Schema.NullOr(Schema.Literals(["srt", "docker"])),
   detail: Schema.String,
   srt: ThreadIsolationBackendStatus,
@@ -758,6 +759,8 @@ export const ThreadIsolationStatus = Schema.Struct({
   canSetUp: Schema.optionalKey(Schema.Boolean),
   /** srt was set up on this machine, and removing it from the app is the way out (Windows). */
   canRemove: Schema.optionalKey(Schema.Boolean),
+  /** Threads run under the Windows bridge prepared before srt, which applies only the defaults. */
+  bridge: Schema.optionalKey(Schema.Boolean),
 });
 export type ThreadIsolationStatus = typeof ThreadIsolationStatus.Type;
 

@@ -286,6 +286,24 @@ describe("account balancing", () => {
       ),
     ).toBe(expected);
   });
+
+  it("keeps a started thread on accounts that continue its conversation", () => {
+    const at = (id: string, used: number, groupKey?: string) => ({
+      ...account(id, { usedPercent: used }),
+      ...(groupKey ? { continuation: { groupKey } } : {}),
+    });
+    const settingsWithC = {
+      ...settings,
+      providerInstances: {
+        ...settings.providerInstances,
+        [ProviderInstanceId.make("c")]: { driver, enabled: true, config: {} },
+      },
+    };
+    const providers = [at("a", 90, "shared"), at("b", 10, "own"), at("c", 40, "shared")];
+    expect(chosen(providers, { settings: settingsWithC })).toBe("b");
+    expect(chosen(providers, { settings: settingsWithC, sameConversation: true })).toBe("c");
+    expect(chosen([at("a", 90), at("b", 10)], { sameConversation: true })).toBeNull();
+  });
 });
 
 describe("new thread model fallback", () => {

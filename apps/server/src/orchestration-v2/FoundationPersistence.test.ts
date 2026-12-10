@@ -2818,6 +2818,55 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     }),
   );
 
+  it.effect("claims an automatic title after the matching turn startup settles", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const commandId = CommandId.make("command:initial-title-priority");
+      const threadId = ThreadId.make("thread:initial-title-priority");
+      const runId = RunId.make("run:initial-title-priority");
+      const messageId = MessageId.make("message:initial-title-priority");
+      const titleId = "effect:initial-title-priority:title";
+      const startId = "effect:initial-title-priority:turn";
+      const now = DateTime.formatIso(yield* DateTime.now);
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs
+          (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+        VALUES (${runId}, ${threadId}, 1, 'codex', 'preparing', ${now},
+          json_object('userMessageId', ${messageId}))
+      `;
+      yield* outbox.enqueue([
+        {
+          id: titleId,
+          commandId,
+          threadId,
+          request: { type: "thread-title.generate", kind: { type: "initial", messageId } },
+        },
+      ]);
+      assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "title-worker" })));
+      yield* outbox.enqueue([
+        {
+          id: startId,
+          commandId,
+          threadId,
+          request: { type: "provider-turn.start", runId },
+        },
+      ]);
+      assert.strictEqual(
+        Option.getOrUndefined(yield* outbox.claimNext({ workerId: "turn-worker" }))?.id,
+        startId,
+      );
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'running' WHERE run_id = ${runId}`;
+      assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "title-worker" })));
+      yield* outbox.succeed({ effectId: startId, workerId: "turn-worker" });
+      assert.strictEqual(
+        Option.getOrUndefined(yield* outbox.claimNext({ workerId: "title-worker" }))?.id,
+        titleId,
+      );
+      yield* outbox.succeed({ effectId: titleId, workerId: "title-worker" });
+    }),
+  );
+
   it.effect("runs title generation beside critical work while serializing each lane", () =>
     Effect.gen(function* () {
       const outbox = yield* EffectOutbox.EffectOutboxV2;

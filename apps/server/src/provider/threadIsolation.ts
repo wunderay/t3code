@@ -13,13 +13,14 @@ import * as NodeURL from "node:url";
 import type { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import {
   type ProviderDriverKind,
+  isThreadIsolationRequired,
   type ThreadIsolationBackendChoice,
   type ThreadIsolationOverride,
   type ThreadIsolationPolicy,
   type ThreadIsolationStatus,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveCommandPath } from "@t3tools/shared/shell";
+import { resolveCommandPath, resolveWindowsPathExtensions } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -46,6 +47,7 @@ import {
   NODE_KEEPS_PATHS,
   SRT_WIN_LAUNCH_COMMAND,
   SRT_WIN_LAUNCHER,
+  SRT_WIN_VARIABLES,
   srtWinEnvironment,
   srtWinLaunch,
   unpackedPath,
@@ -98,7 +100,10 @@ const DEFAULT_POLICY: ThreadIsolationPolicy = {
   readableFolders: [],
 };
 
-/** A thread's policy: the global one, with whatever its own choices replace. */
+/**
+ * A thread's policy: the global one, with whatever its own choices replace. A thread with no
+ * choices of its own, such as a delegated child, takes its nearest ancestor's.
+ */
 function effectivePolicy(
   settings:
     | {
@@ -106,10 +111,11 @@ function effectivePolicy(
         readonly threadIsolationOverrides: Readonly<Record<string, ThreadIsolationOverride>>;
       }
     | undefined,
-  thread: string | undefined,
+  threads: ReadonlyArray<string>,
 ): { readonly policy: ThreadIsolationPolicy; readonly own: ThreadIsolationOverride | undefined } {
   if (settings === undefined) return { policy: DEFAULT_POLICY, own: undefined };
-  const own = thread === undefined ? undefined : settings.threadIsolationOverrides[thread];
+  const owner = threads.find((thread) => settings.threadIsolationOverrides[thread] !== undefined);
+  const own = owner === undefined ? undefined : settings.threadIsolationOverrides[owner];
   return { policy: { ...settings.threadIsolationPolicy, ...own }, own };
 }
 
@@ -146,6 +152,7 @@ type PolicyField = keyof ThreadIsolationPolicy;
 /** Why a policy cannot be applied as written, if it cannot, and which of its fields says so. */
 function policyProblem(
   policy: ThreadIsolationPolicy,
+  setHere: ReadonlySet<string>,
 ): { readonly field: PolicyField; readonly detail: string } | undefined {
   const host = policy.hosts.find(
     (entry) => !/^[A-Za-z0-9.-]+:\d{1,5}$|^\[[0-9A-Fa-f:]+\]:\d{1,5}$/.test(entry),
@@ -157,7 +164,7 @@ function policyProblem(
   if (name !== undefined) {
     return { field: "environment", detail: `"${name}" is not an environment variable name` };
   }
-  const fixed = policy.environment.find((entry) => LAUNCH_VARIABLES.has(entry));
+  const fixed = policy.environment.find((entry) => setHere.has(entry));
   if (fixed !== undefined) {
     return { field: "environment", detail: `${fixed} is set by thread isolation itself` };
   }
@@ -582,6 +589,7 @@ export function statusOf(
     docker: of("docker"),
     ...(backends.canSetUp ? { canSetUp: true } : {}),
     ...(backends.canRemove ? { canRemove: true } : {}),
+    ...(detection.backend === "windows" ? { bridge: true } : {}),
     partlyKnown: Object.fromEntries(
       LOCAL_DRIVERS.flatMap((driver) => {
         if (ownProvider(driver) !== undefined || NOT_SPAWNED[driver] !== undefined) return [];
@@ -945,6 +953,15 @@ const LAUNCH_VARIABLES = new Set([
   "CLAUDE_CONFIG_DIR",
   "CODEX_HOME",
 ]);
+/** Variables a launch of this provider here sets, which a policy cannot hand a thread. */
+const setByLaunch = (platform: NodeJS.Platform, provider: string): ReadonlySet<string> =>
+  new Set([
+    ...LAUNCH_VARIABLES,
+    "ALL_PROXY",
+    "all_proxy",
+    ...(platform === "win32" ? SRT_WIN_VARIABLES : []),
+    ...(PROVIDER_PROFILES[provider]?.assignedVariables ?? []),
+  ]);
 
 /** A hardened container over named host folders. */
 export function dockerCommand(input: {
@@ -1422,6 +1439,7 @@ const CODEX_PRIVATE = new Set([
   "auth.json",
   "sessions",
   "archived_sessions",
+  "thread-writer-locks",
   "history.jsonl",
   "log",
   "logs",
@@ -1451,8 +1469,11 @@ function providerLayout(
         variable: "CODEX_HOME",
         folder: ".codex",
         credential: "auth.json",
-        // Its state databases list every thread on the machine.
-        private: (name) => CODEX_PRIVATE.has(name) || name.includes(".sqlite"),
+        // The owner's databases and provisioning locks belong to its own process.
+        private: (name) =>
+          CODEX_PRIVATE.has(name) ||
+          name.includes(".sqlite") ||
+          (name.startsWith(".codex-provisioning-") && name.endsWith(".guard")),
       };
 }
 
@@ -1545,6 +1566,8 @@ export function carryArguments(
 }
 
 export interface ThreadIsolationShape {
+  /** Finishes interrupted Windows permission updates ahead of the first launch. */
+  readonly recoverWindowsGrants?: Effect.Effect<void>;
   readonly enabled: Effect.Effect<boolean>;
   /** Undefined while the setting is off. */
   readonly status: Effect.Effect<ThreadIsolationStatus | undefined>;
@@ -1557,17 +1580,28 @@ export interface ThreadIsolationShape {
   readonly check: (input: {
     readonly driver: ProviderDriverKind;
     readonly thread: string;
+    /** The thread's ancestors, nearest first, whose choices it takes when it has none. */
+    readonly lineage?: ReadonlyArray<string> | undefined;
     readonly key: string;
+    /** The provider session this open (re)starts, whose own launches wrap under it. */
+    readonly session: string;
   }) => Effect.Effect<void, ThreadIsolationError>;
   /** The isolated launch of a provider process; undefined while the setting is off. */
   readonly wrap: (
     input: WrapInput,
   ) => Effect.Effect<IsolatedLaunch | undefined, ThreadIsolationError>;
+  readonly validatePreparedWorkspace?: (key: string, cwd: string) => Effect.Effect<boolean>;
   /**
    * Ends a key's isolation (a provider session, or a run outside one): copies a refreshed
    * credential back and removes its private folder. Nothing happens for a key never wrapped.
    */
   readonly release: (key: string) => Effect.Effect<void>;
+  /**
+   * Where a key's sandbox reads a host file it is sent, such as an attachment in T3 Code's own
+   * data, which no sandbox reads: a copy in a folder of the key's private state. The file
+   * itself where the key runs unconfined, or the copy cannot be made.
+   */
+  readonly share: (key: string, file: string) => Effect.Effect<string>;
   /**
    * Sets up srt on this machine (Windows: its sandbox account and network fence, after one
    * administrator prompt there), then looks again at what can run.
@@ -1587,6 +1621,7 @@ export const ThreadIsolation = Context.Reference<ThreadIsolationShape>(
       check: () => Effect.void,
       wrap: () => Effect.undefined,
       release: () => Effect.void,
+      share: (_key, file) => Effect.succeed(file),
       setUp: Effect.fail(new ThreadIsolationError({ detail: "Thread isolation is not running." })),
       remove: Effect.fail(new ThreadIsolationError({ detail: "Thread isolation is not running." })),
     }),
@@ -1594,7 +1629,13 @@ export const ThreadIsolation = Context.Reference<ThreadIsolationShape>(
 );
 
 /** The first probe, from server start: the first client's config snapshot does not wait for it. */
-export const warm = Effect.flatMap(ThreadIsolation, (isolation) => forkParked(isolation.status));
+export const warm = Effect.flatMap(ThreadIsolation, (isolation) =>
+  forkParked(
+    Effect.flatMap(isolation.status, (status) =>
+      status?.backend === "srt" ? (isolation.recoverWindowsGrants ?? Effect.void) : Effect.void,
+    ),
+  ),
+);
 
 const keyOf = (key: string) =>
   NodeCrypto.createHash("sha256").update(key).digest("hex").slice(0, 16);
@@ -1671,6 +1712,7 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const windowsLauncherLock = yield* Semaphore.make(1);
   const server = keyOf(root);
   const proxyHosts = new Map<string, ReadonlyArray<string> | "any">();
   const proxyLock = yield* Semaphore.make(1);
@@ -2120,15 +2162,25 @@ const make = Effect.gen(function* () {
   const toolRoots = yield* Effect.cached(
     Effect.gen(function* () {
       const roots = new Set<string>();
+      const windowsExtensions =
+        platform === "win32"
+          ? new Set([...resolveWindowsPathExtensions(hostEnvironment), ".PS1"])
+          : undefined;
       for (const folder of (hostEnvironment.PATH ?? "").split(platform === "win32" ? ";" : ":")) {
         if (!path.isAbsolute(folder) || folder === home || !(yield* exists(folder))) continue;
         if (SYSTEM_FOLDERS.some((system) => folder === system || folder.startsWith(`${system}/`))) {
           continue;
         }
+        const names = yield* fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => []));
+        if (windowsExtensions !== undefined) {
+          // An inheritable grant walks the tree, including caches in store-only PATH entries.
+          if (names.some((name) => windowsExtensions.has(path.extname(name).toUpperCase()))) {
+            roots.add(folder);
+          }
+          continue;
+        }
         roots.add(folder);
-        // Windows installs start tools through shims, not links: no folder there is read whole.
-        if (platform === "win32") continue;
-        for (const name of yield* fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => []))) {
+        for (const name of names) {
           const entry = path.join(folder, name);
           if (!(yield* isLink(entry))) continue;
           const root = installRoot(path, yield* realPath(entry), home);
@@ -2243,7 +2295,11 @@ const make = Effect.gen(function* () {
       // The whole top-level entry holding them stays read-only (all of .husky for husky's
       // .husky/_), so neither their folder, a parent nor a script a hook runs from there can be
       // renamed, replaced or edited.
-      const hooks = yield* hooksFolder(cwd);
+      const [hooksResult, includesResult] = yield* Effect.all(
+        [Effect.result(hooksFolder(cwd)), Effect.result(includedFiles(cwd))],
+        { concurrency: 2 },
+      );
+      const hooks = yield* Effect.fromResult(hooksResult);
       const ownerOf = (target: string) =>
         [cwd, ...git.writable]
           .filter((folder) => target === folder || target.startsWith(`${folder}${path.sep}`))
@@ -2279,7 +2335,7 @@ const make = Effect.gen(function* () {
       }
       // A file the configuration includes from the checkout (a shared, tracked one) is
       // configuration too: its gpg.program or filter would run on the host. Held like hooks.
-      for (const file of yield* includedFiles(cwd)) {
+      for (const file of yield* Effect.fromResult(includesResult)) {
         const from = ownerOf(file);
         if (from === undefined || from === file) continue;
         if (yield* hold(from, file, "an included Git configuration file")) {
@@ -2398,8 +2454,15 @@ const make = Effect.gen(function* () {
   // The host's git identity, read-only, so commits work as they do outside.
   const gitIdentity = Effect.gen(function* () {
     const file = path.join(serverFolder, "gitconfig");
-    const name = (yield* run("git", ["config", "--global", "user.name"])).stdout;
-    const email = (yield* run("git", ["config", "--global", "user.email"])).stdout;
+    const [nameResult, emailResult] = yield* Effect.all(
+      [
+        run("git", ["config", "--global", "user.name"]),
+        run("git", ["config", "--global", "user.email"]),
+      ],
+      { concurrency: 2 },
+    );
+    const name = nameResult.stdout;
+    const email = emailResult.stdout;
     const quote = (value: string) => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
     yield* writeAtomically(
       file,
@@ -2416,6 +2479,9 @@ const make = Effect.gen(function* () {
     readonly proxyIds: Array<string>;
     readonly containers: Array<string>;
     srtWraps: number;
+    /** Sent files' copies: the server's, read-only to the sandbox, at the same path inside. */
+    sent?: string;
+    validateWorkspace?: (cwd: string) => Effect.Effect<boolean>;
     /** The shared sign-in this key uses, and the private path that links to it. */
     credential?: { readonly account: string; readonly copy: string };
     /** On Windows: the start of this key's srt-win holder, shared by its launches. */
@@ -2703,8 +2769,9 @@ const make = Effect.gen(function* () {
     const state = path.join(root, stateKey);
     const privateHome = path.join(state, "home");
     const tmp = path.join(state, "tmp");
+    const sent = path.join(state, "sent");
     const config = path.join(privateHome, layout.folder);
-    for (const folder of [state, privateHome, tmp, config]) yield* ownFolder(folder);
+    for (const folder of [state, privateHome, tmp, sent, config]) yield* ownFolder(folder);
     const copyCredential = path.join(config, layout.credential);
     if (launched.credential === undefined) {
       const account = yield* useAccount(
@@ -2804,6 +2871,7 @@ const make = Effect.gen(function* () {
       state,
       privateHome,
       tmp,
+      sent,
       config,
       layout,
       shared: [...shared, shareFolder],
@@ -3003,7 +3071,7 @@ const make = Effect.gen(function* () {
    */
   const marks = new Map<string, { readonly thread: string; readonly reason: string }>();
   const live = new Set<string>();
-  // Session keys are not reused, so a wrap arriving after its key's release marks nothing.
+  // A wrap arriving after its key's release marks nothing, until an open admits the key again.
   const released = new Set<string>();
   // Each marked thread with the reason of its latest marked launch.
   const markedThreads = () =>
@@ -3054,6 +3122,22 @@ const make = Effect.gen(function* () {
     );
   };
 
+  const share: ThreadIsolationShape["share"] = (key, file) => {
+    const sent = launches.get(keyOf(key))?.sent;
+    if (sent === undefined) return Effect.succeed(file);
+    // Named by the file, which T3 Code names uniquely: a file sent again replaces its copy.
+    const copy = path.join(sent, path.basename(file));
+    return fs.copyFile(file, copy).pipe(
+      Effect.as(copy),
+      Effect.catch((cause) =>
+        Effect.logWarning("Thread isolation could not share a file with the sandbox", {
+          cause,
+        }).pipe(Effect.as(file)),
+      ),
+      Effect.withSpan("ThreadIsolation.share"),
+    );
+  };
+
   // With no usable backend every launch probes again, but a client's snapshot and each settings
   // change must not wait for that (a probe took 0.7 s where srt could not start): they show what
   // the last probe found while one probe runs, and clients hear of it if the answer changed.
@@ -3091,9 +3175,31 @@ const make = Effect.gen(function* () {
     });
     return {
       ...statusOf(yield* shown, platform, choice),
+      supportsOptOut: true,
       ...(marks.size === 0 ? {} : { threads: markedThreads() }),
     };
   });
+
+  const recoverWindowsGrants = Effect.gen(function* () {
+    const windows = sandbox?.windows;
+    if (windows === undefined) return;
+    // The native grant still runs recovery under its own lock if this attempt fails
+    // or if another holder dies after startup.
+    yield* Effect.all(
+      [
+        gitTooOld,
+        runner
+          .run({
+            command: windows.runtime.program,
+            args: ["acl", "recover", "--json"],
+            timeout: "60 seconds",
+            timeoutBehavior: "timedOutResult",
+          })
+          .pipe(Effect.ignore),
+      ],
+      { concurrency: 2, discard: true },
+    );
+  }).pipe(Effect.withSpan("ThreadIsolation.recoverWindowsGrants"));
 
   // Where the owner set the value a refusal names: the thread's own choices or Settings.
   const placeOf = (own: ThreadIsolationOverride | undefined) => (field: PolicyField) =>
@@ -3120,21 +3226,34 @@ const make = Effect.gen(function* () {
           thread: input.thread,
         }).pipe(Effect.andThen(mark(input.key, input.thread, reason)), Effect.as(undefined));
 
+  const isolationRequired = isThreadIsolationRequired(settings.managedPolicy);
+  const disabledReason = "sandbox disabled for this thread";
+  // Each admitted thread's ancestors, for its launches' wraps, which name only the thread.
+  const lineages = new Map<string, ReadonlyArray<string>>();
+  const threadsOf = (thread: string | undefined) =>
+    thread === undefined ? [] : [thread, ...(lineages.get(thread) ?? [])];
   const check: ThreadIsolationShape["check"] = Effect.fn("ThreadIsolation.check")(function* ({
     driver,
     thread,
+    lineage,
     key,
+    session,
   }) {
+    released.delete(session);
+    if (lineage === undefined || lineage.length === 0) lineages.delete(thread);
+    else lineages.set(thread, lineage);
     const stored = yield* settings.getSettings.pipe(Effect.option);
     if (stored._tag === "Some" && !stored.value.threadIsolation) return;
-    // Has the backends found before a launch.
-    const backends = yield* current;
     // A provider process is decided where it is launched, in wrap.
     const notSpawned = NOT_SPAWNED[driver];
     if (notSpawned === undefined) return;
-    const { policy, own } = effectivePolicy(Option.getOrUndefined(stored), thread);
-    const detection = chooseBackend(backends, platform, policy.backend);
+    const { policy, own } = effectivePolicy(Option.getOrUndefined(stored), threadsOf(thread));
     if (!released.has(key)) live.add(key);
+    if (own?.disabled && !isolationRequired) {
+      yield* mark(key, thread, disabledReason);
+      return;
+    }
+    const detection = chooseBackend(yield* current, platform, policy.backend);
     yield* notIsolated(
       { provider: driver, key, thread },
       detection.backend === null ? detection.reason : notSpawned,
@@ -3151,7 +3270,14 @@ const make = Effect.gen(function* () {
       yield* mark(input.key, undefined, undefined);
       return undefined;
     }
-    const { policy, own } = effectivePolicy(Option.getOrUndefined(current_), input.thread);
+    const { policy, own } = effectivePolicy(
+      Option.getOrUndefined(current_),
+      threadsOf(input.thread),
+    );
+    if (own?.disabled && !isolationRequired) {
+      yield* mark(input.key, input.thread, disabledReason);
+      return;
+    }
     const place = placeOf(own);
     const detection = chooseBackend(yield* current, platform, policy.backend);
     const launch = yield* launchOn(input, detection, policy, place).pipe(
@@ -3207,7 +3333,7 @@ const make = Effect.gen(function* () {
         });
       }
     }
-    const problem = policyProblem(policy);
+    const problem = policyProblem(policy, setByLaunch(platform, input.provider));
     if (problem !== undefined) {
       return yield* fail(
         `Thread isolation cannot start this thread: ${problem.detail}. Correct it in ${place(problem.field)}.`,
@@ -3216,12 +3342,6 @@ const make = Effect.gen(function* () {
     const provider = ownProvider(input.provider);
     const baseEnv = { ...hostEnvironment, ...input.env };
     if (detection.backend === "windows") {
-      const changed = changedDimensions(policy);
-      if (changed.length > 0) {
-        return yield* fail(
-          `Thread isolation's srt on Windows applies its own rules and cannot apply your ${changed.join(", ")}. Reset them for this thread or in Settings, ${TURN_OFF}.`,
-        );
-      }
       // The prepared bridge runs a thread's provider in its sandbox, exactly as T3 Code did with
       // its per-provider switch; runs outside a thread (titles, commit messages) ran outside it.
       if (input.thread === undefined || provider === undefined) return undefined;
@@ -3229,6 +3349,12 @@ const make = Effect.gen(function* () {
       if (folder !== input.cwd) {
         return yield* fail(
           `Thread isolation's srt on Windows cannot start a thread in a package of its worktree, ${TURN_OFF}.`,
+        );
+      }
+      const changed = changedDimensions(policy);
+      if (changed.length > 0) {
+        return yield* fail(
+          `Thread isolation's Windows bridge, prepared before srt, applies its own rules and cannot apply your ${changed.join(", ")}. Reset them for this thread or in Settings, ${TURN_OFF}.`,
         );
       }
       // Its changes return to the project, where the server's git then runs.
@@ -3349,7 +3475,8 @@ const make = Effect.gen(function* () {
     const state = path.join(root, stateKey);
     const privateHome = path.join(state, "home");
     const tmp = path.join(state, "tmp");
-    for (const folder of [state, privateHome, tmp]) yield* ownFolder(folder);
+    const sent = path.join(state, "sent");
+    for (const folder of [state, privateHome, tmp, sent]) yield* ownFolder(folder);
     const { roots, git } = yield* policyFor(input, executable, cwd).pipe(
       Effect.mapError((error) =>
         error._tag === "ThreadIsolationError"
@@ -3404,6 +3531,7 @@ const make = Effect.gen(function* () {
       ],
       readable: [
         ...new Set([...roots, ...git.readable, ...read, ...(gitconfig ? [gitconfig] : [])]),
+        sent,
         ...(input.readable ?? []),
         ...folders.readable,
         ...(yield* threadFolders(input.folders, cwd)),
@@ -3433,6 +3561,7 @@ const make = Effect.gen(function* () {
       ...(gitconfig ? { GIT_CONFIG_GLOBAL: gitconfig } : {}),
     };
     const signIn = known.urlVariables.flatMap((name) => urlAuthority(input.env[name]));
+    launched.sent = sent;
     return yield* launchWith({
       detection,
       policy,
@@ -3479,18 +3608,30 @@ const make = Effect.gen(function* () {
     yield* markFolder([...new Set([cwd, ...(input.cwd ? [input.cwd] : [])])]).pipe(
       Effect.mapError(failWith("Thread isolation could not record this thread's folder.")),
     );
-    const prepared = yield* prepareState(input, launched, stateKey, workdir).pipe(
-      Effect.mapError(failWith("Thread isolation could not prepare this thread's private folder.")),
+    const [privateState, worktreePolicy, gitconfigResult] = yield* Effect.all(
+      [
+        prepareState(input, launched, stateKey, workdir).pipe(
+          Effect.mapError(
+            failWith("Thread isolation could not prepare this thread's private folder."),
+          ),
+          Effect.result,
+        ),
+        policyFor(input, executable, cwd).pipe(
+          Effect.mapError((error) =>
+            error._tag === "ThreadIsolationError"
+              ? error
+              : new ThreadIsolationError({
+                  detail: "Thread isolation could not read this thread's folders.",
+                }),
+          ),
+          Effect.result,
+        ),
+        identity,
+      ],
+      { concurrency: 3 },
     );
-    const { roots, git } = yield* policyFor(input, executable, cwd).pipe(
-      Effect.mapError((error) =>
-        error._tag === "ThreadIsolationError"
-          ? error
-          : new ThreadIsolationError({
-              detail: "Thread isolation could not read this thread's folders.",
-            }),
-      ),
-    );
+    const prepared = yield* Effect.fromResult(privateState);
+    const { roots, git } = yield* Effect.fromResult(worktreePolicy);
     const access = providerAccess(input.provider, baseEnv, home, prepared.configured, platform);
     const linked: Array<string> = [];
     for (const [name, target] of access.homeLinks) {
@@ -3501,8 +3642,19 @@ const make = Effect.gen(function* () {
       );
       linked.push(resolved);
     }
-    const gitconfig = Option.getOrUndefined(yield* identity);
+    const gitconfig = Option.getOrUndefined(gitconfigResult);
     const folders = yield* ownerFolders(chosen, place, git.writable);
+    launched.validateWorkspace = Effect.fn("ThreadIsolation.validatePreparedWorkspace")(
+      function* (requestedCwd: string) {
+        if ((yield* realPath(requestedCwd)) !== cwd) return false;
+        const current = yield* gitProtection(cwd);
+        if (encodeJson(current) !== encodeJson(git)) return false;
+        return (
+          encodeJson(yield* ownerFolders(chosen, place, current.writable)) === encodeJson(folders)
+        );
+      },
+      Effect.orElseSucceed(() => false),
+    );
     const policy: IsolationPolicy = {
       cwd,
       ...(workdir === cwd ? {} : { workdir }),
@@ -3522,6 +3674,7 @@ const make = Effect.gen(function* () {
           ...prepared.settingsRead,
           ...access.readable,
           ...linked,
+          prepared.sent,
           ...(gitconfig ? [gitconfig] : []),
         ]),
         ...(input.readable ?? []),
@@ -3542,6 +3695,7 @@ const make = Effect.gen(function* () {
       [layout.variable]: prepared.config,
       ...(gitconfig ? { GIT_CONFIG_GLOBAL: gitconfig } : {}),
     };
+    launched.sent = prepared.sent;
     return yield* launchWith({
       detection,
       policy,
@@ -3649,9 +3803,16 @@ const make = Effect.gen(function* () {
       argv: input.argv,
     });
     if (typeof built === "string") return yield* new NotIsolated({ reason: `srt-win: ${built}` });
-    yield* writeAtomically(launcher, SRT_WIN_LAUNCHER).pipe(
-      Effect.mapError(failWith("Thread isolation could not write its sandbox launcher.")),
-    );
+    yield* windowsLauncherLock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          // srt-win binds each grant to a file ID while any holder is live.
+          if (readRegularFile(launcher, Buffer.byteLength(SRT_WIN_LAUNCHER)) !== SRT_WIN_LAUNCHER) {
+            yield* writeAtomically(launcher, SRT_WIN_LAUNCHER);
+          }
+        }),
+      )
+      .pipe(Effect.mapError(failWith("Thread isolation could not write its sandbox launcher.")));
     const read = yield* existing(
       srtWinReadGrants(path, {
         readable: policy.readable,
@@ -3883,12 +4044,16 @@ const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan("ThreadIsolation.remove"));
 
   return {
+    recoverWindowsGrants,
     enabled,
     status,
     subscribeChanges: Effect.map(PubSub.subscribe(changes), Stream.fromSubscription),
     check,
     wrap,
+    validatePreparedWorkspace: (key, cwd) =>
+      launches.get(keyOf(key))?.validateWorkspace?.(cwd) ?? Effect.succeed(false),
     release,
+    share,
     setUp,
     remove,
   } satisfies ThreadIsolationShape;

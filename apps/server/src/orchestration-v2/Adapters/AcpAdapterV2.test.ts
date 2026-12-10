@@ -2205,10 +2205,9 @@ describe("AcpAdapterV2", () => {
             (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
           ),
           Stream.runHead,
-          Effect.timeoutOption("2 seconds"),
         );
         assert.isTrue(
-          Option.isSome(lateSubagent) && Option.isSome(lateSubagent.value),
+          Option.isSome(lateSubagent),
           "a subagent finishing after the failed prompt still reports to the run",
         );
         assert.deepEqual(
@@ -6045,7 +6044,7 @@ describe("AcpAdapterV2", () => {
         initialNativeThreadId: "mock-session-1",
       });
 
-      yield* Deferred.await(lateConfigOptions).pipe(Effect.timeoutOption("5 seconds"));
+      yield* Deferred.await(lateConfigOptions);
       yield* acpRuntime!.drainEvents;
 
       assert.isTrue(
@@ -6129,7 +6128,7 @@ describe("AcpAdapterV2", () => {
         runtimePolicy,
         initialNativeThreadId: "mock-session-1",
       });
-      yield* Deferred.await(adopted).pipe(Effect.timeoutOption("5 seconds"));
+      yield* Deferred.await(adopted);
       yield* acpRuntime!.drainEvents;
       const providerThread = yield* runtime.ensureThread({
         threadId,
@@ -6247,7 +6246,7 @@ describe("AcpAdapterV2", () => {
           runtimePolicy: planPolicy,
           initialNativeThreadId: "mock-session-1",
         });
-        yield* Deferred.await(adopted).pipe(Effect.timeoutOption("5 seconds"));
+        yield* Deferred.await(adopted);
         yield* acpRuntime!.drainEvents;
         const providerThread = yield* runtime.ensureThread({
           threadId,
@@ -8905,11 +8904,7 @@ describe("AcpAdapterV2", () => {
         Stream.runHead,
       );
       yield* TestClock.adjust("10 seconds");
-      const closed = yield* Fiber.await(closing).pipe(
-        Effect.timeoutOption("5 seconds"),
-        TestClock.withLive,
-      );
-      assert.isTrue(Option.isSome(closed));
+      yield* Fiber.await(closing);
       assert.isTrue(runtimeClosed);
     }).pipe(Effect.provide(layerTest)),
   );

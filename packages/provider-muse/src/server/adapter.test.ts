@@ -469,6 +469,7 @@ describe("MuseAdapterV2", () => {
         },
       }).pipe(
         Effect.provideService(AgentIsolation, {
+          share: (_target, file) => Effect.succeed(file),
           wrap: (input) =>
             Effect.sync(() => {
               asked.push(input.args);

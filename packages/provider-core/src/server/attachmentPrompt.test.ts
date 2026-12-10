@@ -28,6 +28,21 @@ const resolveAttachmentPath = (attachment: { readonly id: string; readonly name:
   `/attachments/${attachment.id}${attachment.name.slice(attachment.name.lastIndexOf("."))}`;
 
 describe("provider attachment prompts", () => {
+  it.effect("names the copies a sandboxed provider can read, not T3 Code's own files", () =>
+    Effect.gen(function* () {
+      const text = yield* providerMessageTextWithAttachmentPaths({
+        text: "Review this.",
+        attachments: [document],
+        resolveAttachmentPath,
+        resolveExtractedTextPath: (path) => Effect.succeed(`${path}.txt`),
+        shareWithProvider: (path) => Effect.succeed(path.replace("/attachments/", "/sent/")),
+      });
+      assert.include(text, "saved at: /sent/file-document.pdf");
+      assert.include(text, "text extracted to: /sent/file-document.pdf.txt");
+      assert.notInclude(text, "/attachments/");
+    }),
+  );
+
   it.effect("lists extracted text only when the host resolves it", () =>
     Effect.gen(function* () {
       const path = "/attachments/report.docx";

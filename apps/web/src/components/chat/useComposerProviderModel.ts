@@ -7,11 +7,13 @@ import { draftModelSelectionApplies } from "../../lib/chatThreadActions";
 import {
   type ModelSelection,
   type ProjectId,
+  type ProviderInstanceId,
   ProviderDriverKind,
   type ScopedThreadRef,
   type ServerProvider,
 } from "@t3tools/contracts";
 import {
+  collapseBalancedAccounts,
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
   type ProviderInstanceEntry,
@@ -37,6 +39,7 @@ export function useComposerProviderModel(
     readonly projectModelSelection: ModelSelection | null | undefined;
     readonly promptInjectionState: ReturnType<typeof getComposerPromptInjectionState>;
     readonly threadStarted: boolean;
+    readonly pinnedAccountId?: ProviderInstanceId | null;
   },
 ) {
   const {
@@ -51,21 +54,25 @@ export function useComposerProviderModel(
     lockedProvider,
     lockedInstanceId,
     threadStarted,
+    pinnedAccountId,
   } = input;
   const draftModelState = useComposerDraftModelState(threadRef);
-  const providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry> = providerInstanceEntriesFor(
-    providerStatuses,
+  const preferredInstanceIds = [
+    lockedProvider ? lockedInstanceId : null,
+    draftModelSelectionApplies(draftModelState, threadStarted)
+      ? draftModelState.activeProvider
+      : null,
+    ...candidateInstanceIds,
+  ];
+  const providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry> = collapseBalancedAccounts(
+    providerInstanceEntriesFor(providerStatuses, settings, activeProjectId),
     settings,
-    activeProjectId,
+    preferredInstanceIds,
+    pinnedAccountId,
   );
   const selection = resolveComposerProviderSelection({
     entries: providerInstanceEntries,
-    candidateInstanceIds: [
-      draftModelSelectionApplies(draftModelState, threadStarted)
-        ? draftModelState.activeProvider
-        : null,
-      ...candidateInstanceIds,
-    ],
+    candidateInstanceIds: preferredInstanceIds.slice(1),
     lockedProvider,
     lockedInstanceId,
   });

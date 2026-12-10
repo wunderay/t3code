@@ -357,6 +357,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   keybindings?: ResolvedKeybindingsConfig;
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
+  pinnedAccountId?: ProviderInstanceId | null;
+  onSelectAccount?: (
+    provider: ProviderInstanceEntry,
+    account: ProviderInstanceEntry | null,
+  ) => void;
   terminalOpen: boolean;
   onRequestClose?: () => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
@@ -983,6 +988,18 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             onSelectInstance={handleSelectInstance}
             onFocusSearch={focusSearchInput}
             instanceEntries={sidebarInstanceEntries}
+            {...(props.pinnedAccountId !== undefined
+              ? { pinnedAccountId: props.pinnedAccountId }
+              : {})}
+            {...(props.onSelectAccount
+              ? {
+                  onSelectAccount: (provider, account) => {
+                    handleSelectInstance(account?.instanceId ?? provider.instanceId);
+                    props.onSelectAccount?.(provider, account);
+                  },
+                }
+              : {})}
+            canSelectAccount={(account) => matchesLockedProvider(account)}
             showFavorites
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
             {...(lockedDisabledInstanceIds

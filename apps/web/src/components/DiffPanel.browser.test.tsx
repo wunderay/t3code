@@ -34,6 +34,7 @@ const state = vi.hoisted(() => ({
   thread: null as ReturnType<typeof makeThreadFixture> | null,
   threadRef: null as ScopedThreadRef | null,
   previews: new Map<string | null, ResultAtom<ReviewDiffPreviewResult>>(),
+  previewQueries: 0,
   patch: null as unknown as ResultAtom<ReviewDiffPreviewSource>,
   diffFilesCollapsed: false,
   project: { workspaceRoot: "/project", repositoryIdentity: null } as {
@@ -59,8 +60,10 @@ vi.mock("~/state/server", () => ({
 }));
 vi.mock("~/state/review", () => ({
   reviewEnvironment: {
-    diffPreview: ({ input }: { input: { baseRef?: string } }) =>
-      state.previews.get(input.baseRef ?? null)!,
+    diffPreview: ({ input }: { input: { baseRef?: string } }) => {
+      state.previewQueries += 1;
+      return state.previews.get(input.baseRef ?? null)!;
+    },
     branchCommits: () => state.commits,
     diffFilePatch: () => state.patch,
     diffFileContents: {},
@@ -215,6 +218,7 @@ function setup(failedBaseRef: string | null) {
     branch: "dev",
     worktreePath: cwd,
   });
+  state.previewQueries = 0;
   state.previews.clear();
   state.previews.set(null, Atom.make(AsyncResult.success(preview())));
   state.previews.set("main", Atom.make(AsyncResult.success(preview())));
@@ -301,6 +305,27 @@ it.each([
     });
   },
 );
+
+it("loads the current review when a hidden panel opens", async () => {
+  using context = setup("origin/orphan");
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  const panel = (visible: boolean, workspaceMutationId: string | null) => (
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel
+        composerDraftTarget={context.threadRef}
+        workspaceMutationId={workspaceMutationId}
+        visible={visible}
+      />
+    </RegistryContext.Provider>
+  );
+  await using screen = await render(panel(false, null));
+  await screen.rerender(panel(false, "new-workspace-mutation"));
+  expect(state.previewQueries).toBe(0);
+
+  await screen.rerender(panel(true, "new-workspace-mutation"));
+  await expect.element(screen.getByText("No net changes in this selection.")).toBeVisible();
+  expect(state.previewQueries).toBeGreaterThan(0);
+});
 
 it("opens a repository-relative file from a nested project without a remote", async () => {
   using context = setup("origin/orphan");

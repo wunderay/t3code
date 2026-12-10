@@ -106,6 +106,9 @@ import { UsageProviderSettings } from "./UsageProviderSettings";
 import { LocalModelSettingsRows, useLiveLocalModels } from "../LocalModelControls";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { ClaudeApiKeyRow } from "./ClaudeApiKeyRow";
+import { ApiKeyAccountSection } from "./ApiKeyAccountSection";
+import { apiKeyAccountParentId, hasClaudeApiKey } from "@t3tools/client-runtime/provider-accounts";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
@@ -560,6 +563,7 @@ function AccessGatedProviderSettings({
 
 const NO_PROJECT_IDS: readonly ProjectId[] = [];
 const NO_FAVORITES: UnifiedSettings["favorites"] = [];
+const NO_INSTANCES: Readonly<Record<string, ProviderInstanceConfig>> = {};
 
 export function EnvironmentProviderSettings({
   environmentId,
@@ -746,7 +750,10 @@ export function EnvironmentProviderSettings({
     ProviderDriverKind,
     Array<[ProviderInstanceId, ProviderInstanceConfig]>
   >();
-  for (const [rawId, instance] of Object.entries(settings.providerInstances ?? {})) {
+  const allInstances = settings.providerInstances ?? NO_INSTANCES;
+  for (const [rawId, instance] of Object.entries(allInstances)) {
+    // An account's API key shows inside that account, not as a provider of its own.
+    if (apiKeyAccountParentId(rawId, allInstances)) continue;
     const driver = instance.driver;
     const list = instancesByDriver.get(driver) ?? [];
     list.push([rawId as ProviderInstanceId, instance]);
@@ -977,6 +984,11 @@ export function EnvironmentProviderSettings({
   const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
     const showProjectOverride =
       representativeProjectId !== undefined && supportsProjectProviderOverrides;
+    const apiKeyInstanceId = `${row.instanceId}_api` as ProviderInstanceId;
+    const apiKeyInstance =
+      apiKeyAccountParentId(apiKeyInstanceId, allInstances) === row.instanceId
+        ? allInstances[apiKeyInstanceId]
+        : undefined;
     return (
       <ProviderInstanceRow
         key={row.instanceId}
@@ -1013,6 +1025,13 @@ export function EnvironmentProviderSettings({
         modelPreferences={settings.providerModelPreferences?.[row.instanceId]}
         favorites={favorites}
         actions={actions}
+        allInstances={allInstances}
+        apiKeyInstance={apiKeyInstance}
+        apiKeyProvider={
+          apiKeyInstance
+            ? serverProviders.find((candidate) => candidate.instanceId === apiKeyInstanceId)
+            : undefined
+        }
       />
     );
   };
@@ -1295,6 +1314,9 @@ function ProviderInstanceRow({
   modelPreferences,
   favorites,
   actions,
+  allInstances,
+  apiKeyInstance,
+  apiKeyProvider,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
@@ -1317,6 +1339,10 @@ function ProviderInstanceRow({
     | undefined;
   readonly favorites: UnifiedSettings["favorites"];
   readonly actions: ProviderInstanceRowActions;
+  readonly allInstances: Readonly<Record<string, ProviderInstanceConfig>>;
+  /** This account's `<id>_api` instance, shown here instead of in the provider list. */
+  readonly apiKeyInstance: ProviderInstanceConfig | undefined;
+  readonly apiKeyProvider: ServerProvider | undefined;
 }) {
   const gt = useGT();
   const allProjects = useProjects();
@@ -1362,6 +1388,102 @@ function ProviderInstanceRow({
     Boolean(recommendedVersion) &&
     liveProvider.versionAdvisory?.canInstallVersion === true;
 
+  const accountSetup =
+    mode === "editor" && driver === "antigravity" ? (
+      <ProviderSetupSection
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        instanceId={instanceId}
+        provider={liveProvider}
+        binaryPath={configuredBinaryPath(instance.config)}
+        authMethod={readAntigravityAuthMethod(instance.config)}
+        enabled={resolveProviderInstanceEnabled(instance)}
+        readOnly={readOnly}
+        onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+      />
+    ) : mode === "editor" && codexSetupMode === "managed" ? (
+      <CodexSetupSection
+        environmentId={environmentId}
+        instanceId={instanceId}
+        provider={liveProvider}
+        mode={codexSetupMode}
+        enabled={resolveProviderInstanceEnabled(instance)}
+        readOnly={readOnly}
+        onModeChange={(setupMode) =>
+          actions.enableInstance(instanceId, {
+            ...instance,
+            enabled: true,
+            config: {
+              ...(instance.config !== null && typeof instance.config === "object"
+                ? instance.config
+                : {}),
+              enabled: true,
+              setupMode,
+            },
+          })
+        }
+      />
+    ) : mode === "editor" &&
+      !readOnly &&
+      liveProvider &&
+      (liveProvider.setup?.canAuthenticate ||
+        (liveProvider.driver === "acpRegistry" && liveProvider.installed)) ? (
+      <ProviderAuthenticationSection
+        key={`${environmentId}:${instanceId}`}
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        instanceId={instanceId}
+        provider={liveProvider}
+        readOnly={readOnly}
+      />
+    ) : mode === "editor" &&
+      !readOnly &&
+      driver === "cursor" &&
+      liveProvider?.setup?.canAuthenticate === false ? (
+      <SettingsRow
+        title={gt`Cursor account`}
+        description={gt`Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.`}
+      />
+    ) : null;
+  const apiKeyAccount =
+    mode === "editor" && (driver === "claudeAgent" || driver === "codex") ? (
+      <ApiKeyAccountSection
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        parentId={instanceId}
+        parentName={providerInstanceName(instance)}
+        driver={driver}
+        instances={allInstances}
+        keyInstanceId={apiKeyInstance ? (`${instanceId}_api` as ProviderInstanceId) : undefined}
+        keyInstance={apiKeyInstance}
+        keyProvider={apiKeyProvider}
+        readOnly={readOnly}
+        onUpdate={actions.updateInstance}
+        onRemove={(id, config) => void actions.deleteInstance(id, config)}
+      />
+    ) : null;
+  // A key saved on the account itself predates the grouped key account; keep it editable.
+  const ownClaudeKey =
+    mode === "editor" && driver === "claudeAgent" && hasClaudeApiKey(instance) ? (
+      <ClaudeApiKeyRow
+        instance={instance}
+        environmentLabel={environmentLabel}
+        readOnly={readOnly}
+        onUpdate={(next) => actions.updateInstance(instanceId, instance, next)}
+      />
+    ) : null;
+  const setup =
+    accountSetup || ownClaudeKey || apiKeyAccount || liveLocalModels.length > 0 ? (
+      <>
+        {accountSetup}
+        {ownClaudeKey}
+        {apiKeyAccount}
+        {liveLocalModels.length > 0 ? (
+          <LocalModelSettingsRows environmentId={environmentId} models={liveLocalModels} />
+        ) : null}
+      </>
+    ) : null;
+
   return (
     <ProviderInstanceCard
       environmentId={environmentId}
@@ -1389,66 +1511,7 @@ function ProviderInstanceRow({
         ) : undefined
       }
       canWriteSettings={canWriteSettings}
-      setup={
-        mode === "editor" && driver === "antigravity" ? (
-          <ProviderSetupSection
-            environmentId={environmentId}
-            environmentLabel={environmentLabel}
-            instanceId={instanceId}
-            provider={liveProvider}
-            binaryPath={configuredBinaryPath(instance.config)}
-            authMethod={readAntigravityAuthMethod(instance.config)}
-            enabled={resolveProviderInstanceEnabled(instance)}
-            readOnly={readOnly}
-            onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
-          />
-        ) : mode === "editor" && codexSetupMode === "managed" ? (
-          <CodexSetupSection
-            environmentId={environmentId}
-            instanceId={instanceId}
-            provider={liveProvider}
-            mode={codexSetupMode}
-            enabled={resolveProviderInstanceEnabled(instance)}
-            readOnly={readOnly}
-            onModeChange={(setupMode) =>
-              actions.enableInstance(instanceId, {
-                ...instance,
-                enabled: true,
-                config: {
-                  ...(instance.config !== null && typeof instance.config === "object"
-                    ? instance.config
-                    : {}),
-                  enabled: true,
-                  setupMode,
-                },
-              })
-            }
-          />
-        ) : mode === "editor" &&
-          !readOnly &&
-          liveProvider &&
-          (liveProvider.setup?.canAuthenticate ||
-            (liveProvider.driver === "acpRegistry" && liveProvider.installed)) ? (
-          <ProviderAuthenticationSection
-            key={`${environmentId}:${instanceId}`}
-            environmentId={environmentId}
-            environmentLabel={environmentLabel}
-            instanceId={instanceId}
-            provider={liveProvider}
-            readOnly={readOnly}
-          />
-        ) : mode === "editor" &&
-          !readOnly &&
-          driver === "cursor" &&
-          liveProvider?.setup?.canAuthenticate === false ? (
-          <SettingsRow
-            title={gt`Grok Build account`}
-            description={gt`Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.`}
-          />
-        ) : liveLocalModels.length > 0 ? (
-          <LocalModelSettingsRows environmentId={environmentId} models={liveLocalModels} />
-        ) : null
-      }
+      setup={setup}
       onUpdate={(next) => actions.updateInstance(instanceId, instance, next)}
       onDelete={
         mode === "editor" && !isDefault

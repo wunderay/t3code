@@ -14,6 +14,7 @@ const baseState: ThreadActionMenuState = {
   isRegeneratingTitle: false,
   isRunning: false,
   hasCompletedRun: true,
+  canSetIsolation: false,
   supports: {
     settlement: true,
     autoSettleOptOut: true,

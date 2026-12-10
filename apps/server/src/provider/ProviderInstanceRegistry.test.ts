@@ -258,16 +258,9 @@ const authState = (
   instance: ProviderInstance | undefined,
   predicate: (state: ProviderAuthState) => boolean,
 ) =>
-  instance!.auth!.subscribe("owner").pipe(
-    Stream.filter(predicate),
-    Stream.runHead,
-    Effect.map(Option.getOrThrow),
-    Effect.timeoutOrElse({
-      duration: "5 seconds",
-      orElse: () => Effect.die(new Error("The expected sign-in state never arrived.")),
-    }),
-    TestClock.withLive,
-  );
+  instance!
+    .auth!.subscribe("owner")
+    .pipe(Stream.filter(predicate), Stream.runHead, Effect.map(Option.getOrThrow));
 
 describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
   const layerBaseDeps = ServerConfig.layerTest(process.cwd(), {

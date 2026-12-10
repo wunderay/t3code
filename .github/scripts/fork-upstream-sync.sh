@@ -48,6 +48,13 @@ else
   conflicts=$(git diff --name-only --diff-filter=U)
   [ -n "$conflicts" ] || { echo "$out" >&2; exit 1; }
   git merge --abort
+  # GitHub needs the history join on remote main before it can compare the
+  # official branch and open a pull request for the first conflicting sync.
+  if [ "$(git rev-parse HEAD)" != "$start" ]; then
+    git push -q origin HEAD:main
+    start=$(git rev-parse HEAD)
+  fi
+
   # A resolution pushed to the branch is someone's work: overwritten only
   # once main holds it, as after its pull request merged.
   lease=()

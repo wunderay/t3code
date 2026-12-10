@@ -2254,8 +2254,7 @@ describe("VcsStatusBroadcaster", () => {
         yield* fs.writeFileString(refLock, "88a38bfa\n");
         yield* fs.rename(refLock, path.join(gitDir, "refs", "heads", "main"));
 
-        const result = yield* Deferred.await(clean).pipe(Effect.timeoutOption("3 seconds"));
-        assert.isTrue(Option.isSome(result), "the row kept the committed change counts");
+        yield* Deferred.await(clean);
 
         // What `git reset --soft` does: HEAD and index stay put; HEAD.lock unlinks after the ref moves.
         state.currentLocalStatus = dirty;

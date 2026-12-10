@@ -41,11 +41,21 @@ export interface AgentIsolationShape {
     /** The worktree holding `cwd`, which it may write, when it works in a package inside it. */
     readonly root?: string | undefined;
   }) => Effect.Effect<AgentIsolationLaunch | undefined, AgentIsolationError, Scope.Scope>;
+  /** Where the thread's sandboxed provider reads this file of T3 Code's: the file itself when not sandboxed. */
+  readonly share: (
+    target: { readonly provider: string; readonly threadId: string },
+    file: string,
+  ) => Effect.Effect<string>;
 }
 
 export const AgentIsolation = Context.Reference<AgentIsolationShape>(
   "@t3tools/shared/AgentIsolation",
-  { defaultValue: () => ({ wrap: () => Effect.undefined }) },
+  {
+    defaultValue: () => ({
+      wrap: () => Effect.undefined,
+      share: (_target, file) => Effect.succeed(file),
+    }),
+  },
 );
 
 /** The provider and thread an ACP runtime is started for; none for probes and sign-in. */

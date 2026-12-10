@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
+import { openThreadIsolationDialog } from "../components/chat/ThreadIsolationDialog";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -11,6 +12,7 @@ import {
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   type ScopedThreadRef,
   type ThreadId,
   type ContextMenuSource,
@@ -38,6 +40,7 @@ import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
 import {
+  readEnvironmentHasThreadIsolation,
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
   readThreadShell,
@@ -161,6 +164,9 @@ export function useThreadActionMenu(input: {
         readCanMoveThreadWorkspace(threadRef.environmentId),
       canContinueElsewhere:
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
+      canSetIsolation:
+        readEnvironmentHasThreadIsolation(threadRef.environmentId) &&
+        readEnvironmentScope(threadRef.environmentId, AuthProvidersManageScope),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
     });
     const run = async (action: ThreadActionMenuId) => {
@@ -285,6 +291,9 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
+          return;
+        case "isolation":
+          openThreadIsolationDialog(threadRef);
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);

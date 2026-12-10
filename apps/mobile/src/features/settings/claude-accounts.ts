@@ -1,3 +1,4 @@
+import { withClaudeApiKey } from "@t3tools/client-runtime/provider-accounts";
 import { msg } from "gt-react-native";
 import {
   isManagedSettingPath,
@@ -18,12 +19,6 @@ export interface ClaudeAccountDraft {
   readonly configDir: string;
   /** Unset keeps the stored key, a value replaces it, and an empty string removes it. */
   readonly apiKey?: string;
-}
-
-const API_KEY_VARIABLE = "ANTHROPIC_API_KEY";
-
-export function hasClaudeApiKey(instance: ProviderInstanceConfig | undefined): boolean {
-  return instance?.environment?.some((variable) => variable.name === API_KEY_VARIABLE) ?? false;
 }
 
 function configRecord(instance: ProviderInstanceConfig | undefined): Record<string, unknown> {
@@ -59,12 +54,7 @@ export function planClaudeAccountSave(input: {
   const { displayName: _displayName, config: _config, environment, ...rest } = current;
   const apiKey = input.draft.apiKey?.trim();
   const nextEnvironment =
-    apiKey === undefined
-      ? environment
-      : [
-          ...(environment ?? []).filter((variable) => variable.name !== API_KEY_VARIABLE),
-          ...(apiKey ? [{ name: API_KEY_VARIABLE, value: apiKey, sensitive: true }] : []),
-        ];
+    apiKey === undefined ? environment : withClaudeApiKey(environment, apiKey);
   const { homePath: _homePath, ...config } = configRecord(current);
   const nextConfig = configDir ? { ...config, homePath: configDir } : config;
   const instance: ProviderInstanceConfig = {

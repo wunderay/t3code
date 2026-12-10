@@ -10728,7 +10728,6 @@
   ],
   "74e10e966c378336": "Sandbox",
   "78ba66c37fec1e55": "S’il ne peut pas être isolé dans une sandbox",
-  "9c1feb0fd09a9b6c": "srt sous Windows n’applique que les valeurs par défaut ci-dessous : tout autre choix arrête les fils Claude et Codex jusqu’à sa réinitialisation ici ou dans les paramètres.",
   "775a1726d1022f4a": "Accès réseau",
   "7ebe8d7572423344": [
     "T3 Code's code does not name this agent's own ",
@@ -15864,6 +15863,9 @@
   "cbff27b770de81c2": "Configuration requise",
   "1c5879d287821457": "Définir par défaut",
   "4082cde5252183e6": "Joignable à",
+  "83e47377d76c81af": "Impossible de modifier les mises à jour automatiques",
+  "488894c9b68517b1": "Mises à jour automatiques",
+  "c7e1912b1bbc3b7b": "Télécharge les nouvelles versions en arrière-plan et les installe quand aucun agent ne tourne et que vous êtes absent depuis 5 minutes, ou quand vous quittez T3 Code.",
   "61918b75e76d6335": "Équilibré",
   "60be730d7d5032dc": "Performance",
   "1cf82eac83527dee": "Économie de batterie",
@@ -18931,7 +18933,6 @@
   "8c1ea46356f640a8": "Diminuer l’intervalle de vérification de l’état des fournisseurs",
   "a36126c542953a4f": "Intervalle de vérification de l’état des fournisseurs en secondes",
   "0992fd545f355637": "Augmenter l’intervalle de vérification de l’état des fournisseurs",
-  "dafdcff7a36c60ef": "Compte Grok Build",
   "5c1087e4c251fd0e": "Utilise CURSOR_API_KEY. Retirez-la de l’environnement de ce fournisseur pour vous connecter via le navigateur.",
   "8692642720160391": [
     "Réinitialiser les paramètres du fournisseur ",
@@ -19799,11 +19800,6 @@
   "487cb8e319034ca3": "Report",
   "537b13fd9a0e132a": "Reprend automatiquement les fils quand leurs limites d’utilisation sont réinitialisées. Vous pouvez annuler la reprise automatique dans chaque fil.",
   "a2311e0445c5d648": "Reporte les fils jusqu’à la réinitialisation de leurs limites d’utilisation. Activez la reprise automatique pour que l’agent continue après la réinitialisation.",
-  "dc7eb40f41047460": [
-    "Les nouveaux fils démarrent sur le compte ",
-    ["provider"],
-    " connecté ayant le plus d’utilisation restante, sauf si vous choisissez un compte dans le composeur."
-  ],
   "1efe699727bdd7bd": "Lorsqu’un compte atteint sa limite d’utilisation, le fil continue sur un autre compte du même fournisseur.",
   "c3f360650bc87130": "Clôture automatique",
   "228fbe1ed8abbc08": "Clôt un fil quand sa pull request est fusionnée. Les pull requests fermées sont toujours closes automatiquement.",
@@ -21311,12 +21307,10 @@
   "c86dc76ae9423817": "L’invite administrateur a été ignorée. Rien n’a changé.",
   "07f0907527793e02": "En attente de l’invite administrateur…",
   "5737875718619901": "Sandbox",
-  "11663ac36b74542b": "Automatique utilise srt, puis Docker là où srt ne peut pas s’exécuter. Si l’option choisie ne peut pas s’exécuter ici, les fils restent sans isolation. Les fils peuvent la remplacer.",
   "c1a1916e986b1ab3": ["Ne peut pas s’exécuter ici : ", ["reasons"]],
   "28eadd2cc8790000": "Fils qui ne peuvent pas être isolés dans une sandbox",
   "a017968a4c676874": "Démarrez-les sans isolation, avec une marque sur le fil indiquant le motif, ou refusez-les en indiquant le motif. Les fils peuvent le remplacer.",
   "66c6a10af248c7cd": "Réseau, variables et dossiers",
-  "e71e07acd2250fcb": "srt sous Windows n’applique que les valeurs par défaut ci-dessous : tout autre choix arrête les fils Claude et Codex jusqu’à sa réinitialisation.",
   "58a065da212cdd50": "Accès réseau",
   "1c488015b9b14d2a": "Ce que les fils isolés peuvent atteindre. Hôtes courants : le fournisseur, GitHub, PyPI, npm. N’importe quel hôte : tous les hôtes et ports, réseau local et métadonnées cloud compris, jamais cette machine. Les fils peuvent le remplacer.",
   "101fae6e491fcc9e": "Ajouté au prompt pour les titres de fil nouveaux ou régénérés.",
@@ -21837,6 +21831,7 @@
   "d503b7b5c884e329": "titres de fils générés prompt style personnalisé nommage renommer régénérer",
   "4a586e2689f2d497": "à propos rechercher des mises à jour télécharger installer mettre à niveau version",
   "44d8a71d6a8af6ff": "canal de publication stable latest nightly préversion",
+  "be67ee9a90cc7d33": "automatique mise à jour télécharger installer arrière-plan version",
   "57e546f4a6e5972e": "Commande t3",
   "53950e7deed2d40e": "cli terminal shell chemin installer ligne de commande",
   "91b2507cf21becbe": "App mobile",
@@ -23533,5 +23528,54 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "10c3638d0c60eb2d": "Sans bac ? sable",
+  "3a2dd8f9c917bd7b": "Ce fil s’exécute dans un bac à sable. Cliquez pour l’exécuter sans isolation dès la prochaine session.",
+  "22d0a350594e5ce6": "Ce fil s’exécute sans bac à sable. Cliquez pour l’isoler dès la prochaine session.",
+  "953e3d87ed1d9e32": "Votre organisation exige un bac à sable pour chaque fil.",
+  "3e74021523fdea38": ["Options du bac à sable pour ce fil. Dossiers partagés : ", ["count"], "."],
+  "9a8df3d5164052b1": "Options du bac à sable pour ce fil",
+  "ea02aca81b857674": "Le bac à sable accède uniquement au dossier de ce fil. Cliquez pour partager d’autres dossiers.",
+  "9fc4b88a9682f10f": "Peut modifier",
+  "b7e3d3d2adff929e": "Peut lire",
+  "5f35cdb6701a255d": "Automatique",
+  "ea81d1766277da8a": "Enregistrement des paramètres du bac à sable…",
+  "15b70822331bb046": "Ce fil démarrera sans le bac à sable de T3 Code.",
+  "eb6c04f2ae4cadbe": "Le pont Windows configuré avant srt applique uniquement les réglages par défaut ci-dessous. Tout autre choix bloque les fils Claude et Codex jusqu’à sa réinitialisation ici ou dans les paramètres.",
+  "32e2c7bfb4d97a81": "Impossible d’ajouter la clé API",
+  "acf028acf55e5538": [
+    "Ajoutez une clé API ",
+    ["vendor"],
+    " à côté de cette connexion. Les fils pourront alors utiliser l’une ou l’autre."
+  ],
+  "c578531e7c803612": "Choisissez-la dans le sélecteur de modèle d’un fil pour facturer ce fil sur la clé.",
+  "ec0e8456d49ea997": [
+    ["status"],
+    ". Choisissez-la dans le sélecteur de modèle d’un fil pour facturer ce fil sur la clé."
+  ],
+  "78276ec3e83a7edb": "Ajouter une clé API",
+  "1752f61869f2ae27": "Les tours sont facturés sur cette clé API Anthropic, avant toute connexion Claude.",
+  "d851624c1c6383f4": [
+    "Facturer les tours sur une clé API Anthropic plutôt que sur une connexion Claude. Stockée comme secret sur ",
+    ["environment"],
+    "."
+  ],
+  "aeb26bf6fcbadb8b": "Remplacer la clé",
+  "7445453823bb52a9": "Remplacer",
+  "21ca7f88d7531cc6": [
+    "Supprimer la clé API Anthropic sur ",
+    ["environment"],
+    " ? Claude utilisera alors la connexion de ce compte, s’il en a une."
+  ],
+  "2a5148717b8d6446": ["Utiliser ", ["method"]],
+  "9dcb0815e0651796": "Compte Cursor",
+  "fb4f18f26fcbfd6b": [
+    "Le sélecteur de modèle affiche vos comptes ",
+    ["provider"],
+    " comme un seul, et chaque message va au compte connecté qui dispose du plus d’utilisation restante. Un fil commencé reste sur les comptes qui poursuivent sa conversation."
+  ],
+  "192f71916946ef6f": "En cours d’utilisation : le pont Windows configuré avant srt.",
+  "437a50a4466c0ed1": ["Impossible d’ajouter ", ["entries"], "."],
+  "61de20c9e97017e5": ["Impossible de supprimer ", ["entry"], "."],
+  "47c4715d19dcb810": "Le pont Windows configuré avant srt applique uniquement les réglages par défaut ci-dessous. Tout autre choix bloque les fils Claude et Codex jusqu’à sa réinitialisation ou à la configuration de srt."
 }

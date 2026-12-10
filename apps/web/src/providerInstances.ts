@@ -2,16 +2,18 @@ import { pipe } from "effect/Function";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
+  PROVIDER_DISPLAY_NAMES,
   resolveProjectProviderInstanceEnabled,
   type ModelSelection,
   type ProjectId,
-  type ProviderDriverKind,
+  ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
   type ServerProviderModel,
   type ServerSettings,
   type ServerProviderState,
 } from "@t3tools/contracts";
+import { accountBalancingEnabled } from "@t3tools/shared/usageLimits";
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
@@ -40,6 +42,7 @@ export interface ProviderInstanceEntry {
   readonly isDefault: boolean;
   readonly isAvailable: boolean;
   readonly snapshot: ServerProvider;
+  readonly balancedAccounts?: ReadonlyArray<ProviderInstanceEntry>;
   readonly models: ReadonlyArray<ServerProviderModel>;
 }
 
@@ -197,6 +200,61 @@ export function providerInstanceEntriesFor(
     (entries) => applyProviderInstanceSettings(entries, settings, projectId),
     sortProviderInstanceEntries,
   );
+}
+
+/**
+ * With account balancing on, a provider's accounts are one picker entry and the balancer picks the
+ * account at send. The entry stands on the first `preferred` account (the one in use), else the
+ * default, and offers every account's models.
+ */
+export function collapseBalancedAccounts(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+  settings: Parameters<typeof accountBalancingEnabled>[0],
+  preferred: ReadonlyArray<ProviderInstanceId | null | undefined>,
+  pinnedAccountId?: ProviderInstanceId | null,
+): ReadonlyArray<ProviderInstanceEntry> {
+  const groups = new Map<ProviderDriverKind, ProviderInstanceEntry[]>();
+  for (const entry of entries) {
+    if (!accountBalancingEnabled(settings, entry.driverKind)) continue;
+    groups.set(entry.driverKind, [...(groups.get(entry.driverKind) ?? []), entry]);
+  }
+  const leads = new Map<ProviderDriverKind, ProviderInstanceEntry>();
+  for (const [driver, accounts] of groups) {
+    const group = accounts.filter((entry) => entry.enabled);
+    if (accounts.length < 2 || group.length === 0) continue;
+    const pinned = group.find((entry) => entry.instanceId === pinnedAccountId);
+    const lead =
+      pinned ??
+      preferred.map((id) => group.find((entry) => entry.instanceId === id)).find(Boolean) ??
+      group.find((entry) => entry.isDefault && isProviderInstancePickerReady(entry)) ??
+      group.find(isProviderInstancePickerReady) ??
+      group.find((entry) => entry.isDefault) ??
+      group[0]!;
+    const seen = new Set<string>();
+    const models = group
+      .toSorted((left, right) => Number(right === lead) - Number(left === lead))
+      .flatMap((entry) => entry.models)
+      .filter((model) => !seen.has(model.slug) && Boolean(seen.add(model.slug)));
+    leads.set(driver, {
+      ...lead,
+      displayName:
+        driver === "codex" ? "ChatGPT" : (PROVIDER_DISPLAY_NAMES[driver] ?? lead.displayName),
+      accentColor: undefined,
+      models: pinned?.models ?? models,
+      balancedAccounts: accounts,
+    });
+  }
+  if (leads.size === 0) return entries;
+  const chatGpt = leads.get(ProviderDriverKind.make("codex"));
+  const placed = new Set<ProviderDriverKind>();
+  const collapsed = entries.flatMap((entry) => {
+    const lead = leads.get(entry.driverKind);
+    if (!lead || !entry.enabled) return [entry];
+    if (placed.has(entry.driverKind)) return [];
+    placed.add(entry.driverKind);
+    return [lead];
+  });
+  return chatGpt ? [chatGpt, ...collapsed.filter((entry) => entry !== chatGpt)] : collapsed;
 }
 
 function sortProviderInstanceEntries(

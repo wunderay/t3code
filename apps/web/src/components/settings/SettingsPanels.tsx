@@ -135,6 +135,7 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
 import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
+import { AutoUpdateSettingsRow } from "./AutoUpdateSettingsRow";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
@@ -478,6 +479,9 @@ function AboutVersionSection() {
             </Select>
           }
         />
+      ) : null}
+      {hasDesktopBridge && updateState?.enabled ? (
+        <AutoUpdateSettingsRow managed={updatesDenial} />
       ) : null}
       {hasDesktopBridge ? <CliCommandSettingsRow /> : null}
       {switchChannel === null ? null : (
@@ -2108,7 +2112,7 @@ export function ThreadsSettingsPanel() {
             key={row.key}
             serverScoped
             {...setting(row.searchId)}
-            description={gt`New threads start on the signed-in ${{ provider: row.provider }} account with the most usage left, unless you pick an account in the composer.`}
+            description={gt`The model picker shows your ${{ provider: row.provider }} accounts as one, and each message goes to the signed-in account with the most usage left. A started thread stays on accounts that continue its conversation.`}
             settingKeys={[row.key]}
             control={
               <ScopedSwitch

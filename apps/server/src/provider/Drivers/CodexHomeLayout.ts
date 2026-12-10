@@ -40,12 +40,15 @@ function isPrivateEntryName(entryName: string): boolean {
 
 // Finder maintains metadata separately for each directory, including shadow homes.
 const SHADOW_LOCAL_ENTRY_NAMES = new Set(["log", "memories", "tmp", ".DS_Store"]);
+// Codex opens its databases in the shared home itself (CODEX_SQLITE_HOME), so none is linked.
+const SQLITE_RUNTIME_ENTRY = /\.sqlite(?:-(?:shm|wal|journal))?$/i;
 // Shadow homes may create local runtime locks first; replace them with shared links because they guard shared state.
 const REPLACEABLE_SHARED_RUNTIME_ENTRIES = new Set([
   "mcp-oauth-locks",
   "thread-writer-locks",
   ".sqlite-maintenance.lock",
 ]);
+const SQLITE_SIDE_FILE = /^(.+\.sqlite)-(?:shm|wal)$/;
 
 function resolveHomePath(path: Path.Path, home: string, value: string | undefined): string {
   const expanded =
@@ -271,6 +274,37 @@ const ensureSymlink = Effect.fn("CodexHomeLayout.ensureSymlink")(function* (inpu
     }),
   );
 
+  const sideFile = SQLITE_SIDE_FILE.exec(input.entryName);
+  if (state._tag === "NotSymlink" && sideFile !== null) {
+    // SQLite on Windows puts the log next to the link, splitting the database's log in two.
+    // A non-empty local log may hold commits the database lacks, so it stays until it empties.
+    const walPath = path.join(input.effectiveHomePath, `${sideFile[1]}-wal`);
+    const walState = yield* readLinkState({ ...input, linkPath: walPath });
+    const walSize =
+      walState._tag === "NotSymlink"
+        ? yield* input.fileSystem.stat(walPath).pipe(
+            Effect.map((info) => Number(info.size)),
+            Effect.orElseSucceed(() => 0),
+          )
+        : 0;
+    if (walSize > 0) {
+      return yield* Effect.logWarning(
+        "Codex shadow home has its own SQLite log; it will share the database's on a later setup.",
+        { path: walPath },
+      );
+    }
+    return yield* input.fileSystem.remove(link).pipe(
+      Effect.andThen(createLink),
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          Effect.logWarning("Codex shadow home SQLite file is in use; it will be shared later.", {
+            path: link,
+            cause,
+          }),
+      }),
+    );
+  }
+
   if (state._tag === "NotSymlink") {
     if (!REPLACEABLE_SHARED_RUNTIME_ENTRIES.has(input.entryName)) {
       return yield* new CodexShadowHomeEntryConflictError({
@@ -431,7 +465,11 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
   );
   const entries = new Set<string>(KNOWN_SHARED_DIRECTORIES);
   for (const entryName of sharedEntryNames) {
-    if (!isPrivateEntryName(entryName) && !SHADOW_LOCAL_ENTRY_NAMES.has(entryName)) {
+    if (
+      !isPrivateEntryName(entryName) &&
+      !SHADOW_LOCAL_ENTRY_NAMES.has(entryName) &&
+      !SQLITE_RUNTIME_ENTRY.test(entryName)
+    ) {
       entries.add(entryName);
     }
   }
@@ -472,6 +510,16 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     effectiveHomePath,
   });
 });
+
+/** Use one filename spelling for each database and all of its SQLite companion files. */
+export function codexShadowSqliteEnvironment(
+  layout: CodexHomeLayout,
+  environment: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  return layout.mode === "authOverlay" && !environment.CODEX_SQLITE_HOME?.trim()
+    ? { ...environment, CODEX_SQLITE_HOME: layout.sharedHomePath }
+    : environment;
+}
 
 export function codexContinuationIdentity(layout: CodexHomeLayout) {
   return {

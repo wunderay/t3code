@@ -136,7 +136,13 @@ const ACCOUNT_BALANCING_SETTINGS = {
   codex: "balanceCodexAccounts",
 } as const satisfies Record<string, keyof ServerSettings>;
 
-function accountBalancingEnabled(settings: ServerSettings, driver: string): boolean {
+export function accountBalancingEnabled(
+  settings: Pick<
+    ServerSettings,
+    (typeof ACCOUNT_BALANCING_SETTINGS)[keyof typeof ACCOUNT_BALANCING_SETTINGS]
+  >,
+  driver: string,
+): boolean {
   const key = ACCOUNT_BALANCING_SETTINGS[driver as keyof typeof ACCOUNT_BALANCING_SETTINGS];
   return key !== undefined && settings[key];
 }
@@ -186,6 +192,8 @@ export function balanceAccount(input: {
   readonly settings: ServerSettings;
   readonly projectId?: ProjectId | null;
   readonly limited?: ReadonlySet<ProviderInstanceId>;
+  /** A started thread: only accounts that continue its conversation, never a handoff. */
+  readonly sameConversation?: boolean;
 }) {
   const { selection, now, limited } = input;
   const from = input.providers.find((entry) => entry.instanceId === selection.instanceId);
@@ -196,11 +204,14 @@ export function balanceAccount(input: {
       : accountBalancingEnabled(input.settings, from.driver))
   )
     return null;
+  const conversation = from.continuation?.groupKey;
+  if (input.sameConversation && conversation === undefined) return null;
   const ranked = input.providers
     .filter(
       (provider) =>
         provider.driver === from.driver &&
         !limited?.has(provider.instanceId) &&
+        (!input.sameConversation || provider.continuation?.groupKey === conversation) &&
         provider.enabled &&
         provider.installed &&
         provider.auth.status !== "unauthenticated" &&

@@ -9,6 +9,7 @@ import {
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
+  accountBalancingEnabled,
   accountName,
   balanceAccount,
   balancedMoveDetail,
@@ -1580,6 +1581,31 @@ export default function ChatView(props: ChatViewProps) {
     activeProject?.id ?? null,
   );
   const activeThreadModelInstanceId = activeThread?.modelSelection.instanceId;
+  // The picker shows these accounts as one entry, so the balancer picks the account per send.
+  const groupsAccounts = (instanceId: ProviderInstanceId | undefined) => {
+    const driver = providerInstanceEntries.find(
+      (entry) => entry.instanceId === instanceId,
+    )?.driverKind;
+    return (
+      driver !== undefined &&
+      accountBalancingEnabled(settings, driver) &&
+      providerInstanceEntries.filter((entry) => entry.driverKind === driver && entry.enabled)
+        .length > 1
+    );
+  };
+  const balanceTurnAccount = useStableCallback(
+    (selection: ModelSelection, newThread: boolean, now: number): ModelSelection | null =>
+      serverConfig && groupsAccounts(selection.instanceId)
+        ? (balanceAccount({
+            selection,
+            providers: providerStatuses,
+            now,
+            settings: serverConfig.settings,
+            projectId: activeProject?.id ?? null,
+            sameConversation: !newThread,
+          })?.selection ?? selection)
+        : null,
+  );
   const { selectedProviderEntry, requestedDriverKind } = resolveComposerProviderSelection({
     entries: providerInstanceEntries,
     candidateInstanceIds: [
@@ -2146,6 +2172,60 @@ export default function ChatView(props: ChatViewProps) {
     projectGroupingSettings,
     sendInFlightRef,
   });
+
+  const prepareDraft = useAtomCommand(threadEnvironment.prepareDraft, { reportFailure: false });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the server's prepared provider session in step with the draft while it is open
+  useEffect(() => {
+    if (
+      embedded ||
+      !canOperateThread ||
+      isServerThread ||
+      !serverConfig?.settings.threadIsolation ||
+      selectedProvider !== "codex" ||
+      !draftThread ||
+      draftThread.promotedTo ||
+      draftThread.environmentId !== environmentId ||
+      draftThread.envMode !== "local" ||
+      draftThread.worktreePath !== null ||
+      draftThread.checkoutPullRequest ||
+      !activeProject ||
+      activeProjectIsScratch
+    )
+      return;
+    const timer = window.setTimeout(() => {
+      const context = composerRef.current?.getSendContext();
+      if (
+        !context?.providerAvailable ||
+        context.selectedProvider !== "codex" ||
+        context.multipleModelSelections?.length
+      )
+        return;
+      void prepareDraft({
+        environmentId,
+        input: {
+          threadId: draftThread.threadId,
+          projectId: draftThread.projectId,
+          modelSelection: context.selectedModelSelection,
+          runtimeMode,
+          interactionMode: draftThread.interactionMode,
+        },
+      });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeProject,
+    activeProjectIsScratch,
+    canOperateThread,
+    composerRef,
+    draftThread,
+    embedded,
+    environmentId,
+    isServerThread,
+    prepareDraft,
+    runtimeMode,
+    selectedProvider,
+    serverConfig?.settings.threadIsolation,
+  ]);
 
   const { focusComposer: focusComposerStable, scheduleComposerFocus: scheduleComposerFocusStable } =
     useComposerFocus(composerRef);
@@ -3021,6 +3101,7 @@ export default function ChatView(props: ChatViewProps) {
       multipleModelSelections === null &&
       !composerModelSelectionExplicit &&
       pendingHandoffSelection &&
+      !groupsAccounts(pendingHandoffSelection.instanceId) &&
       serverConfig
         ? balanceAccount({
             selection: pendingHandoffSelection,
@@ -3382,6 +3463,7 @@ export default function ChatView(props: ChatViewProps) {
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
     providerInstanceEntries,
+    balanceTurnAccount,
     composerRef,
     composerDraftTarget,
     promptRef,
@@ -4127,6 +4209,7 @@ export default function ChatView(props: ChatViewProps) {
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
+                                showIsolation={serverConfig?.threadIsolation !== undefined}
                                 canOperateThread={canOperateThread}
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}

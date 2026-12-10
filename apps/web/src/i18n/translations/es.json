@@ -10647,7 +10647,6 @@
   ],
   "74e10e966c378336": "Sandbox",
   "78ba66c37fec1e55": "Si no puede aislarse en un sandbox",
-  "9c1feb0fd09a9b6c": "srt en Windows solo aplica los valores predeterminados de abajo: cualquier otra elección detiene los hilos de Claude y Codex hasta que se restablezca aquí o en Ajustes.",
   "775a1726d1022f4a": "Acceso a la red",
   "7ebe8d7572423344": [
     "T3 Code's code does not name this agent's own ",
@@ -15784,6 +15783,9 @@
   "cbff27b770de81c2": "Configuración necesaria",
   "1c5879d287821457": "Establecer como predeterminado",
   "4082cde5252183e6": "Accesible en",
+  "83e47377d76c81af": "No se pudieron cambiar las actualizaciones automáticas",
+  "488894c9b68517b1": "Actualizaciones automáticas",
+  "c7e1912b1bbc3b7b": "Descarga las nuevas versiones en segundo plano y las instala cuando no hay ningún agente en ejecución y llevas 5 minutos ausente, o al salir de T3 Code.",
   "61918b75e76d6335": "Equilibrado",
   "60be730d7d5032dc": "Rendimiento",
   "1cf82eac83527dee": "Ahorro de batería",
@@ -18836,7 +18838,6 @@
   "8c1ea46356f640a8": "Reducir el intervalo de comprobación de estado de proveedores",
   "a36126c542953a4f": "Intervalo de comprobación de estado de proveedores en segundos",
   "0992fd545f355637": "Aumentar el intervalo de comprobación de estado de proveedores",
-  "dafdcff7a36c60ef": "Cuenta de Grok Build",
   "5c1087e4c251fd0e": "Usando CURSOR_API_KEY. Quítala del entorno de este proveedor para iniciar sesión en el navegador.",
   "8692642720160391": [
     "Restablecer los ajustes del proveedor ",
@@ -19698,11 +19699,6 @@
   "487cb8e319034ca3": "Posponer",
   "537b13fd9a0e132a": "Reanuda automáticamente los hilos cuando se restablecen sus límites de uso. Puedes cancelar la reanudación automática en cada hilo.",
   "a2311e0445c5d648": "Pospone los hilos hasta que se restablezcan sus límites de uso. Activa la reanudación automática para que el agente continúe tras el restablecimiento.",
-  "dc7eb40f41047460": [
-    "Los hilos nuevos se inician con la cuenta de ",
-    ["provider"],
-    " con sesión iniciada que más uso tenga disponible, salvo que elijas una cuenta en el compositor."
-  ],
   "1efe699727bdd7bd": "Cuando una cuenta alcanza su límite de uso, el hilo continúa en otra cuenta del mismo proveedor.",
   "c3f360650bc87130": "Resolver automáticamente",
   "228fbe1ed8abbc08": "Resuelve un hilo cuando se fusiona su pull request. Las pull requests cerradas se siguen resolviendo automáticamente.",
@@ -21187,12 +21183,10 @@
   "c86dc76ae9423817": "Se descartó el aviso de administrador. No se cambió nada.",
   "07f0907527793e02": "Esperando el aviso de administrador…",
   "5737875718619901": "Sandbox",
-  "11663ac36b74542b": "Automático usa srt y después Docker donde srt no pueda ejecutarse. Si la opción elegida no puede ejecutarse aquí, los hilos quedan sin aislamiento. Los hilos pueden anularlo.",
   "c1a1916e986b1ab3": ["No puede ejecutarse aquí: ", ["reasons"]],
   "28eadd2cc8790000": "Hilos que no pueden aislarse en un sandbox",
   "a017968a4c676874": "Inícialos sin aislamiento, marcados en el hilo con el motivo, o recházalos indicando el motivo. Los hilos pueden anularlo.",
   "66c6a10af248c7cd": "Red, variables y carpetas",
-  "e71e07acd2250fcb": "srt en Windows solo aplica los valores predeterminados de abajo: cualquier otra elección detiene los hilos de Claude y Codex hasta que se restablezca.",
   "58a065da212cdd50": "Acceso a la red",
   "1c488015b9b14d2a": "A qué pueden acceder los hilos aislados. Hosts habituales: el proveedor, GitHub, PyPI, npm. Cualquier host: todos los hosts y puertos, incluidos la red local y los metadatos de la nube, nunca esta máquina. Los hilos pueden anularlo.",
   "101fae6e491fcc9e": "Se añade al prompt de los títulos de hilos nuevos y regenerados.",
@@ -21706,6 +21700,7 @@
   "d503b7b5c884e329": "títulos de hilos generados prompt estilo personalizado nombres renombrar regenerar",
   "4a586e2689f2d497": "acerca de buscar actualizaciones descargar instalar actualizar versión",
   "44d8a71d6a8af6ff": "canal de versiones estable latest nightly preliminar",
+  "be67ee9a90cc7d33": "automático actualización descargar instalar segundo plano versión",
   "57e546f4a6e5972e": "Comando t3",
   "53950e7deed2d40e": "cli terminal shell ruta instalar línea de comandos",
   "91b2507cf21becbe": "App móvil",
@@ -23421,5 +23416,58 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "10c3638d0c60eb2d": "Sin aislamiento",
+  "3a2dd8f9c917bd7b": "Este hilo se ejecuta en un entorno aislado. Haz clic para ejecutarlo sin aislamiento a partir de la próxima sesión.",
+  "22d0a350594e5ce6": "Este hilo se ejecuta sin aislamiento. Haz clic para aislarlo a partir de la próxima sesión.",
+  "953e3d87ed1d9e32": "Tu organización exige un entorno aislado para todos los hilos.",
+  "3e74021523fdea38": [
+    "Opciones de aislamiento de este hilo. Carpetas compartidas: ",
+    ["count"],
+    "."
+  ],
+  "9a8df3d5164052b1": "Opciones de aislamiento de este hilo",
+  "ea02aca81b857674": "El entorno aislado solo puede acceder a la carpeta de este hilo. Haz clic para compartir más carpetas.",
+  "9fc4b88a9682f10f": "Puede modificar",
+  "b7e3d3d2adff929e": "Puede leer",
+  "5f35cdb6701a255d": "Automático",
+  "ea81d1766277da8a": "Guardando los ajustes de aislamiento…",
+  "15b70822331bb046": "Este hilo se iniciará sin el aislamiento de T3 Code.",
+  "eb6c04f2ae4cadbe": "El puente de Windows preparado antes de srt solo aplica los valores predeterminados de abajo. Cualquier otra opción detiene los hilos de Claude y Codex hasta que se restablezca aquí o en Ajustes.",
+  "32e2c7bfb4d97a81": "No se pudo añadir la clave de API",
+  "acf028acf55e5538": [
+    "Añade una clave de API de ",
+    ["vendor"],
+    " junto a este inicio de sesión. Los hilos podrán usar cualquiera de los dos."
+  ],
+  "c578531e7c803612": "Elígela en el selector de modelos de un hilo para facturar ese hilo a la clave.",
+  "ec0e8456d49ea997": [
+    ["status"],
+    ". Elígela en el selector de modelos de un hilo para facturar ese hilo a la clave."
+  ],
+  "78276ec3e83a7edb": "Añadir clave de API",
+  "1752f61869f2ae27": "Los turnos se facturan a esta clave de API de Anthropic, por delante de cualquier inicio de sesión de Claude.",
+  "d851624c1c6383f4": [
+    "Factura los turnos a una clave de API de Anthropic en lugar de a un inicio de sesión de Claude. Se guarda como secreto en ",
+    ["environment"],
+    "."
+  ],
+  "aeb26bf6fcbadb8b": "Reemplazar clave",
+  "7445453823bb52a9": "Reemplazar",
+  "21ca7f88d7531cc6": [
+    "¿Quitar la clave de API de Anthropic en ",
+    ["environment"],
+    "? Claude usará entonces el inicio de sesión de esta cuenta, si lo tiene."
+  ],
+  "2a5148717b8d6446": ["Usar ", ["method"]],
+  "9dcb0815e0651796": "Cuenta de Cursor",
+  "fb4f18f26fcbfd6b": [
+    "El selector de modelos muestra tus cuentas de ",
+    ["provider"],
+    " como una sola, y cada mensaje va a la cuenta con sesión iniciada que tenga más uso disponible. Un hilo ya iniciado se queda en las cuentas que continúan su conversación."
+  ],
+  "192f71916946ef6f": "En uso: el puente de Windows preparado antes de srt.",
+  "437a50a4466c0ed1": ["No se pudo añadir ", ["entries"], "."],
+  "61de20c9e97017e5": ["No se pudo quitar ", ["entry"], "."],
+  "47c4715d19dcb810": "El puente de Windows preparado antes de srt solo aplica los valores predeterminados de abajo. Cualquier otra opción detiene los hilos de Claude y Codex hasta que se restablezca o se configure srt."
 }

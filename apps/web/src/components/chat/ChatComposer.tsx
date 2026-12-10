@@ -227,8 +227,8 @@ import {
   composerSuggestionOptionId,
 } from "./ComposerCommandMenu";
 import {
-  ComposerAttachButton,
   ComposerAttachInput,
+  ComposerPromptActions,
   ComposerAttachmentFileList,
   ComposerAttachmentMediaRow,
   ComposerFilePreviewDialog,
@@ -399,6 +399,7 @@ export interface ChatComposerHandle {
     environmentContexts: EnvironmentContextRecord[];
     selectedPromptEffort: string | null;
     selectedModelSelection: ModelSelection;
+    pinnedAccountId?: ProviderInstanceId | null;
     multipleModelSelections: ReadonlyArray<ModelSelection> | null;
     providerAvailable: boolean;
     selectedProvider: ProviderDriverKind;
@@ -419,6 +420,7 @@ export interface ChatComposerProps {
   supportsQuestionAttachments: boolean;
   maxFileAttachmentBytes: number | null;
   routeKind: "server" | "draft";
+  showIsolation: boolean;
   routeThreadRef: ScopedThreadRef;
   draftId: DraftId | null;
   multipleModelSelections: ReadonlyArray<ModelSelection> | null;
@@ -1013,6 +1015,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     supportsAttachmentUploads,
   ]);
 
+  const accountRouteKey = scopedThreadKey(routeThreadRef);
+  const [pinnedAccount, setPinnedAccount] = useState<{
+    routeKey: string;
+    instanceId: ProviderInstanceId;
+  } | null>(null);
+  const pinnedAccountId =
+    pinnedAccount?.routeKey === accountRouteKey ? pinnedAccount.instanceId : null;
   const {
     providerInstanceEntries,
     selectedProviderEntry,
@@ -1033,6 +1042,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectModelSelection: activeProjectDefaultModelSelection,
     promptInjectionState: getComposerPromptInjectionState(prompt),
     threadStarted: threadHasStarted(activeThread),
+    pinnedAccountId,
     candidateInstanceIds: [
       activeThread?.runtime?.providerInstanceId,
       activeThreadModelSelection?.instanceId,
@@ -2858,6 +2868,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onMultipleModelSelectionsChange={handleMultipleModelSelectionsChangeStable}
         selectedModelSelection={selectedModelSelection}
         onProviderModelSelect={onProviderModelSelect}
+        pinnedAccountId={pinnedAccountId}
+        onPinnedAccountChange={(instanceId) => {
+          setPinnedAccount(instanceId === null ? null : { routeKey: accountRouteKey, instanceId });
+        }}
         activeThreadModelSelection={activeThreadModelSelection}
         selectedModelForPickerWithCustomFallback={selectedModelForPickerWithCustomFallback}
         lockedProvider={lockedProvider}
@@ -3748,6 +3762,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         environmentContexts: composerEnvironmentContexts,
         selectedPromptEffort,
         selectedModelSelection,
+        pinnedAccountId,
         multipleModelSelections:
           routeKind === "draft" && multipleModelSelections !== null
             ? multipleModelSelections.map((selection) =>
@@ -3823,6 +3838,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       selectedInstanceId,
       reportedModelSelection,
       selectedModelSelection,
+      pinnedAccountId,
       multipleModelSelections,
       setMultipleModelSelections,
       routeKind,
@@ -3880,12 +3896,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onRemoveFile={removeComposerFileFromDraft}
       />
     ) : null;
-  const composerAttachButton = showComposerAttachAction ? (
-    <ComposerAttachButton
-      onOpenPicker={() => composerAttachInputRef.current?.click()}
-      onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
-    />
-  ) : null;
   return (
     <form
       ref={composerFormRef}
@@ -4315,8 +4325,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton && !dictationTakesFooter ? (
-                  <div className="me-2">{composerAttachButton}</div>
+                {!dictationTakesFooter ? (
+                  <ComposerPromptActions
+                    showAttach={showComposerAttachAction}
+                    isolationThread={props.showIsolation ? routeThreadRef : null}
+                    onOpenPicker={() => composerAttachInputRef.current?.click()}
+                    onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
+                  />
                 ) : null}
                 <div
                   data-chat-composer-actions="right"

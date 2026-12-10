@@ -5,6 +5,11 @@ import type {
   ScopedThreadRef,
   SnapShotSource,
 } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  isThreadIsolationRequired,
+} from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { T, useGT, useMessages, plural, part } from "gt-react";
@@ -15,6 +20,9 @@ import {
   ImageIcon,
   PaperclipIcon,
   PlayIcon,
+  ShieldIcon,
+  ShieldOffIcon,
+  SlidersHorizontalIcon,
   XIcon,
 } from "lucide-react";
 import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
@@ -61,7 +69,13 @@ import {
   SnapShotAttachmentDetails,
 } from "./SnapShotAttachmentDetails";
 import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { openThreadIsolationDialog } from "./ThreadIsolationDialog";
+import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { useServerConfigs } from "~/state/entities";
+import { useManagedPolicy } from "../../state/managedPolicy";
 
 function ComposerAttachmentUploadProgress({
   id,
@@ -742,6 +756,163 @@ export function ComposerQueuedAttachmentRow({
           </Button>
         </div>
       ))}
+    </div>
+  );
+}
+
+export function ComposerPromptActions({
+  showAttach,
+  isolationThread,
+  onOpenPicker,
+  onPickFolder,
+}: {
+  readonly showAttach: boolean;
+  readonly isolationThread: ScopedThreadRef | null;
+  readonly onOpenPicker: () => void;
+  readonly onPickFolder?: (() => void) | undefined;
+}) {
+  const environmentId = isolationThread?.environmentId ?? null;
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const showSandbox = isolationThread !== null && canManageProviders && canWriteSettings;
+  if (!showAttach && !showSandbox) return null;
+  return (
+    <div className="me-2 flex shrink-0 items-center gap-0.5">
+      {showAttach ? (
+        <ComposerAttachButton onOpenPicker={onOpenPicker} onPickFolder={onPickFolder} />
+      ) : null}
+      {showSandbox ? <ComposerSandboxButton threadRef={isolationThread} /> : null}
+    </div>
+  );
+}
+
+function ComposerSandboxButton({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const isolationRequired = isThreadIsolationRequired(useManagedPolicy(threadRef.environmentId));
+  const canOptOut =
+    useServerConfigs().get(threadRef.environmentId)?.threadIsolation?.supportsOptOut === true &&
+    !isolationRequired;
+  const override = useEnvironmentSettings(
+    threadRef.environmentId,
+    (settings) => settings.threadIsolationOverrides[threadRef.threadId],
+  );
+  const sandboxEnabled = !canOptOut || override?.disabled !== true;
+  const policy = useEnvironmentSettings(
+    threadRef.environmentId,
+    (settings) => settings.threadIsolationPolicy,
+  );
+  // What the sandbox may reach besides the thread's folder: the thread's lists, else Settings'.
+  const writable = override?.writableFolders ?? policy.writableFolders;
+  const readable = override?.readableFolders ?? policy.readableFolders;
+  const sharedCount = sandboxEnabled ? writable.length + readable.length : 0;
+  const updateSettings = useUpdateEnvironmentSettings(threadRef.environmentId);
+  const allowed = () =>
+    readEnvironmentScope(threadRef.environmentId, AuthProvidersManageScope) &&
+    readEnvironmentScope(threadRef.environmentId, AuthSettingsWriteScope);
+  const toggle = () => {
+    if (!allowed()) return;
+    const { disabled: _disabled, ...rest } = override ?? {};
+    const next = sandboxEnabled ? { ...rest, disabled: true as const } : rest;
+    updateSettings({
+      threadIsolationOverrides: {
+        [threadRef.threadId]: Object.keys(next).length === 0 ? null : next,
+      },
+    });
+  };
+  const label = sandboxEnabled ? gt`Sandbox` : gt`No sandbox`;
+  return (
+    <div className="flex items-center">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-pressed={sandboxEnabled}
+              disabled={!canOptOut}
+              onClick={toggle}
+            />
+          }
+        >
+          {sandboxEnabled ? (
+            <ShieldIcon aria-hidden className="fill-current" />
+          ) : (
+            <ShieldOffIcon aria-hidden />
+          )}
+          {label}
+        </TooltipTrigger>
+        <TooltipPopup>
+          {canOptOut
+            ? sandboxEnabled
+              ? gt`This thread runs sandboxed. Click to run it without a sandbox from its next session.`
+              : gt`This thread runs without a sandbox. Click to sandbox it from its next session.`
+            : gt`Your organization requires the sandbox for every thread.`}
+        </TooltipPopup>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size={sharedCount > 0 ? "xs" : "icon-xs"}
+              aria-haspopup="dialog"
+              aria-label={
+                sharedCount > 0
+                  ? gt`Sandbox options for this thread. Shared folders: ${{ count: sharedCount }}.`
+                  : gt`Sandbox options for this thread`
+              }
+              onClick={() => {
+                if (allowed()) openThreadIsolationDialog(threadRef);
+              }}
+            />
+          }
+        >
+          <SlidersHorizontalIcon aria-hidden />
+          {sharedCount > 0 ? <span className="tabular-nums">{sharedCount}</span> : null}
+        </TooltipTrigger>
+        <TooltipPopup>
+          {sharedCount === 0 ? (
+            sandboxEnabled ? (
+              gt`The sandbox reaches only this thread's folder. Click to share more.`
+            ) : (
+              gt`Sandbox options for this thread`
+            )
+          ) : (
+            <div className="flex max-w-80 flex-col gap-1">
+              {writable.length > 0 ? (
+                <div>
+                  <div className="font-medium">
+                    <T>Can change</T>
+                  </div>
+                  <ul>
+                    {writable.map((folder) => (
+                      <li key={folder} className="break-all">
+                        {folder}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {readable.length > 0 ? (
+                <div>
+                  <div className="font-medium">
+                    <T>Can read</T>
+                  </div>
+                  <ul>
+                    {readable.map((folder) => (
+                      <li key={folder} className="break-all">
+                        {folder}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </TooltipPopup>
+      </Tooltip>
     </div>
   );
 }

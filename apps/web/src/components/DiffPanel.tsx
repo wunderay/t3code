@@ -477,7 +477,7 @@ export default function DiffPanel({
     { enabled: (isGitRepo || hasRepositoryChanges) && selectedTurn !== undefined },
   );
   const branchDiffPreviewInput =
-    canReadFiles && isGitSelection && activeThread && gitCwd
+    visible && canReadFiles && isGitSelection && activeThread && gitCwd
       ? {
           cwd: gitCwd,
           ...(selectedBaseRef ? { baseRef: selectedBaseRef } : {}),
@@ -788,9 +788,7 @@ export default function DiffPanel({
   const diffRefreshKey = `diff:${activeThreadRefreshKey ?? ""}`;
 
   // The panel stays mounted while hidden, and edits made outside T3 Code bump no mutation id, so
-  // showing it revalidates the diff; that also stands in for focus events missed while hidden.
-  // A git diff is too costly to repeat on a timer nobody asked for. A diff read within the floor,
-  // such as a mutation's refetch while hidden, already counts as that revalidation.
+  // showing it revalidates a cached diff. A recent read also counts as that revalidation.
   useLiveRefresh(
     branchDiffPreview.data !== null && !branchDiffPreview.isPending
       ? () => {

@@ -11,11 +11,23 @@ export const layer = Layer.effect(
     const isolation = yield* ThreadIsolation;
     // Each launch its own key, so its private folder and release are its own.
     let launches = 0;
+    // The live launches of each provider's thread, oldest first; a file goes to the newest.
+    const live = new Map<string, Array<string>>();
+    const threadOf = (target: { provider: string; threadId: string }) =>
+      `${target.provider}:${target.threadId}`;
     return {
       wrap: Effect.fn("AgentIsolation.wrap")(function* (input) {
         launches += 1;
         const key = `agent:${input.provider}:${input.threadId}:${launches}`;
-        yield* Effect.addFinalizer(() => isolation.release(key));
+        const thread = threadOf(input);
+        yield* Effect.addFinalizer(() =>
+          Effect.suspend(() => {
+            const keys = live.get(thread)?.filter((each) => each !== key) ?? [];
+            if (keys.length === 0) live.delete(thread);
+            else live.set(thread, keys);
+            return isolation.release(key);
+          }),
+        );
         const launch = yield* isolation
           .wrap({
             provider: input.provider,
@@ -31,9 +43,13 @@ export const layer = Layer.effect(
             shell: input.shell,
           })
           .pipe(Effect.mapError((error) => new AgentIsolationError({ detail: error.detail })));
-        return launch === undefined
-          ? undefined
-          : { command: launch.command, args: launch.args, env: launch.env };
+        if (launch === undefined) return undefined;
+        live.set(thread, [...(live.get(thread) ?? []), key]);
+        return { command: launch.command, args: launch.args, env: launch.env };
+      }),
+      share: Effect.fn("AgentIsolation.share")(function* (target, file) {
+        const key = live.get(threadOf(target))?.at(-1);
+        return key === undefined ? file : yield* isolation.share(key, file);
       }),
     };
   }),

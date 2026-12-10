@@ -98,6 +98,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   lockedProvider: ProviderDriverKind | null;
   lockedContinuationGroupKey?: string | null;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  pinnedAccountId?: ProviderInstanceId | null;
+  onSelectAccount?: (
+    provider: ProviderInstanceEntry,
+    account: ProviderInstanceEntry | null,
+  ) => void;
   keybindings?: ResolvedKeybindingsConfig;
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   activeProviderIconClassName?: string;
@@ -318,6 +323,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       lockedProvider={props.lockedProvider}
       lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
       instanceEntries={props.instanceEntries}
+      {...(props.pinnedAccountId !== undefined ? { pinnedAccountId: props.pinnedAccountId } : {})}
+      {...(props.onSelectAccount ? { onSelectAccount: props.onSelectAccount } : {})}
       {...(props.keybindings ? { keybindings: props.keybindings } : {})}
       modelOptionsByInstance={props.modelOptionsByInstance}
       terminalOpen={props.terminalOpen ?? false}

@@ -350,6 +350,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         Array.from({ length: Math.min(64, Math.max(0, Math.floor(count))) }, () => undefined),
       ).pipe(Effect.asVoid);
     // Retry backoff must block later effects so turns cannot race a pending rollback.
+    // Automatic initial titles share launch resources with the prompt that supplies their text.
     const claimableCandidatePredicate = (
       availableBefore?: string,
       excludeRestartContinuations = false,
@@ -362,6 +363,28 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             : sql`candidate.available_at <= ${availableBefore}`
         }
         AND candidate.status = 'pending'
+        AND NOT (
+          candidate.effect_type = 'thread-title.generate'
+          AND json_extract(candidate.payload_json, '$.kind.type') = 'initial'
+          AND EXISTS (
+            SELECT 1
+            FROM orchestration_v2_projection_runs AS first_run
+            WHERE first_run.thread_id = candidate.thread_id
+              AND json_extract(first_run.payload_json, '$.userMessageId') =
+                json_extract(candidate.payload_json, '$.kind.messageId')
+              AND (
+                first_run.status IN ('preparing', 'queued', 'starting')
+                OR EXISTS (
+                  SELECT 1
+                  FROM orchestration_v2_effect_outbox AS start_effect
+                  WHERE start_effect.thread_id = candidate.thread_id
+                    AND start_effect.effect_type = 'provider-turn.start'
+                    AND start_effect.status IN ('pending', 'running')
+                    AND json_extract(start_effect.payload_json, '$.runId') = first_run.run_id
+                )
+              )
+          )
+        )
         AND NOT EXISTS (
           SELECT 1
           FROM orchestration_v2_effect_outbox AS active

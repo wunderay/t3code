@@ -72,6 +72,9 @@ export class CheckpointStore extends Context.Service<
   CheckpointStore,
   {
     readonly isGitRepository: (cwd: string) => Effect.Effect<boolean, CheckpointStoreError>;
+    readonly needsBaseline: (
+      input: Omit<RestoreCheckpointInput, "fallbackToHead">,
+    ) => Effect.Effect<boolean, CheckpointStoreError>;
 
     /** The range from `previousCheckpointRef`, or null when there is none to compare with. */
     readonly captureCheckpoint: (
@@ -177,6 +180,37 @@ export const make = Effect.gen(function* () {
       return yield* checkpoints.copyCheckpointRefIfUnchanged(input);
     });
 
+  const needsBaseline: CheckpointStore["Service"]["needsBaseline"] = Effect.fn(
+    "CheckpointStore.needsBaseline",
+  )(function* (input) {
+    const git = yield* vcsRegistry.get("git");
+    const probe = yield* git
+      .execute({
+        operation: "CheckpointStore.needsBaseline",
+        cwd: input.cwd,
+        args: [
+          "rev-parse",
+          "--is-inside-work-tree",
+          "--verify",
+          "--quiet",
+          "--end-of-options",
+          `${input.checkpointRef}^{commit}`,
+        ],
+        env: { LC_ALL: "C" },
+        allowNonZeroExit: true,
+        timeoutMs: 5_000,
+        maxOutputBytes: 4_096,
+      })
+      .pipe(Effect.option);
+    if (probe._tag === "Some" && probe.value.stderr.trim() === "") {
+      const lines = probe.value.stdout.trimEnd().split(/\r?\n/u);
+      if (lines.length === 2 && lines[0] === "true" && probe.value.exitCode === 0) return false;
+      if (lines.length === 1 && lines[0] === "true" && probe.value.exitCode === 1) return true;
+    }
+    // Use the existing probes to distinguish an absent worktree from an unreadable one.
+    return (yield* isGitRepository(input.cwd)) && !(yield* hasCheckpointRef(input));
+  });
+
   const restoreCheckpoint: CheckpointStore["Service"]["restoreCheckpoint"] = Effect.fn(
     "restoreCheckpoint",
   )(function* (input) {
@@ -207,6 +241,7 @@ export const make = Effect.gen(function* () {
 
   return CheckpointStore.of({
     isGitRepository,
+    needsBaseline,
     captureCheckpoint,
     resolveCleanHead,
     captureHeadCheckpoint,

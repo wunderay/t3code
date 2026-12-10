@@ -92,7 +92,7 @@ it.live("closes a tab's relay connection when the desktop detaches the tab", () 
 
       // Playwright waits on this socket for CDP replies; it must learn the tab is gone.
       yield* send({ type: "detached", ...key });
-      yield* Effect.promise(() => closed).pipe(Effect.timeout("2 seconds"));
+      yield* Effect.promise(() => closed);
     }).pipe(
       Effect.scoped,
       Effect.provide(

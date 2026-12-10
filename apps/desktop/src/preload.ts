@@ -342,6 +342,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setUpdateChannel: (channel, minimumVersion) =>
     ipcRenderer.invoke(IpcChannels.UPDATE_SET_CHANNEL_CHANNEL, { channel, minimumVersion }),
   checkForUpdate: () => ipcRenderer.invoke(IpcChannels.UPDATE_CHECK_CHANNEL),
+  getAutoUpdate: () => ipcRenderer.invoke(IpcChannels.UPDATE_GET_AUTO_CHANNEL),
+  setAutoUpdate: (enabled) => ipcRenderer.invoke(IpcChannels.UPDATE_SET_AUTO_CHANNEL, enabled),
+  setAgentsBusy: (busy) => ipcRenderer.invoke(IpcChannels.UPDATE_SET_AGENTS_BUSY_CHANNEL, busy),
   downloadUpdate: () => ipcRenderer.invoke(IpcChannels.UPDATE_DOWNLOAD_CHANNEL),
   installUpdate: (expectedVersion) =>
     ipcRenderer.invoke(IpcChannels.UPDATE_INSTALL_CHANNEL, expectedVersion),

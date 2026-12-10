@@ -61,7 +61,7 @@ export function AddProviderAccountDialog({
       name,
       ...(isClaude ? { apiKey } : {}),
       nonce: randomUUID(),
-      existingIds: Object.keys(settings.providerInstances ?? {}),
+      instances: settings.providerInstances ?? {},
     });
     const result = await persist({ operation: "create", ...plan });
     setPending(false);

@@ -9,6 +9,7 @@ import { CodexSettings } from "@t3tools/contracts";
 import {
   CodexShadowHomeEntryConflictError,
   CodexShadowHomePathConflictError,
+  codexShadowSqliteEnvironment,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
 } from "./CodexHomeLayout.ts";
@@ -162,6 +163,41 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           expect(authLinkResult._tag).toBe("Failure");
           expect(authContents).toContain("shadow");
           expect(authLockLinkResult._tag).toBe("Failure");
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "keeps existing SQLite companion files in the shadow home",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const shadowHome = yield* makeTempDir("t3code-codex-shadow-");
+          const database = "goals_1.sqlite";
+          const journal = path.join(shadowHome, database + "-shm");
+          yield* writeTextFile(path.join(sharedHome, database), "shared database");
+          yield* writeTextFile(path.join(sharedHome, database + "-shm"), "shared metadata");
+          yield* writeTextFile(path.join(sharedHome, database + "-wal"), "shared journal");
+          yield* writeTextFile(journal, "existing local metadata");
+          yield* fileSystem.symlink(
+            path.join(sharedHome, database),
+            path.join(shadowHome, database),
+          );
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+          yield* materializeCodexShadowHome(layout);
+          expect(yield* fileSystem.readFileString(journal)).toBe("existing local metadata");
+          expect(yield* fileSystem.exists(path.join(shadowHome, database + "-wal"))).toBe(false);
+          expect(yield* fileSystem.readLink(path.join(shadowHome, database))).toBe(
+            path.join(sharedHome, database),
+          );
+          expect(codexShadowSqliteEnvironment(layout, {}).CODEX_SQLITE_HOME).toBe(sharedHome);
+          expect(
+            codexShadowSqliteEnvironment(layout, { CODEX_SQLITE_HOME: shadowHome })
+              .CODEX_SQLITE_HOME,
+          ).toBe(shadowHome);
         }),
     );
 
@@ -334,6 +370,10 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           yield* fileSystem.makeDirectory(path.join(shadowHome, "log"), { recursive: true });
           yield* fileSystem.makeDirectory(path.join(shadowHome, "memories"), { recursive: true });
           yield* fileSystem.makeDirectory(path.join(shadowHome, "tmp"), { recursive: true });
+          for (const name of ["logs_2.sqlite", "logs_2.sqlite-shm", "logs_2.sqlite-wal"]) {
+            yield* writeTextFile(path.join(sharedHome, name), "shared");
+            yield* writeTextFile(path.join(shadowHome, name), "local");
+          }
 
           const layout = yield* resolveCodexHomeLayout(
             decodeCodexSettings({
@@ -359,6 +399,46 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           expect(logLinkResult._tag).toBe("Failure");
           expect(memoriesLinkResult._tag).toBe("Failure");
           expect(tmpLinkResult._tag).toBe("Failure");
+          expect(yield* fileSystem.readFileString(path.join(shadowHome, "logs_2.sqlite-wal"))).toBe(
+            "local",
+          );
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "uses the shared SQLite home and preserves existing shadow side files",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const shadowHome = yield* makeTempDir("t3code-codex-shadow-");
+          for (const db of ["state_5", "goals_1", "memories_1"]) {
+            yield* writeTextFile(path.join(sharedHome, `${db}.sqlite`), "db");
+          }
+          yield* writeTextFile(path.join(sharedHome, "state_5.sqlite-wal"), "");
+          yield* writeTextFile(path.join(shadowHome, "state_5.sqlite-wal"), "");
+          yield* writeTextFile(path.join(shadowHome, "state_5.sqlite-shm"), "index");
+          yield* writeTextFile(path.join(shadowHome, "memories_1.sqlite-wal"), "frames");
+          yield* writeTextFile(path.join(shadowHome, "memories_1.sqlite-shm"), "index");
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+
+          yield* materializeCodexShadowHome(layout);
+
+          expect(codexShadowSqliteEnvironment(layout, {}).CODEX_SQLITE_HOME).toBe(sharedHome);
+          expect(
+            yield* fileSystem.readFileString(path.join(shadowHome, "state_5.sqlite-shm")),
+          ).toBe("index");
+          expect(yield* fileSystem.exists(path.join(shadowHome, "goals_1.sqlite-wal"))).toBe(false);
+          expect(yield* fileSystem.exists(path.join(shadowHome, "goals_1.sqlite-shm"))).toBe(false);
+          expect(
+            yield* fileSystem.readFileString(path.join(shadowHome, "memories_1.sqlite-wal")),
+          ).toBe("frames");
+          expect(
+            yield* fileSystem.readFileString(path.join(shadowHome, "memories_1.sqlite-shm")),
+          ).toBe("index");
         }),
     );
 
