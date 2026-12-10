@@ -2499,7 +2499,12 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       const launcherFileId = NodeFS.statSync(parts.launcher, { bigint: true }).ino;
       // What git runs stays read-only, for this command.
       assert.include(parts.denyWrite, path.join(cwd, ".git", "hooks"));
-      assert.include(parts.denyWrite, path.join(cwd, "shared-config"));
+      // A file is denied by its own entry: srt-win refuses one that was replaced, as git's are.
+      assert.notInclude(parts.denyWrite, path.join(cwd, "shared-config"));
+      assert.include(
+        recorded.commands.filter((line) => line.includes("/deny")).map((line) => line[1]),
+        path.join(cwd, "shared-config"),
+      );
       assert.strictEqual(yield* fs.readFileString(path.join(cwd, "shared-config")), "");
       // The folders it writes, and of what it reads only what Windows does not let it already.
       const grant = recorded.grants.at(-1)!;
@@ -3003,9 +3008,13 @@ it.effect(
         assert.notIncludeMembers(grant.write, [config, configDir]);
         // T3 Code asks an OpenCode outside any sandbox about this folder too, which loads the
         // project's configuration: the thread does not rewrite it. None is made where none is.
-        const denied = paths(lastWrap(recorded).denyWrite);
+        // The file is denied by its own entry, not by srt-win.
+        const denied = recorded.commands
+          .filter((line) => line.includes("/deny"))
+          .map((line) => line[1]);
         assert.include(denied, path.join(cwd, "opencode.json"));
         assert.notInclude(denied, path.join(cwd, ".opencode"));
+        assert.notInclude(paths(lastWrap(recorded).denyWrite), path.join(cwd, ".opencode"));
         // srt-win's account resolves those links, so it examines the folders above them too.
         const examined = recorded.commands.find((line) =>
           line.some((part) => part.endsWith("srt-win-examine.ps1")),
