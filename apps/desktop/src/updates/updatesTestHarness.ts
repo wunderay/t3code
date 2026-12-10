@@ -44,8 +44,6 @@ export interface UpdatesHarnessOptions {
   readonly appVersion?: string;
   /** Starts from in-memory settings with this track saved, as after a restart. */
   readonly savedChannel?: DesktopAppSettings.DesktopSettings["updateChannel"];
-  /** Starts from in-memory settings with this automatic updates choice saved. */
-  readonly autoUpdate?: boolean;
   /** Adds a WSL backend beside the primary, as on a Windows host with WSL enabled. */
   readonly wslBackend?: boolean;
 }
@@ -57,8 +55,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   let allowDowngrade = false;
   const checkAllowedDowngrade: boolean[] = [];
   let fullChangelog = false;
-  let autoInstallOnAppQuit = false;
-  let systemIdleSeconds = 0;
   const feedUrls: ElectronUpdater.ElectronUpdaterFeedUrl[] = [];
   const listeners = new Map<string, Set<(...args: readonly unknown[]) => void>>();
   const sentStates: DesktopUpdateState[] = [];
@@ -87,10 +83,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         feedUrls.push(options);
       }),
     setAutoDownload: () => Effect.void,
-    setAutoInstallOnAppQuit: (value) =>
-      Effect.sync(() => {
-        autoInstallOnAppQuit = value;
-      }),
+    setAutoInstallOnAppQuit: () => Effect.void,
     setChannel: () => Effect.void,
     setAllowPrerelease: () => Effect.void,
     allowDowngrade: Effect.sync(() => allowDowngrade),
@@ -128,7 +121,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   } satisfies ElectronUpdater.ElectronUpdater["Service"]);
 
   const layerPowerMonitor = Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor, {
-    getSystemIdleTime: Effect.sync(() => systemIdleSeconds),
     onSimpleEvent: (eventName, listener) =>
       Effect.acquireRelease(
         Effect.sync(() => addListener(eventName, listener)),
@@ -226,14 +218,10 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     ...(options.savedChannel === undefined
       ? {}
       : { updateChannel: options.savedChannel, updateChannelConfiguredByUser: true }),
-    ...(options.autoUpdate === undefined ? {} : { autoUpdate: options.autoUpdate }),
   };
   const setUpdateChannelError = options.setUpdateChannelError;
   const layerSettings =
-    setUpdateChannelError ||
-    options.beforeSetUpdateChannel ||
-    options.savedChannel ||
-    options.autoUpdate !== undefined
+    setUpdateChannelError || options.beforeSetUpdateChannel || options.savedChannel
       ? Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
           get: Effect.sync(() => testSettings),
           load: Effect.sync(() => testSettings),
@@ -259,12 +247,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
           setWslBackendEnabled: () => Effect.die("unexpected WSL backend toggle"),
           setWslDistro: () => Effect.die("unexpected WSL distro change"),
           setLocalEnvironmentEnabled: () => Effect.die("unexpected local environment toggle"),
-          setAutoUpdate: (enabled) =>
-            Effect.sync(() => {
-              const changed = testSettings.autoUpdate !== enabled;
-              testSettings = { ...testSettings, autoUpdate: enabled };
-              return { settings: testSettings, changed };
-            }),
           setWslOnly: () => Effect.die("unexpected WSL-only toggle"),
           applyWslWindowsFallback: Effect.die("unexpected WSL Windows fallback"),
           applyWslWindowsFallbackInMemory: Effect.die("unexpected WSL Windows fallback"),
@@ -360,10 +342,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     downloadCount: () => downloadCount,
     feedUrls: (): ElectronUpdater.ElectronUpdaterFeedUrl[] => feedUrls,
     fullChangelog: () => fullChangelog,
-    autoInstallOnAppQuit: () => autoInstallOnAppQuit,
-    setSystemIdleSeconds: (seconds: number) => {
-      systemIdleSeconds = seconds;
-    },
     /** Whether each feed check could offer an older release, and the flag now. */
     checkAllowedDowngrade,
     allowDowngrade: () => allowDowngrade,

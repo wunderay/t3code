@@ -135,7 +135,6 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
 import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
-import { AutoUpdateSettingsRow } from "./AutoUpdateSettingsRow";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
@@ -479,9 +478,6 @@ function AboutVersionSection() {
             </Select>
           }
         />
-      ) : null}
-      {hasDesktopBridge && updateState?.enabled ? (
-        <AutoUpdateSettingsRow managed={updatesDenial} />
       ) : null}
       {hasDesktopBridge ? <CliCommandSettingsRow /> : null}
       {switchChannel === null ? null : (

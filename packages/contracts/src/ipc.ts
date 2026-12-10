@@ -1242,11 +1242,6 @@ export interface DesktopBridge {
     minimumVersion?: string,
   ) => Promise<DesktopUpdateState>;
   checkForUpdate: () => Promise<DesktopUpdateCheckResult>;
-  /** Download releases in the background and install them when the app quits. */
-  getAutoUpdate: () => Promise<boolean>;
-  setAutoUpdate: (enabled: boolean) => Promise<boolean>;
-  /** Whether any agent thread runs; automatic updates restart the app only when none has for a while. */
-  setAgentsBusy: (busy: boolean) => Promise<void>;
   downloadUpdate: () => Promise<DesktopUpdateActionResult>;
   /** With a version, installs only that downloaded build. */
   installUpdate: (expectedVersion?: string) => Promise<DesktopUpdateActionResult>;

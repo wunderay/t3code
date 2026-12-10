@@ -7296,7 +7296,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
     const targetBranch = input.newRefName ?? input.refName;
     // Resolve sub/.. before taking the basename.
-    const repoName = path.basename(path.resolve(input.cwd));
+    const projectFolder = path.basename(path.resolve(input.cwd));
     let worktreePath = input.path;
     if (worktreePath == null) {
       const parentDir = resolveWorktreesDirectory(
@@ -7315,13 +7315,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       }
       const identity = `${yield* readGitCommonDir(input.cwd)}\0${targetBranch}`;
       const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(identity));
-      // UTF-8 bytes bound UTF-16 length too, leaving room for files on Windows.
-      let prefix = "";
-      for (const character of targetBranch.replace(/\//g, "-")) {
-        if (Buffer.byteLength(prefix + character) > 23) break;
-        prefix += character;
-      }
-      const basePath = path.join(parentDir, repoName, `${prefix}-${Hex.encode(hash).slice(0, 16)}`);
+      // UTF-8 bytes bound UTF-16 length too, leaving room for files on Windows. The hash tells
+      // apart what the cut names no longer do.
+      const cut = (text: string, bytes: number) => {
+        let kept = "";
+        for (const character of text) {
+          if (Buffer.byteLength(kept + character) > bytes) break;
+          kept += character;
+        }
+        return kept;
+      };
+      const basePath = path.join(
+        parentDir,
+        cut(projectFolder, 24),
+        `${cut(targetBranch.replace(/\//g, "-"), 12)}-${Hex.encode(hash).slice(0, 8)}`,
+      );
       // The name is stable per branch, so a folder left by an earlier worktree must not block it.
       worktreePath = basePath;
       for (

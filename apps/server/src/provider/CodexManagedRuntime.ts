@@ -8,7 +8,9 @@ import * as ServerConfig from "../config.ts";
 import { resolveLocalOrigin } from "../startupAccess.ts";
 import * as CodexManagedTokenBroker from "./CodexManagedTokenBroker.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeRuntime";
+import { NODE_KEEPS_PATHS } from "./windowsSandbox.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import { makeCodexChatGptAuth } from "./CodexChatGptAuth.ts";
 import { COMMAND_TIMEOUT_MS } from "./CodexManagedTokenProtocol.ts";
@@ -51,6 +53,7 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
   const environmentIdentity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const environmentId = yield* environmentIdentity.getEnvironmentId;
   const invocation = yield* resolveSelfInvocation();
+  const platform = yield* HostProcess.Platform;
   const auth = yield* makeCodexChatGptAuth({
     instanceId: options.instanceId,
     defaultReturnUrl: new URL(
@@ -90,13 +93,30 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
     );
     const credentials = yield* auth.access;
     const profileKey = yield* auth.profileKey(credentials);
-    const authArgs = selfInvocationArgs(invocation, [
-      "__managed-chatgpt-token",
-      endpoint,
-      options.instanceId,
-      environmentId,
-      profileKey,
-    ]);
+    const sealed = yield* broker.sealed(options.instanceId, profileKey).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ProviderSetupError({
+            instanceId: options.instanceId,
+            operation: "runtime",
+            detail:
+              "Could not prepare the private managed Codex token listener. Restart T3 and retry.",
+            cause,
+          }),
+      ),
+    );
+    const authArgs = [
+      // Codex runs this as the sandbox account when the thread is isolated on Windows.
+      ...(platform === "win32" && invocation.entrypoint !== undefined ? NODE_KEEPS_PATHS : []),
+      ...selfInvocationArgs(invocation, [
+        "__managed-chatgpt-token",
+        endpoint,
+        options.instanceId,
+        environmentId,
+        profileKey,
+        ...(sealed === undefined ? [] : [sealed]),
+      ]),
+    ];
     yield* materializeCodexShadowHome(homeLayout).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),

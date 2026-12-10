@@ -6,6 +6,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 
 import { assert, describe, it } from "@effect/vitest";
@@ -53,6 +54,7 @@ import {
   listenOnFirst,
   lookupElsewhere,
   mayCopyBack,
+  namedTarget,
   PROVIDER_PROFILES,
   providerAccess,
   reachableHosts,
@@ -65,7 +67,9 @@ import {
   srtCommandLine,
   srtNetwork,
   srtSettings,
+  srtWinFoldersAbove,
   srtWinReadGrants,
+  THIS_MACHINE,
   ThreadIsolation,
   warm,
   type WrapInput,
@@ -164,20 +168,28 @@ describe("choosing the sandbox: choice x what runs here x system", () => {
   it("reports, per backend, the providers it starts without isolation and why", () => {
     const status = statusOf(probeBackends({ ...linux, platform: "win32" }), "win32", "automatic");
     assert.strictEqual(status.backend, "srt");
-    assert.strictEqual(
-      status.srt.notIsolated.grok,
-      "on Windows, srt runs only Claude and Codex threads",
-    );
-    assert.isUndefined(status.srt.notIsolated.claudeAgent);
-    assert.isUndefined(status.srt.notIsolated.codex);
+    // srt-win fences what its account connects to, so it holds every provider T3 Code spawns.
+    assert.deepEqual(Object.keys(status.srt.notIsolated), ["cursor"]);
+    // OpenCode's folders are named, by its XDG name: the dialog asks the owner for none.
+    assert.isUndefined(status.partlyKnown?.opencode);
     assert.include(status.docker.unavailable, "which Windows does not have");
     assert.isUndefined(status.canSetUp);
     // srt-win applies every choice; only the bridge prepared before refuses all but the defaults.
     assert.isUndefined(status.bridge);
     const notSetUp = { ...linux, platform: "win32" as const, srtReason: WINDOWS_NOT_SET_UP };
-    const bridged = statusOf(probeBackends(notSetUp), "win32", "automatic");
-    assert.isTrue(bridged.canSetUp);
-    assert.isTrue(bridged.bridge);
+    const older = statusOf(probeBackends(notSetUp), "win32", "automatic");
+    assert.isTrue(older.canSetUp);
+    // The bridge prepared before stands in for srt, and holds none of what srt-win newly does.
+    for (const driver of ["grok", "opencode"]) {
+      assert.strictEqual(
+        older.srt.notIsolated[driver],
+        "the older Windows sandbox runs only Claude and Codex threads; set srt up in Settings to sandbox this provider",
+      );
+    }
+    assert.include(older.srt.notIsolated.cursor, "inside T3 Code's own process");
+    assert.isUndefined(older.srt.notIsolated.claudeAgent);
+    assert.isUndefined(older.srt.notIsolated.codex);
+    assert.isTrue(older.bridge);
     assert.isUndefined(statusOf(probeBackends(notSetUp), "win32", "docker").bridge);
     // What setting srt-win up cannot fix offers no administrator prompt.
     for (const srtReason of [
@@ -189,8 +201,28 @@ describe("choosing the sandbox: choice x what runs here x system", () => {
       assert.isUndefined(statusOf(other, "win32", "automatic").canSetUp, srtReason);
     }
     const onLinux = statusOf(probeBackends(linux), "linux", "automatic");
-    assert.deepEqual(Object.keys(onLinux.srt.notIsolated).toSorted(), ["cursor", "opencode"]);
+    for (const backend of [onLinux.srt, onLinux.docker, status.docker]) {
+      assert.deepEqual(Object.keys(backend.notIsolated).toSorted(), ["cursor", "opencode"]);
+      assert.strictEqual(
+        backend.notIsolated.opencode,
+        "T3 Code reaches its server over the network, which this system's sandbox closes",
+      );
+    }
   });
+});
+
+it("maps this machine's sandbox name only to an address of this machine the launch lists", () => {
+  const listed = ["api.example.com:8080", "127.0.0.1:8080", "localhost:11434", "example.com:9000"];
+  assert.strictEqual(namedTarget(`${THIS_MACHINE}:8080`, listed), "127.0.0.1:8080");
+  assert.strictEqual(namedTarget(`${THIS_MACHINE.toUpperCase()}:11434`, listed), "localhost:11434");
+  // An unlisted port, or one listed only for another host, stays the name, which nothing allows.
+  for (const target of [`${THIS_MACHINE}:8081`, `${THIS_MACHINE}:9000`]) {
+    assert.strictEqual(namedTarget(target, listed), target);
+    assert.isFalse(allowsTarget(namedTarget(target, listed), listed), target);
+  }
+  for (const target of ["api.example.com:8080", `x.${THIS_MACHINE}:8080`, "not a target"]) {
+    assert.strictEqual(namedTarget(target, listed), target);
+  }
 });
 
 it("sends srt's sandboxes through the one proxy both backends share, port 443 of named hosts", () => {
@@ -388,6 +420,41 @@ it("passes exactly the variables and hosts a provider's sign-in mode needs", () 
     ["AppData/Roaming/gcloud", "C:\\Users\\ada\\AppData\\Roaming/gcloud"],
   ]);
 });
+
+it.effect("lets srt-win's account examine the folders between a home and a thread's", () =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const home = path.join(path.sep, "home", "ada");
+    const above = (...folder: ReadonlyArray<string>) =>
+      srtWinFoldersAbove(path, [path.join(path.sep, ...folder)], [home]);
+    assert.deepEqual(above("home", "ada", "projects", "avalon", "app"), [
+      path.join(home, "projects", "avalon"),
+      path.join(home, "projects"),
+    ]);
+    // Its own folder is granted, the home is examined through its parent, and elsewhere all is.
+    assert.deepEqual(above("home", "ada", "app"), []);
+    assert.deepEqual(above("home", "adam", "projects", "app"), []);
+    assert.deepEqual(above("srv", "projects", "app"), []);
+    // A home inside another (the profile T3 Code is given, in the owner's) is itself examined,
+    // from the outer one down, for each folder asked about.
+    const inner = path.join(home, "AppData", "t3", "home");
+    assert.deepEqual(
+      srtWinFoldersAbove(
+        path,
+        [path.join(inner, "project", "app"), path.join(home, ".local", "share", "opencode")],
+        [inner, home],
+      ),
+      [
+        path.join(inner, "project"),
+        inner,
+        path.join(home, "AppData", "t3"),
+        path.join(home, "AppData"),
+        path.join(home, ".local", "share"),
+        path.join(home, ".local"),
+      ],
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.effect("grants srt-win's account the launcher's Node, never a home folder or above", () =>
   Effect.gen(function* () {
@@ -866,6 +933,7 @@ const isolation = (options: {
 
 const codex = ProviderDriverKind.make("codex");
 const cursor = ProviderDriverKind.make("cursor");
+const opencode = ProviderDriverKind.make("opencode");
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 const lastWrap = (recorded: Recorded) => recorded.wraps.at(-1)!.filesystem;
@@ -997,6 +1065,90 @@ it.effect("lets a thread reach only /mcp of this server, and tunnel only to its 
       // SOCKS is not spoken: its greeting gets no SOCKS answer.
       const socks = yield* exchange(port, Buffer.from([5, 1, 0]));
       assert.notStrictEqual(socks.charCodeAt(0), 5);
+    }),
+  ),
+);
+
+/** A model served on this machine over plain HTTP, as llama.cpp serves one: its port. */
+const localModel = Effect.gen(function* () {
+  const model = NodeHttp.createServer((_request, response) => response.end("model says hello"));
+  yield* Effect.promise(
+    () => new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve)),
+  );
+  yield* Effect.addFinalizer(() => Effect.sync(() => model.close()));
+  return (model.address() as NodeNet.AddressInfo).port;
+});
+
+/** A plain HTTP request as a client sends one to its proxy: whole, with no tunnel. */
+const proxyGet = (port: number, host: string, user: string) =>
+  exchange(
+    port,
+    `GET http://${host}/v1/models HTTP/1.1\r\nHost: ${host}\r\nProxy-Authorization: ${basic(user)}\r\nConnection: close\r\n\r\n`,
+  );
+
+it.effect(
+  "forwards plain HTTP and tunnels to a listed address of this machine, by its sandbox name too",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const port = yield* localModel;
+        const { wrap, recorded, proxyPort, proxyIdOf } = yield* isolation({
+          enabled: true,
+          tools: ["grok"],
+        });
+        const launch = (key: string, hosts: ReadonlyArray<string>) =>
+          wrap({ provider: "grok", command: "grok", args: [], key, hosts }).pipe(
+            Effect.map(() => proxyIdOf(recorded.wraps.at(-1)!.command)),
+          );
+        const lists = yield* launch("lists", [`127.0.0.1:${port}`]);
+        const other = yield* launch("other", []);
+        const named = `${THIS_MACHINE}:${port}`;
+        for (const host of [`127.0.0.1:${port}`, named]) {
+          assert.match(
+            yield* proxyGet(proxyPort(), host, lists),
+            /^HTTP\/1\.1 200[^]*model says hello/,
+            host,
+          );
+          assert.match(yield* proxyGet(proxyPort(), host, other), /^HTTP\/1\.1 403/, host);
+        }
+        // The name is no way to the rest of this machine: only the listed port answers to it.
+        for (const host of [`${THIS_MACHINE}:${proxyPort()}`, `127.0.0.1:${proxyPort()}`]) {
+          assert.match(yield* proxyGet(proxyPort(), host, lists), /^HTTP\/1\.1 403/, host);
+        }
+        const connect = (user: string) =>
+          exchange(
+            proxyPort(),
+            `CONNECT ${named} HTTP/1.1\r\nHost: ${named}\r\nProxy-Authorization: ${basic(user)}\r\n\r\n`,
+            "\r\n\r\n",
+          );
+        assert.match(yield* connect(lists), /^HTTP\/1\.1 200/);
+        assert.match(yield* connect(other), /^HTTP\/1\.1 403/);
+      }),
+    ),
+);
+
+it.effect("opens nothing of this server but /mcp to a launch that lists its port", () =>
+  live(
+    Effect.gen(function* () {
+      const { wrap, recorded, mcp, httpServer, proxyPort, proxyIdOf } = yield* isolation({
+        enabled: true,
+        tools: ["grok"],
+      });
+      yield* httpServer.serve(Effect.succeed(HttpServerResponse.text("this server answers")));
+      const byName = `localhost:${mcp!.split(":").at(-1)}`;
+      yield* wrap({ provider: "grok", command: "grok", args: [], hosts: [mcp!, byName] });
+      const id = proxyIdOf(recorded.wraps.at(-1)!.command);
+      for (const host of [mcp!, byName, `${THIS_MACHINE}:${mcp!.split(":").at(-1)}`]) {
+        assert.match(yield* proxyGet(proxyPort(), host, id), /^HTTP\/1\.1 403/, host);
+        assert.match(
+          yield* exchange(
+            proxyPort(),
+            `CONNECT ${host} HTTP/1.1\r\nHost: ${host}\r\nProxy-Authorization: ${basic(id)}\r\n\r\n`,
+          ),
+          /^HTTP\/1\.1 403/,
+          host,
+        );
+      }
     }),
   ),
 );
@@ -2263,8 +2415,14 @@ it.effect("starts threads on Windows without isolation until srt is set up, and 
   ),
 );
 
-/** srt-win's command as a launch gives it: its flags, and the variables and argv in its spec. */
-const srtWinParts = (args: ReadonlyArray<string>) => {
+/**
+ * A launch's command after its Node: the relay, srt-win and its flags, and the variables and
+ * argv in the launcher's spec.
+ */
+const srtWinParts = (all: ReadonlyArray<string>) => {
+  const relay = all.indexOf("relay");
+  const program = all[relay + 1];
+  const args = all.slice(relay + 2);
   const separator = args.indexOf("--");
   const flags = args.slice(0, separator);
   const denyWrite = flags.flatMap((flag, index) =>
@@ -2275,7 +2433,16 @@ const srtWinParts = (args: ReadonlyArray<string>) => {
     readonly env: Record<string, string>;
     readonly argv: ReadonlyArray<string>;
   };
-  return { flags, denyWrite, node, launcher: launcher!, env: spec.env, argv: spec.argv };
+  return {
+    relay: all.slice(0, relay),
+    program,
+    flags,
+    denyWrite,
+    node,
+    launcher: launcher!,
+    env: spec.env,
+    argv: spec.argv,
+  };
 };
 
 it.effect("runs Claude and Codex on Windows under srt-win, with no shell between", () =>
@@ -2312,8 +2479,10 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       const args = ["--append-system-prompt", 'say "hi" & echo %PATH% ^| more'];
       const launch = yield* claude({ command: claudeExe, args });
       assert.strictEqual(launch?.backend, "srt");
-      assert.strictEqual(launch?.command, srtWinProgram);
       const parts = srtWinParts(launch!.args);
+      // The relay runs srt-win, with the launcher's own Node and file.
+      assert.deepEqual([launch?.command, ...parts.relay], [parts.node, parts.launcher]);
+      assert.strictEqual(parts.program, srtWinProgram);
       // The program and its arguments, exactly; cmd never parses them.
       assert.deepEqual(parts.argv, [claudeExe, ...args]);
       assert.strictEqual(parts.env.USERPROFILE, parts.env.HOME);
@@ -2362,6 +2531,7 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       const hostGuard = path.join(home, ".codex", guardName);
       yield* fs.writeFileString(hostGuard, "host provisioning is active");
       const codex = yield* wrap({ command: shim, key: "session-2" });
+      // srt-win refuses a grant on a file replaced while an earlier grant of it is held.
       assert.isTrue(yield* service.validatePreparedWorkspace!("session-2", cwd));
       assert.isFalse(yield* service.validatePreparedWorkspace!("session-2", bin));
       assert.isFalse(yield* service.validatePreparedWorkspace!("unknown-session", cwd));
@@ -2424,6 +2594,41 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
   ),
 );
 
+it.effect("examines for Claude and Codex on Windows only the folders above the thread's", () =>
+  live(
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem;
+      // T3 Code's data in the account's profile, as installed: private homes lie folders deep.
+      const profile = yield* files.realPath(yield* files.makeTempDirectoryScoped());
+      const { claude, wrap, recorded, home, fs, path } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+        baseDir: profile,
+        environment: { USERPROFILE: profile },
+      });
+      const programs = path.join(home, ".local", "bin");
+      yield* fs.makeDirectory(programs, { recursive: true });
+      for (const name of ["claude.exe", "codex.exe"]) {
+        yield* fs.writeFileString(path.join(programs, name), "");
+      }
+      const started = [
+        yield* claude({ command: path.join(programs, "claude.exe") }),
+        yield* wrap({ command: path.join(programs, "codex.exe"), key: "session-2" }),
+      ];
+      assert.deepEqual(
+        started.map((launch) => launch?.backend),
+        ["srt", "srt"],
+      );
+      // The thread's folder is in the home folder itself: no PowerShell runs for these launches.
+      assert.isFalse(
+        recorded.commands.some((line) => line.some((part) => part.endsWith("srt-win-examine.ps1"))),
+      );
+    }),
+  ),
+);
+
 it.effect("grants srt-win's folders outside the lock every launch takes, one holder a key", () =>
   live(
     Effect.gen(function* () {
@@ -2473,8 +2678,15 @@ it.effect("checks srt-win's network fence without blocking, before srt checks it
       // srt-win is set up though it cannot start: removing it is offered too.
       assert.isTrue(status?.canRemove);
       assert.deepEqual(recorded.initialized, []);
-      const verify = recorded.commands.find((line) => line[1] === "wfp")!;
+      const verifyAt = recorded.commands.findIndex((line) => line[1] === "wfp");
+      const verify = recorded.commands[verifyAt]!;
       assert.deepEqual(verify.slice(0, 4), [srtWinProgram, "wfp", "verify", "--target"]);
+      // The check runs srt-win as the sandbox account, which must first be let to run it.
+      assert.deepEqual(recorded.commands[verifyAt - 1]!.slice(1), [
+        srtWinProgram,
+        "/grant",
+        "*S-1-5-21-1-2-3-1001:(RX)",
+      ]);
       const port = Number(verify[4]!.split(":")[1]);
       assert.isTrue(port < 60080 || port > 60089);
     }),
@@ -2674,23 +2886,143 @@ it.effect("sets srt up on Windows from the app, and looks again at what runs", (
   ),
 );
 
-it.effect("starts a third provider on Windows without isolation, marked, never refused", () =>
+it.effect("runs every other provider on Windows under srt-win too, its own folder writable", () =>
   live(
     Effect.gen(function* () {
-      const { service, wrap, stateDir, fs, path } = yield* isolation({
+      const { service, wrap, recorded, home, bin, fs, path } = yield* isolation({
         enabled: true,
         tools: [],
         platform: "win32",
+        srtWin: { ready: true },
+        environment: { GITHUB_TOKEN: "server's own" },
       });
-      yield* preparedWindows(fs, path, stateDir);
-      assert.isUndefined(yield* wrap({ provider: "grok", command: "grok", key: "grok-1" }));
-      const status = yield* service.status;
-      assert.strictEqual(
-        status?.srt.notIsolated.grok,
-        "on Windows, srt runs only Claude and Codex threads",
-      );
+      const grokExe = path.join(home, ".local", "bin", "grok.exe");
+      const own = path.join(home, ".grok");
+      yield* fs.makeDirectory(path.dirname(grokExe), { recursive: true });
+      yield* fs.makeDirectory(own);
+      yield* fs.writeFileString(grokExe, "");
+      const launch = yield* wrap({
+        provider: "grok",
+        command: grokExe,
+        args: ["acp"],
+        env: { PATH: bin, GITHUB_TOKEN: "server's own", PROVIDER_API_KEY: "set for this provider" },
+        key: "grok-1",
+      });
+      assert.strictEqual(launch?.backend, "srt");
+      const parts = srtWinParts(launch!.args);
+      assert.deepEqual(parts.argv, [grokExe, "acp"]);
+      assert.notStrictEqual(parts.env.HOME, home);
+      assert.isUndefined(parts.env.GITHUB_TOKEN);
+      assert.strictEqual(parts.env.PROVIDER_API_KEY, "set for this provider");
+      const grant = recorded.grants.at(-1)!;
+      assert.include(grant.write, own);
+      assert.notInclude([...grant.read, ...grant.write], home);
+      assert.isUndefined((yield* service.status)?.threads);
     }),
   ),
+);
+
+it.effect(
+  "runs OpenCode's server on Windows under srt-win, reaching a model served on this machine",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const port = yield* localModel;
+        const at = `127.0.0.1:${port}`;
+        const files = yield* FileSystem.FileSystem;
+        const data = yield* files.realPath(yield* files.makeTempDirectoryScoped());
+        // What the server holds too and passes on: the launch's all the same.
+        const shared = { OPENCODE_SERVER_PASSWORD: "p", XDG_DATA_HOME: data };
+        const { service, wrap, recorded, home, bin, stateDir, cwd, fs, path } = yield* isolation({
+          enabled: true,
+          tools: [],
+          platform: "win32",
+          srtWin: { ready: true },
+          environment: shared,
+        });
+        const configDir = path.join(home, "opencode-config");
+        yield* fs.makeDirectory(configDir);
+        yield* fs.writeFileString(path.join(cwd, "opencode.json"), "{}");
+        // Its server is started sandboxed, so its session is admitted unmarked.
+        yield* service.check({
+          driver: opencode,
+          thread: "thread-1",
+          key: "opencode-0",
+          session: "opencode-session",
+        });
+        assert.isUndefined((yield* service.status)?.threads);
+        const exe = path.join(home, ".local", "bin", "opencode.exe");
+        yield* fs.makeDirectory(path.dirname(exe), { recursive: true });
+        yield* fs.writeFileString(exe, "");
+        const serve = (key: string, env: Record<string, string>) =>
+          wrap({
+            provider: "opencode",
+            command: exe,
+            args: ["serve"],
+            env: {
+              PATH: bin,
+              ...shared,
+              OPENCODE_CONFIG_DIR: configDir,
+              OPENCODE_CONFIG_CONTENT: JSON.stringify({
+                provider: { local: { options: { baseURL: `http://${at}/v1` } } },
+              }),
+              ...env,
+            },
+            hosts: [at],
+            key,
+          });
+        const launch = yield* serve("opencode-1", {});
+        assert.strictEqual(launch?.backend, "srt");
+        assert.strictEqual(launch?.thisMachine, THIS_MACHINE);
+        const { env } = srtWinParts(launch!.args);
+        assert.strictEqual(env.OPENCODE_SERVER_PASSWORD, "p");
+        // OpenCode sends none of this machine's addresses through its proxy: it is told the name.
+        assert.include(env.OPENCODE_CONFIG_CONTENT, `http://${THIS_MACHINE}:${port}/v1`);
+        assert.notInclude(env.OPENCODE_CONFIG_CONTENT, at);
+        const proxy = /^http:\/\/([^@]+)@127\.0\.0\.1:(\d+)$/.exec(env.HTTP_PROXY!)!;
+        assert.match(
+          yield* proxyGet(Number(proxy[2]), `${THIS_MACHINE}:${port}`, proxy[1]!),
+          /^HTTP\/1\.1 200[^]*model says hello/,
+        );
+        // An XDG folder the launch moves is its own where it is; the others, made if missing, are
+        // linked from the home folder.
+        const config = path.join(home, ".config", "opencode");
+        assert.strictEqual(env.XDG_DATA_HOME, data);
+        assert.isUndefined(env.XDG_CONFIG_HOME);
+        assert.strictEqual(yield* fs.readLink(path.join(env.HOME!, ".config", "opencode")), config);
+        const grant = recorded.grants.at(-1)!;
+        assert.includeMembers(grant.write, [
+          path.join(data, "opencode"),
+          path.join(home, ".local", "state", "opencode"),
+          path.join(home, ".cache", "opencode"),
+        ]);
+        assert.notInclude(grant.write, path.join(home, ".local", "share", "opencode"));
+        // A launch takes the hosts it may reach from its configuration: the sandbox only reads it.
+        assert.strictEqual(env.OPENCODE_CONFIG_DIR, configDir);
+        assert.includeMembers(grant.read, [config, configDir]);
+        assert.notIncludeMembers(grant.write, [config, configDir]);
+        // T3 Code asks an OpenCode outside any sandbox about this folder too, which loads the
+        // project's configuration: the thread does not rewrite it. None is made where none is.
+        const denied = paths(lastWrap(recorded).denyWrite);
+        assert.include(denied, path.join(cwd, "opencode.json"));
+        assert.notInclude(denied, path.join(cwd, ".opencode"));
+        // srt-win's account resolves those links, so it examines the folders above them too.
+        const examined = recorded.commands.find((line) =>
+          line.some((part) => part.endsWith("srt-win-examine.ps1")),
+        );
+        assert.includeMembers(examined as Array<string>, [
+          path.join(home, ".config"),
+          path.join(home, ".local", "state"),
+          path.join(home, ".local"),
+        ]);
+        // An XDG folder is the owner's input, held to the rules of any folder they name.
+        const inData = path.join(stateDir, "xdg");
+        assert.include(
+          (yield* Effect.flip(serve("opencode-2", { XDG_DATA_HOME: inData }))).message,
+          `XDG_DATA_HOME (${inData}): it holds or lies in T3 Code's own data`,
+        );
+      }),
+    ),
 );
 
 it.effect("runs srt on macOS with the Mac's own system folders, and no Docker there", () =>
@@ -2965,6 +3297,18 @@ it("decides network access: the list, the provider alone, or every host but this
   ]) {
     assert.isTrue(refusesTunnel(target, "any", undefined), target);
   }
+  // A tunnel to this server's port would carry any request to it: no launch's list opens one.
+  const own = "127.0.0.1:3773";
+  const listed = [own, "localhost:3773", "localhost.:3773", "127.0.0.1:8080"];
+  for (const target of [
+    own,
+    "localhost:3773",
+    "localhost.:3773",
+    namedTarget(`${THIS_MACHINE}:3773`, listed),
+  ]) {
+    assert.isTrue(refusesTunnel(target, listed, own), target);
+  }
+  assert.isFalse(refusesTunnel("127.0.0.1:8080", listed, own));
 });
 
 it.effect("refuses a name that resolves to this machine at the tunnel's own lookup", () =>
@@ -3202,7 +3546,7 @@ it.effect.each(
 );
 
 it.effect(
-  "starts Cursor and OpenCode without isolation, which T3 Code does not spawn per thread",
+  "starts Cursor, and OpenCode where the sandbox closes the way to its server, without isolation",
   () =>
     live(
       Effect.gen(function* () {
@@ -3211,7 +3555,7 @@ it.effect(
         assert.isUndefined(yield* wrap({ provider: "opencode", key: "o" }));
         const status = yield* service.status;
         assert.include(status?.srt.notIsolated.cursor, "inside T3 Code's own process");
-        assert.include(status?.srt.notIsolated.opencode, "over the network");
+        assert.include(status?.srt.notIsolated.opencode, "which this system's sandbox closes");
       }),
     ),
 );
@@ -3279,20 +3623,21 @@ it.effect("marks a thread started without isolation until that launch is release
   ),
 );
 
-it.effect("marks or refuses a thread whose agent is a Windows command script", () =>
+it.effect("refuses, where set, a thread whose agent is a Windows command script", () =>
   live(
     Effect.gen(function* () {
-      // As an ACP provider resolved to npx.cmd arrives: a shell's command line.
-      const script = { provider: "acpRegistry", command: '"C:\\npm\\npx.cmd" agent', shell: true };
-      const { service, wrap } = yield* isolation({ enabled: true, tools: [] });
-      assert.isUndefined(yield* wrap(script));
-      assert.include((yield* service.status)?.threads?.["thread-1"], "Windows command script");
-      const strict = yield* isolation({
+      const { wrap, bin, fs, path } = yield* isolation({
         enabled: true,
         tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
         settings: { threadIsolationPolicy: { refuseUnisolated: true } },
       });
-      assert.include((yield* Effect.flip(strict.wrap(script))).message, "Windows command script");
+      // As an ACP provider's configured command arrives: a script cmd would parse.
+      const script = path.join(bin, "agent.cmd");
+      yield* fs.writeFileString(script, "@echo off\r\nnode agent.js %*\r\n");
+      const refused = yield* Effect.flip(wrap({ provider: "acpRegistry", command: script }));
+      assert.include(refused.message, "Windows command script");
     }),
   ),
 );
@@ -3382,6 +3727,8 @@ const notIsolatedCauses: ReadonlyArray<{
   readonly input?: Partial<WrapInput>;
   /** A driver that starts no process: decided when its session is admitted, never in wrap. */
   readonly admitted?: ProviderDriverKind;
+  /** What only the session's opener knows keeps it from a sandbox. */
+  readonly known?: string;
   readonly prepare?: (harness: Effect.Success<ReturnType<typeof isolation>>) => Effect.Effect<void>;
 }> = [
   {
@@ -3392,9 +3739,22 @@ const notIsolatedCauses: ReadonlyArray<{
   },
   {
     name: "OpenCode",
-    reason: "over the network",
+    reason: "over the network, which this system's sandbox closes",
     harness: { tools: [] },
-    admitted: ProviderDriverKind.make("opencode"),
+    admitted: opencode,
+  },
+  {
+    name: "OpenCode on Windows with no sandbox",
+    reason: WINDOWS_NOT_SET_UP,
+    harness: { tools: [], platform: "win32" },
+    admitted: opencode,
+  },
+  {
+    name: "OpenCode on a server T3 Code did not start",
+    reason: "its server was started outside T3 Code",
+    harness: { tools: [], platform: "win32", srtWin: { ready: true } },
+    admitted: opencode,
+    known: "its server was started outside T3 Code",
   },
   {
     name: "Cursor with no sandbox here",
@@ -3414,8 +3774,9 @@ const notIsolatedCauses: ReadonlyArray<{
     backend: "docker",
   },
   {
-    name: "a third provider on Windows",
-    reason: "on Windows, srt runs only Claude and Codex threads",
+    name: "a third provider on the older Windows sandbox",
+    reason:
+      "the older Windows sandbox runs only Claude and Codex threads; set srt up in Settings to sandbox this provider",
     harness: { tools: [], platform: "win32" },
     input: { provider: "grok", command: "grok" },
     prepare: (harness) =>
@@ -3466,6 +3827,7 @@ it.effect.each(
                 driver: cause.admitted,
                 thread: "thread-1",
                 key: "cause",
+                reason: cause.known,
                 session: "session-1",
               })
               .pipe(Effect.as(undefined));
@@ -3531,6 +3893,26 @@ it.effect(
     ),
 );
 
+it.effect("leaves a provider T3 Code always starts itself to its launch, when admitted", () =>
+  live(
+    Effect.gen(function* () {
+      const { service } = yield* isolation({
+        enabled: true,
+        srt: false,
+        tools: [],
+        settings: { threadIsolationPolicy: { refuseUnisolated: true } },
+      });
+      yield* service.check({
+        driver: ProviderDriverKind.make("grok"),
+        thread: "thread-1",
+        key: "grok-0",
+        session: "grok-session",
+      });
+      assert.isUndefined((yield* service.status)?.threads);
+    }),
+  ),
+);
+
 it.effect("starts only the opted-out thread without a sandbox", () =>
   live(
     Effect.gen(function* () {
@@ -3552,6 +3934,36 @@ it.effect("starts only the opted-out thread without a sandbox", () =>
         (yield* Effect.flip(wrap({ thread: "thread-2", key: "other" }))).message,
         "cannot sandbox this thread",
       );
+    }),
+  ),
+);
+
+it.effect("says a thread's provider starts sandboxed exactly where its launch would be", () =>
+  live(
+    Effect.gen(function* () {
+      const thread1 = { driver: "opencode", thread: "thread-1" };
+      const windows = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+        settings: { threadIsolationOverrides: byThread({ "thread-2": { backend: "docker" } }) },
+      });
+      assert.isTrue(yield* windows.service.isolates!(thread1));
+      // A thread's own choice of sandbox decides for it: Docker runs none on Windows.
+      assert.isFalse(yield* windows.service.isolates!({ ...thread1, thread: "thread-2" }));
+      const linux = yield* isolation({ enabled: true, tools: [] });
+      assert.isFalse(yield* linux.service.isolates!(thread1));
+      assert.isTrue(yield* linux.service.isolates!({ ...thread1, driver: "grok" }));
+      const notSetUp = yield* isolation({ enabled: true, tools: [], platform: "win32" });
+      assert.isFalse(yield* notSetUp.service.isolates!(thread1));
+      const off = yield* isolation({
+        enabled: false,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+      });
+      assert.isFalse(yield* off.service.isolates!(thread1));
     }),
   ),
 );

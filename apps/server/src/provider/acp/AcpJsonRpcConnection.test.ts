@@ -636,9 +636,9 @@ describe("AcpSessionRuntime", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  it.effect("asks thread isolation about an agent that is a Windows command script", () =>
+  it.effect("gives thread isolation a Windows command script as configured, not a shell", () =>
     Effect.gen(function* () {
-      const asked: Array<boolean | undefined> = [];
+      const asked: Array<string> = [];
       const error = yield* AcpSessionRuntime.make({
         ...mockRuntimeOptions,
         spawn: { command: "C:\\npm\\npx.cmd", args: ["agent"] },
@@ -648,13 +648,13 @@ describe("AcpSessionRuntime", () => {
         Effect.provideService(AgentIsolation, {
           share: (_target, file) => Effect.succeed(file),
           wrap: (input) => {
-            asked.push(input.shell);
+            asked.push(input.command);
             return Effect.fail(new AgentIsolationError({ detail: "refused" }));
           },
         }),
         Effect.flip,
       );
-      expect(asked).toEqual([true]);
+      expect(asked).toEqual(["C:\\npm\\npx.cmd"]);
       expect(error._tag).toBe("AcpSpawnError");
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );

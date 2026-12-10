@@ -31,7 +31,7 @@ const LOAD_TIMEOUT = "5 minutes";
 const REFRESH_INTERVAL = "15 seconds";
 const STDERR_TAIL_CHARS = 2_000;
 
-const loopbackUrl = (value: string): URL | null => {
+export const loopbackUrl = (value: string): URL | null => {
   try {
     const url = new URL(value);
     return (url.protocol === "http:" || url.protocol === "https:") && isLoopbackHost(url.hostname)

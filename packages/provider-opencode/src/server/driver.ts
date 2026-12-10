@@ -388,28 +388,49 @@ export const OpenCodeDriver: ProviderDriver<
           }),
       ),
     );
-    const openCode2Server = yield* OpenCode2Server.make({
-      binaryPath: effectiveConfig.binaryPath,
-      serverUrl: effectiveConfig.serverUrl,
-      serverPassword: effectiveConfig.serverPassword,
-      directory: host.paths.cwd,
-      environment: processEnv,
-    }).pipe(
-      Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, openCodeRuntime),
-      Effect.provideService(
-        OpenCode2Client.OpenCode2Client,
-        yield* OpenCode2Client.make.pipe(Effect.provideService(HttpClient.HttpClient, httpClient)),
-      ),
+    const openCode2Client = yield* OpenCode2Client.make.pipe(
+      Effect.provideService(HttpClient.HttpClient, httpClient),
     );
+    const makeOpenCode2Server = (isolation?: OpenCodeRuntime.OpenCodeIsolation) =>
+      OpenCode2Server.make({
+        binaryPath: effectiveConfig.binaryPath,
+        serverUrl: effectiveConfig.serverUrl,
+        serverPassword: effectiveConfig.serverPassword,
+        directory: isolation?.cwd ?? host.paths.cwd,
+        environment: processEnv,
+        ...(isolation ? { isolation } : {}),
+      }).pipe(
+        Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, openCodeRuntime),
+        Effect.provideService(OpenCode2Client.OpenCode2Client, openCode2Client),
+      );
+    const openCode2Server = yield* makeOpenCode2Server();
+    const driverServices = yield* Effect.context<
+      SecureRandom.SecureRandom | FileSystem.FileSystem
+    >();
     const orchestrationAdapter = selectOpenCodeRuntimeAdapter({
       probe: runtimeProbe,
       resolve: resolveRuntime,
       v1: openCodeV1Adapter,
-      v2: yield* OpenCode2AdapterV2.make(instanceId, {
-        binaryPath: effectiveConfig.ollamaBinaryPath,
-        serverUrl: effectiveConfig.serverUrl,
-        environment: processEnv,
-      }).pipe(Effect.provideService(OpenCode2Server.OpenCode2Server, openCode2Server)),
+      v2: yield* OpenCode2AdapterV2.make(
+        instanceId,
+        {
+          binaryPath: effectiveConfig.ollamaBinaryPath,
+          serverUrl: effectiveConfig.serverUrl,
+          environment: processEnv,
+        },
+        // A server T3 Code is only given the address of is not its to sandbox.
+        effectiveConfig.serverUrl.trim().length > 0
+          ? undefined
+          : (isolation) =>
+              OpenCodeRuntime.readOpenCodeUserConfigs(processEnv, [
+                isolation.cwd,
+                ...(isolation.folders ?? []),
+                ...(isolation.root === undefined ? [] : [isolation.root]),
+              ]).pipe(
+                Effect.flatMap((configs) => makeOpenCode2Server({ ...isolation, configs })),
+                Effect.provide(driverServices),
+              ),
+      ).pipe(Effect.provideService(OpenCode2Server.OpenCode2Server, openCode2Server)),
     });
     const catalogWatch = yield* makeOpenCode2CatalogWatch(processEnv);
     // An external server may not have the host's cwd; without a location it uses its own default.

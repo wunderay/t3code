@@ -13,6 +13,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import type { OpenCodeSettings } from "../settings.ts";
+import { AgentIsolation, AgentIsolationError } from "@t3tools/shared/AgentIsolation";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -1764,6 +1765,181 @@ it.layer(layerUpdate)("OpenCodeDriver updates", (it) => {
           "after upgrading to 2.x, the next session must not open through the 1.x adapter",
         );
         assert.include(serverStarts, "start", "the OpenCode 2 adapter starts its server");
+      }),
+  );
+});
+
+it.layer(layer)("OpenCodeDriver sessions under thread isolation", (it) => {
+  const SERVER_URL = "http://127.0.0.1:4096";
+  const threadId = ThreadId.make("thread-isolated");
+  const userConfig = '{ "model": "llama/qwen" }';
+
+  const openSession = (input: {
+    readonly version: string;
+    readonly isolates: boolean;
+    readonly serverUrl?: string;
+    readonly refused?: boolean;
+  }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const configHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-opencode-driver-xdg-" });
+      yield* fs.makeDirectory(NodePath.join(configHome, "opencode"));
+      yield* fs.writeFileString(NodePath.join(configHome, "opencode", "opencode.json"), userConfig);
+      const events: Array<ReadonlyArray<unknown>> = [];
+      const reached =
+        (operation: string) =>
+        ({ isolation }: { readonly isolation?: OpenCodeRuntime.OpenCodeIsolation }) =>
+          Effect.sync(() => events.push([operation, isolation])).pipe(
+            Effect.andThen(
+              Effect.fail(
+                new OpenCodeRuntime.OpenCodeRuntimeError({ operation, detail: "not started" }),
+              ),
+            ),
+          );
+      const instance = yield* OpenCodeDriver.create({
+        instanceId: ProviderInstanceId.make("opencode-isolated"),
+        displayName: undefined,
+        environment: [{ name: "XDG_CONFIG_HOME", value: configHome, sensitive: false }],
+        enabled: true,
+        config: { ...OpenCodeDriver.defaultConfig(), serverUrl: input.serverUrl ?? "" },
+      }).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            const path = new URL(request.url).pathname;
+            events.push(["http", path]);
+            const recorded =
+              path === "/api/info"
+                ? OPENCODE_2_RESPONSES["/api/info"]
+                : OPENCODE_2_RESPONSES.unauthorized;
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                new Response(recorded.body, {
+                  status: recorded.status,
+                  headers: { "content-type": recorded.contentType },
+                }),
+              ),
+            );
+          }),
+        ),
+        Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
+          runOpenCodeCommand: () => Effect.succeed({ stdout: input.version, stderr: "", code: 0 }),
+          startOpenCodeServerProcess: reached("start"),
+          connectToOpenCodeServer: reached("connect"),
+        } as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"]),
+        Effect.provideService(AgentIsolation, {
+          wrap: () => Effect.undefined,
+          share: (_target, file) => Effect.succeed(file),
+          isolates: (provider, thread) =>
+            Effect.sync(() => {
+              events.push(["isolates", provider, thread]);
+              return input.isolates;
+            }),
+          unsandboxed: (report) =>
+            Effect.gen(function* () {
+              events.push(["unsandboxed", report]);
+              yield* Effect.addFinalizer(() => Effect.sync(() => events.push(["released"])));
+              if (input.refused) return yield* new AgentIsolationError({ detail: "refused" });
+            }),
+        }),
+        // A status check would reach the server too.
+        Effect.provide(TestProviderHost.layer({ runBackgroundWork: false })),
+      );
+      yield* instance.orchestrationAdapter
+        .openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("session-isolated"),
+          modelSelection: { instanceId: instance.instanceId, model: "opencode/big-pickle" },
+          runtimePolicy: {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            cwd: "/work/project",
+          },
+        })
+        .pipe(Effect.scoped, Effect.exit);
+      return events;
+    });
+  // The driver starts the instance's server for its catalog too, whenever it gets to it.
+  const ofThread = (events: ReadonlyArray<ReadonlyArray<unknown>>) =>
+    events.filter(([event, started]) => event !== "start" || started !== undefined);
+  const isolation = { threadId, cwd: "/work/project", folders: [], configs: [userConfig] };
+
+  it.effect("OpenCode 2 runs a thread that is not sandboxed on the instance's server", () =>
+    Effect.gen(function* () {
+      const events = yield* openSession({ version: "opencode v2.0.18\n", isolates: false });
+
+      assert.deepStrictEqual(ofThread(events), [["isolates", "opencode", threadId]]);
+      assert.deepInclude(events, ["start", undefined]);
+    }),
+  );
+
+  it.effect("OpenCode 2 starts a sandboxed thread a server of its own", () =>
+    Effect.gen(function* () {
+      const events = yield* openSession({ version: "opencode v2.0.18\n", isolates: true });
+
+      assert.deepStrictEqual(ofThread(events), [
+        ["isolates", "opencode", threadId],
+        ["start", isolation],
+      ]);
+    }),
+  );
+
+  it.effect("OpenCode 2 reports a thread on a server at a configured address, then uses it", () =>
+    Effect.gen(function* () {
+      const events = yield* openSession({
+        version: "opencode v2.0.18\n",
+        isolates: true,
+        serverUrl: SERVER_URL,
+      });
+
+      const reported = events.findIndex(([event]) => event === "unsandboxed");
+      assert.deepStrictEqual(events.slice(reported - 1, reported + 1), [
+        ["isolates", "opencode", threadId],
+        [
+          "unsandboxed",
+          { provider: "opencode", threadId, reason: OpenCodeRuntime.EXTERNAL_SERVER },
+        ],
+      ]);
+      assert.strictEqual(events[reported + 1]?.[0], "http", "then it uses the configured server");
+      assert.deepInclude(events.slice(reported), ["released"], "reported until the session ends");
+      assert.lengthOf(
+        events.filter(([event]) => event === "unsandboxed" || event === "start"),
+        1,
+      );
+    }),
+  );
+
+  it.effect("OpenCode 2 does not reach a configured server for a thread that is refused", () =>
+    Effect.gen(function* () {
+      const events = yield* openSession({
+        version: "opencode v2.0.18\n",
+        isolates: true,
+        serverUrl: SERVER_URL,
+        refused: true,
+      });
+
+      const reported = events.findIndex(([event]) => event === "unsandboxed");
+      assert.notStrictEqual(reported, -1);
+      assert.deepStrictEqual(events[reported + 1], ["released"]);
+    }),
+  );
+
+  it.effect(
+    "OpenCode 1 asks for a sandboxed server only for a thread that would be sandboxed",
+    () =>
+      Effect.gen(function* () {
+        const events = (isolates: boolean) =>
+          openSession({ version: "1.18.18\n", isolates }).pipe(Effect.map(ofThread));
+
+        assert.deepStrictEqual(yield* events(false), [
+          ["isolates", "opencode", threadId],
+          ["connect", undefined],
+        ]);
+        assert.deepStrictEqual(yield* events(true), [
+          ["isolates", "opencode", threadId],
+          ["connect", isolation],
+        ]);
       }),
   );
 });

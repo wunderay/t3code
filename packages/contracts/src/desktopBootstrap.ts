@@ -40,5 +40,8 @@ export type DesktopBackendBootstrap = typeof DesktopBackendBootstrap.Type;
 /** Written to `<t3Home>/runtime` before update shutdown so the backend retains its managed tunnel. */
 export const DESKTOP_UPDATE_RESTART_MARKER_FILE = "desktop-update-restart";
 
+/** Written beside it when the main window is minimized: the updated app starts minimized. */
+export const DESKTOP_UPDATE_MINIMIZED_MARKER_FILE = "desktop-update-minimized";
+
 export const DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE = "desktop-update-in-progress";
 export const DESKTOP_UPDATE_IN_PROGRESS_TTL_MS = 60_000;

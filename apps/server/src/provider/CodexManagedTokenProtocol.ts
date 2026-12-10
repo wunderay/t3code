@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - Private local IPC framing, shared by server and lean CLI.
+import * as NodeCrypto from "node:crypto";
 import type * as NodeNet from "node:net";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -14,11 +15,36 @@ export const Response = Schema.Struct({ token: Schema.NonEmptyString });
 // into something that could be accepted.
 export const REQUEST_BYTES = 1024;
 export const RESPONSE_BYTES = 64 * 1024;
+/** A sealed response is base64 of a nonce, a tag and the response. */
+export const SEALED_BYTES = 96 * 1024;
+/** The pipe a sealed response is read from, by the name the helper is given. */
+export const sealedPipe = (name: string) => `\\\\.\\pipe\\t3-token-${name}`;
+/**
+ * A response only the holder of `key` reads. A Windows account may read another's pipe but
+ * not write to it, so a sandboxed thread's helper cannot send a request: its response is
+ * written unasked, sealed.
+ */
+export const seal = (key: Buffer, text: string): string => {
+  const nonce = NodeCrypto.randomBytes(12);
+  const cipher = NodeCrypto.createCipheriv("aes-256-gcm", key, nonce);
+  const sealed = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
+  return Buffer.concat([nonce, cipher.getAuthTag(), sealed]).toString("base64");
+};
+/** Throws unless `frame` was sealed with `key`. */
+export const unseal = (key: Buffer, frame: string): string => {
+  const bytes = Buffer.from(frame, "base64");
+  const decipher = NodeCrypto.createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
+  decipher.setAuthTag(bytes.subarray(12, 28));
+  return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8");
+};
 // Idle/incomplete peers and blocked response consumers must not retain sockets.
 export const SOCKET_IDLE_MS = 5_000;
 // Existing lock retry (40s), OAuth (20s), plus startup/store headroom (20s).
 export const COMMAND_TIMEOUT_MS = 80_000;
-class ProtocolError extends Schema.TaggedError<ProtocolError>()("ManagedTokenProtocolError", {}) {
+export class ProtocolError extends Schema.TaggedError<ProtocolError>()(
+  "ManagedTokenProtocolError",
+  {},
+) {
   override get message(): string {
     return "The managed token frame was invalid or incomplete.";
   }

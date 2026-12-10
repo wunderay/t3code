@@ -21,6 +21,8 @@ export interface OpenCode2Connection extends OpenCode2Client.OpenCode2Api {
   readonly url: string;
   readonly version: string;
   readonly external: boolean;
+  /** Set while the server runs in a sandbox: the name it reaches this machine by. */
+  readonly thisMachine?: string | undefined;
   /** Only owned processes have an authoritative lifetime signal. */
   readonly processExit?: Effect.Effect<void>;
 }
@@ -124,6 +126,8 @@ export const make = Effect.fn("OpenCode2Server.make")(function* (input: {
   readonly serverPassword: string;
   readonly directory: string;
   readonly environment: NodeJS.ProcessEnv;
+  /** A server of one thread's own, started in that thread's sandbox. */
+  readonly isolation?: OpenCodeRuntime.OpenCodeIsolation;
 }) {
   const opencode = yield* OpenCode2Client.OpenCode2Client;
   const connectTo = Effect.fn("OpenCode2Server.connectTo")(function* (
@@ -171,12 +175,17 @@ export const make = Effect.fn("OpenCode2Server.make")(function* (input: {
     directory: input.directory,
     environment: serverEnvironment(input.environment, password),
     verify: (url) => connectTo(url, password, false).pipe(Effect.flatMap(remember)),
+    ...(input.isolation ? { isolation: input.isolation } : {}),
   });
   return OpenCode2Server.of({
     withConnection: Effect.fn("OpenCode2Server.withConnection")(function (use) {
       return owner.withServer((server) =>
         latest?.url === server.url
-          ? use({ ...latest, processExit: server.exitCode.pipe(Effect.asVoid) })
+          ? use({
+              ...latest,
+              thisMachine: server.thisMachine,
+              processExit: server.exitCode.pipe(Effect.asVoid),
+            })
           : Effect.die(new Error("OpenCode 2 server was lent before verification.")),
       );
     }),

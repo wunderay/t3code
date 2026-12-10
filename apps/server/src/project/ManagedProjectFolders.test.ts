@@ -305,7 +305,7 @@ it.effect("gives each Scratch thread its own folder, named from its message", ()
       assert.equal(new Set([first, second, third]).size, 3);
       for (const folder of [first, second, third]) {
         assert.equal(path.dirname(folder), root);
-        assert.match(path.basename(folder), /^\d{4}-\d{2}-\d{2}-convert-these-pngs-to-webp-/);
+        assert.match(path.basename(folder), /^\d{6}-convert-these-pngs-[0-9a-z-]+$/);
         assert.isTrue(yield* fileSystem.exists(folder));
       }
 
@@ -317,7 +317,7 @@ it.effect("gives each Scratch thread its own folder, named from its message", ()
         }),
       );
       assert.equal(path.dirname(pasted), root);
-      assert.isAtMost(path.basename(pasted).length, 80);
+      assert.isAtMost(path.basename(pasted).length, 40);
 
       const accented = Option.getOrThrow(
         yield* scratch.folderForThread({
@@ -326,7 +326,7 @@ it.effect("gives each Scratch thread its own folder, named from its message", ()
           text: "tìm kiếm skill",
         }),
       );
-      assert.match(path.basename(accented), /^\d{4}-\d{2}-\d{2}-tim-kiem-skill-/);
+      assert.match(path.basename(accented), /^\d{6}-tim-kiem-skill-/);
     }),
   ),
 );

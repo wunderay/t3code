@@ -141,9 +141,9 @@ const folderWords = (text: string) =>
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
-    .slice(0, 5)
+    .slice(0, 3)
     .join("-")
-    .slice(0, 48)
+    .slice(0, 24)
     .replace(/-+$/, "");
 
 const ICON_BACKGROUNDS = [
@@ -373,7 +373,10 @@ const make = Effect.gen(function* () {
     const root = yield* scratchRoot;
     if (Option.isNone(root)) return Option.none();
     if (!(yield* isScratchRoot(input.projectId, root.value))) return Option.none();
-    const date = DateTime.formatIso(yield* DateTime.now).slice(0, 10);
+    // yymmdd: the folder is part of every path under it, and of its worktrees' paths.
+    const date = DateTime.formatIso(yield* DateTime.now)
+      .slice(2, 10)
+      .replaceAll("-", "");
     const words = folderWords(input.text);
     const id = input.threadId.toLowerCase().replace(/[^a-z0-9]/g, "");
     const folderFor = (idPart: string) =>

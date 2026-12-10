@@ -14,8 +14,11 @@ import {
   NODE_KEEPS_PATHS,
   npmNodeShimScript,
   SRT_WIN_LAUNCHER,
+  SRT_WIN_STDIN,
+  srtWinHandBack,
   srtWinEnvironment,
   srtWinLaunch,
+  srtWinStdin,
   unpackedPath,
   windowsSandboxProblem,
   resolveWindowsSandboxClaudeEnvironment,
@@ -166,6 +169,7 @@ it("srt-win: the launch's variables and argv go in its spec, never on a command 
       node: ["C:\\T3\\T3 Code.exe"],
       launcher: "C:\\t3\\launcher.cjs",
       spec: "C:\\t3\\tmp\\launch-1.json",
+      stdin: "name:key:iv",
       env,
       argv,
       ...overrides,
@@ -174,6 +178,9 @@ it("srt-win: the launch's variables and argv go in its spec, never on a command 
   assert.notStrictEqual(typeof built, "string");
   if (typeof built === "string") return;
   assert.deepEqual(built.argv, [
+    "C:\\T3\\T3 Code.exe",
+    "C:\\t3\\launcher.cjs",
+    "relay",
     ...wrapped.slice(0, 7),
     "--env",
     "ELECTRON_RUN_AS_NODE=1",
@@ -182,7 +189,9 @@ it("srt-win: the launch's variables and argv go in its spec, never on a command 
     "C:\\t3\\launcher.cjs",
     "C:\\t3\\tmp\\launch-1.json",
   ]);
-  assert.deepEqual(JSON.parse(built.spec), { env, argv });
+  assert.deepEqual(JSON.parse(built.spec), { env, argv, stdin: "name:key:iv" });
+  // The relay learns the pipe and its key from a variable, which no command line shows.
+  assert.deepEqual(built.env, { ELECTRON_RUN_AS_NODE: "1", [SRT_WIN_STDIN]: "name:key:iv" });
   assert.isFalse(built.argv.some((arg) => arg.includes("sk-secret") || arg.includes("id@")));
   // What cmd would run, or Windows cannot carry, never starts.
   assert.include(launch({ argv: ["C:\\npm\\codex.cmd"] }), "not a script");
@@ -192,6 +201,52 @@ it("srt-win: the launch's variables and argv go in its spec, never on a command 
   assert.include(launch({ argv: ["C:\\a.exe", "x".repeat(30_000)] }), "longer");
   assert.include(launch({ wrapped: ["srt-win.exe", "exec"] }), "separator");
 });
+
+it("srt-win: the hand-back command runs the launcher in the sandbox over the folders", () => {
+  const handBack = (wrapped: Array<string>, folders: Array<string>) =>
+    srtWinHandBack({ wrapped, node: ["node.exe"], launcher: "C:\\l.cjs", folders });
+  assert.deepEqual(handBack(["srt-win.exe", "exec", "--", "ignored"], ["C:\\p", "C:\\h"]), [
+    "srt-win.exe",
+    "exec",
+    "--env",
+    "ELECTRON_RUN_AS_NODE=1",
+    "--",
+    "node.exe",
+    "C:\\l.cjs",
+    "hand-back",
+    "C:\\p",
+    "C:\\h",
+  ]);
+  assert.isUndefined(handBack(["srt-win.exe", "exec"], ["C:\\p"]));
+  assert.isUndefined(handBack(["srt-win.exe", "exec", "--"], []));
+});
+
+// icacls is Windows' own.
+it.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
+  "srt-win: handing back gives a folder made private its folder's access again",
+  () => {
+    const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-hand-back-"));
+    try {
+      const launcher = NodePath.join(folder, "launcher.cjs");
+      NodeFS.writeFileSync(launcher, SRT_WIN_LAUNCHER);
+      const kept = NodePath.join(folder, "state", "pty");
+      NodeFS.mkdirSync(kept, { recursive: true });
+      const icacls = (args: Array<string>) =>
+        NodeChildProcess.execFileSync("icacls.exe", args, { encoding: "utf8" });
+      // As OpenCode leaves its terminal folder: no inherited access, its account's only.
+      icacls([kept, "/inheritance:r", "/grant:r", `${NodeOS.userInfo().username}:(OI)(CI)F`]);
+      assert.notInclude(icacls([kept]), "(I)");
+      NodeChildProcess.execFileSync(process.execPath, [
+        launcher,
+        "hand-back",
+        NodePath.join(folder, "state"),
+      ]);
+      assert.include(icacls([kept]), "(I)");
+    } finally {
+      NodeFS.rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);
 
 it("srt-win: the launcher starts the spec's program as given, and deletes the spec", () => {
   const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-launcher-"));
@@ -246,6 +301,44 @@ it("srt-win: the launcher starts the spec's program as given, and deletes the sp
     NodeFS.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+// Only Windows has the pipes the relay serves.
+it.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
+  "srt-win: the relay carries its stdin to the launcher's program, round what it starts",
+  async () => {
+    const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-relay-"));
+    try {
+      const launcher = NodePath.join(folder, "launcher.cjs");
+      const spec = NodePath.join(folder, "launch.json");
+      NodeFS.writeFileSync(launcher, SRT_WIN_LAUNCHER);
+      const stdin = srtWinStdin();
+      const echo =
+        "process.stdin.on('data', (chunk) => process.stdout.write('got:' + chunk)).on('end', () => process.stdout.write('end'))";
+      NodeFS.writeFileSync(
+        spec,
+        JSON.stringify({ env: {}, argv: [process.execPath, "-e", echo], stdin }),
+      );
+      // Node stands for srt-win: it starts the launcher, and gives it no stdin either.
+      const child = NodeChildProcess.spawn(
+        process.execPath,
+        [launcher, "relay", process.execPath, launcher, spec],
+        { env: { ...process.env, [SRT_WIN_STDIN]: stdin }, stdio: ["pipe", "pipe", "inherit"] },
+      );
+      let out = "";
+      child.stdout.on("data", (chunk) => {
+        out += chunk;
+        // The second line goes only once the first came back: stdin stays open meanwhile.
+        if (out === "got:one\n") child.stdin.end("two\n");
+      });
+      child.stdin.write("one\n");
+      const code = await new Promise((resolve) => child.on("exit", resolve));
+      assert.strictEqual(out, "got:one\ngot:two\nend");
+      assert.strictEqual(code, 0);
+    } finally {
+      NodeFS.rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);
 
 it("srt-win: a thread's variables point into its private state and the proxy carries its id", () => {
   const env = srtWinEnvironment({

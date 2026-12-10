@@ -569,6 +569,7 @@ const layerTestNodeServices = Layer.mergeAll(
   NodeCrypto.layer,
   Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
     endpoint: Effect.succeed("unused-private-pipe"),
+    sealed: () => Effect.undefined,
   }),
   Layer.mock(CodexInstallation.CodexInstallation)({
     managedDirectory: "unused-managed-installation",

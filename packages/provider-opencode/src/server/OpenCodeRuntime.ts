@@ -36,9 +36,10 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import { isWindowsCommandNotFound } from "@t3tools/provider-core/server/snapshotProbe";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
-import { localOllamaEndpoint } from "./OllamaRuntime.ts";
+import { localOllamaEndpoint, loopbackUrl } from "./OllamaRuntime.ts";
 import { collectStreamAsString } from "@t3tools/provider-core/server/snapshotProbe";
 import * as NetService from "@t3tools/shared/Net";
+import { AgentIsolation } from "@t3tools/shared/AgentIsolation";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -70,6 +71,154 @@ function resolveOpenCodeConfigContent(
   );
 }
 
+/** Given only for a thread whose provider process would start sandboxed now. */
+export interface OpenCodeIsolation {
+  readonly threadId: string;
+  readonly cwd: string;
+  /** The thread's project and attached folders, which it may read. */
+  readonly folders?: ReadonlyArray<string> | undefined;
+  /** The worktree holding `cwd`, when the thread works in a package inside it. */
+  readonly root?: string | undefined;
+  /** OpenCode configuration the owner wrote, whose providers' endpoints the server reaches. */
+  readonly configs?: ReadonlyArray<string> | undefined;
+}
+
+/** Why a thread on a server at a configured address is not sandboxed. */
+export const EXTERNAL_SERVER =
+  "its OpenCode server is one T3 Code is given the address of (Server URL) and did not start";
+
+/** OpenCode configuration text, JSON with comments and trailing commas; undefined if it is not. */
+const parseOpenCodeConfig = (text: string): Record<string, unknown> | undefined => {
+  try {
+    const config: unknown = JSON.parse(
+      text
+        .replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, quoted) => quoted ?? "")
+        .replace(/("(?:[^"\\]|\\.)*")|,(\s*[}\]])/g, (_, quoted, close) => quoted ?? close),
+    );
+    return P.isObject(config) ? (config as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** A provider's endpoint (`provider.<id>.options.baseURL`) in OpenCode configuration. */
+export interface OpenCodeEndpoint {
+  readonly provider: string;
+  /** With its port written out. */
+  readonly baseURL: string;
+  /** `host:port`, as a sandbox's network rules name it. */
+  readonly host: string;
+  /** It is on this machine: a local model's server. */
+  readonly local: boolean;
+}
+
+/**
+ * The provider endpoints in OpenCode configuration texts, later texts first: a model served on
+ * this machine or by a host of the owner's is reached from a sandbox only when named.
+ */
+export function openCodeEndpoints(configs: ReadonlyArray<string>): ReadonlyArray<OpenCodeEndpoint> {
+  const endpoints = new Map<string, OpenCodeEndpoint>();
+  for (const text of configs.toReversed()) {
+    const providers = parseOpenCodeConfig(text)?.provider;
+    if (!P.isObject(providers)) continue;
+    for (const [provider, entry] of Object.entries(providers)) {
+      const options = P.isObject(entry) && "options" in entry ? entry.options : undefined;
+      const baseURL = P.isObject(options) && "baseURL" in options ? options.baseURL : undefined;
+      const url = typeof baseURL === "string" ? URL.parse(baseURL) : null;
+      if (url === null || (url.protocol !== "https:" && url.protocol !== "http:")) continue;
+      if (endpoints.has(provider)) continue;
+      const port = url.port || (url.protocol === "https:" ? "443" : "80");
+      endpoints.set(provider, {
+        provider,
+        baseURL: `${url.protocol}//${url.hostname}:${port}${url.pathname}${url.search}`,
+        host: `${url.hostname}:${port}`,
+        local: loopbackUrl(url.href) !== null,
+      });
+    }
+  }
+  return [...endpoints.values()];
+}
+
+/**
+ * Inline configuration that also states the owner's local endpoints, with their ports. A
+ * sandbox rewrites this machine's addresses in what a launch itself says, and the files a
+ * local model's endpoint is usually written in are not the launch's.
+ */
+export function withLocalEndpoints(
+  content: string,
+  endpoints: ReadonlyArray<OpenCodeEndpoint>,
+): string {
+  const config = parseOpenCodeConfig(content);
+  const local = endpoints.filter((endpoint) => endpoint.local);
+  if (config === undefined || local.length === 0) return content;
+  const providers = P.isObject(config.provider) ? (config.provider as Record<string, unknown>) : {};
+  for (const endpoint of local) {
+    const entry = P.isObject(providers[endpoint.provider])
+      ? (providers[endpoint.provider] as Record<string, unknown>)
+      : {};
+    providers[endpoint.provider] = {
+      ...entry,
+      options: { ...(P.isObject(entry.options) ? entry.options : {}), baseURL: endpoint.baseURL },
+    };
+  }
+  return JSON.stringify({ ...config, provider: providers });
+}
+
+/** A URL of this machine as a server in a sandbox reaches it: under the sandbox's name for it. */
+export function reachedFromSandbox(url: string, thisMachine: string | undefined): string {
+  const parsed = thisMachine === undefined ? null : URL.parse(url);
+  if (parsed === null || loopbackUrl(url) === null) return url;
+  parsed.hostname = thisMachine!;
+  return parsed.href;
+}
+
+/**
+ * The OpenCode configuration the owner wrote for every project: the files of their config
+ * folders and the one OPENCODE_CONFIG names. A project's own is left out, as its thread writes
+ * it; a sandbox only reads these.
+ */
+export const readOpenCodeUserConfigs = Effect.fn("OpenCodeRuntime.readOpenCodeUserConfigs")(
+  function* (
+    environment: NodeJS.ProcessEnv | undefined,
+    /** The thread's folders: a file that lies in one is the thread's to write, so not read. */
+    threadFolders: ReadonlyArray<string> = [],
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const env = environment ?? (yield* HostProcess.Environment);
+    // Joined with "/", which every system this runs on reads.
+    const homeDirectory = yield* HostProcess.HomeDirectory;
+    const names = ["opencode.json", "opencode.jsonc", "config.json"];
+    // In the order OpenCode applies them, a later one over an earlier: it reads
+    // OPENCODE_CONFIG_DIR as well as, not in place of, the config folder.
+    const files = [
+      ...names.map(
+        (name) =>
+          `${env.XDG_CONFIG_HOME || `${env.HOME || env.USERPROFILE || homeDirectory}/.config`}/opencode/${name}`,
+      ),
+      ...(env.OPENCODE_CONFIG ? [env.OPENCODE_CONFIG] : []),
+      ...(env.OPENCODE_CONFIG_DIR ? names.map((name) => `${env.OPENCODE_CONFIG_DIR}/${name}`) : []),
+    ];
+    // Compared as Windows compares names, which is the stricter reading everywhere else.
+    const plain = (name: string) => name.replaceAll("\\", "/").toLowerCase();
+    const real = (name: string) =>
+      fs.realPath(name).pipe(
+        Effect.map(plain),
+        Effect.orElseSucceed(() => plain(name)),
+      );
+    const theirs = yield* Effect.forEach(threadFolders, real);
+    const texts = yield* Effect.forEach(files, (file) =>
+      Effect.gen(function* () {
+        const resolved = yield* real(file);
+        if (theirs.some((folder) => resolved === folder || resolved.startsWith(`${folder}/`))) {
+          return undefined;
+        }
+        return yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => undefined));
+      }),
+    );
+    return texts.filter((text) => text !== undefined);
+  },
+);
+
 export function resolveOpenCodeServerPassword(
   input: {
     readonly external: boolean;
@@ -96,6 +245,8 @@ const OPENCODE_SERVER_EXIT_DRAIN_TIMEOUT = "500 millis";
 const OPENCODE_SERVER_TERMINATE_GRACE = "1 second";
 export interface OpenCodeServerProcess {
   readonly url: string;
+  /** Set while it runs in a sandbox: the name it reaches this machine by. */
+  readonly thisMachine?: string | undefined;
   readonly serverPassword?: string;
   readonly version: string;
   readonly isRunning: Effect.Effect<boolean>;
@@ -104,6 +255,8 @@ export interface OpenCodeServerProcess {
 
 export interface OpenCodeServerConnection {
   readonly url: string;
+  /** Set while it runs in a sandbox: the name it reaches this machine by. */
+  readonly thisMachine?: string | undefined;
   readonly serverPassword?: string;
   readonly version: string;
   readonly exitCode: Effect.Effect<number, never> | null;
@@ -355,6 +508,8 @@ export class OpenCodeRuntime extends Context.Service<
       readonly hostname?: string;
       readonly timeoutMs?: number;
       readonly verify?: (url: string) => Effect.Effect<string, OpenCodeRuntimeError>;
+      /** Starts it in this thread's sandbox while thread isolation is on. */
+      readonly isolation?: OpenCodeIsolation;
     }) => Effect.Effect<OpenCodeServerProcess, OpenCodeRuntimeError, Scope.Scope>;
     readonly connectToOpenCodeServer: (input: {
       readonly binaryPath: string;
@@ -365,6 +520,8 @@ export class OpenCodeRuntime extends Context.Service<
       readonly port?: number;
       readonly hostname?: string;
       readonly timeoutMs?: number;
+      /** Starts the server T3 Code runs in this thread's sandbox while thread isolation is on. */
+      readonly isolation?: OpenCodeIsolation;
     }) => Effect.Effect<OpenCodeServerConnection, OpenCodeRuntimeError, Scope.Scope>;
     readonly runOpenCodeCommand: (input: {
       readonly binaryPath: string;
@@ -453,6 +610,8 @@ export const toOpenCodeFileParts = Effect.fn("OpenCodeRuntime.toOpenCodeFilePart
   function* (input: {
     readonly attachments: ReadonlyArray<ChatAttachment> | undefined;
     readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
+    /** Where the thread's sandboxed server reads the file: its own path when absent. */
+    readonly share?: ((path: string) => Effect.Effect<string>) | undefined;
     readonly fileSystem: FileSystem.FileSystem;
   }) {
     const parts: Array<FilePartInput> = [];
@@ -487,7 +646,7 @@ export const toOpenCodeFileParts = Effect.fn("OpenCodeRuntime.toOpenCodeFilePart
         type: "file",
         mime: sniffedMimeType ?? attachment.mimeType,
         filename: attachment.name,
-        url: NodeURL.pathToFileURL(attachmentPath).href,
+        url: NodeURL.pathToFileURL(yield* (input.share ?? Effect.succeed)(attachmentPath)).href,
       });
     }
 
@@ -546,6 +705,8 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
   const hostPlatform = yield* HostProcess.Platform;
   const serverLedger = yield* OpenCodeServerLedger.OpenCodeServerLedger;
   const agentScope = yield* AgentScope;
+  const agentIsolation = yield* AgentIsolation;
+  const hostEnvironment = yield* HostProcess.Environment;
   const random = yield* SecureRandom.SecureRandom;
   // npm's Windows shim lets the child escape libuv kill-on-close; run its executable directly.
   const resolveCommand = (command: string, args: ReadonlyArray<string>, env?: NodeJS.ProcessEnv) =>
@@ -643,14 +804,6 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         input.environment,
       );
     const args = ["serve", `--hostname=${hostname}`, `--port=${port}`];
-    const launch = yield* agentScope.wrap({
-      command: input.binaryPath,
-      args,
-      name: "opencode",
-      env: input.environment,
-      shared: true,
-    });
-    const spawnCommand = yield* resolveCommand(launch.command, launch.args, input.environment);
     // A server T3 starts always has a password; without a configured one it is generated and
     // kept in memory.
     const serverPassword =
@@ -659,6 +812,63 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         ...(input.serverPassword !== undefined ? { serverPassword: input.serverPassword } : {}),
         ...(input.environment !== undefined ? { environment: input.environment } : {}),
       }) || Base64Url.encode(yield* random.randomBytes(32));
+    const configContent = resolveOpenCodeConfigContent(input.environment);
+    const endpoints =
+      input.isolation === undefined
+        ? []
+        : openCodeEndpoints([...(input.isolation.configs ?? []), configContent]);
+    const serverEnv = {
+      ...input.environment,
+      OPENCODE_SERVER_PASSWORD: serverPassword,
+      // The value is set explicitly (rather than relying on inheritance) because
+      // `extendEnv` is false whenever `input.environment` is provided.
+      OPENCODE_CONFIG_CONTENT: configContent,
+    };
+    // A thread's server starts in the thread's sandbox, released with the server; T3 Code still
+    // reaches it on this machine's loopback, which no sandbox closes to a connection coming in.
+    const isolated =
+      input.isolation === undefined
+        ? undefined
+        : yield* agentIsolation
+            .wrap({
+              provider: "opencode",
+              threadId: input.isolation.threadId,
+              command: input.binaryPath,
+              args,
+              cwd: input.isolation.cwd,
+              env: {
+                ...(input.environment === undefined ? hostEnvironment : {}),
+                ...serverEnv,
+                OPENCODE_CONFIG_CONTENT: withLocalEndpoints(configContent, endpoints),
+              },
+              folders: input.isolation.folders,
+              root: input.isolation.root,
+              hosts: endpoints.map((endpoint) => endpoint.host),
+            })
+            .pipe(
+              Effect.provideService(Scope.Scope, runtimeScope),
+              Effect.mapError(
+                (cause) =>
+                  new OpenCodeRuntimeError({
+                    operation: "startOpenCodeServerProcess",
+                    detail: cause.detail,
+                    cause,
+                  }),
+              ),
+            );
+    const launch =
+      isolated ??
+      (yield* agentScope.wrap({
+        command: input.binaryPath,
+        args,
+        name: "opencode",
+        env: input.environment,
+        shared: true,
+      }));
+    const spawnCommand =
+      isolated === undefined
+        ? yield* resolveCommand(launch.command, launch.args, input.environment)
+        : { command: isolated.command, args: isolated.args, shell: false };
 
     // Scopes close in reverse order. Forking this before the group kill is
     // registered forgets the ledger entry only once the group is stopped.
@@ -668,14 +878,12 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         ChildProcess.make(spawnCommand.command, spawnCommand.args, {
           detached: hostPlatform !== "win32",
           shell: spawnCommand.shell,
-          env: {
-            ...input.environment,
-            OPENCODE_SERVER_PASSWORD: serverPassword,
-            // The value is set explicitly (rather than relying on inheritance) because
-            // `extendEnv` is false whenever `input.environment` is provided.
-            OPENCODE_CONFIG_CONTENT: resolveOpenCodeConfigContent(input.environment),
-          },
-          extendEnv: input.environment === undefined,
+          // A sandbox starts in its thread's folder, and says all it starts with.
+          ...(isolated === undefined || input.isolation === undefined
+            ? {}
+            : { cwd: input.isolation.cwd }),
+          env: isolated?.env ?? serverEnv,
+          extendEnv: isolated === undefined && input.environment === undefined,
         }),
       )
       .pipe(
@@ -821,6 +1029,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
 
     return {
       url,
+      ...(isolated?.thisMachine === undefined ? {} : { thisMachine: isolated.thisMachine }),
       serverPassword,
       version,
       isRunning: child.isRunning.pipe(Effect.orElseSucceed(() => false)),
@@ -862,21 +1071,43 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         external: true,
         ...(input.serverPassword !== undefined ? { serverPassword: input.serverPassword } : {}),
       });
-      return verifyOpenCodeServerVersion(
-        createOpenCodeSdkClient({
-          baseUrl: serverUrl,
-          directory: input.directory,
-          ...(serverPassword !== undefined ? { serverPassword } : {}),
-        }),
-        input.environment,
-      ).pipe(
-        Effect.map((version) => ({
-          url: serverUrl,
-          ...(serverPassword !== undefined ? { serverPassword } : {}),
-          version,
-          exitCode: null,
-          external: true,
-        })),
+      const reported =
+        input.isolation === undefined || agentIsolation.unsandboxed === undefined
+          ? Effect.void
+          : agentIsolation
+              .unsandboxed({
+                provider: "opencode",
+                threadId: input.isolation.threadId,
+                reason: EXTERNAL_SERVER,
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OpenCodeRuntimeError({
+                      operation: "connectToOpenCodeServer",
+                      detail: cause.detail,
+                      cause,
+                    }),
+                ),
+              );
+      return Effect.andThen(
+        reported,
+        verifyOpenCodeServerVersion(
+          createOpenCodeSdkClient({
+            baseUrl: serverUrl,
+            directory: input.directory,
+            ...(serverPassword !== undefined ? { serverPassword } : {}),
+          }),
+          input.environment,
+        ).pipe(
+          Effect.map((version) => ({
+            url: serverUrl,
+            ...(serverPassword !== undefined ? { serverPassword } : {}),
+            version,
+            exitCode: null,
+            external: true,
+          })),
+        ),
       );
     }
 
@@ -888,9 +1119,11 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
       ...(input.port !== undefined ? { port: input.port } : {}),
       ...(input.hostname !== undefined ? { hostname: input.hostname } : {}),
       ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+      ...(input.isolation !== undefined ? { isolation: input.isolation } : {}),
     }).pipe(
       Effect.map((server) => ({
         url: server.url,
+        ...(server.thisMachine === undefined ? {} : { thisMachine: server.thisMachine }),
         ...(server.serverPassword !== undefined ? { serverPassword: server.serverPassword } : {}),
         version: server.version,
         exitCode: server.exitCode,

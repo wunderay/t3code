@@ -2,6 +2,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -16,6 +17,7 @@ import {
   type DatabaseMigrationProgress,
   type DesktopSnapShotEvent,
   DEFAULT_CLIENT_SETTINGS,
+  DESKTOP_UPDATE_MINIMIZED_MARKER_FILE,
 } from "@t3tools/contracts";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
@@ -109,6 +111,7 @@ type WindowTitleBarOptions = Pick<
 >;
 
 type DesktopWindowRuntimeServices =
+  | FileSystem.FileSystem
   | DesktopEnvironment.DesktopEnvironment
   | DesktopState.DesktopState
   | DesktopAssets.DesktopAssets
@@ -418,6 +421,24 @@ export const make = Effect.gen(function* () {
   const runPromise = Effect.runPromiseWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
+  const updateMinimizedMarker = environment.path.join(
+    environment.baseDir,
+    "runtime",
+    DESKTOP_UPDATE_MINIMIZED_MARKER_FILE,
+  );
+  // Read once: the marker is the update's, and only the first window after it is its restart's.
+  const fileSystem = yield* FileSystem.FileSystem;
+  let startsMinimized = yield* fileSystem
+    .exists(updateMinimizedMarker)
+    .pipe(Effect.orElseSucceed(() => false));
+  if (startsMinimized) {
+    yield* fileSystem.remove(updateMinimizedMarker, { force: true }).pipe(Effect.ignore);
+  }
+  const startMinimized = () => {
+    const marked = startsMinimized;
+    startsMinimized = false;
+    return marked;
+  };
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
     Effect.suspend(() => pendingMainReveals.get(window) ?? electronWindow.reveal(window)),
   );
@@ -1062,8 +1083,15 @@ export const make = Effect.gen(function* () {
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
       window.webContents.setBackgroundThrottling(true);
-      if (persistedSettings.mainWindowMaximized) window.maximize();
-      yield* electronWindow.reveal(window);
+      // Minimized when an update restarted it: it comes back as it was left. Maximizing would
+      // show it first, so that waits for the window to be restored.
+      if (startMinimized()) {
+        if (persistedSettings.mainWindowMaximized) window.once("restore", () => window.maximize());
+        window.minimize();
+      } else {
+        if (persistedSettings.mainWindowMaximized) window.maximize();
+        yield* electronWindow.reveal(window);
+      }
       yield* dismissConnectingSplash;
     });
     pendingMainReveals.set(window, revealWhenReady);
@@ -1205,7 +1233,7 @@ export const make = Effect.gen(function* () {
       );
     });
     splash.once("ready-to-show", () => {
-      if (!splash.isDestroyed()) {
+      if (!splash.isDestroyed() && !startsMinimized) {
         splash.show();
       }
     });

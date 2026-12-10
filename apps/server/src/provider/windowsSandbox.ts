@@ -253,41 +253,121 @@ export const NODE_KEEPS_PATHS = ["--preserve-symlinks", "--preserve-symlinks-mai
 export const SRT_WIN_LAUNCH_COMMAND = "__srt-win-launch";
 
 /**
- * Runs inside srt-win's sandbox, as Node: reads the launch's spec, deletes it, and starts its
- * program with its variables and argv, then the arguments a caller appended. Node quotes each
- * argument for the program, and no shell parses one.
+ * Windows PowerShell's script that lets an account examine folders: `-File <this> <sid>
+ * <folder>...`. icacls and .NET write a folder's permissions through a call that then rewrites
+ * those of everything under it, minutes for a home's folders; this one writes the folder alone.
+ */
+export const SRT_WIN_EXAMINE = String.raw`param([string]$Sid, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Folders)
+# Lets one account examine folders (their attributes, never their contents), changing only each
+# folder's own entry: the usual calls rewrite the permissions of everything underneath.
+$ErrorActionPreference = 'Stop'
+Add-Type -Namespace T3 -Name Acl -MemberDefinition '[DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern bool SetFileSecurityW(string path, uint information, byte[] descriptor);'
+$account = New-Object System.Security.Principal.SecurityIdentifier $Sid
+$rights = [System.Security.AccessControl.FileSystemRights]'ReadAttributes, Synchronize'
+$rule = New-Object System.Security.AccessControl.FileSystemAccessRule($account, $rights, 'None', 'None', 'Allow')
+foreach ($folder in $Folders) {
+  $acl = ([System.IO.DirectoryInfo]$folder).GetAccessControl('Access')
+  $held = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
+    Where-Object { $_.IdentityReference -eq $account -and $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band $rights) -eq $rights }
+  if ($held) { continue }
+  $acl.AddAccessRule($rule)
+  $descriptor = New-Object System.Security.AccessControl.RawSecurityDescriptor($acl.GetSecurityDescriptorBinaryForm(), 0)
+  # Without this request Windows drops the mark that the folder's other entries are inherited.
+  $descriptor.SetFlags($descriptor.ControlFlags -bor [System.Security.AccessControl.ControlFlags]::DiscretionaryAclAutoInheritRequired)
+  $bytes = New-Object byte[] $descriptor.BinaryLength
+  $descriptor.GetBinaryForm($bytes, 0)
+  if (-not [T3.Acl]::SetFileSecurityW($folder, 4, $bytes)) {
+    throw $folder + ": " + (New-Object System.ComponentModel.Win32Exception([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())).Message
+  }
+}
+`;
+
+/** The variable that names a launch's stdin pipe and its key to the relay, outside the sandbox. */
+export const SRT_WIN_STDIN = "T3CODE_SRT_WIN_STDIN";
+
+/** A launch's stdin pipe and the key its bytes are enciphered with: `name:key:iv`. */
+export const srtWinStdin = () =>
+  [16, 32, 16].map((bytes) => NodeCrypto.randomBytes(bytes).toString("hex")).join(":");
+
+/**
+ * Both ends of a launch, as Node. srt-win gives its program no stdin, so the relay, outside the
+ * sandbox, serves its own on a named pipe that the launcher, inside, gives the program. Every
+ * Windows account reads another's pipe: the bytes are enciphered with a key only the spec holds.
  */
 export const SRT_WIN_LAUNCHER = String.raw`"use strict";
 const fs = require("node:fs");
+const net = require("node:net");
+const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
-// As Node runs a script: argv is [node, this file, spec, ...appended], by position, as a link in
-// its folder makes __filename differ from the path it was given.
-const [specPath, ...appended] = process.argv.slice(2);
-let spec;
-try {
-  spec = JSON.parse(fs.readFileSync(specPath, "utf8"));
-} finally {
-  fs.rmSync(specPath, { force: true });
+const leaveWith = (child, what) => {
+  child.on("error", (error) => {
+    process.stderr.write("T3 Code's sandbox launcher could not start " + what + ": " + error.message + "\n");
+    process.exit(127);
+  });
+  child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+};
+const stdinOf = (text) => {
+  const [name, key, iv] = text.split(":");
+  return { pipe: "\\\\.\\pipe\\t3code-" + name, cipher: ["aes-256-ctr", Buffer.from(key, "hex"), Buffer.from(iv, "hex")] };
+};
+// As Node runs a script: argv is [node, this file, ...], by position, as a link in its folder
+// makes __filename differ from the path it was given.
+if (process.argv[2] === "relay") {
+  // [node, this file, "relay", srt-win, ...its arguments, ...appended]
+  const { T3CODE_SRT_WIN_STDIN: stdin, ...env } = process.env;
+  const { pipe, cipher } = stdinOf(stdin);
+  const server = net.createServer((socket) => {
+    server.close();
+    socket.on("error", () => {});
+    process.stdin.pipe(crypto.createCipheriv(...cipher)).pipe(socket);
+  });
+  server.on("error", (error) => {
+    process.stderr.write("T3 Code's sandbox relay could not start: " + error.message + "\n");
+    process.exit(127);
+  });
+  server.listen(pipe, () =>
+    leaveWith(spawn(process.argv[3], process.argv.slice(4), { env, stdio: ["ignore", "inherit", "inherit"], windowsHide: true }), "srt-win"),
+  );
+} else if (process.argv[2] === "hand-back") {
+  // As the sandbox account: what it made private to itself inherits its folder's access again.
+  const { spawnSync } = require("node:child_process");
+  const icacls = (process.env.SystemRoot || "C:\\Windows") + "\\System32\\icacls.exe";
+  for (const folder of process.argv.slice(3)) {
+    spawnSync(icacls, [folder, "/reset", "/T", "/C", "/Q", "/L"], { stdio: "ignore", windowsHide: true });
+  }
+} else {
+  const [specPath, ...appended] = process.argv.slice(2);
+  let spec;
+  try {
+    spec = JSON.parse(fs.readFileSync(specPath, "utf8"));
+  } finally {
+    fs.rmSync(specPath, { force: true });
+  }
+  const replaced = new Set([...Object.keys(spec.env), "ELECTRON_RUN_AS_NODE"].map((name) => name.toUpperCase()));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !replaced.has(name.toUpperCase())));
+  const child = spawn(spec.argv[0], [...spec.argv.slice(1), ...appended], {
+    env: { ...env, ...spec.env },
+    stdio: [spec.stdin === undefined ? "inherit" : "pipe", "inherit", "inherit"],
+    windowsHide: true,
+  });
+  leaveWith(child, spec.argv[0]);
+  if (spec.stdin !== undefined) {
+    const { pipe, cipher } = stdinOf(spec.stdin);
+    child.stdin.on("error", () => {});
+    // Read as a file: the sandbox account may only read the owner's pipe, and Node's own
+    // pipe client asks to write as well.
+    fs.createReadStream(pipe)
+      .on("error", () => child.stdin.end())
+      .pipe(crypto.createDecipheriv(...cipher))
+      .pipe(child.stdin);
+  }
 }
-const replaced = new Set([...Object.keys(spec.env), "ELECTRON_RUN_AS_NODE"].map((name) => name.toUpperCase()));
-const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !replaced.has(name.toUpperCase())));
-const child = spawn(spec.argv[0], [...spec.argv.slice(1), ...appended], {
-  env: { ...env, ...spec.env },
-  stdio: "inherit",
-  windowsHide: true,
-});
-child.on("error", (error) => {
-  process.stderr.write("T3 Code's sandbox launcher could not start " + spec.argv[0] + ": " + error.message + "\n");
-  process.exit(127);
-});
-child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 `;
 
 /**
- * The srt-win command for one provider process, and the spec its launcher reads. Variables
- * (sign-ins and API keys among them) and the program's argv go in the spec, a file in the
- * thread's private state, never on a command line other processes can read. srt-win starts
- * the launcher with Node (`node`, or Electron as Node) after srt's own flags.
+ * The command for one provider process, the spec its launcher reads, and the relay's own
+ * variables. Variables (sign-ins and API keys among them) and the program's argv go in the
+ * spec, a file in the thread's private state, never on a command line other processes can read.
  */
 export function srtWinLaunch(input: {
   readonly wrapped: ReadonlyArray<string>;
@@ -295,9 +375,13 @@ export function srtWinLaunch(input: {
   readonly node: ReadonlyArray<string>;
   readonly launcher: string;
   readonly spec: string;
+  /** The launch's stdin pipe and key, as `srtWinStdin` makes them. */
+  readonly stdin: string;
   readonly env: Readonly<Record<string, string>>;
   readonly argv: ReadonlyArray<string>;
-}): { readonly argv: Array<string>; readonly spec: string } | string {
+}):
+  | { readonly argv: Array<string>; readonly spec: string; readonly env: Record<string, string> }
+  | string {
   const separator = input.wrapped.indexOf("--");
   if (separator < 0) return "srt-win's command has no program separator";
   const unfit = Object.entries(input.env).find(
@@ -308,11 +392,14 @@ export function srtWinLaunch(input: {
   if (!/\.(exe|com)$/i.test(input.argv[0] ?? "")) {
     return "srt-win starts only a program, not a script";
   }
-  const spec = JSON.stringify({ env: input.env, argv: input.argv });
+  const spec = JSON.stringify({ env: input.env, argv: input.argv, stdin: input.stdin });
   // CreateProcessW takes at most 32767 characters, and Windows an environment of 32767.
   if (spec.length > 30_000) return "its command line or variables are longer than Windows allows";
   return {
     argv: [
+      ...input.node,
+      input.launcher,
+      "relay",
       ...input.wrapped.slice(0, separator),
       "--env",
       "ELECTRON_RUN_AS_NODE=1",
@@ -322,6 +409,7 @@ export function srtWinLaunch(input: {
       input.spec,
     ],
     spec,
+    env: { ELECTRON_RUN_AS_NODE: "1", [SRT_WIN_STDIN]: input.stdin },
   };
 }
 
@@ -337,6 +425,31 @@ export const SRT_WIN_VARIABLES = [
   "HTTP_PROXY",
   "ALL_PROXY",
 ] as const;
+
+/**
+ * The command that, as the sandbox account, hands the owner back what that account left in
+ * these folders: a program can make what it writes private to its account (OpenCode's terminal
+ * folders are), and the owner could then neither read nor delete it without an administrator.
+ */
+export function srtWinHandBack(input: {
+  readonly wrapped: ReadonlyArray<string>;
+  readonly node: ReadonlyArray<string>;
+  readonly launcher: string;
+  readonly folders: ReadonlyArray<string>;
+}): Array<string> | undefined {
+  const separator = input.wrapped.indexOf("--");
+  if (separator < 0 || input.folders.length === 0) return undefined;
+  return [
+    ...input.wrapped.slice(0, separator),
+    "--env",
+    "ELECTRON_RUN_AS_NODE=1",
+    "--",
+    ...input.node,
+    input.launcher,
+    "hand-back",
+    ...input.folders,
+  ];
+}
 
 /**
  * What a Windows program reads instead of HOME and TMPDIR, inside the thread's private state,

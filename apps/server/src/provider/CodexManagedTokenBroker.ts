@@ -19,6 +19,8 @@ import * as Protocol from "./CodexManagedTokenProtocol.ts";
 
 const MAX_CONNECTIONS = 32;
 const MAX_JOBS = 16;
+// Any account may open a sealed pipe: its readers never take more of the jobs than this.
+const MAX_SEALED_JOBS = 4;
 // Stay below macOS's 104-byte and Linux's 108-byte sockaddr_un limits, including NUL.
 const UNIX_SOCKET_PATH_BYTES = 100;
 const encodeResponse = Schema.encodeSync(Schema.fromJsonString(Protocol.Response));
@@ -36,6 +38,14 @@ export class CodexManagedTokenBroker extends Context.Service<
   CodexManagedTokenBroker,
   {
     readonly endpoint: Effect.Effect<string, BrokerStartError>;
+    /**
+     * On Windows, `name:key` of a pipe that gives this connection's token sealed, for a helper
+     * that runs as the sandbox account; undefined elsewhere.
+     */
+    readonly sealed: (
+      instanceId: ProviderInstanceId,
+      profileKey: string,
+    ) => Effect.Effect<string | undefined, BrokerStartError>;
     readonly awaitIdle: Effect.Effect<void>;
   }
 >()("t3/provider/CodexManagedTokenBroker") {}
@@ -184,10 +194,84 @@ const acquireListener = Effect.gen(function* () {
     );
   });
   server.on("error", () => {});
+  // One pipe per provider instance, replaced when its connection changes.
+  const sealedPipes = new Map<
+    string,
+    { readonly profileKey: string; readonly value: string; readonly server: NodeNet.Server }
+  >();
+  const sealed = (instanceId: ProviderInstanceId, profileKey: string) =>
+    Effect.callback<string | undefined, BrokerStartError>((resume) => {
+      if (platform !== "win32") return resume(Effect.undefined);
+      if (closing) return resume(Effect.fail(new BrokerStartError({ cause: "closing" })));
+      const current = sealedPipes.get(instanceId);
+      if (current?.profileKey === profileKey) return resume(Effect.succeed(current.value));
+      current?.server.close();
+      sealedPipes.delete(instanceId);
+      const name = NodeCrypto.randomUUID();
+      const key = NodeCrypto.randomBytes(32);
+      let serving = 0;
+      const pipe = NodeNet.createServer((socket) => {
+        socket.on("error", () => {});
+        if (
+          closing ||
+          sockets.size >= MAX_CONNECTIONS ||
+          admitted >= MAX_JOBS ||
+          serving >= MAX_SEALED_JOBS
+        ) {
+          socket.destroy();
+          return;
+        }
+        sockets.add(socket);
+        socket.once("close", () => sockets.delete(socket));
+        admitted++;
+        serving++;
+        runJob(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const auth = yield* makeCodexChatGptAuth({
+                instanceId,
+                expectedProfileKey: profileKey,
+              });
+              const credentials = yield* auth.access.pipe(
+                Effect.timeout(Protocol.COMMAND_TIMEOUT_MS),
+              );
+              yield* Protocol.writeFrame(
+                socket,
+                Protocol.seal(key, encodeResponse({ token: credentials.accessToken })),
+                Protocol.SEALED_BYTES,
+              );
+            }),
+          ).pipe(
+            Effect.ignoreCause,
+            Effect.ensuring(
+              Effect.sync(() => {
+                admitted--;
+                serving--;
+                socket.destroy();
+              }),
+            ),
+          ),
+        );
+      });
+      const value = `${name}:${key.toString("hex")}`;
+      // Kept before it listens, so a second caller reuses it and the finalizer closes it.
+      sealedPipes.set(instanceId, { profileKey, value, server: pipe });
+      const onError = (cause: Error) => {
+        if (sealedPipes.get(instanceId)?.server === pipe) sealedPipes.delete(instanceId);
+        resume(Effect.fail(new BrokerStartError({ cause })));
+      };
+      pipe.once("error", onError);
+      pipe.listen(Protocol.sealedPipe(name), () => {
+        pipe.off("error", onError);
+        pipe.on("error", () => {});
+        resume(Effect.succeed(value));
+      });
+    });
   // Drain accepted rotations before the FiberSet finalizers interrupt their fibers.
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
       closing = true;
+      for (const entry of sealedPipes.values()) entry.server.close();
       for (const socket of sockets) socket.destroy();
       yield* Effect.promise(() => new Promise<void>((resolve) => server.close(() => resolve())));
       yield* FiberSet.awaitEmpty(connections);
@@ -205,7 +289,7 @@ const acquireListener = Effect.gen(function* () {
     return Effect.sync(() => server.off("error", onError));
   });
   if (platform !== "win32") yield* io(() => NodeFSP.chmod(owned.endpoint, 0o600));
-  return { endpoint: owned.endpoint, awaitIdle: FiberSet.awaitEmpty(jobs) };
+  return { endpoint: owned.endpoint, sealed, awaitIdle: FiberSet.awaitEmpty(jobs) };
 });
 const make = Effect.gen(function* () {
   const scope = yield* Scope.fork(yield* Effect.scope);
@@ -214,11 +298,13 @@ const make = Effect.gen(function* () {
     yield* Scope.close(scope, Exit.fail(acquired.failure));
     return CodexManagedTokenBroker.of({
       endpoint: Effect.fail(acquired.failure),
+      sealed: Effect.fn("CodexManagedTokenBroker.sealed")(() => Effect.fail(acquired.failure)),
       awaitIdle: Effect.void,
     });
   }
   return CodexManagedTokenBroker.of({
     endpoint: Effect.succeed(acquired.success.endpoint),
+    sealed: acquired.success.sealed,
     awaitIdle: acquired.success.awaitIdle,
   });
 });

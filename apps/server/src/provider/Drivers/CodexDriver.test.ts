@@ -68,6 +68,7 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
   Layer.provideMerge(
     Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
       endpoint: Effect.succeed("unused-private-pipe"),
+      sealed: () => Effect.undefined,
       awaitIdle: Effect.void,
     }),
   ),

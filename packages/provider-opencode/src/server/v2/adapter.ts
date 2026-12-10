@@ -57,6 +57,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as P from "effect/Predicate";
 import * as FileSystem from "effect/FileSystem";
+import { AgentIsolation } from "@t3tools/shared/AgentIsolation";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
@@ -873,8 +874,23 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
     readonly serverUrl: string;
     readonly environment: NodeJS.ProcessEnv;
   },
+  /**
+   * A server of one thread's own, in that thread's sandbox: the instance's server runs every
+   * thread, so no one thread's sandbox can hold it. Absent where T3 Code does not start OpenCode.
+   */
+  threadServer?: (
+    isolation: OpenCodeRuntime.OpenCodeIsolation,
+  ) => Effect.Effect<
+    OpenCode2Server.OpenCode2Server["Service"],
+    OpenCodeRuntime.OpenCodeRuntimeError,
+    Scope.Scope
+  >,
 ) {
   const server = yield* OpenCode2Server.OpenCode2Server;
+  const agentIsolation = yield* AgentIsolation;
+  // A thread's sandboxed server reads no file of T3 Code's own data: it is sent a copy.
+  const shareWith = (threadId: string) => (file: string) =>
+    agentIsolation.share({ provider: OPENCODE_PROVIDER, threadId }, file);
   const ollama =
     ollamaLaunch !== undefined && OllamaRuntime.openCodeRunsOnThisHost(ollamaLaunch.serverUrl)
       ? Option.getOrUndefined(yield* Effect.serviceOption(OllamaRuntime.OllamaRuntime))
@@ -893,12 +909,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
   const userMcpPrefixFor = (threadId: string) =>
     userMcpServerPrefix(threadId).pipe(Effect.provideService(Digest.Digest, crypto));
 
-  const borrow = Effect.gen(function* () {
+  const borrowFrom = Effect.fn("OpenCode2Adapter.borrowFrom")(function* (
+    from: OpenCode2Server.OpenCode2Server["Service"],
+  ) {
     const lent = yield* Deferred.make<
       OpenCode2Server.OpenCode2Connection,
       OpenCodeRuntime.OpenCodeRuntimeError
     >();
-    yield* server
+    yield* from
       .withConnection((connection) =>
         Deferred.succeed(lent, connection).pipe(Effect.andThen(Effect.never)),
       )
@@ -908,12 +926,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
       );
     return yield* Deferred.await(lent);
   });
+  type Borrow = ReturnType<typeof borrowFrom>;
 
   const openSession = Effect.fn("OpenCode2Adapter.openSession")(function* (
     input: Parameters<ProviderAdapter.ProviderAdapterV2["Service"]["openSession"]>[0],
     initial: {
       readonly connection: OpenCode2Server.OpenCode2Connection;
       readonly scope: Scope.Closeable;
+      /** Borrows the server this session runs on: its thread's own, or the instance's. */
+      readonly borrow: Borrow;
     },
   ) {
     let connection = initial.connection;
@@ -3998,7 +4019,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
       // Release the borrow on every failure, including reconnect interruption, so spawned servers can idle-stop.
       const scope = yield* Scope.make();
       const { next, stream } = yield* Effect.gen(function* () {
-        const next = yield* borrow.pipe(Effect.provideService(Scope.Scope, scope));
+        const next = yield* initial.borrow.pipe(Effect.provideService(Scope.Scope, scope));
         const events = next.events.pipe(Effect.provideService(Scope.Scope, scope));
         return { next, stream: yield* whileAlive(next.processExit, events) };
       }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
@@ -4569,10 +4590,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
         attachments: turnInput.message.attachments,
         resolveAttachmentPath: host.resolveAttachmentPath,
         resolveExtractedTextPath: host.resolveExtractedTextPath,
+        shareWithProvider: shareWith(turnInput.threadId),
       })).trim();
     });
 
-    const promptFiles = Effect.fnUntraced(function* (attachments: ReadonlyArray<ChatAttachment>) {
+    const promptFiles = Effect.fnUntraced(function* (
+      threadId: string,
+      attachments: ReadonlyArray<ChatAttachment>,
+    ) {
       const files: Array<{ uri: string; name: string }> = [];
       // An external server may not share T3's attachment directory.
       if (connection.external) return files;
@@ -4582,7 +4607,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
         if (path === null) continue;
         // OpenCode rejects the whole prompt if an attached file is missing.
         const exists = yield* fileSystem.exists(path).pipe(Effect.orElseSucceed(() => false));
-        if (exists) files.push({ uri: NodeURL.pathToFileURL(path).href, name: attachment.name });
+        if (!exists) continue;
+        const shared = yield* shareWith(threadId)(path);
+        files.push({ uri: NodeURL.pathToFileURL(shared).href, name: attachment.name });
       }
       return files;
     });
@@ -4723,7 +4750,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
             location: { directory },
             config: new Mcp.RemoteConfig({
               type: "remote",
-              url: mcpSession!.endpoint,
+              url: OpenCodeRuntime.reachedFromSandbox(mcpSession!.endpoint, connection.thisMachine),
               headers: { Authorization: wanted.credential },
               oauth: false,
             }),
@@ -5123,7 +5150,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
         }
       }
       const skills = yield* skillsMentioned(location, text);
-      const files = yield* promptFiles(turnInput.message.attachments);
+      const files = yield* promptFiles(turnInput.threadId, turnInput.message.attachments);
       const messageText = turnInput.resume ? "" : yield* promptText(turnInput);
       if (!sending()) return;
       return yield* client.session
@@ -5496,12 +5523,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
           turn.steers.add(inboxID);
           state.strandedSteers.delete(inboxID);
           const { files, messageText, skills } = yield* Effect.gen(function* () {
-            const files = yield* promptFiles(steerInput.message.attachments);
+            const files = yield* promptFiles(steerInput.threadId, steerInput.message.attachments);
             const messageText = (yield* providerMessageTextWithAttachmentPaths({
               text: steerInput.message.text,
               attachments: steerInput.message.attachments,
               resolveAttachmentPath: host.resolveAttachmentPath,
               resolveExtractedTextPath: host.resolveExtractedTextPath,
+              shareWithProvider: shareWith(steerInput.threadId),
             })).trim();
             const skills = yield* skillsMentioned(
               { directory: directoryOf(turn.input.runtimePolicy.cwd) },
@@ -5968,8 +5996,30 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
       function* (input) {
         const scope = yield* Scope.make();
         yield* Effect.addFinalizer((exit) => Scope.close(scope, exit));
+        // The instance's server is shared by its threads, so no thread's sandbox can hold it.
+        const isolates = yield* (
+          agentIsolation.isolates?.(driver, input.threadId) ?? Effect.succeed(false)
+        );
+        if (isolates && threadServer === undefined) {
+          yield* (
+            agentIsolation.unsandboxed?.({
+              provider: driver,
+              threadId: input.threadId,
+              reason: OpenCodeRuntime.EXTERNAL_SERVER,
+            }) ?? Effect.void
+          ).pipe(Effect.provideService(Scope.Scope, scope));
+        }
+        const own =
+          isolates && threadServer !== undefined
+            ? yield* threadServer({
+                threadId: input.threadId,
+                cwd: input.runtimePolicy.cwd ?? host.paths.cwd,
+                ...ProviderAdapter.runtimeIsolationFolders(input.runtimePolicy),
+              }).pipe(Effect.provideService(Scope.Scope, scope))
+            : undefined;
+        const borrow = borrowFrom(own ?? server);
         const connection = yield* borrow.pipe(Effect.provideService(Scope.Scope, scope));
-        return yield* openSession(input, { connection, scope });
+        return yield* openSession(input, { connection, scope, borrow });
       },
       (effect, input) =>
         effect.pipe(

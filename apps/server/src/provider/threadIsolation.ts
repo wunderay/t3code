@@ -20,7 +20,11 @@ import {
   type ThreadIsolationStatus,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveCommandPath, resolveWindowsPathExtensions } from "@t3tools/shared/shell";
+import {
+  npmShimExecutable,
+  resolveCommandPath,
+  resolveWindowsPathExtensions,
+} from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -46,10 +50,13 @@ import {
   SRT_WIN_PROXY_PORTS,
   NODE_KEEPS_PATHS,
   SRT_WIN_LAUNCH_COMMAND,
+  SRT_WIN_EXAMINE,
   SRT_WIN_LAUNCHER,
+  srtWinHandBack,
   SRT_WIN_VARIABLES,
   srtWinEnvironment,
   srtWinLaunch,
+  srtWinStdin,
   unpackedPath,
   windowsSandboxProblem,
 } from "./windowsSandbox.ts";
@@ -217,6 +224,14 @@ export interface ProviderProfile {
   readonly homeFolders: ReadonlyArray<string>;
   /** Variables naming a folder or file of its own, set in the owner's provider settings. */
   readonly pathVariables: ReadonlyArray<string>;
+  /** As `pathVariables`, for folders and files the provider only reads. */
+  readonly readPathVariables: ReadonlyArray<string>;
+  /**
+   * In the thread's folder and those above it in its worktree, kept read-only though the folder
+   * is the thread's: configuration and plugins the provider also loads outside a sandbox, where
+   * T3 Code asks it about the same folder.
+   */
+  readonly projectFiles: ReadonlyArray<string>;
   /**
    * Variables T3 Code's own code sets to a folder it creates for the provider, whatever the
    * settings say; not the owner's input, so not held to the owner's folder rules.
@@ -228,14 +243,34 @@ export interface ProviderProfile {
   readonly hosts: ReadonlyArray<string>;
   /** Variables whose URL names another host it reaches. */
   readonly urlVariables: ReadonlyArray<string>;
+  /** Variables T3 Code's launch sets that are no folder: kept though the server holds the same. */
+  readonly variables: ReadonlyArray<string>;
+  /**
+   * Its name in the XDG folders (data, config, state, cache), which are its own: under the home
+   * folder, or where the XDG variables of its launch put them. Made if missing, as it would.
+   */
+  readonly xdgName?: string;
 }
+
+/** The XDG base folders: the variable that moves each, and where it is under a home folder. */
+const XDG_FOLDERS = [
+  ["XDG_DATA_HOME", ".local/share"],
+  ["XDG_CONFIG_HOME", ".config"],
+  ["XDG_STATE_HOME", ".local/state"],
+  ["XDG_CACHE_HOME", ".cache"],
+] as const;
+/** Read, never written: a launch takes the hosts it may reach from the configuration there. */
+const XDG_READ = "XDG_CONFIG_HOME";
 
 const profile = (entry: Partial<ProviderProfile>): ProviderProfile => ({
   homeFolders: [],
   pathVariables: [],
+  readPathVariables: [],
+  projectFiles: [],
   assignedVariables: [],
   readHomeFolders: [],
   urlVariables: [],
+  variables: [],
   ...entry,
   hosts: (entry.hosts ?? []).map((host) => `${host}:443`),
 });
@@ -268,13 +303,30 @@ export const PROVIDER_PROFILES: Readonly<Record<string, ProviderProfile>> = {
     homeFolders: [".pi"],
     pathVariables: ["PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR"],
   }),
+  // OpenCode keeps to the XDG folders on every system, Windows included. Its models' hosts are
+  // the owner's: those of its configured providers, which its launch names.
+  opencode: profile({
+    xdgName: "opencode",
+    readPathVariables: ["OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG"],
+    projectFiles: ["opencode.json", "opencode.jsonc", ".opencode"],
+    hosts: ["opencode.ai", "models.opencode.ai", "models.dev"],
+    variables: ["OPENCODE_SERVER_PASSWORD", "OPENCODE_PASSWORD", "OPENCODE_CONFIG_CONTENT"],
+  }),
 };
 const GENERIC_PROFILE = profile({});
 
 /** Providers T3 Code does not start as a process of their own for a thread. */
 const NOT_SPAWNED: Readonly<Record<string, string>> = {
   cursor: "it runs inside T3 Code's own process, which a sandbox cannot hold",
-  opencode: "T3 Code reaches its server over the network, which a sandbox closes",
+};
+
+/**
+ * Providers T3 Code speaks to over this machine's network, with why a sandbox that gives its
+ * process a network of its own, or lets it listen on none, cannot hold them. srt on Windows
+ * fences only what its account connects to, so a server inside it is still reached.
+ */
+const NOT_REACHED: Readonly<Record<string, string>> = {
+  opencode: "T3 Code reaches its server over the network, which this system's sandbox closes",
 };
 
 /** Every provider T3 Code runs locally, for the status each backend reports. */
@@ -548,15 +600,16 @@ export function chooseBackend(
 /** Why a provider starts without isolation under this backend here, if it does. */
 function notIsolatedReason(
   driver: string,
-  backend: "srt" | "docker",
+  backend: "srt" | "docker" | "windows",
   platform: NodeJS.Platform,
 ): string | undefined {
-  const notSpawned = NOT_SPAWNED[driver];
-  if (notSpawned !== undefined) return notSpawned;
-  if (backend === "srt" && platform === "win32" && ownProvider(driver) === undefined) {
-    return "on Windows, srt runs only Claude and Codex threads";
+  if (NOT_SPAWNED[driver] !== undefined) return NOT_SPAWNED[driver];
+  if (backend === "windows") {
+    return ownProvider(driver) === undefined
+      ? "the older Windows sandbox runs only Claude and Codex threads; set srt up in Settings to sandbox this provider"
+      : undefined;
   }
-  return undefined;
+  return backend === "srt" && platform === "win32" ? undefined : NOT_REACHED[driver];
 }
 
 export function statusOf(
@@ -571,7 +624,13 @@ export function statusOf(
       ...(state.ok ? {} : { unavailable: state.reason }),
       notIsolated: Object.fromEntries(
         LOCAL_DRIVERS.flatMap((driver) => {
-          const reason = notIsolatedReason(driver, backend, platform);
+          const reason = notIsolatedReason(
+            driver,
+            backend === "srt" && state.ok && "bridge" in state && state.bridge
+              ? "windows"
+              : backend,
+            platform,
+          );
           return reason === undefined ? [] : [[driver, reason]];
         }),
       ),
@@ -598,7 +657,7 @@ export function statusOf(
           ...(known.homeFolders.length +
             known.pathVariables.length +
             known.assignedVariables.length ===
-          0
+            0 && known.xdgName === undefined
             ? ["folders"]
             : []),
           ...(known.hosts.length + known.urlVariables.length === 0 ? ["hosts"] : []),
@@ -777,6 +836,11 @@ export interface IsolationPolicy {
   readonly readable: ReadonlyArray<string>;
   /** Inside writable folders, kept read-only: everything git reads as configuration. */
   readonly protected: ReadonlyArray<string>;
+  /**
+   * srt-win: folders the provider resolves from the drive down besides cwd (OpenCode does its
+   * home and the folders linked there), so the account may examine those above them.
+   */
+  readonly examine?: ReadonlyArray<string>;
 }
 
 const literal = (path: string) => ({ path, literal: true as const });
@@ -1052,12 +1116,39 @@ export function refusesTunnel(
   reachable: ReadonlyArray<string> | "any",
   mcp: string | undefined,
 ): boolean {
+  if (isThisServer(target, mcp)) return true;
   if (reachable !== "any") return !allowsTarget(target, reachable);
   const split = splitTarget(target);
+  return split === undefined || isThisMachine(split.host);
+}
+
+/** This server's own port, by any of this machine's addresses: a launch's list never opens it. */
+function isThisServer(target: string, mcp: string | undefined): boolean {
+  const split = splitTarget(target);
+  const own = mcp === undefined ? undefined : splitTarget(mcp);
   return (
-    split === undefined ||
-    isThisMachine(split.host) ||
-    (mcp !== undefined && allowsTarget(target, [mcp]))
+    own !== undefined &&
+    split !== undefined &&
+    (allowsTarget(target, [mcp!]) || (split.port === own.port && isThisMachine(split.host)))
+  );
+}
+
+/**
+ * This machine's name in a sandbox: a provider that sends none of this machine's addresses
+ * through its proxy (OpenCode 2 exempts them itself) and may not connect to them directly
+ * reaches, under this name, those its launch lists and this server's MCP endpoint.
+ */
+export const THIS_MACHINE = "this-machine.t3code.internal";
+
+/** The listed address of this machine a target under its sandbox name stands for; else itself. */
+export function namedTarget(target: string, listed: ReadonlyArray<string>): string {
+  const split = splitTarget(target);
+  if (split === undefined || split.host.toLowerCase() !== THIS_MACHINE) return target;
+  return (
+    listed.find((entry) => {
+      const own = splitTarget(entry);
+      return own !== undefined && own.port === split.port && isThisMachine(own.host);
+    }) ?? target
   );
 }
 
@@ -1112,7 +1203,10 @@ const loadParentProxy = attempt(
  * keeps out even of a thread that may reach every other host.
  */
 const isThisMachine = (address: string) => {
-  const plain = address.replace(/^\[|\]$/g, "").toLowerCase();
+  const plain = address
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
   if (plain === "localhost" || plain.endsWith(".localhost")) return true;
   const family = NodeNet.isIP(plain.replace(/%.*$/, ""));
   if (family === 0) return false;
@@ -1194,20 +1288,30 @@ const startProxy = (
     >((resume) => {
       const allowed = (request: NodeHttp.IncomingMessage) =>
         allowedFor(proxyUser(request.headers["proxy-authorization"])) ?? [];
-      // Plain HTTP is only ever this server's MCP endpoint.
+      // Plain HTTP is this server's MCP endpoint, or a host the launch lists: a model served on
+      // this machine speaks it, and a client sends it to a proxy whole, with no tunnel.
       const onRequest = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => {
         const url = URL.parse(request.url ?? "");
+        const reachable = allowed(request);
+        const target =
+          url === null
+            ? ""
+            : namedTarget(`${url.hostname}:${url.port || 80}`, [
+                ...(reachable === "any" ? [] : reachable),
+                ...(mcp === undefined ? [] : [mcp]),
+              ]);
         if (
           url === null ||
           url.protocol !== "http:" ||
-          mcp === undefined ||
-          !allowsTarget(url.host, [mcp]) ||
-          !isMcpPath(url.pathname)
+          !(
+            (mcp !== undefined && allowsTarget(target, [mcp]) && isMcpPath(url.pathname)) ||
+            (reachable !== "any" && allowsTarget(target, reachable) && !isThisServer(target, mcp))
+          )
         ) {
           response.writeHead(403).end();
           return;
         }
-        const { host, port } = splitTarget(url.host)!;
+        const { host, port } = splitTarget(target)!;
         const headers = { ...request.headers };
         delete headers["proxy-authorization"];
         const upstream = NodeHttp.request(
@@ -1226,8 +1330,8 @@ const startProxy = (
         head: Buffer,
       ) => {
         client.on("error", () => client.destroy());
-        const target = request.url ?? "";
         const reachable = allowed(request);
+        const target = namedTarget(request.url ?? "", reachable === "any" ? [] : reachable);
         const split = splitTarget(target);
         if (split === undefined || refusesTunnel(target, reachable, mcp)) {
           client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
@@ -1448,6 +1552,10 @@ const CODEX_PRIVATE = new Set([
   "version.json",
   "models_cache.json",
   "internal_storage.json",
+  // Codex writes its thread store and locks at every start; the real ones are read-only here.
+  "sqlite",
+  "thread-writer-locks",
+  "project-metadata-locks",
 ]);
 
 function providerLayout(
@@ -1503,6 +1611,30 @@ export function srtWinReadGrants(
   return [...new Set([...input.readable, input.launcher, ...runtime])].filter(owned);
 }
 
+/**
+ * The folders between a home folder and each of the folders in it. A program resolves a path
+ * folder by folder, and Windows lets another account examine none of those, so srt-win's
+ * account is let to: their attributes only, never what they hold.
+ */
+export function srtWinFoldersAbove(
+  path: Path.Path,
+  folders: ReadonlyArray<string>,
+  homes: ReadonlyArray<string>,
+): Array<string> {
+  const above = new Set<string>();
+  for (const folder of folders) {
+    // The outermost, where one home is inside another (a profile T3 Code is given, in the owner's).
+    const home = homes
+      .filter((home) => folder.startsWith(`${home}${path.sep}`))
+      .toSorted((a, b) => a.length - b.length)[0];
+    if (home === undefined) continue;
+    for (let at = path.dirname(folder); at.length > home.length; at = path.dirname(at)) {
+      above.add(at);
+    }
+  }
+  return [...above];
+}
+
 /** Claude's name for a folder's transcript directory. */
 export const claudeProjectFolder = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 
@@ -1529,8 +1661,11 @@ export interface WrapInput {
   /** Host files the command reads or writes besides its folder. */
   readonly readable?: ReadonlyArray<string> | undefined;
   readonly writable?: ReadonlyArray<string> | undefined;
-  /** The command is a shell's command line (a Windows .cmd or .bat), not a program. */
-  readonly shell?: boolean | undefined;
+  /**
+   * More `host:port` it reaches, from the owner's settings of the provider (its models'
+   * endpoints): this machine's too, where a local model is served.
+   */
+  readonly hosts?: ReadonlyArray<string> | undefined;
 }
 
 /** A launch of Claude or Codex, which have their own sign-in handling. */
@@ -1544,6 +1679,8 @@ export interface IsolatedLaunch {
   readonly env: Record<string, string>;
   /** The Windows sandbox stops when this file is written, before its process is killed. */
   readonly stopPath?: string | undefined;
+  /** The name this machine's listed addresses and this server's MCP endpoint are reached by. */
+  readonly thisMachine?: string | undefined;
 }
 
 /**
@@ -1583,9 +1720,19 @@ export interface ThreadIsolationShape {
     /** The thread's ancestors, nearest first, whose choices it takes when it has none. */
     readonly lineage?: ReadonlyArray<string> | undefined;
     readonly key: string;
+    /** Why this open cannot be sandboxed, where only its caller knows: a server it did not start. */
+    readonly reason?: string | undefined;
     /** The provider session this open (re)starts, whose own launches wrap under it. */
     readonly session: string;
   }) => Effect.Effect<void, ThreadIsolationError>;
+  /**
+   * Whether this thread's provider process would start sandboxed now: exactly when `check`
+   * leaves the thread to `wrap`. Absent means no.
+   */
+  readonly isolates?: (input: {
+    readonly driver: string;
+    readonly thread: string;
+  }) => Effect.Effect<boolean>;
   /** The isolated launch of a provider process; undefined while the setting is off. */
   readonly wrap: (
     input: WrapInput,
@@ -1596,6 +1743,12 @@ export interface ThreadIsolationShape {
    * credential back and removes its private folder. Nothing happens for a key never wrapped.
    */
   readonly release: (key: string) => Effect.Effect<void>;
+  /**
+   * Hands the owner back what a thread's live sandboxes left private to their account, as a
+   * release does: for a settled thread whose session is still open, before its folder is
+   * cleaned up. Absent, or no live sandbox: nothing to hand back.
+   */
+  readonly handBack?: (thread: string) => Effect.Effect<void>;
   /**
    * Where a key's sandbox reads a host file it is sent, such as an attachment in T3 Code's own
    * data, which no sandbox reads: a copy in a folder of the key's private state. The file
@@ -1791,6 +1944,8 @@ const make = Effect.gen(function* () {
     );
   // What srt-win's own check last found, whatever starting it then did.
   let srtWinInstalled = false;
+  // Folders srt-win's account may already examine: each is asked for once a server.
+  const examined = new Set<string>();
   const windowsProblem = Effect.fn("ThreadIsolation.windowsProblem")(function* (
     windows: WindowsSandboxRuntime,
   ) {
@@ -1842,6 +1997,15 @@ const make = Effect.gen(function* () {
     if (problem !== undefined) return problem;
     const network = yield* ensureProxy.pipe(Effect.result);
     if (network._tag === "Failure") return proxyProblem(network.failure);
+    const account = yield* attempt("", windows.account).pipe(Effect.orElseSucceed(() => undefined));
+    if (account === undefined) return "srt cannot find its sandbox account on this machine";
+    // The sandbox account runs srt-win itself, which a per-user install's folder does not let
+    // it do, and an installer replaces the program along with any grant made before.
+    yield* run(`${hostEnvironment.SystemRoot ?? "C:\\Windows"}\\System32\\icacls.exe`, [
+      windows.program,
+      "/grant",
+      `*${account}:(RX)`,
+    ]);
     const fence = yield* verifyFence(windows.program);
     if (fence !== undefined) return fence;
     const started = yield* attemptSaying("srt cannot start a sandbox on this machine", () =>
@@ -1851,11 +2015,6 @@ const make = Effect.gen(function* () {
       }),
     ).pipe(Effect.result);
     if (started._tag === "Failure") return started.failure.detail;
-    const account = yield* attempt("", windows.account).pipe(Effect.orElseSucceed(() => undefined));
-    if (account === undefined) {
-      yield* attempt("srt did not stop", () => manager.reset()).pipe(Effect.ignore);
-      return "srt cannot find its sandbox account on this machine";
-    }
     sandbox = {
       manager,
       bridge: undefined,
@@ -2172,8 +2331,10 @@ const make = Effect.gen(function* () {
           continue;
         }
         const names = yield* fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => []));
+        // Windows installs start tools through shims, not links: no folder there is read whole.
+        // One with no program starts nothing, and srt-win's grant walks all it holds at every
+        // launch, caches in store-only PATH entries included: 30 s for pnpm's home.
         if (windowsExtensions !== undefined) {
-          // An inheritable grant walks the tree, including caches in store-only PATH entries.
           if (names.some((name) => windowsExtensions.has(path.extname(name).toUpperCase()))) {
             roots.add(folder);
           }
@@ -2493,6 +2654,11 @@ const make = Effect.gen(function* () {
       readonly program: string;
       readonly account: string;
     };
+    /** On Windows: srt-win's command that hands the owner back what the sandbox left. */
+    handBack?: { readonly argv: Array<string>; readonly cwd: string } | undefined;
+    /** On Windows: by protected file, the watch that denies it again when it is replaced. */
+    guards?: Map<string, NodeFS.FSWatcher>;
+    thread?: string | undefined;
   }
   const launches = new Map<string, Launched>();
 
@@ -3019,11 +3185,33 @@ const make = Effect.gen(function* () {
     yield* writeAtomically(foldersFile, `${[...lines].join("\n")}\n`);
   });
 
+  const handBackNow = (launched: Launched) =>
+    launched.handBack === undefined || launched.holder === undefined
+      ? Effect.void
+      : runner
+          .run({
+            command: launched.handBack.argv[0]!,
+            args: launched.handBack.argv.slice(1),
+            // srt-win starts only in a folder its account may use.
+            cwd: launched.handBack.cwd,
+            timeout: "60 seconds",
+            timeoutBehavior: "timedOutResult",
+          })
+          .pipe(Effect.ignore);
+
+  const handBack: NonNullable<ThreadIsolationShape["handBack"]> = (thread) =>
+    Effect.forEach(
+      [...launches.values()].filter((launched) => launched.thread === thread),
+      handBackNow,
+      { discard: true },
+    );
+
   const releaseNow = Effect.fn("ThreadIsolation.release")(function* (
     stateKey: string,
     launched: Launched,
   ) {
     launches.delete(stateKey);
+    for (const guard of launched.guards?.values() ?? []) guard.close();
     for (const id of launched.proxyIds) proxyHosts.delete(id);
     // srt removes the placeholders it made for absent protected paths once no sandbox runs.
     for (; launched.srtWraps > 0; launched.srtWraps -= 1) sandbox?.manager.cleanupAfterCommand();
@@ -3037,6 +3225,8 @@ const make = Effect.gen(function* () {
       );
     }
     if (holder !== undefined) {
+      // While the sandbox account still has its folders: it alone can open what it kept private.
+      yield* handBackNow(launched);
       yield* runner
         .run({
           command: holder.program,
@@ -3237,28 +3427,54 @@ const make = Effect.gen(function* () {
     thread,
     lineage,
     key,
+    reason: known,
     session,
   }) {
     released.delete(session);
-    if (lineage === undefined || lineage.length === 0) lineages.delete(thread);
-    else lineages.set(thread, lineage);
+    // A report with no lineage, as of a server not started here, keeps what the open recorded.
+    if (lineage !== undefined) {
+      if (lineage.length === 0) lineages.delete(thread);
+      else lineages.set(thread, lineage);
+    }
     const stored = yield* settings.getSettings.pipe(Effect.option);
     if (stored._tag === "Some" && !stored.value.threadIsolation) return;
-    // A provider process is decided where it is launched, in wrap.
-    const notSpawned = NOT_SPAWNED[driver];
-    if (notSpawned === undefined) return;
+    // Has the backends found before a launch.
+    const backends = yield* current;
+    // A provider process T3 Code always starts itself is decided where it is launched, in wrap.
+    if (
+      known === undefined &&
+      NOT_SPAWNED[driver] === undefined &&
+      NOT_REACHED[driver] === undefined
+    ) {
+      return;
+    }
     const { policy, own } = effectivePolicy(Option.getOrUndefined(stored), threadsOf(thread));
-    if (!released.has(key)) live.add(key);
     if (own?.disabled && !isolationRequired) {
+      if (!released.has(key)) live.add(key);
       yield* mark(key, thread, disabledReason);
       return;
     }
+    const detection = chooseBackend(backends, platform, policy.backend);
+    const reason =
+      detection.backend === null
+        ? detection.reason
+        : (known ?? notIsolatedReason(driver, detection.backend, platform));
+    if (reason === undefined) return;
+    if (!released.has(key)) live.add(key);
+    yield* notIsolated({ provider: driver, key, thread }, reason, policy, placeOf(own));
+  });
+
+  const isolates: NonNullable<ThreadIsolationShape["isolates"]> = Effect.fn(
+    "ThreadIsolation.isolates",
+  )(function* ({ driver, thread }) {
+    const stored = yield* settings.getSettings.pipe(Effect.option);
+    if (stored._tag === "Some" && !stored.value.threadIsolation) return false;
+    const { policy, own } = effectivePolicy(Option.getOrUndefined(stored), threadsOf(thread));
+    if (own?.disabled && !isolationRequired) return false;
     const detection = chooseBackend(yield* current, platform, policy.backend);
-    yield* notIsolated(
-      { provider: driver, key, thread },
-      detection.backend === null ? detection.reason : notSpawned,
-      policy,
-      placeOf(own),
+    return (
+      detection.backend !== null &&
+      notIsolatedReason(driver, detection.backend, platform) === undefined
     );
   });
 
@@ -3300,17 +3516,8 @@ const make = Effect.gen(function* () {
     // Whether the thread can be isolated at all is settled first: a policy it would not get
     // never stops it.
     if (detection.backend === null) return yield* new NotIsolated({ reason: detection.reason });
-    const reason = notIsolatedReason(
-      input.provider,
-      detection.backend === "docker" ? "docker" : "srt",
-      platform,
-    );
+    const reason = notIsolatedReason(input.provider, detection.backend, platform);
     if (reason !== undefined) return yield* new NotIsolated({ reason });
-    if (input.shell) {
-      return yield* new NotIsolated({
-        reason: "its command is a Windows command script, which a sandbox cannot start",
-      });
-    }
     if (yield* gitTooOld) {
       return yield* new NotIsolated({
         reason:
@@ -3403,6 +3610,7 @@ const make = Effect.gen(function* () {
       proxyIds: [],
       containers: [],
       srtWraps: 0,
+      thread: input.thread,
     };
     launches.set(stateKey, launched);
     const common = {
@@ -3502,7 +3710,32 @@ const make = Effect.gen(function* () {
     });
     for (const name of known.homeFolders) yield* linkFrom(name, own);
     for (const name of known.readHomeFolders) yield* linkFrom(name, read);
-    for (const name of [...known.assignedVariables, ...known.pathVariables]) {
+    const xdg: Record<string, string> = {};
+    for (const [variable, under] of known.xdgName === undefined ? [] : XDG_FOLDERS) {
+      const moved = input.env[variable];
+      const base = moved && path.isAbsolute(moved) ? moved : undefined;
+      const folder = path.join(base ?? path.join(home, under), known.xdgName!);
+      const into = variable === XDG_READ ? read : own;
+      yield* fs.makeDirectory(folder, { recursive: true }).pipe(Effect.ignore);
+      if (base === undefined) {
+        yield* linkFrom(`${under}/${known.xdgName!}`, into);
+      } else if (yield* exists(folder)) {
+        const real = yield* realPath(folder);
+        const refused = yield* folderRefusal(real);
+        if (refused !== undefined) {
+          return yield* fail(
+            `Thread isolation cannot give this thread ${variable} (${moved}): ${refused}. Correct it in the provider's settings.`,
+          );
+        }
+        into.push(real);
+        xdg[variable] = base;
+      }
+    }
+    for (const name of [
+      ...known.assignedVariables,
+      ...known.pathVariables,
+      ...known.readPathVariables,
+    ]) {
       const value = input.env[name];
       if (!value || !path.isAbsolute(value) || !(yield* exists(value))) continue;
       const real = yield* realPath(value);
@@ -3514,7 +3747,12 @@ const make = Effect.gen(function* () {
           `Thread isolation cannot give this thread ${name} (${value}): ${refused}. Correct it in the provider's settings.`,
         );
       }
-      own.push(real);
+      (known.readPathVariables.includes(name) ? read : own).push(real);
+    }
+    const projectFiles: Array<string> = [];
+    for (let folder = workdir; ; folder = path.dirname(folder)) {
+      for (const name of known.projectFiles) projectFiles.push(path.join(folder, name));
+      if (folder === cwd || path.dirname(folder) === folder) break;
     }
     const gitconfig = Option.getOrUndefined(yield* identity);
     const folders = yield* ownerFolders(chosen, place, git.writable);
@@ -3529,6 +3767,7 @@ const make = Effect.gen(function* () {
         ...(input.writable ?? []),
         ...folders.writable,
       ],
+      examine: [privateHome, ...own, ...read],
       readable: [
         ...new Set([...roots, ...git.readable, ...read, ...(gitconfig ? [gitconfig] : [])]),
         sent,
@@ -3536,7 +3775,9 @@ const make = Effect.gen(function* () {
         ...folders.readable,
         ...(yield* threadFolders(input.folders, cwd)),
       ],
-      protected: [...git.protected, ...folders.protected],
+      // Only what is there: srt holds an absent path with an empty file of that name, which
+      // the provider would read and the thread could commit.
+      protected: [...git.protected, ...folders.protected, ...(yield* existing(projectFiles))],
     };
     // What the server's own environment holds stays out; what the launch set differs from it.
     const kept = Object.entries(input.env).filter(
@@ -3545,12 +3786,31 @@ const make = Effect.gen(function* () {
         !LAUNCH_VARIABLES.has(entry[0]) &&
         (SHARED_VARIABLES.includes(entry[0]) ||
           known.pathVariables.includes(entry[0]) ||
+          known.readPathVariables.includes(entry[0]) ||
           known.assignedVariables.includes(entry[0]) ||
           known.urlVariables.includes(entry[0]) ||
+          known.variables.includes(entry[0]) ||
           hostEnvironment[entry[0]] !== entry[1]),
     );
+    const local =
+      detection.backend === "srt"
+        ? (input.hosts ?? []).flatMap((host) => {
+            const split = splitTarget(host);
+            return split !== undefined && isThisMachine(split.host)
+              ? [[`//${host}`, `//${THIS_MACHINE}:${split.port}`] as const]
+              : [];
+          })
+        : [];
     const env = {
-      ...Object.fromEntries(kept),
+      ...Object.fromEntries(
+        kept.map(([name, value]) => [
+          name,
+          known.variables.includes(name)
+            ? local.reduce((text, [from, to]) => text.replaceAll(from, to), value)
+            : value,
+        ]),
+      ),
+      ...xdg,
       ...Object.fromEntries(
         chosen.environment.flatMap((name) => {
           const value = baseEnv[name];
@@ -3560,9 +3820,12 @@ const make = Effect.gen(function* () {
       HOME: privateHome,
       ...(gitconfig ? { GIT_CONFIG_GLOBAL: gitconfig } : {}),
     };
-    const signIn = known.urlVariables.flatMap((name) => urlAuthority(input.env[name]));
+    const signIn = [
+      ...known.urlVariables.flatMap((name) => urlAuthority(input.env[name])),
+      ...(input.hosts ?? []),
+    ];
     launched.sent = sent;
-    return yield* launchWith({
+    const launch = yield* launchWith({
       detection,
       policy,
       env,
@@ -3575,6 +3838,7 @@ const make = Effect.gen(function* () {
       stateKey,
       launched,
     });
+    return detection.backend === "srt" ? { ...launch, thisMachine: THIS_MACHINE } : launch;
   });
 
   const launchIn = Effect.fn("ThreadIsolation.launch")(function* (
@@ -3691,6 +3955,11 @@ const make = Effect.gen(function* () {
           return value === undefined ? [] : [[name, value]];
         }),
       ),
+      // A packaged T3 Code is Electron: what Codex starts of it (its token command)
+      // runs as Node only with this, as it does outside a sandbox.
+      ...(input.provider !== "codex" || baseEnv.ELECTRON_RUN_AS_NODE === undefined
+        ? {}
+        : { ELECTRON_RUN_AS_NODE: baseEnv.ELECTRON_RUN_AS_NODE }),
       HOME: prepared.privateHome,
       [layout.variable]: prepared.config,
       ...(gitconfig ? { GIT_CONFIG_GLOBAL: gitconfig } : {}),
@@ -3717,6 +3986,12 @@ const make = Effect.gen(function* () {
     env: NodeJS.ProcessEnv,
   ) {
     if (/\.(exe|com)$/i.test(executable)) return { entry: executable, argv: [executable] };
+    // npm's shim of a native program (OpenCode's) only starts it: the program is started itself.
+    const program = npmShimExecutable(executable, (file) => readRegularFile(file, 64 * 1024));
+    if (program !== undefined) {
+      const real = yield* realPath(program);
+      return { entry: real, argv: [real] };
+    }
     const script = /\.cmd$/i.test(executable)
       ? npmNodeShimScript(readRegularFile(executable, 64 * 1024) ?? "")
       : undefined;
@@ -3758,12 +4033,23 @@ const make = Effect.gen(function* () {
     },
   ) {
     const { policy, launched } = input;
+    // srt-win refuses a path whose file was replaced while another command still denies it, and
+    // git replaces its configuration on every write, as T3 Code does for each thread's branch:
+    // the files are denied below, by their own entry, and only folders are left to srt-win.
+    const protectedFiles: Array<string> = [];
+    const protectedFolders: Array<string> = [];
+    for (const entry of policy.protected) {
+      const stat = yield* fs.stat(entry).pipe(Effect.option);
+      (stat._tag === "Some" && stat.value.type === "File" ? protectedFiles : protectedFolders).push(
+        entry,
+      );
+    }
     // Per-exec denies are what srt-win can hold for one command; grants are made below.
     const wrapped = yield* attempt("Thread isolation could not build the sandbox command.", () =>
       manager.wrapWithSandboxArgv(
         "",
         undefined,
-        { filesystem: { denyRead: [], allowWrite: [], denyWrite: policy.protected.map(literal) } },
+        { filesystem: { denyRead: [], allowWrite: [], denyWrite: protectedFolders.map(literal) } },
         undefined,
         policy.workdir ?? policy.cwd,
       ),
@@ -3792,6 +4078,7 @@ const make = Effect.gen(function* () {
       node: windows.runtime.node,
       launcher,
       spec,
+      stdin: srtWinStdin(),
       env: srtWinEnvironment({
         env: input.env,
         home: input.privateHome,
@@ -3813,16 +4100,25 @@ const make = Effect.gen(function* () {
         }),
       )
       .pipe(Effect.mapError(failWith("Thread isolation could not write its sandbox launcher.")));
+    const homes = [home, ...(hostEnvironment.USERPROFILE ? [hostEnvironment.USERPROFILE] : [])];
     const read = yield* existing(
       srtWinReadGrants(path, {
         readable: policy.readable,
         launcher,
         runtime: windows.runtime.node[0]!,
-        homes: [home, ...(hostEnvironment.USERPROFILE ? [hostEnvironment.USERPROFILE] : [])],
+        homes,
         data: [baseDir, stateDir],
       }),
     );
     const write = yield* existing([policy.cwd, ...policy.writable]);
+    const handBack = srtWinHandBack({
+      wrapped: wrapped.argv,
+      node: windows.runtime.node,
+      launcher,
+      folders: write,
+    });
+    launched.handBack =
+      handBack === undefined ? undefined : { argv: handBack, cwd: policy.workdir ?? policy.cwd };
     // One holder per key: the first launch's start is the one every later launch of it waits
     // for, taken and kept in one step, so two launches of a key at once never start two.
     launched.holding ??= windows.runtime.hold();
@@ -3854,18 +4150,104 @@ const make = Effect.gen(function* () {
         `Thread isolation could not give the sandbox this thread's folders${detail ? `: ${detail}` : ""}. Try again, ${TURN_OFF}.`,
       );
     }
+    // After the grant, which a file inherits; the entry stays on the file, and harms nothing
+    // there, until the file is replaced.
+    const icacls = `${hostEnvironment.SystemRoot ?? "C:\\Windows"}\\System32\\icacls.exe`;
+    const runFork = Effect.runForkWith(yield* Effect.context<never>());
+    // Its earlier entry is removed in the same command: icacls adds a second one otherwise.
+    const deny = (file: string) => [
+      file,
+      "/remove:d",
+      `*${windows.account}`,
+      "/deny",
+      `*${windows.account}:(WD,AD,WEA,WA,DE,WDAC,WO)`,
+    ];
+    for (const file of protectedFiles) {
+      const denied = yield* runner
+        .run({
+          command: icacls,
+          args: deny(file),
+          timeout: "60 seconds",
+          timeoutBehavior: "timedOutResult",
+        })
+        .pipe(Effect.option);
+      if (denied._tag === "None" || denied.value.code !== 0 || denied.value.timedOut) {
+        return yield* fail(
+          `Thread isolation could not keep the sandbox from writing ${file}. Try again, ${TURN_OFF}.`,
+        );
+      }
+      // A replaced file, as git's configuration is on every write, inherits its folder's access:
+      // it is denied again as soon as its folder reports it, for as long as the sandbox lives.
+      launched.guards ??= new Map();
+      if (!launched.guards.has(file)) {
+        const name = path.basename(file).toLowerCase();
+        const unguarded = (cause: unknown) =>
+          runFork(
+            Effect.logWarning("Thread isolation could not deny a replaced file again", {
+              file,
+              cause,
+            }),
+          );
+        // Only a rename puts another file there; the denial itself reports a change.
+        const guard = NodeFS.watch(path.dirname(file), (event, changed) => {
+          if (event !== "rename" || changed?.toLowerCase() !== name) return;
+          NodeChildProcess.execFile(icacls, deny(file), { windowsHide: true }, (error) => {
+            if (error) unguarded(error);
+          });
+        });
+        guard.on("error", (error) => {
+          unguarded(error);
+          guard.close();
+        });
+        // The watch is the launch's, not a reason for the server to stay up.
+        guard.unref();
+        launched.guards.set(file, guard);
+      }
+    }
+    const above = srtWinFoldersAbove(path, [policy.cwd, ...(policy.examine ?? [])], homes).filter(
+      (folder) => !examined.has(folder),
+    );
+    if (above.length > 0) {
+      const script = path.join(serverFolder, "srt-win-examine.ps1");
+      const done = yield* writeAtomically(script, SRT_WIN_EXAMINE).pipe(
+        Effect.andThen(
+          run(
+            `${hostEnvironment.SystemRoot ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`,
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-File",
+              script,
+              windows.account,
+              ...above,
+            ],
+          ),
+        ),
+        Effect.map((result) => result.ok),
+        Effect.orElseSucceed(() => false),
+      );
+      if (done) for (const folder of above) examined.add(folder);
+      // The thread starts all the same: it runs commands, though its tools refuse its files.
+      else
+        yield* Effect.logWarning(
+          "Thread isolation: the folders above a thread's could not be opened to srt-win's account",
+          { folders: above },
+        );
+    }
     // Written after the grant, so it inherits the sandbox account's access to the private tmp;
     // the launcher deletes it once read, and the thread's release removes the folder.
     yield* fs
       .writeFileString(spec, built.spec, { flag: "wx" })
       .pipe(Effect.mapError(failWith("Thread isolation could not hand the thread its variables.")));
-    // srt-win itself runs as the owner, with the server's environment; the thread gets the spec.
+    // The relay and srt-win run as the owner, with the server's environment; the thread gets the spec.
     const env = Object.fromEntries(
       Object.entries(hostEnvironment).filter(
         (entry): entry is [string, string] => entry[1] !== undefined,
       ),
     );
-    return { argv: built.argv, env };
+    return { argv: built.argv, env: { ...env, ...built.env } };
   });
 
   /** The sandboxed command for a launch whose folders, variables and hosts are decided. */
@@ -4049,10 +4431,12 @@ const make = Effect.gen(function* () {
     status,
     subscribeChanges: Effect.map(PubSub.subscribe(changes), Stream.fromSubscription),
     check,
+    isolates,
     wrap,
     validatePreparedWorkspace: (key, cwd) =>
       launches.get(keyOf(key))?.validateWorkspace?.(cwd) ?? Effect.succeed(false),
     release,
+    handBack,
     share,
     setUp,
     remove,

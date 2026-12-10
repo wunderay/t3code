@@ -46,6 +46,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { AgentIsolation } from "@t3tools/shared/AgentIsolation";
 import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -1063,6 +1064,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const host = yield* ProviderHost.ProviderHost;
   const fileSystem = yield* FileSystem.FileSystem;
+  const agentIsolation = yield* AgentIsolation;
+  // A thread's sandboxed server reads no file of T3 Code's own data: it is sent a copy.
+  const shareWith = (threadId: string) => (file: string) =>
+    agentIsolation.share({ provider: OPENCODE_PROVIDER, threadId }, file);
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const messageIdClock = yield* Ref.make({ epochMillis: -1, counter: 0 });
@@ -1103,6 +1108,23 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             ? { serverPassword: settingsSecretLiteral(options.settings.serverPassword) }
             : {}),
           environment: options.environment,
+          ...((yield* (
+            agentIsolation.isolates?.(OPENCODE_PROVIDER, input.threadId) ?? Effect.succeed(false)
+          ))
+            ? {
+                isolation: {
+                  threadId: input.threadId,
+                  cwd,
+                  ...ProviderAdapter.runtimeIsolationFolders(input.runtimePolicy),
+                  configs: yield* OpenCodeRuntime.readOpenCodeUserConfigs(options.environment, [
+                    cwd,
+                    ...Object.values(
+                      ProviderAdapter.runtimeIsolationFolders(input.runtimePolicy),
+                    ).flat(),
+                  ]).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem)),
+                },
+              }
+            : {}),
         });
         const broken = brokenVersionDetail({
           name: "OpenCode",
@@ -1136,7 +1158,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               name: "t3-code",
               config: {
                 type: "remote",
-                url: mcpSession.endpoint,
+                url: OpenCodeRuntime.reachedFromSandbox(
+                  mcpSession.endpoint,
+                  connection.thisMachine,
+                ),
                 headers: { Authorization: mcpSession.authorizationHeader },
                 oauth: false,
               },
@@ -3500,10 +3525,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             attachments: turnInput.message.attachments,
             resolveAttachmentPath: host.resolveAttachmentPath,
             resolveExtractedTextPath: host.resolveExtractedTextPath,
+            shareWithProvider: shareWith(turnInput.threadId),
           })).trim();
           const files = yield* OpenCodeRuntime.toOpenCodeFileParts({
             attachments: turnInput.message.attachments,
             resolveAttachmentPath: host.resolveAttachmentPath,
+            share: shareWith(turnInput.threadId),
             fileSystem,
           });
           if (text.length === 0 && files.length === 0) {
@@ -4190,6 +4217,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 attachments: steerInput.message.attachments,
                 resolveAttachmentPath: host.resolveAttachmentPath,
                 resolveExtractedTextPath: host.resolveExtractedTextPath,
+                shareWithProvider: shareWith(steerInput.threadId),
               })).trim();
               if (state.activeTurn !== turn || turn.interrupted || turn.finalized) {
                 return yield* protocolError(
@@ -4199,6 +4227,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               const files = yield* OpenCodeRuntime.toOpenCodeFileParts({
                 attachments: steerInput.message.attachments,
                 resolveAttachmentPath: host.resolveAttachmentPath,
+                share: shareWith(steerInput.threadId),
                 fileSystem,
               });
               if (text.length === 0 && files.length === 0) {

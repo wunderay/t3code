@@ -66,33 +66,3 @@ export const checkForUpdate = DesktopIpc.makeIpcMethod({
     return yield* updates.check("web-ui");
   }),
 });
-
-export const getAutoUpdate = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.UPDATE_GET_AUTO_CHANNEL,
-  payload: Schema.Void,
-  result: Schema.Boolean,
-  handler: Effect.fn("desktop.ipc.updates.getAuto")(function* () {
-    const updates = yield* DesktopUpdates.DesktopUpdates;
-    return yield* updates.getAutoUpdate;
-  }),
-});
-
-export const setAutoUpdate = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.UPDATE_SET_AUTO_CHANNEL,
-  payload: Schema.Boolean,
-  result: Schema.Boolean,
-  handler: Effect.fn("desktop.ipc.updates.setAuto")(function* (enabled) {
-    const updates = yield* DesktopUpdates.DesktopUpdates;
-    return yield* updates.setAutoUpdate(enabled);
-  }),
-});
-
-export const setAgentsBusy = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.UPDATE_SET_AGENTS_BUSY_CHANNEL,
-  payload: Schema.Boolean,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.updates.setAgentsBusy")(function* (busy) {
-    const updates = yield* DesktopUpdates.DesktopUpdates;
-    yield* updates.setAgentsBusy(busy);
-  }),
-});

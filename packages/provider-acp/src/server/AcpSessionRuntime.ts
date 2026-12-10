@@ -1474,8 +1474,9 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           extendEnv: spawnExtendsEnv(options.spawn),
         });
   // A thread's agent starts in its sandbox while thread isolation is on; the launch is
-  // released with the runtime. A shell's command line is asked about too, to be refused or
-  // marked as not isolated.
+  // released with the runtime. The sandbox is given the command as it is configured: it
+  // starts what an npm shim on Windows starts, where this process would run the shim in a
+  // shell; any other command script it refuses or marks as not isolated.
   const isolationTarget = yield* AgentIsolationTarget;
   const isolated =
     isolationTarget === undefined
@@ -1486,9 +1487,8 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
             threadId: isolationTarget.threadId,
             folders: isolationTarget.folders,
             root: isolationTarget.root,
-            command: plainCommand.command,
-            args: plainCommand.args,
-            shell: plainCommand.shell,
+            command: options.spawn.command,
+            args: options.spawn.args,
             cwd: options.spawn.cwd ?? options.cwd,
             env: spawnExtendsEnv(options.spawn)
               ? { ...process.env, ...options.spawn.env }

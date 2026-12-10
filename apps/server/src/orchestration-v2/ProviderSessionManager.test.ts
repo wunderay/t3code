@@ -7168,8 +7168,9 @@ it.effect("ProviderSessionManagerV2 gives a delegated child its project's device
 );
 
 /**
- * The real thread isolation on a machine with no sandbox, so no test depends on one. Cursor and
- * OpenCode start no process of their own: only the manager's admission can refuse or mark them.
+ * The real thread isolation on a Linux machine with no sandbox, so no test depends on one. Cursor
+ * starts no process of its own and OpenCode's server is not reached in a sandbox there: only the
+ * manager's admission can refuse or mark them.
  */
 const layerThreadIsolation = (settings: Parameters<typeof ServerSettings.layerTest>[0]) =>
   ThreadIsolation.layer.pipe(
@@ -7193,7 +7194,7 @@ const layerThreadIsolation = (settings: Parameters<typeof ServerSettings.layerTe
     Layer.orDie,
   );
 
-/** Opens a session of a driver that starts no process, and checks the outcome while it lives. */
+/** Opens a session of a driver no sandbox holds there, and checks the outcome while it lives. */
 const openUnisolatable = <E>(
   driver: string,
   settings: (threadId: ThreadId) => Parameters<typeof ServerSettings.layerTest>[0],

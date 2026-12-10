@@ -269,6 +269,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     Layer.provideMerge(
       Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
         endpoint: Effect.succeed("unused-private-pipe"),
+        sealed: () => Effect.undefined,
       }),
     ),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

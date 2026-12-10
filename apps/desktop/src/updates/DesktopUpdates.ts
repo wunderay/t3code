@@ -1,4 +1,5 @@
 import {
+  DESKTOP_UPDATE_MINIMIZED_MARKER_FILE,
   DESKTOP_UPDATE_RESTART_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
@@ -67,11 +68,6 @@ const CHANNEL_CHANGE_RETRIES = 30;
 const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
 const AUTO_UPDATE_POLL_INTERVAL = "1 hour";
 const AUTO_UPDATE_RETRY_DELAY = "2 minutes";
-const IDLE_INSTALL_CHECK_INTERVAL = "1 minute";
-// Both the person and the agents must have been quiet this long before an update restarts the app.
-const IDLE_INSTALL_QUIET = Duration.minutes(5);
-// The renderer repeats its report each minute; an older one, as from a closed window, counts as busy.
-const AGENTS_REPORT_MAX_AGE = Duration.minutes(2);
 const UPDATE_CHECK_WAIT = Duration.seconds(90);
 
 type UpdateAction = "check" | "download" | "install" | "install-recovery" | "channel";
@@ -230,12 +226,6 @@ export class DesktopUpdates extends Context.Service<
     ) => Effect.Effect<DesktopUpdateCheckResult>;
     readonly download: Effect.Effect<DesktopUpdateActionResult>;
     readonly install: Effect.Effect<DesktopUpdateActionResult>;
-    readonly getAutoUpdate: Effect.Effect<boolean>;
-    /** The renderer's report of whether any agent thread runs; unreported counts as busy. */
-    readonly setAgentsBusy: (busy: boolean) => Effect.Effect<void>;
-    readonly setAutoUpdate: (
-      enabled: boolean,
-    ) => Effect.Effect<boolean, DesktopAppSettings.DesktopSettingsWriteError>;
     readonly installPrepared: (
       expectedVersion: string,
     ) => Effect.Effect<DesktopPreparedUpdateInstallResult>;
@@ -461,29 +451,10 @@ export const make = Effect.gen(function* () {
     Effect.flatMap((state) => electronWindow.sendAll(IpcChannels.UPDATE_STATE_CHANNEL, state)),
   );
 
-  // dpkg needs a password prompt, which must not appear unasked while the app quits.
-  const installsOnQuit = (autoUpdate: boolean) => autoUpdate && !isDebPackage;
-
-  // electron-updater installs its last download on quit even after a track switch dropped it, so
-  // the flag follows the offer: on while a download runs (its quit handler is added as it ends)
-  // and while one is kept.
-  const syncInstallOnQuit = (state: DesktopUpdateState) =>
-    desktopSettings.get.pipe(
-      Effect.flatMap((settings) =>
-        electronUpdater.setAutoInstallOnAppQuit(
-          installsOnQuit(settings.autoUpdate) &&
-            (state.status === "downloading" || state.downloadedVersion !== null),
-        ),
-      ),
-    );
-
   const setState = (state: DesktopUpdateState): Effect.Effect<void> =>
     stateMutex
       .withPermits(1)(
-        Ref.set(updateStateRef, state).pipe(
-          Effect.andThen(PubSub.publish(stateChanges, state)),
-          Effect.andThen(syncInstallOnQuit(state)),
-        ),
+        Ref.set(updateStateRef, state).pipe(Effect.andThen(PubSub.publish(stateChanges, state))),
       )
       .pipe(Effect.andThen(emitState));
 
@@ -835,6 +806,20 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const updateMinimizedMarkerPath = environment.path.join(
+    updateRestartMarkerDir,
+    DESKTOP_UPDATE_MINIMIZED_MARKER_FILE,
+  );
+  // After the restart marker, which makes the folder.
+  const writeUpdateMinimizedMarker = electronWindow.main.pipe(
+    Effect.flatMap((main) =>
+      Option.isSome(main) && !main.value.isDestroyed() && main.value.isMinimized()
+        ? fileSystem.writeFileString(updateMinimizedMarkerPath, "")
+        : Effect.void,
+    ),
+    Effect.ignore,
+  );
+
   const updateInProgressMarkerPath = environment.path.join(
     updateRestartMarkerDir,
     DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
@@ -864,9 +849,11 @@ export const make = Effect.gen(function* () {
     .pipe(Effect.ignore);
 
   // Failed or interrupted installs leave no replacement backend; later quits must release the tunnel.
-  const removeUpdateRestartMarker = fileSystem
-    .remove(updateRestartMarkerPath, { force: true })
-    .pipe(Effect.ignore);
+  const removeUpdateRestartMarker = Effect.forEach(
+    [updateRestartMarkerPath, updateMinimizedMarkerPath],
+    (marker) => fileSystem.remove(marker, { force: true }).pipe(Effect.ignore),
+    { discard: true },
+  );
 
   const installRecordPath = environment.path.join(
     updateRestartMarkerDir,
@@ -959,11 +946,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  // `stillWanted` is re-read at admission: a check or download before it can outlast the reason to install.
-  const installDownloadedUpdate = (
-    expectedVersion?: string,
-    stillWanted: Effect.Effect<boolean> = Effect.succeed(true),
-  ) =>
+  const installDownloadedUpdate = (expectedVersion?: string) =>
     Effect.scoped(
       Effect.gen(function* () {
         const admission = yield* admitAfterCheck(
@@ -989,7 +972,7 @@ export const make = Effect.gen(function* () {
               state.status === "downloaded" ||
               (state.status === "error" &&
                 (state.errorContext === null || state.errorContext === "install"));
-            if (!hasInstallableDownload || !(yield* stillWanted)) return "refused" as const;
+            if (!hasInstallableDownload) return "refused" as const;
             return (yield* tryStartUpdateAction("install"))
               ? ("admitted" as const)
               : ("refused" as const);
@@ -1004,6 +987,7 @@ export const make = Effect.gen(function* () {
 
         return yield* Effect.gen(function* () {
           yield* writeUpdateRestartMarker;
+          yield* writeUpdateMinimizedMarker;
           yield* writeUpdateInProgressMarker;
           const { downloadedVersion } = yield* Ref.get(updateStateRef);
           if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
@@ -1082,7 +1066,6 @@ export const make = Effect.gen(function* () {
 
   const installWithExpectedVersion = Effect.fn("desktop.updates.install")(function* (
     expectedVersion?: string,
-    stillWanted?: Effect.Effect<boolean>,
   ) {
     if (yield* Ref.get(desktopState.quitting)) {
       return {
@@ -1148,7 +1131,7 @@ export const make = Effect.gen(function* () {
         }
       }
     }
-    const result = yield* installDownloadedUpdate(installVersion, stillWanted);
+    const result = yield* installDownloadedUpdate(installVersion);
     return {
       accepted: result.accepted,
       completed: result.completed,
@@ -1157,55 +1140,14 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  // electron-updater installs the download when the app quits, so running agents are never cut off.
-  const downloadIfAutomatic = Effect.gen(function* () {
-    if (!(yield* desktopSettings.get).autoUpdate) return;
-    if ((yield* Ref.get(updateStateRef)).status !== "available") return;
-    yield* logUpdaterInfo("downloading update automatically");
-    yield* downloadAvailableUpdate(false);
-  }).pipe(Effect.withSpan("desktop.updates.downloadIfAutomatic"));
-
-  // A renderer reports idle before its threads load, so idle counts only once it has held a while.
-  const agentsReportRef = yield* Ref.make({
-    idleSince: Option.none<number>(),
-    reportedAt: Option.none<number>(),
-  });
-
-  // Automatic updates are on, agents have reported idle for five minutes and nobody has touched the computer.
-  const quietForInstall = Effect.gen(function* () {
-    if (!installsOnQuit((yield* desktopSettings.get).autoUpdate)) return false;
-    const { idleSince, reportedAt } = yield* Ref.get(agentsReportRef);
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const quietMillis = Duration.toMillis(IDLE_INSTALL_QUIET);
-    if (Option.isNone(idleSince) || now - idleSince.value < quietMillis) return false;
-    const reportAge = Option.map(reportedAt, (at) => now - at);
-    if (!Option.exists(reportAge, (age) => age <= Duration.toMillis(AGENTS_REPORT_MAX_AGE))) {
-      return false;
-    }
-    return (yield* powerMonitor.getSystemIdleTime) * 1000 >= quietMillis;
-  });
-
-  const installIfIdle = Effect.gen(function* () {
-    const state = yield* Ref.get(updateStateRef);
-    const version = state.downloadedVersion;
-    if (state.status !== "downloaded" || version === null) return;
-    // A build that did not apply would fail again and restart the app for nothing.
-    if (state.notAppliedVersion === version || state.errorContext === "install") return;
-    if (!(yield* quietForInstall)) return;
-    yield* logUpdaterInfo("installing update while idle", { version });
-    yield* installWithExpectedVersion(version, quietForInstall);
-  }).pipe(Effect.withSpan("desktop.updates.installIfIdle"));
-
   // A check can fire before the network is back, as right after a wake. It gets one retry.
   const pollForUpdates = Effect.fn("desktop.updates.pollForUpdates")(function* (
     poller: DesktopUpdatePollerError["poller"],
   ) {
     if (!(yield* checkForUpdates(poller))) return;
-    if (yield* Ref.get(lastCheckFailedRef)) {
-      yield* Effect.sleep(AUTO_UPDATE_RETRY_DELAY);
-      if (yield* Ref.get(lastCheckFailedRef)) yield* checkForUpdates(`${poller}-retry`);
-    }
-    yield* downloadIfAutomatic;
+    if (!(yield* Ref.get(lastCheckFailedRef))) return;
+    yield* Effect.sleep(AUTO_UPDATE_RETRY_DELAY);
+    if (yield* Ref.get(lastCheckFailedRef)) yield* checkForUpdates(`${poller}-retry`);
   });
 
   const forkPoller = (
@@ -1245,18 +1187,6 @@ export const make = Effect.gen(function* () {
         Effect.andThen(poll),
         Effect.forever,
       ),
-    );
-    yield* Effect.sleep(IDLE_INSTALL_CHECK_INTERVAL).pipe(
-      Effect.andThen(installIfIdle),
-      Effect.forever,
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.void
-          : logUpdaterError("Idle update install failed unexpectedly.", {
-              cause: describeUpdateErrorCause(cause),
-            }),
-      ),
-      Effect.forkScoped,
     );
   }).pipe(Effect.withSpan("desktop.updates.startPollers"));
 
@@ -1506,6 +1436,7 @@ export const make = Effect.gen(function* () {
       yield* Ref.set(updaterConfiguredRef, true);
 
       yield* electronUpdater.setAutoDownload(false);
+      yield* electronUpdater.setAutoInstallOnAppQuit(false);
       yield* applyAutoUpdaterChannel(settings.updateChannel);
       yield* electronUpdater.setDisableDifferentialDownload(
         isArm64HostRunningIntelBuild(environment.runtimeInfo),
@@ -1639,42 +1570,6 @@ export const make = Effect.gen(function* () {
     ),
     installPrepared: Effect.fn("DesktopUpdates.installPrepared")(function (expectedVersion) {
       return installWithExpectedVersion(expectedVersion);
-    }),
-    getAutoUpdate: desktopSettings.get.pipe(Effect.map((settings) => settings.autoUpdate)),
-    setAgentsBusy: Effect.fn("desktop.updates.setAgentsBusy")(function* (busy: boolean) {
-      const now = DateTime.toEpochMillis(yield* DateTime.now);
-      const maxAge = Duration.toMillis(AGENTS_REPORT_MAX_AGE);
-      yield* Ref.update(agentsReportRef, ({ idleSince, reportedAt }) => {
-        // After a gap in reports nothing vouches for the time between, so idle starts again.
-        const kept = Option.exists(reportedAt, (at) => now - at <= maxAge)
-          ? idleSince
-          : Option.none();
-        return {
-          idleSince: busy ? Option.none() : Option.orElse(kept, () => Option.some(now)),
-          reportedAt: Option.some(now),
-        };
-      });
-    }),
-    setAutoUpdate: Effect.fn("desktop.updates.setAutoUpdate")(function* (enabled: boolean) {
-      yield* Effect.annotateCurrentSpan({ enabled });
-      yield* desktopSettings.setAutoUpdate(enabled);
-      if (yield* Ref.get(updaterConfiguredRef)) {
-        yield* syncInstallOnQuit(yield* Ref.get(updateStateRef));
-        // An offer already on screen need not wait for the next hourly check.
-        if (enabled) {
-          yield* downloadIfAutomatic.pipe(
-            Effect.catchCause((cause) =>
-              Cause.hasInterruptsOnly(cause)
-                ? Effect.void
-                : logUpdaterError("Automatic update download failed unexpectedly.", {
-                    cause: describeUpdateErrorCause(cause),
-                  }),
-            ),
-            Effect.forkDetach,
-          );
-        }
-      }
-      return enabled;
     }),
   });
 });

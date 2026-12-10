@@ -19,7 +19,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { serverEnvironment } from "./server";
-import { catalogIsComplete, environmentShell, expectsPrimaryEnvironment } from "./shell";
+import { environmentShell } from "./shell";
 import { environmentPresentations } from "./presentation";
 
 export const threadFamilies = createThreadFamilyAtoms(
@@ -128,18 +128,6 @@ export function createRunningThreadKeepAliveAtom<E>(input: {
     return kept;
   }).pipe(Atom.withLabel("web-running-thread-keep-alive"));
 }
-
-/** True unless the catalog has settled and every enabled environment is connected, its threads are loaded and none runs. */
-export const agentsBusyAtom = Atom.make((get) => {
-  const catalog = get(environmentCatalog.catalogValueAtom);
-  if (!catalogIsComplete(catalog, expectsPrimaryEnvironment())) return true;
-  for (const environmentId of enabledEnvironmentIds(catalog)) {
-    if (get(environmentPresentations.connectionPhaseAtom(environmentId)) !== "connected")
-      return true;
-    if (get(threadEnvironment.snapshotAtom(environmentId)) === null) return true;
-  }
-  return [...get(runningThreadKeepAliveAtom).values()].some((threadIds) => threadIds.size > 0);
-}).pipe(Atom.withLabel("web-agents-busy"));
 
 export const runningThreadKeepAliveAtom = createRunningThreadKeepAliveAtom({
   environmentIdsAtom: Atom.map(environmentCatalog.catalogValueAtom, (catalog) => [

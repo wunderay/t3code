@@ -32,6 +32,8 @@ export const make = Effect.fn("OpenCodeServerOwner.make")(function* (input: {
   readonly serverPassword?: string;
   readonly environment?: NodeJS.ProcessEnv;
   readonly verify?: (url: string) => Effect.Effect<string, OpenCodeRuntime.OpenCodeRuntimeError>;
+  /** A server of one thread's own, started in that thread's sandbox. */
+  readonly isolation?: OpenCodeRuntime.OpenCodeIsolation;
 }) {
   const runtime = yield* OpenCodeRuntime.OpenCodeRuntime;
   const ownerScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
@@ -107,6 +109,7 @@ export const make = Effect.fn("OpenCodeServerOwner.make")(function* (input: {
                     : {}),
                   ...(input.environment ? { environment: input.environment } : {}),
                   ...(input.verify ? { verify: input.verify } : {}),
+                  ...(input.isolation ? { isolation: input.isolation } : {}),
                 })
                 .pipe(Effect.provideService(Scope.Scope, serverScope)),
             ),

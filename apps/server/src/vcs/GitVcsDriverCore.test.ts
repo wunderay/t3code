@@ -8737,12 +8737,9 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         );
         assert.equal(
           pathService.dirname(created.worktree.path),
-          pathService.join(worktreesDirectory, pathService.basename(cwd)),
+          pathService.join(worktreesDirectory, pathService.basename(cwd).slice(0, 24)),
         );
-        assert.match(
-          pathService.basename(created.worktree.path),
-          /^feature-custom-dir-[0-9a-f]{16}$/,
-        );
+        assert.match(pathService.basename(created.worktree.path), /^feature-cust-[0-9a-f]{8}$/);
         assert.equal(yield* fileSystem.exists(created.worktree.path), true);
 
         yield* git(cwd, ["worktree", "remove", "--force", created.worktree.path]);
@@ -8831,7 +8828,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             { worktreesDirectory },
           );
           const folder = pathService.basename(created.worktree.path);
-          assert.isAtMost(Buffer.byteLength(folder), 40);
+          assert.isAtMost(Buffer.byteLength(folder), 21);
           assert.equal(yield* git(created.worktree.path, ["branch", "--show-current"]), branch);
           assert.include(
             yield* git(cwd, ["-c", "core.quotePath=false", "worktree", "list", "--porcelain"]),
