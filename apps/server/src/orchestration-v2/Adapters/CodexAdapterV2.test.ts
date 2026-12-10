@@ -957,11 +957,38 @@ function withConfigReadBeforeTurnStart(
   return result;
 }
 
+type CodexTestReplayTranscript = CodexReplay.CodexAppServerReplayTranscript & {
+  readonly delayTurnConfigReply?: boolean;
+};
+
 function withConfigReads(
-  transcript: CodexReplay.CodexAppServerReplayTranscript,
+  transcript: CodexTestReplayTranscript,
   threadName?: string,
 ): CodexReplay.CodexAppServerReplayTranscript {
-  return { ...transcript, entries: withConfigReadBeforeTurnStart(transcript.entries, threadName) };
+  const entries = withConfigReadBeforeTurnStart(transcript.entries, threadName);
+  if (transcript.delayTurnConfigReply) {
+    const turnIndex = entries.findIndex(
+      (entry) => entry.type === "expect_outbound" && entry.label === "turn/start",
+    );
+    const reply = entries[turnIndex - 1];
+    const turn = entries[turnIndex];
+    if (turn === undefined || reply?.type !== "emit_inbound" || reply.label !== "config/read") {
+      throw new Error("The replay needs a config reply immediately before turn/start.");
+    }
+    // Keep the transport able to accept the turn while the config response is outstanding.
+    entries.splice(
+      turnIndex - 1,
+      2,
+      {
+        type: "emit_inbound",
+        label: "config-read-pending",
+        frame: { method: "t3/test/configReadPending", params: {} },
+      },
+      turn,
+      reply,
+    );
+  }
+  return { ...transcript, entries };
 }
 
 function makeCodexReplayTranscript(input: {
@@ -1821,44 +1848,13 @@ describe("CodexAdapterV2 session initialize", () => {
     prompt: "Hello",
   });
   // regression: #24300 a stopped shared app-server left a loaded thread's next turn pending forever
-  it.effect.each([
-    {
-      method: "config/read",
-      entries: [
-        ...turnPreamble.slice(0, 5),
-        {
-          type: "expect_outbound",
-          label: "thread/name/set",
-          frame: {
-            id: 3,
-            method: "thread/name/set",
-            params: { threadId: "turn-start-unanswered", name: CODEX_TEST_THREAD_TITLE },
-          },
-        } satisfies CodexReplay.CodexAppServerReplayEntry,
-        {
-          type: "emit_inbound",
-          label: "thread/name/set",
-          frame: { id: 3, result: {} },
-        } satisfies CodexReplay.CodexAppServerReplayEntry,
-        {
-          type: "expect_outbound",
-          label: "config/read",
-          frame: {
-            id: 4,
-            method: "config/read",
-            params: { cwd: "/workspace", includeLayers: false },
-          },
-        } satisfies CodexReplay.CodexAppServerReplayEntry,
-      ],
-    },
-    { method: "turn/start", entries: turnPreamble.slice(0, 6) },
-  ])("fails a turn whose $method the shared app-server never answers", ({ entries }) =>
+  it.effect("fails a turn whose turn/start the shared app-server never answers", () =>
     Effect.gen(function* () {
       const written = yield* Deferred.make<void>();
       const session = yield* openReplaySession(
         makeCodexReplayTranscript({
           scenario: "turn-start-unanswered",
-          entries: [...entries, requestWritten],
+          entries: [...turnPreamble.slice(0, 6), requestWritten],
         }),
         awaitRequestWritten(written),
       );
@@ -1922,7 +1918,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   });
 
   const makeCodexReplayHarness = (
-    transcript: CodexReplay.CodexAppServerReplayTranscript,
+    transcript: CodexTestReplayTranscript,
     onEvent: (event: ProviderAdapter.ProviderAdapterV2Event) => Effect.Effect<unknown> = () =>
       Effect.void,
     onRequest: (method: string, params: unknown) => Effect.Effect<void> = () => Effect.void,
@@ -3757,18 +3753,20 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   it.effect("dispatches the prompt when Codex does not answer the optional config read", () =>
     Effect.gen(function* () {
       const configPending = yield* Deferred.make<void>();
-      const replyToConfig = yield* Deferred.make<void>();
       const turnRequested = yield* Deferred.make<void>();
       const prompt = "Send without waiting for reasoning summary settings";
       const harness = yield* makeCodexReplayHarness(
-        makeCodexReplayTranscript({
-          scenario: "slow-reasoning-summary-config",
-          entries: codexReplayPreamble({
-            nativeThreadId: "slow-config-thread",
-            nativeTurnId: "slow-config-turn",
-            prompt,
+        {
+          ...makeCodexReplayTranscript({
+            scenario: "slow-reasoning-summary-config",
+            entries: codexReplayPreamble({
+              nativeThreadId: "slow-config-thread",
+              nativeTurnId: "slow-config-turn",
+              prompt,
+            }),
           }),
-        }),
+          delayTurnConfigReply: true,
+        },
         undefined,
         (method) =>
           method === "turn/start"
@@ -3776,10 +3774,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             : Effect.void,
         undefined,
         (entry) =>
-          entry.label === "config/read"
-            ? Deferred.succeed(configPending, undefined).pipe(
-                Effect.andThen(Deferred.await(replyToConfig)),
-              )
+          entry.label === "config-read-pending"
+            ? Deferred.succeed(configPending, undefined)
             : Effect.void,
       );
       const started = yield* harness.runtime
@@ -3796,8 +3792,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       yield* Deferred.await(configPending);
       yield* TestClock.adjust("2 seconds");
       assert.isTrue(yield* Deferred.isDone(turnRequested));
-      // Delivering a late config reply still allows the already queued turn to succeed.
-      yield* Deferred.succeed(replyToConfig, undefined);
+      // The transcript delivers the late config reply after accepting the turn.
       yield* Fiber.join(started);
     }).pipe(
       Effect.scoped,

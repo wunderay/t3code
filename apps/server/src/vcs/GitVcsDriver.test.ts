@@ -1253,6 +1253,16 @@ it.effect.each([
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
+// The independent config probe can run anywhere among the initial repository reads.
+function withConfigProbeFirst(commands: readonly string[], probeCount: number): string[] {
+  const probes = commands.slice(0, probeCount);
+  return [
+    ...probes.filter((command) => command === "config"),
+    ...probes.filter((command) => command !== "config"),
+    ...commands.slice(probeCount),
+  ];
+}
+
 it.effect("a capture through a kept index skips the index rebuild and its scan", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -1281,10 +1291,10 @@ it.effect("a capture through a kept index skips the index rebuild and its scan",
     yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
 
     const [start, end] = [
-      ["rev-parse", "log", "config"],
+      ["config", "rev-parse", "log"],
       ["commit-tree", "update-ref"],
     ];
-    assert.deepStrictEqual(rebuilt, [
+    assert.deepStrictEqual(withConfigProbeFirst(rebuilt, start.length), [
       ...start,
       "read-tree",
       "ls-files",
@@ -1293,7 +1303,7 @@ it.effect("a capture through a kept index skips the index rebuild and its scan",
       ...end,
     ]);
     // HEAD lacks untracked.txt, so check-ignore runs; the last diff-tree checks .gitattributes.
-    assert.deepStrictEqual(commands, [
+    assert.deepStrictEqual(withConfigProbeFirst(commands, start.length), [
       ...start,
       "diff-tree",
       "check-ignore",
@@ -2699,10 +2709,10 @@ it.effect.each(["committed", "unborn"] as const)(
 
       const commands = yield* captureRecordingGitCommands(cwd, checkpointRef);
 
-      assert.deepStrictEqual(commands, [
+      assert.deepStrictEqual(withConfigProbeFirst(commands, head === "committed" ? 3 : 2), [
+        "config",
         "rev-parse",
         ...(head === "committed" ? ["log"] : []),
-        "config",
         ...(head === "committed" ? ["read-tree", "ls-files"] : []),
         "add",
         "write-tree",
@@ -2755,11 +2765,11 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
 
       const commands = yield* captureRecordingGitCommands(cwd, checkpointRef);
 
-      assert.deepStrictEqual(commands, [
-        "rev-parse",
-        "rev-parse",
-        "rev-parse",
+      assert.deepStrictEqual(withConfigProbeFirst(commands, 5), [
         "config",
+        "rev-parse",
+        "rev-parse",
+        "rev-parse",
         "rev-parse",
         "read-tree",
         "ls-files",
