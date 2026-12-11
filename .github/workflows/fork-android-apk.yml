@@ -1,8 +1,11 @@
 # Adds the Android app to every fork release (wunderay/t3code): fork-release.yml
-# starts this for the tag it made, beside release.yml. It builds one installable
-# APK of that tag (.github/scripts/fork-android-apk.sh), waits for the release
-# to be published, and uploads the APK with its line in SHA256SUMS. Start it by
-# hand to add an APK to an older release. The official repository ships Android
+# starts this for the tag it made, beside release.yml. It builds two installable
+# APKs of that tag (.github/scripts/fork-android-apk.sh): T3-Code-VERSION.apk for
+# phones (arm64) and T3-Code-VERSION-x86_64.apk for emulators, waits for the
+# release to be published, and uploads them with their lines in SHA256SUMS. Start
+# it by hand to add the APKs an older release lacks (x86_64 only from tags whose
+# script names APKs by ABI); one it has is left alone, so its signature does not
+# change. The official repository ships Android
 # through Google Play and never runs this.
 #
 # Signing secrets, optional: ANDROID_KEYSTORE_BASE64 (the keystore file,
@@ -17,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to add the APK to (for example v0.1.1001)
+        description: Release tag to add the APKs to (for example v0.1.1001)
         required: true
         type: string
 
@@ -32,7 +35,7 @@ concurrency:
 
 jobs:
   apk:
-    name: Build and upload the APK
+    name: Build and upload the APKs
     if: github.repository != 'pingdotgg/t3code'
     runs-on: ubuntu-24.04
     # The build, then the wait for release.yml, which queues behind earlier
@@ -50,11 +53,18 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG is not a stable fork tag"; exit 1; }
           gh api "repos/$GH_REPO/git/ref/tags/$TAG" --silent || { echo "::error::no tag $TAG"; exit 1; }
           # No release yet is normal: release.yml is still building it.
-          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -q -- '\.apk$'; then
-            echo "$TAG already has an APK."
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          missing=""
+          for abi in arm64-v8a x86_64; do
+            suffix=""
+            [ "$abi" = arm64-v8a ] || suffix="-$abi"
+            grep -qx -- "T3-Code-${TAG#v}$suffix.apk" <<<"$assets" || missing="$missing $abi"
+          done
+          if [ -z "$missing" ]; then
+            echo "$TAG already has its APKs."
             exit 0
           fi
-          { echo "tag=$TAG"; echo "version=${TAG#v}"; } >> "$GITHUB_OUTPUT"
+          { echo "tag=$TAG"; echo "version=${TAG#v}"; echo "abis=${missing# }"; } >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         if: steps.release.outputs.tag
@@ -113,33 +123,52 @@ jobs:
           restore-keys: fork-android-apk-gradle-
 
       # 21 minutes with a cold Gradle cache (run 44745787611); a hang ends here, not at 360.
-      - name: Build the APK
-        if: steps.release.outputs.tag
+      - name: Build the phone APK
+        if: contains(steps.release.outputs.abis, 'arm64-v8a')
         timeout-minutes: 60
         env:
           NODE_OPTIONS: --max-old-space-size=6144
+          T3CODE_FORK_ANDROID_ABIS: arm64-v8a
         run: bash .github/scripts/fork-android-apk.sh build "${{ steps.release.outputs.version }}" "$RUNNER_TEMP/apk"
 
-      # Only this step sees the key; the build above runs dependency code.
+      - name: Build the emulator APK
+        if: contains(steps.release.outputs.abis, 'x86_64')
+        timeout-minutes: 60
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          T3CODE_FORK_ANDROID_ABIS: x86_64
+        run: bash .github/scripts/fork-android-apk.sh build "${{ steps.release.outputs.version }}" "$RUNNER_TEMP/apk"
+
+      # Only this step sees the key; the builds above run dependency code.
       - id: build
-        name: Sign the APK
+        name: Sign the APKs
         if: steps.release.outputs.tag
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: bash .github/scripts/fork-android-apk.sh sign "${{ steps.release.outputs.version }}" "$RUNNER_TEMP/apk"
+          ABIS: ${{ steps.release.outputs.abis }}
+        run: |
+          for abi in $ABIS; do
+            T3CODE_FORK_ANDROID_ABIS=$abi bash .github/scripts/fork-android-apk.sh sign "${{ steps.release.outputs.version }}" "$RUNNER_TEMP/apk"
+          done
+          # An older tag's script names every APK T3-Code-VERSION.apk: stop before
+          # the release is touched, or the x86_64 hash would replace the phone APK's.
+          for abi in $ABIS; do
+            suffix=""
+            [ "$abi" = arm64-v8a ] || suffix="-$abi"
+            [ -f "$RUNNER_TEMP/apk/T3-Code-${{ steps.release.outputs.version }}$suffix.apk" ] ||
+              { echo "::error::no T3-Code-${{ steps.release.outputs.version }}$suffix.apk: this tag's script predates per-ABI APK names; only its phone APK can be added."; exit 1; }
+          done
 
       - name: Upload to the release
         if: steps.release.outputs.tag
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
-          APK: ${{ steps.build.outputs.apk }}
-          NAME: ${{ steps.build.outputs.name }}
           KEY: ${{ steps.build.outputs.key }}
         run: |
-          cd "$(dirname "$APK")"
+          cd "$RUNNER_TEMP/apk"
           # release.yml publishes the release with SHA256SUMS as its last step. Its runs are read
           # first, so a run that publishes between the two reads is seen as published, not ended.
           for _ in $(seq 270); do
@@ -155,14 +184,20 @@ jobs:
           done
           gh release view "$TAG" --json isDraft --jq .isDraft | grep -qx false ||
             { echo "::error::$TAG was not published in time; start this again once it is."; exit 1; }
-          gh release upload "$TAG" "$NAME" --clobber
-          # SHA256SUMS lists every asset; add the APK's line, replacing an old one.
+          # SHA256SUMS lists every asset; add each APK's line, replacing an old one.
           # A failed download must stop here, or the upload would drop every other line.
           gh release download "$TAG" --pattern SHA256SUMS --dir sums
           [ -s sums/SHA256SUMS ] || { echo "::error::$TAG has an empty SHA256SUMS"; exit 1; }
-          { grep -v -- " $NAME\$" sums/SHA256SUMS || true; sha256sum "$NAME"; } > SHA256SUMS
+          cp sums/SHA256SUMS SHA256SUMS
+          for name in T3-Code-*.apk; do
+            { grep -v -- " $name\$" SHA256SUMS || true; sha256sum "$name"; } > sums/next
+            mv sums/next SHA256SUMS
+          done
           gh release upload "$TAG" SHA256SUMS --clobber
+          # After SHA256SUMS: an APK whose upload fails is missing, so a rerun rebuilds it.
+          # No --clobber: an APK the release already has is never replaced or re-signed.
+          gh release upload "$TAG" T3-Code-*.apk
           if [ "$KEY" = one-off ]; then
-            echo "::warning::$NAME is signed with a one-off key: uninstall the previous APK before installing it. Add the ANDROID_KEYSTORE_* secrets so releases update in place."
+            echo "::warning::These APKs are signed with a one-off key: uninstall the previous APK before installing one. Add the ANDROID_KEYSTORE_* secrets so releases update in place."
           fi
-          echo "Added $NAME to $TAG."
+          echo "Added $(echo T3-Code-*.apk) to $TAG."

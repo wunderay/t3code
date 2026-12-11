@@ -425,8 +425,14 @@ export function useLatestEdit<T>(
   ) => void,
 ) {
   const [edits] = useState(() => pendingEdits(value));
-  const [, setVersion] = useState(0);
-  edits.receive(value);
+  // What is shown is state: React Compiler caches a value read from `edits` during render.
+  const [shown, setShown] = useState(value);
+  const [received, setReceived] = useState(value);
+  if (value !== received) {
+    setReceived(value);
+    edits.receive(value);
+    setShown(edits.current());
+  }
   const edit = (
     update: (current: T) => T,
     options?: {
@@ -436,17 +442,17 @@ export function useLatestEdit<T>(
   ) => {
     const previous = edits.current();
     const next = edits.edit(update);
-    setVersion((version) => version + 1);
+    setShown(next);
     save(next, previous, {
       onFailed: () => {
         edits.fail();
-        setVersion((version) => version + 1);
+        setShown(edits.current());
         options?.onFailed?.();
       },
       ...(options?.onSaved ? { onSaved: options.onSaved } : {}),
     });
   };
-  return { value: edits.current(), edit };
+  return { value: shown, edit };
 }
 
 /** One of a few choices; for a thread, also "As in Settings" (null) showing the global one. */

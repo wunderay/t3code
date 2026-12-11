@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Builds the Android app of a fork release (fork-android-apk.yml) as one
+# Builds the Android app of a fork release (fork-android-apk.yml) as an
 # installable APK: the production app under its own package id, so it installs
 # beside the Play Store app, with Expo's over-the-air updates off, so the
 # official channel never replaces this build's code.
 #
-#   fork-android-apk.sh build VERSION OUT_DIR   Gradle's APK, OUT_DIR/unsigned.apk
-#   fork-android-apk.sh sign VERSION OUT_DIR    OUT_DIR/T3-Code-VERSION.apk
+#   fork-android-apk.sh build VERSION OUT_DIR   Gradle's APK, OUT_DIR/unsigned[-ABI].apk
+#   fork-android-apk.sh sign VERSION OUT_DIR    OUT_DIR/T3-Code-VERSION[-ABI].apk
+#
+# T3CODE_FORK_ANDROID_ABIS picks the CPU (default arm64-v8a, phones); any other
+# value is named in the file, as x86_64 is for emulators.
 #
 # Two steps, because the build runs dependency code and must not see the key.
 # sign reads ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and
@@ -23,12 +26,15 @@ out=${3:?$usage}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-name="T3-Code-$version.apk"
 package=${T3CODE_FORK_ANDROID_PACKAGE:-com.t3tools.t3code.fork}
 abis=${T3CODE_FORK_ANDROID_ABIS:-arm64-v8a}
+suffix=""
+[ "$abis" = arm64-v8a ] || suffix="-${abis//,/-}"
+name="T3-Code-$version$suffix.apk"
+unsigned="$out/unsigned$suffix.apk"
 
 if [ "$mode" = sign ]; then
-  [ -f "$out/unsigned.apk" ] || { echo "fork-android-apk: run build first, no $out/unsigned.apk" >&2; exit 1; }
+  [ -f "$unsigned" ] || { echo "fork-android-apk: run build first, no $unsigned" >&2; exit 1; }
   build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
@@ -49,9 +55,9 @@ if [ "$mode" = sign ]; then
   # Gradle signed the release with the debug key; apksigner replaces that signature.
   KS_PASS=$ANDROID_KEYSTORE_PASSWORD "$build_tools/apksigner" sign \
     --ks "$work/release.jks" --ks-pass env:KS_PASS --ks-key-alias "$alias" \
-    --out "$out/$name" "$out/unsigned.apk"
+    --out "$out/$name" "$unsigned"
   "$build_tools/apksigner" verify --print-certs "$out/$name" | head -n 3
-  rm -f "$out/$name.idsig" "$out/unsigned.apk"
+  rm -f "$out/$name.idsig" "$unsigned"
   echo "fork-android-apk: $out/$name ($key key)"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
     { echo "apk=$out/$name"; echo "name=$name"; echo "key=$key"; } >> "$GITHUB_OUTPUT"
@@ -88,5 +94,5 @@ grep -qE "^ *versionCode $code$" "$gradle_file" || { echo "fork-android-apk: ver
 apk=android/app/build/outputs/apk/release/app-release.apk
 [ -f "$apk" ] || { echo "fork-android-apk: Gradle made no $apk" >&2; exit 1; }
 
-cp "$apk" "$out/unsigned.apk"
-echo "fork-android-apk: $out/unsigned.apk (versionCode $code, $package, $abis)"
+cp "$apk" "$unsigned"
+echo "fork-android-apk: $unsigned (versionCode $code, $package, $abis)"
