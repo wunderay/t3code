@@ -668,7 +668,9 @@ export interface WorktreeRepositorySelection {
    * What the launch sends as `workspaceStrategy.repositories`. Undefined until the user chooses,
    * so the server applies its own default.
    */
-  readonly strategyRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
+  readonly strategyRepositories:
+    | ReadonlyArray<{ readonly path: string; readonly folder?: string }>
+    | undefined;
 }
 
 /**
@@ -681,17 +683,23 @@ export function resolveWorktreeRepositorySelection(
     /** Null while the project's tracked folders are still loading. */
     readonly choices: ReadonlyArray<WorktreeRepositoryChoice> | null;
     readonly chosen: ReadonlyArray<string> | undefined;
+    /** Per repository path, the one folder of it the thread works in. */
+    readonly folders?: Readonly<Record<string, string>> | undefined;
   },
   resolve: M = mFallback,
 ): WorktreeRepositorySelection {
   const { choices, chosen } = input;
+  const withFolder = (path: string) => {
+    const folder = input.folders?.[path]?.trim();
+    return folder ? { path, folder } : { path };
+  };
   if (choices === null) {
     const selected = chosen ?? [];
     return {
       selected,
       label: resolve(msg("Repositories")),
       needsChoice: false,
-      strategyRepositories: chosen?.map((path) => ({ path })),
+      strategyRepositories: chosen?.map(withFolder),
     };
   }
   const takesAllByDefault = choices.length <= TASK_FOLDER_DEFAULT_REPOSITORIES_MAX;
@@ -720,7 +728,11 @@ export function resolveWorktreeRepositorySelection(
               )}`,
             ),
     needsChoice,
-    strategyRepositories: chosen === undefined ? undefined : selected.map((path) => ({ path })),
+    // A folder only travels with its repository, so naming one sends the default choice too.
+    strategyRepositories:
+      chosen === undefined && !selected.some((path) => "folder" in withFolder(path))
+        ? undefined
+        : selected.map(withFolder),
   };
 }
 

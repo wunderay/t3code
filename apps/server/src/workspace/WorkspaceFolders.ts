@@ -36,6 +36,8 @@ export interface ThreadFolder {
   readonly isGitRepository: boolean;
   /** The folder `path` is a checkout of. Absent when `path` is that folder. */
   readonly repositoryPath?: string;
+  /** The folder inside `path` its worktree is limited to. */
+  readonly folder?: string;
 }
 
 export interface ThreadWorkspace {
@@ -542,6 +544,7 @@ const make = Effect.gen(function* () {
       path: repository.worktreePath,
       isGitRepository: true,
       repositoryPath: repository.repositoryPath,
+      ...(repository.folder === undefined ? {} : { folder: repository.folder }),
     }));
     const folders = [...recorded, ...(yield* checkedOutSince(cwd, taskFolder))];
     const outside = yield* Effect.forEach(

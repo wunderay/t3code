@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { CommandId, ProjectId, ThreadId } from "./baseSchemas.ts";
 import { VcsStatusInput } from "./git.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
+import { OrchestrationV2ThreadLaunchWorkspaceStrategy } from "./orchestrationV2.ts";
 import {
   TaskFolderRepository,
   WorkspaceAddTaskFolderRepositoryInput,
@@ -50,6 +51,25 @@ describe("project RPC errors", () => {
       relativePath,
       contents: "edited",
     });
+  });
+
+  it("carries a repository's folder, and reads what was stored and sent before it existed", () => {
+    const strategy = Schema.decodeUnknownSync(OrchestrationV2ThreadLaunchWorkspaceStrategy);
+    const repositories = [{ path: "/work/mono", folder: "projects/app" }, { path: "/work/api" }];
+    expect(strategy({ type: "worktree", baseRef: "main", repositories })).toEqual({
+      type: "worktree",
+      baseRef: "main",
+      repositories,
+    });
+    expect(() =>
+      strategy({ type: "worktree", baseRef: "main", repositories: [{ path: "/a", folder: " " }] }),
+    ).toThrow();
+    const stored = Schema.decodeUnknownSync(Schema.fromJsonString(TaskFolderRepository));
+    const before = { repositoryPath: "/work/mono", worktreePath: "/task/mono", name: "mono" };
+    expect(stored(JSON.stringify(before))).toEqual(before);
+    expect(stored(JSON.stringify({ ...before, folder: "projects/app" })).folder).toBe(
+      "projects/app",
+    );
   });
 
   it("keeps whitespace in file paths across the wire", () => {

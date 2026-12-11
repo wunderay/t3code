@@ -294,7 +294,11 @@ export const layer: Layer.Layer<
                 gitWorkflow.createWorktree(
                   { cwd: checkout.repositoryPath, refName: branch, path: checkout.worktreePath },
                   // The restore that follows needs index.lock.
-                  { refreshIndexBeforeReturning: true },
+                  {
+                    refreshIndexBeforeReturning: true,
+                    sparseFolder: checkout.folder,
+                    sparseFolderMayBeGone: true,
+                  },
                 ),
               ),
             ),

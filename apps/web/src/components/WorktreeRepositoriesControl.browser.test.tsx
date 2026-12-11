@@ -5,7 +5,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { DraftId } from "../composerDraftStore";
 import { render } from "../../test/render";
-import { readWorktreeBaseBranch, setWorktreeBaseBranch } from "../worktreeRepositoryChoiceStore";
+import {
+  readWorktreeBaseBranch,
+  setWorktreeBaseBranch,
+  useNewWorktreeRepositories,
+} from "../worktreeRepositoryChoiceStore";
 import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
 
 const refresh = vi.fn();
@@ -76,6 +80,53 @@ it("keeps Unicode whitespace in the base branch while trimming ASCII padding", a
   await userEvent.fill(baseBranch, "  release\u00a0  ");
   await expect.element(baseBranch).toHaveValue("release\u00a0");
   expect(readWorktreeBaseBranch(project)).toBe("release\u00a0");
+});
+
+// Its own project: the ticks this test leaves remembered must not reach the others.
+const monorepoProject = { ...project, id: ProjectId.make("monorepo") };
+
+/** What the chat view's send reads, here while the project's folders are not loaded. */
+function Launch() {
+  return (
+    <output>{JSON.stringify(useNewWorktreeRepositories(monorepoProject, null, undefined))}</output>
+  );
+}
+
+it("remembers the folder named for a ticked repository, shows it and sends it", async () => {
+  using _choices = withChoices([
+    { repositoryPath: "/work/mono", name: "mono" },
+    { repositoryPath: "/work/api", name: "api" },
+  ]);
+  await using screen = await render(
+    <>
+      <WorktreeRepositoriesControl
+        project={monorepoProject}
+        draftTarget={DraftId.make("draft")}
+        offersBaseBranch={false}
+      />
+      <Launch />
+    </>,
+  );
+  const control = screen.getByRole("button", { name: /^Repositories in the new worktree/ });
+
+  await userEvent.click(control);
+  const folder = page.getByRole("textbox", { name: "Folder of mono to work in" });
+  await userEvent.fill(folder, "projects/app");
+  await expect.element(control).toHaveTextContent("All repositories · projects/app");
+  await expect
+    .element(
+      page.getByText(
+        JSON.stringify([{ path: "/work/mono", folder: "projects/app" }, { path: "/work/api" }]),
+      ),
+    )
+    .toBeInTheDocument();
+
+  // Padding alone names no folder.
+  await userEvent.fill(folder, " ");
+  await expect.element(control).not.toHaveTextContent("·");
+
+  await userEvent.fill(folder, "");
+  await expect.element(control).not.toHaveTextContent("projects/app");
 });
 
 it("re-reads the folders while no repository has a commit", async () => {

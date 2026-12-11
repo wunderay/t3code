@@ -6805,13 +6805,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
   // A new worktree has no files yet, so t3.json and its pattern file come from the ref itself.
   // `prefix` is the project's folder in the repository ("" at its root, else ending in "/").
+  // `picked` marks it as chosen for this worktree: its sibling folders are then left out,
+  // whatever the source checkout holds.
   const readWorktreeSparsePatterns = Effect.fn("readWorktreeSparsePatterns")(function* (
     cwd: string,
     refName: string,
     prefix: string,
+    picked = false,
   ) {
     // `git show` does not read a lone - as the previous checkout either.
     const ref = refName === "-" ? "@{-1}" : refName;
+    const parent = prefix.slice(0, prefix.lastIndexOf("/", prefix.length - 2) + 1);
+    const pick = `!/${literalSparsePath(parent)}*/\n/${literalSparsePath(prefix)}`;
     const readFile = (folder: string) =>
       executeGit(
         "GitVcsDriver.createWorktree.readProjectFile",
@@ -6835,7 +6840,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const own = prefix === "" ? null : yield* readFile(prefix);
     const projectRelative = own?.worktreeSparsePatternsPath !== undefined;
     const file = projectRelative ? own : yield* readFile("");
-    if (file === null || file.worktreeSparsePatternsPath === undefined) return null;
+    if (file === null || file.worktreeSparsePatternsPath === undefined) {
+      return picked ? `/*\n${pick}` : null;
+    }
     // Git reads <ref>:./path from the working directory, so keep the path repository-relative.
     const patternsPath =
       (projectRelative ? prefix : "") + file.worktreeSparsePatternsPath.replace(/^(?:\.\/)+/, "");
@@ -6855,11 +6862,17 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         detail: `t3.json names the sparse-checkout pattern file "${file.worktreeSparsePatternsPath}", which is not a file in ${refName}.`,
       });
     }
-    if (!projectRelative) return patterns.stdout;
+    if (!projectRelative) {
+      if (!picked) return patterns.stdout;
+      // The repository's own patterns hold in a limited worktree too: Git lets the pattern for
+      // the deeper folder decide, so what they leave out of the picked folder stays out.
+      return `${patterns.stdout.trimEnd()}\n${pick}`;
+    }
     // Outside the package the checkout stays as the source worktree has it, sparse or whole.
     const sparse = yield* readConfigValue(cwd, "core.sparseCheckout");
-    const base =
-      sparse !== null && !["false", "no", "off", "0"].includes(sparse.toLowerCase())
+    const base = picked
+      ? `/*\n${pick}`
+      : sparse !== null && !["false", "no", "off", "0"].includes(sparse.toLowerCase())
         ? yield* fileSystem
             .readFileString(
               path.resolve(
@@ -7075,7 +7088,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         yield* progress.onSubmodulesStarted();
       }
       const onSubmoduleLine = progress?.onSubmoduleLine;
-      const updateSubmodules = (paths: readonly string[], cwd = worktreePath) =>
+      const updateSubmodules = (paths: readonly string[], cwd = worktreePath, force = true) =>
         runGit(
           "GitVcsDriver.createWorktree.updateSubmodules",
           cwd,
@@ -7090,7 +7103,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             // Literal, so `lib[1]` cannot also match a populated `lib1` and discard its edits.
             // --checkout, since a configured merge or rebase would not fill an existing clone.
             ...(paths.length > 0
-              ? ["--force", "--checkout", "--", ...paths.map((path) => `:(literal)${path}`)]
+              ? [
+                  ...(force ? ["--force", "--checkout"] : []),
+                  "--",
+                  ...paths.map((path) => `:(literal)${path}`),
+                ]
               : []),
           ],
           {
@@ -7111,12 +7128,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       // update can leave a clone that was never checked out. Its HEAD already matches the gitlink,
       // so Git skips it unless forced; a clone with no index has no checkout whose edits to lose.
       // Recursive mode looks inside checked-out submodules too, where the same can happen.
-      const checkOutUncheckedSubmodules: (
-        repositoryPath: string,
-      ) => Effect.Effect<void, GitCommandError> = Effect.fn(
-        "GitVcsDriver.createWorktree.checkOutUncheckedSubmodules",
-      )(function* (repositoryPath) {
-        if (!(yield* hasGitmodules(repositoryPath))) return;
+      const gitlinkPaths = Effect.fn("gitlinkPaths")(function* (repositoryPath: string) {
         const listInput = {
           operation: "GitVcsDriver.createWorktree.listSubmodules",
           cwd: repositoryPath,
@@ -7187,6 +7199,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                   ? [entryPath]
                   : [];
               });
+        return submodulePaths;
+      });
+      const checkOutUncheckedSubmodules: (
+        repositoryPath: string,
+      ) => Effect.Effect<void, GitCommandError> = Effect.fn(
+        "GitVcsDriver.createWorktree.checkOutUncheckedSubmodules",
+      )(function* (repositoryPath) {
+        if (!(yield* hasGitmodules(repositoryPath))) return;
+        const submodulePaths = yield* gitlinkPaths(repositoryPath);
         const states = yield* Effect.forEach(submodulePaths, (submodulePath) => {
           const submoduleDir = path.join(repositoryPath, submodulePath);
           return fileSystem.exists(path.join(submoduleDir, ".git")).pipe(
@@ -7224,6 +7245,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           );
         }
       });
+      // `submodule update` clones into the folders sparse patterns leave out too, so with any
+      // left out it is given the others by name. The folder is what tells: Git marks a submodule
+      // that a pattern names itself as left out, and that one is wanted.
+      const updateCheckedOutSubmodules = Effect.gen(function* () {
+        const links = yield* gitlinkPaths(worktreePath);
+        const kept = yield* Effect.filter(links, (link) =>
+          fileSystem
+            .exists(path.join(worktreePath, path.dirname(link)))
+            .pipe(Effect.orElseSucceed(() => true)),
+        );
+        if (kept.length === links.length) return yield* updateSubmodules([]);
+        if (kept.length > 0) yield* updateSubmodules(kept, worktreePath, false);
+      });
       // Registering submodule URLs writes the shared config; the clones that follow do not.
       yield* runGit(
         "GitVcsDriver.createWorktree.initSubmodules",
@@ -7232,7 +7266,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         { writesSharedConfig: true },
       ).pipe(
         Effect.andThen(checkOutUncheckedSubmodules(worktreePath)),
-        Effect.andThen(updateSubmodules([])),
+        Effect.andThen(updateCheckedOutSubmodules),
         Effect.matchEffect({
           onFailure: (cause) =>
             Effect.logWarning("worktree submodule checkout failed; submodules may be incomplete", {
@@ -7343,11 +7377,37 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     // Later steps run git inside the worktree, so resolve a relative path the way worktree add does.
     worktreePath = path.resolve(input.cwd, worktreePath);
     // Read before the branch exists, so a missing pattern file leaves nothing behind.
-    const sparsePatterns = yield* readWorktreeSparsePatterns(
-      input.cwd,
-      input.refName,
-      prefix.stdout.trim(),
-    );
+    const sparseFolder = options?.sparseFolder;
+    // Git looks the path up in the ref's tree, so it cannot name anything outside the repository.
+    const limited =
+      sparseFolder !== undefined &&
+      !/[\0-\x1f]/.test(sparseFolder) &&
+      !sparseFolder.split("/").some((segment) => ["", ".", ".."].includes(segment)) &&
+      (yield* executeGit(
+        "GitVcsDriver.createWorktree.checkSparseFolder",
+        input.cwd,
+        // `git cat-file` does not read a lone - as the previous checkout.
+        ["cat-file", "-t", `${input.refName === "-" ? "@{-1}" : input.refName}:${sparseFolder}`],
+        { allowNonZeroExit: true },
+      )).stdout.trim() === "tree";
+    if (sparseFolder !== undefined && !limited) {
+      if (options?.sparseFolderMayBeGone !== true) {
+        return yield* new GitCommandError({
+          operation: "GitVcsDriver.createWorktree",
+          command: "git worktree add",
+          cwd: input.cwd,
+          detail: `"${sparseFolder}" is not a folder of this repository in ${input.refName}, so the worktree cannot be limited to it. Name a folder relative to the repository's root, such as projects/app.`,
+        });
+      }
+      yield* Effect.logWarning("the worktree's folder left its branch; checking out all of it", {
+        cwd: input.cwd,
+        refName: input.refName,
+        sparseFolder,
+      });
+    }
+    const sparsePatterns = yield* limited
+      ? readWorktreeSparsePatterns(input.cwd, input.refName, `${sparseFolder}/`, true)
+      : readWorktreeSparsePatterns(input.cwd, input.refName, prefix.stdout.trim());
     const newRefName = input.newRefName;
     // Older Git still creates worktrees normally, but cannot prove ownership for cancellation.
     const addHelp = newRefName

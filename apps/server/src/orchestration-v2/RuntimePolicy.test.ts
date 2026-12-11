@@ -331,6 +331,61 @@ it.layer(layerTaskFolderPolicy)("RuntimePolicyV2 in a task folder", (it) => {
       );
     }),
   );
+
+  it.effect("starts in the one folder a repository's worktree is limited to", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const taskFolders = yield* TaskFolderStore.TaskFolderStore;
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const worktreePath = path.join(root, "project-root");
+      const api = path.join(worktreePath, "api");
+      yield* fs.makeDirectory(path.join(api, "packages/app"), { recursive: true });
+      const taskFolder = {
+        root,
+        projectId,
+        projectRoot: "/project-root",
+        anchor: "/",
+        projectPath: worktreePath,
+        projectIsWorktree: false,
+        repositories: [
+          {
+            repositoryPath: "/tracked/api",
+            worktreePath: api,
+            name: "api",
+            folder: "packages/app",
+          },
+        ],
+      };
+      yield* taskFolders.put(taskFolder);
+      const resolve = policy.resolve({
+        thread: makeThread({ now: yield* DateTime.now, worktreePath }),
+        modelSelection,
+      });
+
+      const limited = yield* resolve;
+      assert.strictEqual(limited.cwd, path.join(api, "packages/app"));
+      assert.strictEqual(RuntimePolicy.checkpointFolder(limited), worktreePath);
+      assert.deepEqual(limited.workspace?.extraRoots, [worktreePath]);
+
+      // A link in the folder's place leads outside the worktree, so the thread stays in its own.
+      const outside = yield* fs.makeTempDirectoryScoped();
+      yield* fs.remove(path.join(api, "packages/app"));
+      yield* fs.symlink(outside, path.join(api, "packages/app"));
+      assert.strictEqual((yield* resolve).cwd, worktreePath);
+
+      // Two limited repositories name no single folder to start in.
+      yield* taskFolders.put({
+        ...taskFolder,
+        repositories: [
+          ...taskFolder.repositories,
+          { repositoryPath: "/tracked/web", worktreePath: api, name: "web", folder: "packages" },
+        ],
+      });
+      assert.strictEqual((yield* resolve).cwd, worktreePath);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });
 
 it.layer(

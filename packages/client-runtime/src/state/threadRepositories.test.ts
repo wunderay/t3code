@@ -531,6 +531,27 @@ describe("worktree repository selection", () => {
     });
   });
 
+  it("sends a repository's folder with it, also before the user chooses repositories", () => {
+    const folders = { "/work/shared": " projects/app ", "/work/wrapper/web": " " };
+    expect(
+      resolveWorktreeRepositorySelection({ choices, chosen: undefined, folders })
+        .strategyRepositories,
+    ).toEqual([
+      { path: "/work/wrapper/web" },
+      { path: "/work/wrapper/services/api" },
+      { path: "/work/shared", folder: "projects/app" },
+    ]);
+    expect(
+      resolveWorktreeRepositorySelection({ choices, chosen: ["/work/wrapper/web"], folders })
+        .strategyRepositories,
+    ).toEqual([{ path: "/work/wrapper/web" }]);
+    // While the folders load, the ticks kept when the folder was named still carry it.
+    expect(
+      resolveWorktreeRepositorySelection({ choices: null, chosen: ["/work/shared"], folders })
+        .strategyRepositories,
+    ).toEqual([{ path: "/work/shared", folder: "projects/app" }]);
+  });
+
   it("takes none by default above the server's limit and asks for a choice", () => {
     const many = Array.from({ length: 9 }, (_, index) => ({
       repositoryPath: `/work/wrapper/repo-${index}`,

@@ -4528,7 +4528,12 @@ it.effect(
   "gives a worktree child the repositories of its parent's task folder, or refuses none",
   () =>
     Effect.gen(function* () {
-      const plans: Array<ReadonlyArray<{ readonly path: string }> | undefined> = [];
+      const fs = yield* FileSystem.FileSystem;
+      const worktreePath = yield* fs.makeTempDirectoryScoped();
+      yield* fs.makeDirectory(`${worktreePath}/apps/one`, { recursive: true });
+      const plans: Array<
+        ReadonlyArray<{ readonly path: string; readonly folder?: string | undefined }> | undefined
+      > = [];
       const planOf = (repositories: ReadonlyArray<string>) => ({
         projectId,
         projectRoot: project.workspaceRoot,
@@ -4552,6 +4557,9 @@ it.effect(
                     projectIsWorktree: false,
                     repositories: [
                       { repositoryPath: "/repo/r1", worktreePath: "/task/repo/r1", name: "r1" },
+                      { repositoryPath: "/repo/r2", worktreePath, name: "r2", folder: "apps/one" },
+                      // The parent's work removed the folder this one was limited to.
+                      { repositoryPath: "/repo/r3", worktreePath, name: "r3", folder: "apps/gone" },
                     ],
                   }
                 : null,
@@ -4570,16 +4578,19 @@ it.effect(
             projectId,
             parentWorktreePath: "/task/repo",
           }),
-          [{ path: "/repo/r1" }],
+          [{ path: "/repo/r1" }, { path: "/repo/r2", folder: "apps/one" }, { path: "/repo/r3" }],
         );
         // Nine repositories are more than the default takes, so a parent outside a task folder gets an error.
         const refused = yield* launches
           .childWorktreeRepositories({ projectId, parentWorktreePath: null })
           .pipe(Effect.flip);
         assert.include(refused.detail, "9 repositories");
-        assert.deepEqual(plans, [[{ path: "/repo/r1" }], undefined]);
+        assert.deepEqual(plans, [
+          [{ path: "/repo/r1" }, { path: "/repo/r2", folder: "apps/one" }, { path: "/repo/r3" }],
+          undefined,
+        ]);
       }).pipe(Effect.provide(harness.layer));
-    }),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("leaves uncertain Git detection failures to workspace preparation", () =>

@@ -195,10 +195,21 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
   });
 
   const addCheckout = Effect.fn("restoreMissingWorktree.addCheckout")(function* (
-    input: { readonly cwd: string; readonly worktreePath: string; readonly branch: string },
-    createWorktreeOptions: GitVcsDriver.CreateWorktreeOptions,
+    input: {
+      readonly cwd: string;
+      readonly worktreePath: string;
+      readonly branch: string;
+      readonly sparseFolder?: string | undefined;
+    },
+    progress: GitVcsDriver.CreateWorktreeProgress,
   ) {
     const { cwd, worktreePath, branch } = input;
+    // The thread's own work may have moved or removed the folder it was limited to.
+    const createWorktreeOptions = {
+      progress,
+      sparseFolder: input.sparseFolder,
+      sparseFolderMayBeGone: true,
+    };
     yield* gitWorkflow.pruneWorktrees({ cwd });
     const localBranchNames = yield* gitWorkflow.listLocalBranchNames(cwd);
     if (localBranchNames.includes(branch)) {
@@ -240,23 +251,21 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
   ) {
     let mark: string | null = null;
     yield* addCheckout(input, {
-      progress: {
-        onWorktreeClaimed: (worktreePath) =>
-          pendingSubmodulesMark(worktreePath).pipe(
-            Effect.flatMap((path) =>
-              path === null
-                ? Effect.void
-                : fileSystem.writeFileString(path, "").pipe(
-                    Effect.andThen(
-                      Effect.sync(() => {
-                        mark = path;
-                      }),
-                    ),
+      onWorktreeClaimed: (worktreePath) =>
+        pendingSubmodulesMark(worktreePath).pipe(
+          Effect.flatMap((path) =>
+            path === null
+              ? Effect.void
+              : fileSystem.writeFileString(path, "").pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      mark = path;
+                    }),
                   ),
-            ),
-            Effect.ignore({ log: true }),
+                ),
           ),
-      },
+          Effect.ignore({ log: true }),
+        ),
     });
     if (mark !== null) yield* fileSystem.remove(mark, { force: true });
   });
@@ -288,6 +297,7 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
                   cwd: checkout.repositoryPath,
                   worktreePath: checkout.worktreePath,
                   branch,
+                  sparseFolder: checkout.folder,
                 }),
               ),
             ),

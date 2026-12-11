@@ -9086,6 +9086,163 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("limits a worktree to a picked folder, leaving out its sibling folders", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const repo = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(repo);
+        yield* writeTextFile(repo, "root.txt", "root\n");
+        yield* writeTextFile(repo, "docs/guide.md", "# guide\n");
+        yield* writeTextFile(repo, "projects/README.md", "# projects\n");
+        yield* writeTextFile(repo, "projects/one/index.ts", "export {};\n");
+        yield* writeTextFile(repo, "projects/one/vendor/a.ts", "export {};\n");
+        yield* writeTextFile(repo, "projects/one/sparse", "/*\n!/vendor/\n");
+        yield* writeTextFile(
+          repo,
+          "projects/one/t3.json",
+          `{ "worktreeSparsePatternsPath": "sparse" }`,
+        );
+        yield* writeTextFile(repo, "projects/two/index.ts", "export {};\n");
+        yield* writeTextFile(repo, "projects/two/vendor/a.ts", "export {};\n");
+        yield* git(repo, ["add", "."]);
+        yield* git(repo, ["commit", "-m", "projects"]);
+        // The pick decides, not what the source checkout happens to hold.
+        yield* git(repo, ["sparse-checkout", "set", "--cone", "projects/one"]);
+        const sourcePatterns = yield* git(repo, ["sparse-checkout", "list"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const parent = yield* makeTmpDir("git-worktrees-");
+        const create = (name: string, sparseFolder: string) =>
+          driver
+            .createWorktree(
+              {
+                cwd: repo,
+                path: pathService.join(parent, name),
+                refName: initialBranch,
+                newRefName: `feature/${name}`,
+              },
+              { sparseFolder },
+            )
+            .pipe(
+              Effect.as((file: string) => fileSystem.exists(pathService.join(parent, name, file))),
+            );
+
+        const two = yield* create("two", "projects/two");
+        assert.isTrue(yield* two("root.txt"));
+        assert.isTrue(yield* two("docs/guide.md"));
+        assert.isTrue(yield* two("projects/README.md"));
+        assert.isTrue(yield* two("projects/two/vendor/a.ts"));
+        assert.isFalse(yield* two("projects/one/index.ts"));
+
+        // The picked folder's own pattern file still applies inside it.
+        const one = yield* create("one", "projects/one");
+        assert.isTrue(yield* one("docs/guide.md"));
+        assert.isTrue(yield* one("projects/one/index.ts"));
+        assert.isFalse(yield* one("projects/one/vendor/a.ts"));
+        assert.isFalse(yield* one("projects/two/index.ts"));
+
+        assert.equal(yield* git(repo, ["sparse-checkout", "list"]), sourcePatterns);
+        assert.isFalse(yield* fileSystem.exists(pathService.join(repo, "projects/two")));
+      }),
+    );
+
+    it.effect("refuses a picked folder that is not a folder of the start ref", () =>
+      Effect.gen(function* () {
+        const pathService = yield* Path.Path;
+        const repo = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(repo);
+        yield* writeTextFile(repo, "docs/guide.md", "# guide\n");
+        yield* writeTextFile(repo, "projects/one/index.ts", "export {};\n");
+        yield* git(repo, ["add", "."]);
+        yield* git(repo, ["commit", "-m", "projects"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const parent = yield* makeTmpDir("git-worktrees-");
+        for (const sparseFolder of [
+          "",
+          "/projects/one",
+          "../projects/one",
+          "projects/../docs",
+          "docs/guide.md",
+          "projects/missing",
+        ]) {
+          const error = yield* Effect.flip(
+            driver.createWorktree(
+              {
+                cwd: pathService.join(repo, "projects"),
+                path: pathService.join(parent, "refused"),
+                refName: initialBranch,
+                newRefName: "feature/refused",
+              },
+              { sparseFolder },
+            ),
+          );
+          assert.include(error.message, "is not a folder of this repository", sparseFolder);
+        }
+        assert.equal(yield* git(repo, ["branch", "--list", "feature/refused"]), "");
+      }),
+    );
+
+    it.effect(
+      "keeps the repository's own patterns in a limited worktree, and submodules out of what it leaves out",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const pathService = yield* Path.Path;
+          const submoduleRepo = yield* makeTmpDir("git-submodule-");
+          yield* initRepoWithCommit(submoduleRepo);
+          yield* writeTextFile(submoduleRepo, "SHARED.md", "# shared\n");
+          yield* git(submoduleRepo, ["add", "."]);
+          yield* git(submoduleRepo, ["commit", "-m", "shared"]);
+          const repo = yield* makeTmpDir();
+          const { initialBranch } = yield* initRepoWithCommit(repo);
+          yield* writeTextFile(repo, "vendor/big.txt", "big\n");
+          yield* writeTextFile(repo, "apps/web/index.ts", "export {};\n");
+          yield* writeTextFile(repo, "apps/web/dist/out.js", "\n");
+          yield* writeTextFile(repo, "apps/api/index.ts", "export {};\n");
+          yield* writeTextFile(repo, "sparse", "/*\n!/vendor/\n!/apps/web/dist/\n");
+          yield* writeTextFile(repo, "t3.json", `{ "worktreeSparsePatternsPath": "sparse" }`);
+          const submoduleUrl = NodeURL.pathToFileURL(submoduleRepo).href;
+          yield* git(repo, ["submodule", "add", submoduleUrl, "apps/web/shared"]);
+          yield* git(repo, ["submodule", "add", submoduleUrl, "apps/api/shared"]);
+          yield* git(repo, ["add", "."]);
+          yield* git(repo, ["commit", "-m", "apps"]);
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          const parent = yield* makeTmpDir("git-worktrees-");
+          const create = (name: string, options: GitVcsDriver.CreateWorktreeOptions) =>
+            driver
+              .createWorktree(
+                {
+                  cwd: repo,
+                  path: pathService.join(parent, name),
+                  refName: initialBranch,
+                  newRefName: `feature/${name}`,
+                },
+                options,
+              )
+              .pipe(
+                Effect.as((file: string) =>
+                  fileSystem.exists(pathService.join(parent, name, file)),
+                ),
+              );
+
+          const web = yield* create("web", { sparseFolder: "apps/web" });
+          assert.isTrue(yield* web("apps/web/index.ts"));
+          assert.isTrue(yield* web("apps/web/shared/SHARED.md"));
+          assert.isFalse(yield* web("vendor"));
+          assert.isFalse(yield* web("apps/web/dist"));
+          assert.isFalse(yield* web("apps/api"));
+
+          // A recreated worktree whose branch lost the folder comes back as an unlimited one.
+          const gone = yield* create("gone", {
+            sparseFolder: "apps/gone",
+            sparseFolderMayBeGone: true,
+          });
+          assert.isTrue(yield* gone("apps/api/shared/SHARED.md"));
+          assert.isTrue(yield* gone("apps/web/index.ts"));
+          assert.isFalse(yield* gone("vendor"));
+        }).pipe(withGitFileProtocol),
+    );
+
     it("roots a package's sparse patterns at its folder", () => {
       assert.equal(
         projectSparsePatterns("# note\n\n/*\n!/vendor/\n!build/\na/b\nlogs/*.log\n", "pkg/app/"),

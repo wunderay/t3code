@@ -62,6 +62,8 @@ export const TaskFolderRepository = Schema.Struct({
   repositoryPath: NonBlankString,
   worktreePath: NonBlankString,
   name: TrimmedNonEmptyString,
+  /** The folder the worktree is limited to: its sibling folders are not checked out. */
+  folder: Schema.optional(TrimmedNonEmptyString),
 });
 export type TaskFolderRepository = typeof TaskFolderRepository.Type;
 

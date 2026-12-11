@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
@@ -239,8 +240,6 @@ export const layerFromProjectStore: Layer.Layer<
             cause: `The thread's worktree has no folder ${found.missing}: its branch lacks the project, or the worktree's sparse rules leave it out.`,
           });
         }
-        const inPackage = found?.inside;
-        const cwd = inPackage ?? worktree ?? projectRoot!;
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
           .forThread({
@@ -254,6 +253,27 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
+        // A thread limited to one folder of one repository works there, as in a package. With
+        // several, none is the obvious one, so it stays in its own folder.
+        const limited = workspace?.folders.filter((folder) => folder.folder !== undefined) ?? [];
+        const picked = limited.length === 1 ? path.join(limited[0]!.path, limited[0]!.folder!) : "";
+        // A link put in the folder's place must not start the thread outside its worktree.
+        const inPackage =
+          found?.inside ??
+          (picked !== "" &&
+          (yield* Effect.all([
+            fileSystem.realPath(picked),
+            fileSystem.realPath(limited[0]!.path),
+            fileSystem.stat(picked),
+          ]).pipe(
+            Effect.map(
+              ([real, root, stat]) => stat.type === "Directory" && isWithinRoot(path, real, root),
+            ),
+            Effect.orElseSucceed(() => false),
+          ))
+            ? picked
+            : undefined);
+        const cwd = inPackage ?? worktree ?? projectRoot!;
         // Providers grant extra roots as their own writable folders.
         const withRoot =
           inPackage === undefined

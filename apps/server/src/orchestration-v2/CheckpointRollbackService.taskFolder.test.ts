@@ -61,6 +61,8 @@ interface Options {
   readonly projectIsRepository: boolean;
   /** The worktrees directory is reached through a symlink. */
   readonly symlinkedWorktrees?: boolean;
+  /** The thread's worktree of `api` is limited to this folder of it. */
+  readonly apiFolder?: string;
 }
 
 /** What the test supplies before the layer is built; the last commit's events land in `committed`. */
@@ -233,6 +235,8 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
   const shop = path.join(tmp, "shop");
   yield* write(path.join(shop, "AGENTS.md"), "rules\n");
   if (options.projectIsRepository) yield* repository(shop);
+  yield* write(path.join(shop, "api/apps/one/index.ts"), "");
+  yield* write(path.join(shop, "api/apps/two/index.ts"), "");
   yield* repository(path.join(shop, "api"));
   yield* repository(path.join(tmp, "web"));
   state.workspaceRoot = shop;
@@ -240,7 +244,17 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     { path: path.join(shop, "api"), name: "api" },
     { path: path.join(tmp, "web"), name: "web" },
   ];
-  const plan = yield* taskFolders.plan({ projectId });
+  const plan = yield* taskFolders.plan({
+    projectId,
+    ...(options.apiFolder === undefined
+      ? {}
+      : {
+          repositories: [
+            { path: path.join(shop, "api"), folder: options.apiFolder },
+            { path: path.join(tmp, "web") },
+          ],
+        }),
+  });
   // On the live clock a new worktree swaps in a refreshed index a second later, briefly holding
   // index.lock; a rewind landing then fails. The test clock keeps that refresh in the foreground.
   const { taskFolder } = yield* taskFolders
@@ -718,8 +732,12 @@ it.live("puts restored folders back when a later folder's restore fails", () =>
   ),
 );
 
-it.live.each([{ projectIsRepository: true }, { projectIsRepository: false }])(
-  "restores a task folder storage cleanup removed before rewinding it, project is a repository=$projectIsRepository",
+it.live.each([
+  { projectIsRepository: true },
+  { projectIsRepository: false },
+  { projectIsRepository: false, apiFolder: "apps/one" },
+])(
+  "restores a task folder storage cleanup removed before rewinding it, project is a repository=$projectIsRepository, limited to=$apiFolder",
   (options) =>
     withThread(options, (thread) =>
       Effect.gen(function* () {
@@ -752,6 +770,11 @@ it.live.each([{ projectIsRepository: true }, { projectIsRepository: false }])(
           ["rules\n", "1", "1"],
         );
         assert.equal(yield* thread.run(folders.web, "rev-parse", "--abbrev-ref", "HEAD"), branch);
+        assert.isTrue(yield* fileSystem.exists(path.join(folders.api, "apps/one/index.ts")));
+        assert.equal(
+          yield* fileSystem.exists(path.join(folders.api, "apps/two")),
+          options.apiFolder === undefined,
+        );
       }),
     ),
 );

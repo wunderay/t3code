@@ -15,8 +15,10 @@ import { subscribeDocumentReturn } from "../lib/documentActivity";
 import {
   rememberWorktreeRepositories,
   setWorktreeBaseBranch,
+  setWorktreeRepositoryFolder,
   useRememberedWorktreeRepositories,
   useWorktreeBaseBranch,
+  useWorktreeRepositoryFolders,
 } from "../worktreeRepositoryChoiceStore";
 import { cn } from "../lib/utils";
 import { ComposerContextLabel } from "./ComposerContextLabel";
@@ -57,6 +59,7 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
   offersBaseBranch: boolean;
 }) {
   const baseBranch = useWorktreeBaseBranch(props.project);
+  const folders = useWorktreeRepositoryFolders(props.project);
   const composerFloatingLayerProps = useComposerMenuProps();
   const { choices, refresh } = useWorktreeRepositoryChoices(props.project);
   const drafted = useComposerDraftStore(
@@ -82,6 +85,11 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
 
   const selection = resolveWorktreeRepositorySelection({ choices, chosen: effective }, messages);
   const selected = new Set(selection.selected);
+  // A remembered folder limits every new thread, so it shows without opening the menu.
+  const label = [
+    selection.label,
+    ...selection.selected.flatMap((path) => folders?.[path]?.trim() || []),
+  ].join(" · ");
   const choose = (paths: ReadonlyArray<string>) => {
     setDraftThreadContext(props.draftTarget, { worktreeRepositories: paths });
     rememberWorktreeRepositories(props.project, paths);
@@ -103,11 +111,11 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
           "min-w-0 flex-initial justify-start",
           selection.needsChoice && "text-warning-foreground dark:text-warning-foreground",
         )}
-        aria-label={gt`Repositories in the new worktree: ${{ selection: selection.label }}`}
+        aria-label={gt`Repositories in the new worktree: ${{ selection: label }}`}
         data-composer-context-control
       >
         <FolderGitIcon className="size-3 shrink-0" aria-hidden />
-        <ComposerContextLabel>{selection.label}</ComposerContextLabel>
+        <ComposerContextLabel>{label}</ComposerContextLabel>
       </MenuTrigger>
       <MenuPopup align="start" side="top" {...composerFloatingLayerProps}>
         {filterable ? (
@@ -160,6 +168,36 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
               </MenuCheckboxItem>
             ))}
           </MenuGroup>
+          {selected.size > 0 ? (
+            <>
+              <MenuSeparator />
+              <MenuGroup>
+                <MenuGroupLabel>
+                  <T>Work in one folder of a repository, without its sibling folders</T>
+                </MenuGroupLabel>
+                {choices.map((choice) =>
+                  selected.has(choice.repositoryPath) ? (
+                    <MenuSearchInput
+                      key={choice.repositoryPath}
+                      value={folders?.[choice.repositoryPath] ?? ""}
+                      onChange={(event) => {
+                        setWorktreeRepositoryFolder(
+                          props.project,
+                          choice.repositoryPath,
+                          event.currentTarget.value,
+                        );
+                        // A folder travels with its repository, so the ticks it was named under
+                        // are kept: a send before the folders load still carries both.
+                        if (effective === undefined) choose(selection.selected);
+                      }}
+                      placeholder={gt`${{ repository: choice.name }}: whole repository`}
+                      aria-label={gt`Folder of ${{ repository: choice.name }} to work in`}
+                    />
+                  ) : null,
+                )}
+              </MenuGroup>
+            </>
+          ) : null}
           {props.offersBaseBranch ? (
             <>
               <MenuSeparator />

@@ -63,6 +63,7 @@ import {
 } from "../workspace/restoreMissingWorktree.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { layerNoTaskFolders, layerRealGit } from "./ProviderTurnStartService.testkit.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
@@ -672,6 +673,7 @@ function makeLocalCommandHarness(input: {
   readonly worktreesDir?: string;
   readonly workspaceRoot?: string;
   readonly gitWorkflow?: GitWorkflow.GitWorkflowService["Service"];
+  readonly taskFolders?: Layer.Layer<TaskFolders.TaskFolders>;
   readonly fileSystem?: FileSystem.FileSystem;
   readonly runSetup?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]["runForThread"];
   readonly recreatedBeforeDispatch?: boolean;
@@ -1583,7 +1585,7 @@ function makeLocalCommandHarness(input: {
             }),
         }),
         layerWorktreeLocation(input.worktreesDir),
-        layerNoTaskFolders,
+        input.taskFolders ?? layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
           : Layer.succeed(FileSystem.FileSystem, input.fileSystem),
@@ -2545,6 +2547,34 @@ effectIt.effect(
       ]);
       expect(JSON.stringify(harness.events)).not.toContain("private git diagnostic");
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+effectIt.effect("recreates a task folder's missing worktree limited to the folder it had", () =>
+  Effect.gen(function* () {
+    const checkout = {
+      repositoryPath: "/repo/api",
+      worktreePath: "/task/api",
+      name: "api",
+      folder: "apps/one",
+    };
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      worktreePath: "/task",
+      failReadsAfterRunning: true,
+      taskFolders: Layer.mock(TaskFolders.TaskFolders)({
+        find: () => Effect.succeed({ repositories: [checkout] } as never),
+        restore: ({ recreate }) => recreate(checkout),
+      }),
+    });
+
+    yield* harness.start;
+
+    expect(harness.createWorktree).toHaveBeenCalledWith(
+      { cwd: "/repo/api", refName: "feature/restore", path: "/task/api" },
+      // The thread's own work may have removed the folder since.
+      expect.objectContaining({ sparseFolder: "apps/one", sparseFolderMayBeGone: true }),
+    );
+  }),
 );
 
 effectIt.effect("finishes the submodules of a recreation a stopped turn left unfinished", () =>

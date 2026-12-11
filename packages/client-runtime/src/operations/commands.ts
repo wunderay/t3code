@@ -193,7 +193,7 @@ interface StartThreadBootstrap {
     readonly branch?: string;
     readonly startFromOrigin?: boolean;
     /** Tracked repositories to give a worktree; absent leaves the choice to the server. */
-    readonly repositories?: ReadonlyArray<{ readonly path: string }>;
+    readonly repositories?: ReadonlyArray<{ readonly path: string; readonly folder?: string }>;
   };
   readonly runSetupScript?: boolean;
 }

@@ -242,7 +242,9 @@ interface ComposerSendInput {
   readonly runtimeMode: RuntimeMode;
   readonly sendEnvMode: DraftThreadEnvMode;
   /** Tracked repositories a new worktree takes; undefined leaves the choice to the server. */
-  readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
+  readonly worktreeRepositories:
+    | ReadonlyArray<{ readonly path: string; readonly folder?: string }>
+    | undefined;
   readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;

@@ -177,6 +177,10 @@ export interface CreateWorktreeOptions {
    * of swapping it in later under index.lock.
    */
   readonly refreshIndexBeforeReturning?: boolean;
+  /** A folder of the repository, relative to its root: its sibling folders are not checked out. */
+  readonly sparseFolder?: string | undefined;
+  /** A recreated worktree is checked out whole when its branch no longer has `sparseFolder`. */
+  readonly sparseFolderMayBeGone?: boolean;
 }
 
 export interface GitCommitProgress {

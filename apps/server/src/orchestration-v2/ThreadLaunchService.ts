@@ -89,7 +89,9 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly baseRef: string;
       readonly branch?: string | undefined;
       readonly startFromOrigin?: boolean | undefined;
-      readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
+      readonly repositories?:
+        | ReadonlyArray<{ readonly path: string; readonly folder?: string | undefined }>
+        | undefined;
     };
 
 export interface ThreadLaunchInitialMessage {
@@ -274,7 +276,10 @@ export class ThreadLaunchService extends Context.Service<
     readonly childWorktreeRepositories: (input: {
       readonly projectId: ProjectId;
       readonly parentWorktreePath: string | null;
-    }) => Effect.Effect<ReadonlyArray<{ readonly path: string }> | undefined, TaskFolderError>;
+    }) => Effect.Effect<
+      ReadonlyArray<{ readonly path: string; readonly folder?: string | undefined }> | undefined,
+      TaskFolderError
+    >;
     /**
      * A person's worktree request runs in the folder when the project is a plain folder with no
      * repository to check out; agents keep the not-a-repository error from `checkWorktreeBase`.
@@ -1943,9 +1948,25 @@ const make = Effect.gen(function* () {
         input.parentWorktreePath === null
           ? null
           : yield* taskFolders.find(input.parentWorktreePath);
-      const repositories = parentFolder?.repositories.map((repository) => ({
-        path: repository.repositoryPath,
-      }));
+      // The child starts from the parent's branch, which may have moved or removed the folder the
+      // parent was limited to: the child then gets the whole repository.
+      const repositories =
+        parentFolder === null
+          ? undefined
+          : yield* Effect.forEach(parentFolder.repositories, (repository) =>
+              (repository.folder === undefined
+                ? Effect.succeed(false)
+                : fileSystem.stat(path.join(repository.worktreePath, repository.folder)).pipe(
+                    Effect.map((stat) => stat.type === "Directory"),
+                    Effect.orElseSucceed(() => false),
+                  )
+              ).pipe(
+                Effect.map((limited) => ({
+                  path: repository.repositoryPath,
+                  ...(limited ? { folder: repository.folder } : {}),
+                })),
+              ),
+            );
       yield* TaskFolders.requireSomeRepository(
         yield* taskFolders.plan({ projectId: input.projectId, repositories }),
       );

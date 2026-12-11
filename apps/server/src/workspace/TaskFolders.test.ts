@@ -82,7 +82,7 @@ const tracked = (...folders: ReadonlyArray<string>): ReadonlyArray<ProjectTracke
 
 const create = Effect.fnUntraced(function* (
   branch: string,
-  repositories?: ReadonlyArray<{ readonly path: string }>,
+  repositories?: ReadonlyArray<{ readonly path: string; readonly folder?: string }>,
   baseBranch?: string,
 ) {
   const taskFolders = yield* TaskFolders.TaskFolders;
@@ -336,6 +336,22 @@ it.effect("finds no common folder for two Windows drives instead of climbing for
       { anchor: "C:\\work", unreachable: ["D:\\api"] },
     );
   }).pipe(Effect.provide(NodePath.layerWin32)),
+);
+
+it.live("plans a plain project folder that holds a sandbox's empty .git as no repository", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, repository } = yield* fixture;
+      const shop = path.join(tmp, "shop");
+      const api = yield* repository("shop/api");
+      yield* fileSystem.writeFileString(path.join(shop, ".git"), "");
+      state.workspaceRoot = shop;
+      state.trackedFolders = tracked(api);
+
+      const plan = yield* (yield* TaskFolders.TaskFolders).plan({ projectId });
+      assert.isFalse(plan?.projectIsRepository);
+    }),
+  ),
 );
 
 it.live.each([{ projectIsRepository: false }, { projectIsRepository: true }])(
@@ -696,6 +712,11 @@ it.live("leaves a project's layout commands out for a request that may not run t
       assert.isFalse(yield* fileSystem.exists(ran));
       assert.equal(yield* worktreeCount(api), 1);
       assert.equal(yield* run(api, "branch", "--list", "feature"), "");
+      // The command makes whole checkouts, so a picked folder is refused, not dropped.
+      const limited = yield* taskFolders
+        .plan({ projectId, repositories: [{ path: api, folder: "src" }] })
+        .pipe(Effect.flip);
+      assert.include(limited.detail, 'cannot be limited to the folder "src"');
 
       const { taskFolder } = yield* create("feature");
       assert.equal(yield* fileSystem.readFileString(ran), "create\n");
@@ -1743,5 +1764,47 @@ it.live("leaves an approved layout command unrun when policy turns layout comman
       organization: "Example Corp",
       limits: { worktreeLayoutCommands: false },
     },
+  ),
+);
+
+it.live("limits a repository's worktree to its picked folder, and restores it the same", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, run, repository } = yield* fixture;
+      const shop = path.join(tmp, "shop");
+      const api = yield* repository("shop/api");
+      const web = yield* repository("shop/web");
+      for (const folder of ["apps/one", "apps/two"]) {
+        yield* fileSystem.makeDirectory(path.join(api, folder), { recursive: true });
+        yield* fileSystem.writeFileString(path.join(api, folder, "index.ts"), "");
+      }
+      yield* run(api, "add", ".");
+      yield* run(api, "commit", "-m", "apps");
+      state.workspaceRoot = shop;
+      state.trackedFolders = tracked(api, web);
+
+      const { taskFolder } = yield* create("feature", [
+        { path: api, folder: ".\\apps\\one\\" },
+        { path: web },
+      ]);
+      const worktree = path.join(taskFolder.root, "api");
+      assert.deepEqual(
+        taskFolder.repositories.toSorted(byName).map((entry) => entry.folder),
+        ["apps/one", undefined],
+      );
+      assert.isTrue(yield* fileSystem.exists(path.join(worktree, "README.md")));
+      assert.isTrue(yield* fileSystem.exists(path.join(worktree, "apps/one/index.ts")));
+      assert.isFalse(yield* fileSystem.exists(path.join(worktree, "apps/two")));
+
+      yield* run(api, "worktree", "remove", "--force", worktree);
+      const recreated: Array<string | undefined> = [];
+      yield* (yield* TaskFolders.TaskFolders).restore({
+        taskFolder,
+        branch: "feature",
+        projectCommands: "permitted",
+        recreate: (checkout) => Effect.sync(() => void recreated.push(checkout.folder)),
+      });
+      assert.deepEqual(recreated, ["apps/one"]);
+    }),
   ),
 );

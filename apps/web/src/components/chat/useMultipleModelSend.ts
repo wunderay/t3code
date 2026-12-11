@@ -59,7 +59,9 @@ interface MultipleModelSendInput {
   readonly promptRef: { current: string };
   readonly runtimeMode: RuntimeMode;
   readonly startFromOrigin: boolean;
-  readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
+  readonly worktreeRepositories:
+    | ReadonlyArray<{ readonly path: string; readonly folder?: string }>
+    | undefined;
   readonly resetLocalDispatch: ReturnType<typeof useLocalDispatchState>["resetLocalDispatch"];
   readonly setThreadError: ReturnType<typeof makeThreadErrorSetter>;
 }
