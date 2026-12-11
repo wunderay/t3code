@@ -1,6 +1,8 @@
 {
   "eb8939d7f18bd058": "Nie udało się uruchomić T3 Code",
   "eb7a98801da6a8d7": "Ten katalog domowy T3 jest niedostępny",
+  "e7526290d42a763c": ["Otwórz ", ["appName"]],
+  "3b81d07d6c446645": ["Zakończ ", ["appName"]],
   "0d4569fb5cff90e0": "Sprawdzanie, czy jest nowsza wersja…",
   "be924a534cb8ecc5": ["Wersja ", ["version"], " jest dostępna. Może zawierać poprawkę."],
   "72dea87608e4858d": ["Zaktualizuj do wersji ", ["version"]],
@@ -151,7 +153,6 @@
   "ea5807311cde5ccb": ["Ukryj ", ["appName"]],
   "ed6261c81e85b1be": "Ukryj pozostałe",
   "683ee862a8f20cb3": "Pokaż wszystkie",
-  "3b81d07d6c446645": ["Zakończ ", ["appName"]],
   "0d91c5bf1f88e860": "Plik",
   "3d4f5cfdfbc1ee83": "Zamknij narzędzia deweloperskie",
   "2fc9e196cf9b50a6": "Zamknij okno",

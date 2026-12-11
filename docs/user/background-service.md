@@ -20,6 +20,10 @@ Install the `t3` CLI first ([Command line](./install.md#command-line)), then run
 - Pairing codes are never written to logs; run `t3 pair` or `t3 up` on the host to connect a device.
 - `t3 update` asks before restarting (pass `--yes` in scripts). Pin a version with `t3 update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
 
+## Keep the desktop app running instead
+
+In the desktop app, turn on **Keep T3 Code running** in Settings → Connections. Closing the window then leaves T3 Code and its server running; on Windows and Linux its icon in the system tray opens or quits it, and opening T3 Code again also brings the window back. If it crashes or exits on its own, it starts again after a few seconds (it stops trying after five failed starts in a row), and on Windows and macOS it also opens when you sign in. Quitting T3 Code stops it until you next open it.
+
 ## Local network access
 
 New services bind to localhost only. Run `t3 up --lan` (sets `T3CODE_LAN=true` in `service.env`) to listen on LAN and Tailscale addresses for direct desktop/mobile connections, or `t3 up --no-lan` to disable it. Anyone on that network can reach the port (gated by pairing). `T3CODE_HOST` overrides `T3CODE_LAN`. Hosted `app.t3.codes` always uses T3 Connect.

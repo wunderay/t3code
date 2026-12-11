@@ -22458,5 +22458,12 @@
   "192f71916946ef6f": "使用中: srt より前に設定された Windows ブリッジ。",
   "437a50a4466c0ed1": [["entries"], " を追加できませんでした。"],
   "61de20c9e97017e5": [["entry"], " を削除できませんでした。"],
-  "47c4715d19dcb810": "srt より前に設定された Windows ブリッジでは、以下の既定値だけが適用されます。ほかの設定を選ぶと、設定を元に戻すか srt をセットアップするまで Claude と Codex のスレッドは停止します。"
+  "47c4715d19dcb810": "srt より前に設定された Windows ブリッジでは、以下の既定値だけが適用されます。ほかの設定を選ぶと、設定を元に戻すか srt をセットアップするまで Claude と Codex のスレッドは停止します。",
+  "3fdfa7352d5a48cf": "アプリで開く",
+  "551163a4d43b5cef": "T3 Code を実行し続ける",
+  "0b034287d7ec91d5": "ウィンドウを閉じた後も T3 Code とそのサーバーを実行し続け、クラッシュまたは終了した場合は再起動します。Windows と macOS では、サインイン時にも T3 Code が開きます。停止するには T3 Code を終了してください。",
+  "5bfde2bff184c432": "常時 バックグラウンド ウィンドウを閉じる クラッシュ 再起動 自動起動 ログイン サーバー",
+  "75d6b15558295c7c": "Kept folders",
+  "e0a659d3dc5c5b81": "Folders the sandbox keeps write access to, so a thread in a large one starts without waiting minutes for it. Every sandboxed thread can change them, also after it ends.",
+  "0690cc7762623baa": "No sandbox: this thread's next session starts without it."
 }

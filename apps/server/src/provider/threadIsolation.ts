@@ -27,6 +27,7 @@ import {
 } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -53,6 +54,7 @@ import {
   SRT_WIN_EXAMINE,
   SRT_WIN_LAUNCHER,
   srtWinHandBack,
+  srtWinKept,
   SRT_WIN_VARIABLES,
   srtWinEnvironment,
   srtWinLaunch,
@@ -105,6 +107,7 @@ const DEFAULT_POLICY: ThreadIsolationPolicy = {
   environment: [],
   writableFolders: [],
   readableFolders: [],
+  keptFolders: [],
 };
 
 /**
@@ -123,7 +126,8 @@ function effectivePolicy(
   if (settings === undefined) return { policy: DEFAULT_POLICY, own: undefined };
   const owner = threads.find((thread) => settings.threadIsolationOverrides[thread] !== undefined);
   const own = owner === undefined ? undefined : settings.threadIsolationOverrides[owner];
-  return { policy: { ...settings.threadIsolationPolicy, ...own }, own };
+  const { keptFolders } = settings.threadIsolationPolicy;
+  return { policy: { ...settings.threadIsolationPolicy, ...own, keptFolders }, own };
 }
 
 /** The dimensions of a policy that differ from thread isolation's defaults. */
@@ -134,6 +138,7 @@ function changedDimensions(policy: ThreadIsolationPolicy): ReadonlyArray<string>
     ...(policy.environment.length > 0 ? ["environment variables"] : []),
     ...(policy.writableFolders.length > 0 ? ["writable folders"] : []),
     ...(policy.readableFolders.length > 0 ? ["readable folders"] : []),
+    ...(policy.keptFolders.length > 0 ? ["kept folders"] : []),
   ];
 }
 
@@ -841,6 +846,8 @@ export interface IsolationPolicy {
    * home and the folders linked there), so the account may examine those above them.
    */
   readonly examine?: ReadonlyArray<string>;
+  /** srt-win: writable folders whose access the account keeps, granted once (keptFolders). */
+  readonly kept?: ReadonlyArray<string>;
 }
 
 const literal = (path: string) => ({ path, literal: true as const });
@@ -1866,6 +1873,102 @@ const make = Effect.gen(function* () {
   });
 
   const windowsLauncherLock = yield* Semaphore.make(1);
+  const keptLock = yield* Semaphore.make(1);
+  const keptRoot = path.join(stateDir, "isolation-kept");
+  const icaclsProgram = `${hostEnvironment.SystemRoot ?? "C:\\Windows"}\\System32\\icacls.exe`;
+  /** What icacls printed, or undefined when it failed. */
+  const icacls = (args: ReadonlyArray<string>) =>
+    runner
+      .run({
+        command: icaclsProgram,
+        args,
+        // Windows writes the access of every file below the folder: minutes for a large one.
+        timeout: Duration.infinity,
+        timeoutBehavior: "timedOutResult",
+      })
+      .pipe(
+        Effect.map((result) => (result.code === 0 ? result.stdout : undefined)),
+        Effect.orElseSucceed(() => undefined),
+      );
+  /**
+   * Takes back the sandbox account's access to every folder a record names that is no longer
+   * kept. A removal that fails keeps its record, so the next change or start tries again.
+   */
+  const takeBackUnkept = Effect.fn("ThreadIsolation.takeBackUnkept")(function* (
+    folders: ReadonlyArray<string>,
+  ) {
+    const held = yield* fs
+      .readDirectory(keptRoot)
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    for (const name of held) {
+      const file = path.join(keptRoot, name);
+      const [was, folder] = (yield* fs.readFileString(file)).split("\n");
+      if (folder !== undefined && folders.includes(folder)) continue;
+      // A record that names no folder, or one since deleted, holds nothing to take back.
+      if (
+        folder === undefined ||
+        !(yield* exists(folder)) ||
+        (yield* icacls([folder, "/remove:g", `*${was}`, "/Q"])) !== undefined
+      ) {
+        yield* fs.remove(file);
+      } else {
+        yield* Effect.logWarning(
+          `Thread isolation could not take back the sandbox's access to ${folder}, which is no longer a kept folder; it tries again at the next start or change of the settings.`,
+        );
+      }
+    }
+    return held;
+  });
+  /** Whether the folder's own access list holds the kept grant itself, not any entry of the account. */
+  const holdsKept = Effect.fn("ThreadIsolation.holdsKept")(function* (
+    account: string,
+    folder: string,
+  ) {
+    yield* fs.makeDirectory(serverFolder, { recursive: true });
+    const list = path.join(serverFolder, `${unguessable()}.acl`);
+    const saved = yield* icacls([folder, "/save", list]);
+    const text = yield* fs.readFile(list).pipe(
+      Effect.map((bytes) => Buffer.from(bytes).toString("utf16le")),
+      Effect.orElseSucceed(() => ""),
+    );
+    yield* fs.remove(list, { force: true }).pipe(Effect.ignore);
+    return (
+      saved !== undefined &&
+      text.toLowerCase().includes(`(a;oici;0x1301bf;;;${account.toLowerCase()})`)
+    );
+  });
+  /**
+   * Gives the sandbox account the kept folders once and takes back the ones no longer listed.
+   * A file here names each folder the account holds, so a removal finds it at a later start.
+   */
+  const keepAccess = (account: string, folders: ReadonlyArray<string>) =>
+    keptLock.withPermits(1)(
+      Effect.gen(function* () {
+        const held = yield* takeBackUnkept(folders);
+        for (const folder of folders) {
+          const name = keyOf(`${account}\n${folder}`);
+          // Asked of the folder itself at every start, not taken from the record: the revoke of
+          // a thread that held the folder before it was kept takes the kept access with it.
+          if (held.includes(name) && (yield* holdsKept(account, folder))) continue;
+          // Modify without deleting the folder's children by its own right: srt-win's write grant.
+          if ((yield* icacls([folder, "/grant", `*${account}:(OI)(CI)(M)`, "/Q"])) === undefined) {
+            return yield* fail(
+              `Thread isolation could not keep the sandbox's access to ${folder}. Remove it from the kept folders in Settings, ${TURN_OFF}.`,
+            );
+          }
+          yield* fs.makeDirectory(keptRoot, { recursive: true });
+          yield* writeAtomically(path.join(keptRoot, name), `${account}\n${folder}`);
+        }
+      }).pipe(
+        Effect.mapError((error) =>
+          error._tag === "ThreadIsolationError"
+            ? error
+            : new ThreadIsolationError({
+                detail: "Thread isolation could not record the folders the sandbox keeps.",
+              }),
+        ),
+      ),
+    );
   const server = keyOf(root);
   const proxyHosts = new Map<string, ReadonlyArray<string> | "any">();
   const proxyLock = yield* Semaphore.make(1);
@@ -2518,10 +2621,14 @@ const make = Effect.gen(function* () {
     /** The git folders of the thread's own checkout, which its own protection decides. */
     own: ReadonlyArray<string>,
   ) {
-    if (chosen.writableFolders.length === 0 && chosen.readableFolders.length === 0) {
-      return { writable: [], readable: [], protected: [] };
+    if (
+      chosen.writableFolders.length === 0 &&
+      chosen.readableFolders.length === 0 &&
+      chosen.keptFolders.length === 0
+    ) {
+      return { writable: [], readable: [], protected: [], kept: [] };
     }
-    const resolve = (field: "writableFolders" | "readableFolders") =>
+    const resolve = (field: "writableFolders" | "readableFolders" | "keptFolders") =>
       Effect.fn("ThreadIsolation.ownerFolder")(function* (folder: string) {
         const refuse = (reason: string) =>
           fail(
@@ -2535,7 +2642,11 @@ const make = Effect.gen(function* () {
         if (refused !== undefined) return yield* refuse(refused);
         return found.value;
       });
-    const writable = yield* Effect.forEach(chosen.writableFolders, resolve("writableFolders"));
+    const kept = yield* Effect.forEach(chosen.keptFolders, resolve("keptFolders"));
+    const writable = [
+      ...(yield* Effect.forEach(chosen.writableFolders, resolve("writableFolders"))),
+      ...kept,
+    ];
     // The server runs git in a repository among them as in the thread's own folder, so its
     // git is held and the folder recorded the same way.
     const git = yield* Effect.forEach(
@@ -2563,6 +2674,7 @@ const make = Effect.gen(function* () {
       // Another checkout of the thread's own repository would hold the thread's own git
       // folder (a worktree's, its HEAD and index) as another checkout's.
       protected: git.flatMap((entry) => entry.protected).filter((entry) => !ownGit(entry)),
+      kept,
     };
   });
 
@@ -3239,7 +3351,8 @@ const make = Effect.gen(function* () {
             holder.account,
             "--json",
           ],
-          timeout: "60 seconds",
+          // As long as it takes, like the grant: cut short, the account keeps the folders.
+          timeout: Duration.infinity,
           timeoutBehavior: "timedOutResult",
         })
         .pipe(Effect.ignore);
@@ -3291,7 +3404,21 @@ const make = Effect.gen(function* () {
   yield* settings.subscribeChanges.pipe(
     Effect.flatMap((stream) =>
       Stream.runForEach(stream, (current) =>
-        current.threadIsolation ? Effect.void : changing(() => marks.clear()),
+        Effect.gen(function* () {
+          if (!current.threadIsolation) yield* changing(() => marks.clear());
+          // A folder taken off the kept list loses the access now, not at some later start. The
+          // list is read once the lock is held: a start may have been granting for minutes.
+          yield* keptLock
+            .withPermits(1)(
+              Effect.gen(function* () {
+                const now = yield* settings.getSettings;
+                yield* takeBackUnkept(
+                  yield* Effect.forEach(now.threadIsolationPolicy.keptFolders, realPath),
+                );
+              }),
+            )
+            .pipe(Effect.ignore);
+        }),
       ),
     ),
     Effect.forkIn(layerScope),
@@ -3768,6 +3895,7 @@ const make = Effect.gen(function* () {
         ...folders.writable,
       ],
       examine: [privateHome, ...own, ...read],
+      kept: folders.kept,
       readable: [
         ...new Set([...roots, ...git.readable, ...read, ...(gitconfig ? [gitconfig] : [])]),
         sent,
@@ -3946,6 +4074,7 @@ const make = Effect.gen(function* () {
         ...(yield* threadFolders(input.folders, cwd)),
       ],
       protected: [...git.protected, ...prepared.sharedParents, ...folders.protected],
+      kept: folders.kept,
     };
     const env = {
       ...access.env,
@@ -4054,6 +4183,9 @@ const make = Effect.gen(function* () {
         policy.workdir ?? policy.cwd,
       ),
     );
+    // Counted here, not once the launch succeeds: a launch that failed after this left srt's
+    // placeholder behind, an empty .git in a folder without git, which then broke git there.
+    launched.srtWraps += 1;
     const appData = path.join(input.privateHome, "AppData", "Roaming");
     const localAppData = path.join(input.privateHome, "AppData", "Local");
     for (const folder of [appData, localAppData]) {
@@ -4101,21 +4233,27 @@ const make = Effect.gen(function* () {
       )
       .pipe(Effect.mapError(failWith("Thread isolation could not write its sandbox launcher.")));
     const homes = [home, ...(hostEnvironment.USERPROFILE ? [hostEnvironment.USERPROFILE] : [])];
-    const read = yield* existing(
-      srtWinReadGrants(path, {
-        readable: policy.readable,
-        launcher,
-        runtime: windows.runtime.node[0]!,
-        homes,
-        data: [baseDir, stateDir],
-      }),
-    );
-    const write = yield* existing([policy.cwd, ...policy.writable]);
+    // A kept folder and what lies in it is the account's already: granting it again would
+    // write every file's access once more, and the revoke would take the kept access with it.
+    const kept = policy.kept ?? [];
+    yield* keepAccess(windows.account, kept);
+    const { read, write, returned } = srtWinKept(path.sep, kept, {
+      read: yield* existing(
+        srtWinReadGrants(path, {
+          readable: policy.readable,
+          launcher,
+          runtime: windows.runtime.node[0]!,
+          homes,
+          data: [baseDir, stateDir],
+        }),
+      ),
+      writable: yield* existing([policy.cwd, ...policy.writable]),
+    });
     const handBack = srtWinHandBack({
       wrapped: wrapped.argv,
       node: windows.runtime.node,
       launcher,
-      folders: write,
+      folders: returned,
     });
     launched.handBack =
       handBack === undefined ? undefined : { argv: handBack, cwd: policy.workdir ?? policy.cwd };
@@ -4140,7 +4278,10 @@ const make = Effect.gen(function* () {
           windows.account,
         ],
         stdin: encodeJson({ read, write }),
-        timeout: "60 seconds",
+        // srt-win writes every file's access below a granted folder, so the time grows with the
+        // project: a root of 460,000 files never finished inside a limit of 60 seconds, and no
+        // thread in it started. The turn's own interruption ends it.
+        timeout: Duration.infinity,
         timeoutBehavior: "timedOutResult",
       })
       .pipe(Effect.option);
@@ -4152,7 +4293,7 @@ const make = Effect.gen(function* () {
     }
     // After the grant, which a file inherits; the entry stays on the file, and harms nothing
     // there, until the file is replaced.
-    const icacls = `${hostEnvironment.SystemRoot ?? "C:\\Windows"}\\System32\\icacls.exe`;
+    const icacls = icaclsProgram;
     const runFork = Effect.runForkWith(yield* Effect.context<never>());
     // Its earlier entry is removed in the same command: icacls adds a second one otherwise.
     const deny = (file: string) => [
@@ -4324,6 +4465,7 @@ const make = Effect.gen(function* () {
                   { filesystem },
                 ),
             );
+            launched.srtWraps += 1;
             return Effect.succeed({ argv: linux.argv, env });
           }),
         )
@@ -4331,7 +4473,6 @@ const make = Effect.gen(function* () {
           Effect.flatten,
           Effect.tapError(() => forget),
         );
-      launched.srtWraps += 1;
       return {
         backend: "srt" as const,
         command: wrapped.argv[0]!,

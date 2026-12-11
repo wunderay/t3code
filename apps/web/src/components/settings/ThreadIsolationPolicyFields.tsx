@@ -136,7 +136,12 @@ export function threadNotIsolatedReason(
   return driver === undefined ? undefined : status[backend].notIsolated[driver];
 }
 
-export type ListKey = "hosts" | "environment" | "writableFolders" | "readableFolders";
+export type ListKey =
+  | "hosts"
+  | "environment"
+  | "writableFolders"
+  | "readableFolders"
+  | "keptFolders";
 
 export const LIST_FIELDS: ReadonlyArray<{
   readonly key: ListKey;
@@ -171,10 +176,18 @@ export const LIST_FIELDS: ReadonlyArray<{
     description: msg("Folders on this machine a thread may read besides its own."),
     placeholder: "/srv/reference",
   },
+  {
+    key: "keptFolders",
+    title: msg("Kept folders"),
+    description: msg(
+      "Folders the sandbox keeps write access to, so a thread in a large one starts without waiting minutes for it. Every sandboxed thread can change them, also after it ends.",
+    ),
+    placeholder: "/srv/projects",
+  },
 ];
 
 export const isFolderField = (key: ListKey) =>
-  key === "writableFolders" || key === "readableFolders";
+  key === "writableFolders" || key === "readableFolders" || key === "keptFolders";
 
 /** Hosts and variable names, separated by spaces or commas, which neither may contain. */
 const parseNames = (text: string): ReadonlyArray<string> =>

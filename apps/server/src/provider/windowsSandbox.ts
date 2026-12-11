@@ -427,6 +427,25 @@ export const SRT_WIN_VARIABLES = [
 ] as const;
 
 /**
+ * A launch's folders with the kept ones taken out: what lies in a kept folder is the account's
+ * already, so srt-win neither grants nor revokes it; a thread's folder there is still handed
+ * back to the owner afterwards, the kept folder itself is not.
+ */
+export function srtWinKept(
+  separator: string,
+  kept: ReadonlyArray<string>,
+  folders: { readonly read: ReadonlyArray<string>; readonly writable: ReadonlyArray<string> },
+) {
+  const inKept = (entry: string) =>
+    kept.some((folder) => entry === folder || entry.startsWith(`${folder}${separator}`));
+  return {
+    read: folders.read.filter((entry) => !inKept(entry)),
+    write: folders.writable.filter((entry) => !inKept(entry)),
+    returned: folders.writable.filter((entry) => !kept.includes(entry)),
+  };
+}
+
+/**
  * The command that, as the sandbox account, hands the owner back what that account left in
  * these folders: a program can make what it writes private to its account (OpenCode's terminal
  * folders are), and the owner could then neither read nor delete it without an administrator.

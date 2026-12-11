@@ -1514,6 +1514,12 @@ export const ThreadIsolationPolicy = Schema.Struct({
   writableFolders: ThreadIsolationNames.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** Host folders a thread may read besides its own. */
   readableFolders: ThreadIsolationNames.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /**
+   * Host folders every sandboxed thread may write, whose access the Windows sandbox account is
+   * given once and keeps while they are listed, instead of at every start: that takes minutes
+   * for a folder of several hundred thousand files. Settings only; a thread's own are unused.
+   */
+  keptFolders: ThreadIsolationNames.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ThreadIsolationPolicy = typeof ThreadIsolationPolicy.Type;
 const ThreadIsolationPolicyPatch = Schema.Struct({
@@ -1524,6 +1530,7 @@ const ThreadIsolationPolicyPatch = Schema.Struct({
   environment: Schema.optionalKey(ThreadIsolationNames),
   writableFolders: Schema.optionalKey(ThreadIsolationNames),
   readableFolders: Schema.optionalKey(ThreadIsolationNames),
+  keptFolders: Schema.optionalKey(ThreadIsolationNames),
 });
 /** One thread's choices; a field left out takes the global one. */
 export const ThreadIsolationOverride = Schema.Struct({

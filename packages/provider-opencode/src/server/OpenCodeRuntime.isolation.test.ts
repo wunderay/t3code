@@ -35,14 +35,15 @@ describe("openCodeEndpoints", () => {
       "}",
     ].join("\n");
 
-    expect(OpenCodeRuntime.openCodeEndpoints([text])).toEqual([
-      {
-        provider: "llama",
-        baseURL: "http://127.0.0.1:8080/v1",
-        host: "127.0.0.1:8080",
-        local: true,
-      },
-    ]);
+    const endpoint = {
+      provider: "llama",
+      baseURL: "http://127.0.0.1:8080/v1",
+      host: "127.0.0.1:8080",
+      local: true,
+    };
+    expect(OpenCodeRuntime.openCodeEndpoints([text])).toEqual([endpoint]);
+    // As PowerShell writes a file: with a byte-order mark.
+    expect(OpenCodeRuntime.openCodeEndpoints([`\uFEFF${text}`])).toEqual([endpoint]);
   });
 
   it("writes out the port a URL leaves to its scheme", () => {

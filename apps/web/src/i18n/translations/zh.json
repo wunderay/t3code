@@ -21920,5 +21920,12 @@
   "192f71916946ef6f": "正在使用：在 srt 之前配置的 Windows 桥接程序。",
   "437a50a4466c0ed1": ["无法添加 ", ["entries"], "。"],
   "61de20c9e97017e5": ["无法移除 ", ["entry"], "。"],
-  "47c4715d19dcb810": "在 srt 之前配置的 Windows 桥接程序只应用下方的默认设置。使用其他设置会停止 Claude 和 Codex 会话，直到恢复默认值或配置 srt。"
+  "47c4715d19dcb810": "在 srt 之前配置的 Windows 桥接程序只应用下方的默认设置。使用其他设置会停止 Claude 和 Codex 会话，直到恢复默认值或配置 srt。",
+  "3fdfa7352d5a48cf": "在应用中打开",
+  "551163a4d43b5cef": "保持 T3 Code 运行",
+  "0b034287d7ec91d5": "关闭窗口后仍让 T3 Code 及其服务器保持运行，并在崩溃或退出时重新启动它们。在 Windows 和 macOS 上，T3 Code 还会在你登录时打开。退出 T3 Code 即可停止。",
+  "5bfde2bff184c432": "始终运行 后台 关闭窗口 崩溃 重启 开机启动 登录 服务器",
+  "75d6b15558295c7c": "Kept folders",
+  "e0a659d3dc5c5b81": "Folders the sandbox keeps write access to, so a thread in a large one starts without waiting minutes for it. Every sandboxed thread can change them, also after it ends.",
+  "0690cc7762623baa": "No sandbox: this thread's next session starts without it."
 }

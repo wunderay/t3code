@@ -1,6 +1,8 @@
 {
   "eb8939d7f18bd058": "T3 Code konnte nicht gestartet werden",
   "eb7a98801da6a8d7": "Dieses T3-Home ist nicht verfügbar",
+  "e7526290d42a763c": [["appName"], " öffnen"],
+  "3b81d07d6c446645": [["appName"], " beenden"],
   "0d4569fb5cff90e0": "Nach einer neueren Version wird gesucht…",
   "be924a534cb8ecc5": [
     "Version ",
@@ -153,7 +155,6 @@
   "ea5807311cde5ccb": [["appName"], " ausblenden"],
   "ed6261c81e85b1be": "Andere ausblenden",
   "683ee862a8f20cb3": "Alle einblenden",
-  "3b81d07d6c446645": [["appName"], " beenden"],
   "0d91c5bf1f88e860": "Datei",
   "3d4f5cfdfbc1ee83": "Entwicklertools schließen",
   "2fc9e196cf9b50a6": "Fenster schließen",

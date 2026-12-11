@@ -52,6 +52,7 @@ export class ElectronApp extends Context.Service<
     readonly quit: Effect.Effect<void>;
     readonly exit: (code: number) => Effect.Effect<void>;
     readonly relaunch: (options: Electron.RelaunchOptions) => Effect.Effect<void>;
+    readonly setOpenAtLogin: (openAtLogin: boolean) => Effect.Effect<void>;
     readonly setPath: (
       name: Parameters<Electron.App["setPath"]>[0],
       path: string,
@@ -176,6 +177,11 @@ export const make = ElectronApp.of({
   relaunch: Effect.fn("ElectronApp.relaunch")(function (options) {
     return Effect.sync(() => {
       Electron.app.relaunch(options);
+    });
+  }),
+  setOpenAtLogin: Effect.fn("ElectronApp.setOpenAtLogin")(function (openAtLogin) {
+    return Effect.sync(() => {
+      Electron.app.setLoginItemSettings({ openAtLogin });
     });
   }),
   setPath: Effect.fn("ElectronApp.setPath")(function (name, path) {

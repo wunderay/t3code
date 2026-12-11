@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Writes .avalon/ours: the files this project holds that the official source at
+# .avalon/upstream.rev does not (added or changed), which is what `ci` tests
+# (.avalon/ours.cjs). The sync runs it after a merge; run it by hand after
+# changing .avalon/upstream.rev. Needs the network once for the official tree.
+set -euo pipefail
+remote=t3code-upstream
+url=https://github.com/pingdotgg/t3code
+base=$(cat .avalon/upstream.rev)
+git config "remote.$remote.url" "$url"
+git config "remote.$remote.pushurl" "no-pushing-to-the-official-repository"
+git cat-file -e "$base^{tree}" 2>/dev/null ||
+  git fetch -q --depth 1 --filter=blob:none "$remote" "$base"
+# Avalon's own files are not part of the official source, and not ours to test.
+mapfile -t skip < <(grep -vE '^(#|$)' .avalon/publish-exclude | grep -v '\*' | sed 's/^/:(exclude)/')
+{
+  printf '# upstream %s\n' "$base"
+  { git -c core.quotepath=false ls-tree -r --full-tree "$base" | awk -F'\t' '{ split($1, a, " "); print "U " a[3] "\t" $2 }'
+    git -c core.quotepath=false ls-files -s -- . ":(exclude).repos" "${skip[@]}" ':(exclude).avalon/ours' | awk -F'\t' '{ split($1, a, " "); print "I " a[2] "\t" $2 }'
+  } | LC_ALL=C awk -F'\t' '
+    substr($1, 1, 1) == "U" { up[$2] = substr($1, 3); next }
+    { sha = substr($1, 3); if (!($2 in up) || up[$2] != sha) ours[$2] = 1 }
+    END { for (f in ours) print f }' | LC_ALL=C sort
+} > .avalon/ours.new
+mv .avalon/ours.new .avalon/ours
+echo "ours: $(($(wc -l < .avalon/ours) - 1)) files differ from ${base:0:9}"

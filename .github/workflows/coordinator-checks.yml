@@ -40,36 +40,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Normalize Rust sources
-        shell: bash
-        run: |
-          if [[ -f native/coordinator/Cargo.toml ]]; then
-            cargo fmt --manifest-path native/coordinator/Cargo.toml
-            if [[ ! -f native/coordinator/Cargo.lock ]]; then
-              cargo generate-lockfile --manifest-path native/coordinator/Cargo.toml
-            fi
-            git diff --binary -- native/coordinator > "$RUNNER_TEMP/coordinator-rust.patch"
-          else
-            rustc --version
-            cargo --version
-            echo 'Supervisor not present in this source snapshot; toolchain check only.'
-          fi
-      - uses: actions/upload-artifact@v6
-        if: hashFiles('native/coordinator/Cargo.toml') != ''
-        with:
-          name: coordinator-rust-normalization
-          path: |
-            ${{ runner.temp }}/coordinator-rust.patch
-            native/coordinator/Cargo.lock
       - name: Lint supervisor
-        if: hashFiles('native/coordinator/Cargo.toml') != ''
         run: cargo clippy --locked --manifest-path native/coordinator/Cargo.toml --all-targets -- -D warnings
       - name: Test supervisor
-        if: always() && hashFiles('native/coordinator/Cargo.toml') != ''
+        if: always()
         run: cargo test --locked --manifest-path native/coordinator/Cargo.toml
-      - name: Verify committed Rust sources
-        if: always() && hashFiles('native/coordinator/Cargo.toml') != ''
-        run: git diff --exit-code -- native/coordinator
+      - name: Verify Rust formatting
+        if: always()
+        run: cargo fmt --manifest-path native/coordinator/Cargo.toml -- --check
   integration:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.package_only) }}
     runs-on: ubuntu-24.04

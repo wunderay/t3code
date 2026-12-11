@@ -16,6 +16,7 @@ import {
   SRT_WIN_LAUNCHER,
   SRT_WIN_STDIN,
   srtWinHandBack,
+  srtWinKept,
   srtWinEnvironment,
   srtWinLaunch,
   srtWinStdin,
@@ -200,6 +201,18 @@ it("srt-win: the launch's variables and argv go in its spec, never on a command 
   assert.include(launch({ argv: ["C:\\a.exe", "x\0"] }), "NUL");
   assert.include(launch({ argv: ["C:\\a.exe", "x".repeat(30_000)] }), "longer");
   assert.include(launch({ wrapped: ["srt-win.exe", "exec"] }), "separator");
+});
+
+it("srt-win: a kept folder is neither granted nor handed back, a thread's folder in it only handed back", () => {
+  const kept = srtWinKept("\\", ["C:\\kept"], {
+    read: ["C:\\kept\\docs", "C:\\node", "C:\\kept-other"],
+    writable: ["C:\\kept", "C:\\kept\\thread", "C:\\state\\home"],
+  });
+  assert.deepEqual(kept, {
+    read: ["C:\\node", "C:\\kept-other"],
+    write: ["C:\\state\\home"],
+    returned: ["C:\\kept\\thread", "C:\\state\\home"],
+  });
 });
 
 it("srt-win: the hand-back command runs the launcher in the sandbox over the folders", () => {

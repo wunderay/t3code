@@ -23465,5 +23465,12 @@
   "192f71916946ef6f": "En uso: el puente de Windows preparado antes de srt.",
   "437a50a4466c0ed1": ["No se pudo añadir ", ["entries"], "."],
   "61de20c9e97017e5": ["No se pudo quitar ", ["entry"], "."],
-  "47c4715d19dcb810": "El puente de Windows preparado antes de srt solo aplica los valores predeterminados de abajo. Cualquier otra opción detiene los hilos de Claude y Codex hasta que se restablezca o se configure srt."
+  "47c4715d19dcb810": "El puente de Windows preparado antes de srt solo aplica los valores predeterminados de abajo. Cualquier otra opción detiene los hilos de Claude y Codex hasta que se restablezca o se configure srt.",
+  "3fdfa7352d5a48cf": "Abrir en la app",
+  "551163a4d43b5cef": "Mantener T3 Code en ejecución",
+  "0b034287d7ec91d5": "Mantiene T3 Code y su servidor en ejecución después de cerrar la ventana y los reinicia si fallan o se cierran. En Windows y macOS, T3 Code también se abre al iniciar sesión. Sal de T3 Code para detenerlo.",
+  "5bfde2bff184c432": "siempre activo segundo plano cerrar ventana fallo reiniciar inicio sesión arranque servidor",
+  "75d6b15558295c7c": "Kept folders",
+  "e0a659d3dc5c5b81": "Folders the sandbox keeps write access to, so a thread in a large one starts without waiting minutes for it. Every sandboxed thread can change them, also after it ends.",
+  "0690cc7762623baa": "No sandbox: this thread's next session starts without it."
 }

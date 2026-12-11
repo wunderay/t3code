@@ -22294,5 +22294,12 @@
   "192f71916946ef6f": "사용 중: srt 전에 설정된 Windows 브리지.",
   "437a50a4466c0ed1": [["entries"], "을(를) 추가할 수 없습니다."],
   "61de20c9e97017e5": [["entry"], "을(를) 제거할 수 없습니다."],
-  "47c4715d19dcb810": "srt 전에 설정된 Windows 브리지는 아래 기본값만 적용합니다. 다른 값을 선택하면 기본값으로 되돌리거나 srt를 설정할 때까지 Claude와 Codex 스레드가 중지됩니다."
+  "47c4715d19dcb810": "srt 전에 설정된 Windows 브리지는 아래 기본값만 적용합니다. 다른 값을 선택하면 기본값으로 되돌리거나 srt를 설정할 때까지 Claude와 Codex 스레드가 중지됩니다.",
+  "3fdfa7352d5a48cf": "앱에서 열기",
+  "551163a4d43b5cef": "T3 Code 계속 실행",
+  "0b034287d7ec91d5": "창을 닫은 후에도 T3 Code와 서버를 계속 실행하고, 충돌하거나 종료되면 다시 시작합니다. Windows와 macOS에서는 로그인할 때도 T3 Code가 열립니다. 중지하려면 T3 Code를 종료하세요.",
+  "5bfde2bff184c432": "항상 켜짐 백그라운드 창 닫기 충돌 재시작 자동 시작 로그인 서버",
+  "75d6b15558295c7c": "Kept folders",
+  "e0a659d3dc5c5b81": "Folders the sandbox keeps write access to, so a thread in a large one starts without waiting minutes for it. Every sandboxed thread can change them, also after it ends.",
+  "0690cc7762623baa": "No sandbox: this thread's next session starts without it."
 }

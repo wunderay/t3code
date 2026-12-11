@@ -127,8 +127,9 @@ export function isRecentNewThread(environmentId: string, threadId: string): bool
 }
 
 /**
- * The settings write that gives a new thread the remembered isolation choices. With none
- * remembered it removes choices an earlier, failed send left on the same thread.
+ * The settings write that gives a new thread the remembered isolation choices. What was
+ * chosen on the thread itself before its first send, "No sandbox" in the composer among it,
+ * stays and wins: the first session reads it.
  */
 export function newThreadIsolationPatch(
   environmentId: string,
@@ -136,10 +137,8 @@ export function newThreadIsolationPatch(
   current: ThreadIsolationOverride | undefined,
 ): { readonly threadIsolationOverrides: Record<ThreadId, ThreadIsolationOverride | null> } | null {
   const choices = readNewThreadIsolation(environmentId);
-  if (choices !== undefined && Object.keys(choices).length > 0) {
-    return { threadIsolationOverrides: { [threadId]: choices } };
-  }
-  return current === undefined ? null : { threadIsolationOverrides: { [threadId]: null } };
+  if (choices === undefined || Object.keys(choices).length === 0) return null;
+  return { threadIsolationOverrides: { [threadId]: { ...choices, ...current } } };
 }
 
 /** A new thread's first session reads its isolation choices, so its turn starts only once they are saved. */

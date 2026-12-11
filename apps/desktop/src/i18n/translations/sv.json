@@ -1,6 +1,8 @@
 {
   "eb8939d7f18bd058": "T3 Code kunde inte starta",
   "eb7a98801da6a8d7": "Den här T3-hemkatalogen är inte tillgänglig",
+  "e7526290d42a763c": ["Öppna ", ["appName"]],
+  "3b81d07d6c446645": ["Avsluta ", ["appName"]],
   "0d4569fb5cff90e0": "Söker efter en nyare version…",
   "be924a534cb8ecc5": [
     "Version ",
@@ -155,7 +157,6 @@
   "ea5807311cde5ccb": ["Dölj ", ["appName"]],
   "ed6261c81e85b1be": "Göm andra",
   "683ee862a8f20cb3": "Visa alla",
-  "3b81d07d6c446645": ["Avsluta ", ["appName"]],
   "0d91c5bf1f88e860": "Arkiv",
   "3d4f5cfdfbc1ee83": "Stäng utvecklarverktyg",
   "2fc9e196cf9b50a6": "Stäng fönster",

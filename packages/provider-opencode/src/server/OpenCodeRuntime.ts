@@ -92,6 +92,8 @@ const parseOpenCodeConfig = (text: string): Record<string, unknown> | undefined 
   try {
     const config: unknown = JSON.parse(
       text
+        // A byte-order mark, which Windows editors and PowerShell write and OpenCode reads past.
+        .replace(/^\uFEFF/, "")
         .replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, quoted) => quoted ?? "")
         .replace(/("(?:[^"\\]|\\.)*")|,(\s*[}\]])/g, (_, quoted, close) => quoted ?? close),
     );

@@ -137,7 +137,7 @@ const projectFileThreadEnvMode = Effect.fn("mcp.projectFileThreadEnvMode")(funct
 
 // Anchored to the fatal line: other diagnostics, such as a dubious-ownership refusal, quote the path.
 const NON_REPOSITORY_FATAL =
-  /^fatal: (?:not a git repository|gitfile does not point to a valid repository)/im;
+  /^fatal: (?:not a git repository|gitfile does not point to a valid repository|invalid gitfile format)/im;
 
 /** Branches from the checkout's current branch, as the composer does; a checkout with no commit or a detached HEAD stays shared. */
 const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(function* (

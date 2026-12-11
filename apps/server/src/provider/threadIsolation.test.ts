@@ -24,6 +24,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import type * as Scope from "effect/Scope";
@@ -600,6 +601,10 @@ const isolation = (options: {
   readonly includes?: ReadonlyArray<readonly [string, string]>;
   /** These commands run out of time. */
   readonly timesOut?: ReadonlyArray<string>;
+  /** Told each command as it runs. */
+  readonly onCommand?: (line: ReadonlyArray<string>) => void;
+  /** Settings changes reach their subscribers, as on a real server. */
+  readonly streamsSettings?: boolean;
   /** The host's platform; Linux otherwise. */
   readonly platform?: NodeJS.Platform;
   /** The home folder is a link to the real one, as when HOME names a symlink. */
@@ -804,6 +809,7 @@ const isolation = (options: {
           Effect.andThen(
             Effect.sync(() => {
               recorded.commands.push([input.command, ...input.args]);
+              options.onCommand?.([input.command, ...input.args]);
               recorded.timeouts.push(input.timeout);
               const line = [input.command, ...input.args].join(" ");
               if (options.timesOut?.some((part) => line.includes(part))) {
@@ -840,6 +846,20 @@ const isolation = (options: {
                 return ok(input.args.at(-1) === "user.name" ? "Ada Lovelace" : "ada@example.com");
               }
               if (input.args[0] === "info") return ok("", options.tools.includes("docker") ? 0 : 1);
+              if (input.args[1] === "/save") {
+                // The folder's access list as icacls saves it: the kept grant while it stands.
+                const last = recorded.commands
+                  .slice(0, -1)
+                  .filter(
+                    (line) =>
+                      line[1] === input.args[0] &&
+                      (line[2] === "/remove:g" || line[3]?.endsWith(":(OI)(CI)(M)")),
+                  )
+                  .at(-1);
+                const entry =
+                  last?.[2] === "/grant" ? `(A;OICI;0x1301bf;;;${last[3]!.slice(1, -12)})` : "";
+                NodeFS.writeFileSync(input.args[2]!, `folder\r\nD:AI${entry}\r\n`, "utf16le");
+              }
               return ok();
             }),
           ),
@@ -858,13 +878,17 @@ const isolation = (options: {
           : value;
       },
     });
+    const storedSettings = ServerSettings.layerTest({
+      ...options.settings,
+      threadIsolation: options.enabled,
+    });
     const context = yield* Layer.build(
       Layer.merge(
         layer.pipe(
           Layer.provide(Layer.succeed(FileSystem.FileSystem, spied)),
           Layer.provideMerge(
             Layer.mergeAll(
-              ServerSettings.layerTest({ ...options.settings, threadIsolation: options.enabled }),
+              options.streamsSettings ? streamed(storedSettings) : storedSettings,
               runner,
               ServerConfig.layerTest(cwd, options.baseDir ?? { prefix: "t3-thread-isolation-" }),
             ),
@@ -936,6 +960,22 @@ const cursor = ProviderDriverKind.make("cursor");
 const opencode = ProviderDriverKind.make("opencode");
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+/** The test settings with their changes published, which the shared test layer leaves out. */
+const streamed = (stored: ReturnType<typeof ServerSettings.layerTest>) =>
+  Layer.effect(
+    ServerSettings.ServerSettingsService,
+    Effect.gen(function* () {
+      const base = yield* ServerSettings.ServerSettingsService;
+      const changes = yield* PubSub.unbounded<Effect.Success<typeof base.getSettings>>();
+      return {
+        ...base,
+        updateSettings: (patch) =>
+          base.updateSettings(patch).pipe(Effect.tap((next) => PubSub.publish(changes, next))),
+        subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),
+      } satisfies ServerSettings.ServerSettingsService["Service"];
+    }),
+  ).pipe(Layer.provide(stored));
+
 const lastWrap = (recorded: Recorded) => recorded.wraps.at(-1)!.filesystem;
 
 it.effect("does nothing at all while the setting is off: no process, file, folder or import", () =>
@@ -3282,6 +3322,7 @@ it("decides network access: the list, the provider alone, or every host but this
     environment: [],
     writableFolders: [],
     readableFolders: [],
+    keptFolders: [],
   });
   assert.includeMembers(reachableHosts(policy("listed"), codexHosts, signIn) as Array<string>, [
     ...ISOLATED_HOSTS,
@@ -4104,6 +4145,130 @@ it.effect("refuses a folder above T3 Code's data where its data folder is a link
         settings: { threadIsolationPolicy: { readableFolders: [disk] } },
       });
       assert.include((yield* Effect.flip(wrap())).message, "holds or lies in T3 Code's own data");
+    }),
+  ),
+);
+
+it.effect("ends a Windows start whose folder grant ran out of time, srt's placeholders too", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, recorded, home, fs, path } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+        timesOut: ["acl grant"],
+      });
+      const claudeExe = path.join(home, ".local", "bin", "claude.exe");
+      yield* fs.makeDirectory(path.dirname(claudeExe), { recursive: true });
+      yield* fs.writeFileString(claudeExe, "");
+      const refusal = yield* claude({ command: claudeExe }).pipe(Effect.flip);
+      assert.include(refusal.message, "could not give the sandbox this thread's folders");
+      // The empty .git srt holds in a folder without git would otherwise stay and break git there.
+      assert.strictEqual(recorded.cleanups, 1);
+    }),
+  ),
+);
+
+it.effect("gives the Windows sandbox account a kept folder once, and takes it back unlisted", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, recorded, settings, home, cwd, fs, path } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+      });
+      const claudeExe = path.join(home, ".local", "bin", "claude.exe");
+      yield* fs.makeDirectory(path.dirname(claudeExe), { recursive: true });
+      yield* fs.writeFileString(claudeExe, "");
+      const kept = cwd;
+      yield* settings.updateSettings({ threadIsolationPolicy: { keptFolders: [kept] } });
+      const about = (verb: string) =>
+        recorded.commands.filter((line) => line[1] === kept && line[2] === verb);
+      yield* claude({ command: claudeExe, key: "first" });
+      yield* claude({ command: claudeExe, key: "second" });
+      assert.deepEqual(about("/grant"), [
+        [about("/grant")[0]![0]!, kept, "/grant", "*S-1-5-21-1-2-3-1001:(OI)(CI)(M)", "/Q"],
+      ]);
+      // srt-win neither grants nor revokes a kept folder, here the thread's own.
+      for (const grant of recorded.grants) assert.notInclude(grant.write, cwd);
+      yield* settings.updateSettings({ threadIsolationPolicy: { keptFolders: [] } });
+      yield* claude({ command: claudeExe, key: "third" });
+      assert.lengthOf(about("/remove:g"), 1);
+      assert.include(recorded.grants.at(-1)!.write, cwd);
+      // Taken back once: the record of it is gone.
+      yield* claude({ command: claudeExe, key: "fourth" });
+      assert.lengthOf(about("/remove:g"), 1);
+      // Kept again, then lost to something else, as to the revoke of a thread that held the
+      // folder before it was kept: the folder's own list is asked, and it is given again.
+      yield* settings.updateSettings({ threadIsolationPolicy: { keptFolders: [kept] } });
+      yield* claude({ command: claudeExe, key: "fifth" });
+      assert.lengthOf(about("/grant"), 2);
+      recorded.commands.push(["elsewhere", kept, "/remove:g"]);
+      yield* claude({ command: claudeExe, key: "sixth" });
+      assert.lengthOf(about("/grant"), 3);
+    }),
+  ),
+);
+
+it.effect("tries again to take back a kept folder whose removal failed", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, recorded, settings, home, cwd, fs, path } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+        timesOut: ["/remove:g"],
+      });
+      const claudeExe = path.join(home, ".local", "bin", "claude.exe");
+      yield* fs.makeDirectory(path.dirname(claudeExe), { recursive: true });
+      yield* fs.writeFileString(claudeExe, "");
+      yield* settings.updateSettings({ threadIsolationPolicy: { keptFolders: [cwd] } });
+      yield* claude({ command: claudeExe, key: "first" });
+      yield* settings.updateSettings({ threadIsolationPolicy: { keptFolders: [] } });
+      const removals = () => recorded.commands.filter((line) => line[2] === "/remove:g");
+      // The thread starts all the same, with srt-win's own grant; the record stays for the retry.
+      yield* claude({ command: claudeExe, key: "second" });
+      yield* claude({ command: claudeExe, key: "third" });
+      assert.lengthOf(removals(), 2);
+      assert.include(recorded.grants.at(-1)!.write, cwd);
+    }),
+  ),
+);
+
+it.effect("takes a kept folder's access back when it leaves the list, without another start", () =>
+  live(
+    Effect.gen(function* () {
+      let removed = () => {};
+      const removal = new Promise<void>((resolve) => (removed = resolve));
+      const { claude, recorded, settings, home, cwd, fs, path } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+        streamsSettings: true,
+        onCommand: (line) => (line[2] === "/remove:g" ? removed() : undefined),
+      });
+      const claudeExe = path.join(home, ".local", "bin", "claude.exe");
+      yield* fs.makeDirectory(path.dirname(claudeExe), { recursive: true });
+      yield* fs.writeFileString(claudeExe, "");
+      const gone = path.join(home, "gone");
+      yield* fs.makeDirectory(gone);
+      yield* settings.updateSettings({ threadIsolationPolicy: { keptFolders: [cwd, gone] } });
+      yield* claude({ command: claudeExe, key: "first" });
+      // A kept folder deleted since holds nothing to take back: its record goes, icacls is not run.
+      yield* fs.remove(gone, { recursive: true });
+      yield* settings.updateSettings({ threadIsolationPolicy: { keptFolders: [] } });
+      yield* Effect.promise(() => removal);
+      const removals = () => recorded.commands.filter((line) => line[2] === "/remove:g");
+      // The next start waits for the removal to end, and finds no record left to take back.
+      yield* claude({ command: claudeExe, key: "second" });
+      assert.deepEqual(
+        removals().map((line) => line[1]),
+        [cwd],
+      );
     }),
   ),
 );

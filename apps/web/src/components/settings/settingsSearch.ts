@@ -1495,6 +1495,17 @@ export const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "keep-alive",
+    title: msg("Keep T3 Code running"),
+    to: "/settings/connections",
+    searchTerms: [
+      msg(
+        "always on background tray close window crash restart relaunch startup login boot server",
+      ),
+    ],
+    desktopOnly: true,
+  },
+  {
     id: "network-access",
     title: msg("Network access"),
     to: "/settings/access",

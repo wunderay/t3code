@@ -1,6 +1,8 @@
 {
   "eb8939d7f18bd058": "Échec du démarrage de T3 Code",
   "eb7a98801da6a8d7": "Ce home T3 n’est pas disponible",
+  "e7526290d42a763c": ["Ouvrir ", ["appName"]],
+  "3b81d07d6c446645": ["Quitter ", ["appName"]],
   "0d4569fb5cff90e0": "Recherche d’une version plus récente…",
   "be924a534cb8ecc5": [
     "La version ",
@@ -158,7 +160,6 @@
   "ea5807311cde5ccb": ["Masquer ", ["appName"]],
   "ed6261c81e85b1be": "Masquer les autres",
   "683ee862a8f20cb3": "Tout afficher",
-  "3b81d07d6c446645": ["Quitter ", ["appName"]],
   "0d91c5bf1f88e860": "Fichier",
   "3d4f5cfdfbc1ee83": "Fermer les outils de développement",
   "2fc9e196cf9b50a6": "Fermer la fenêtre",

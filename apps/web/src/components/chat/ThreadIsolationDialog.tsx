@@ -247,7 +247,8 @@ function ThreadIsolationDialog({
                 }
               />
             </label>
-            {LIST_FIELDS.map((field) => (
+            {/* Kept folders are the machine's, set in Settings only. */}
+            {LIST_FIELDS.filter((field) => field.key !== "keptFolders").map((field) => (
               <div key={field.key} className="flex flex-col gap-1.5 text-sm">
                 <span className="font-medium">{m(field.title)}</span>
                 <ListEditor

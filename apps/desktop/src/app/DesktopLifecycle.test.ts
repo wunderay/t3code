@@ -12,8 +12,11 @@ import type * as Electron from "electron";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
+import * as ElectronTray from "../electron/ElectronTray.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import * as DesktopAssets from "./DesktopAssets.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import * as DesktopKeepAlive from "./DesktopKeepAlive.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
@@ -46,6 +49,7 @@ function layerElectronApp(
     quit,
     exit,
     relaunch,
+    setOpenAtLogin: () => Effect.void,
     setPath: () => Effect.void,
     setName: () => Effect.void,
     setAboutPanelOptions: () => Effect.void,
@@ -62,17 +66,34 @@ function layerElectronApp(
   } satisfies ElectronApp.ElectronApp["Service"]);
 }
 
+const layerDesktopAssets = Layer.succeed(DesktopAssets.DesktopAssets, {
+  iconPaths: Effect.succeed({ ico: Option.none(), icns: Option.none(), png: Option.none() }),
+  resolveResourcePath: () => Effect.succeedNone,
+});
+
+function layerElectronTray(tray: Partial<ElectronTray.ElectronTray["Service"]> = {}) {
+  return Layer.succeed(ElectronTray.ElectronTray, {
+    show: tray.show ?? (() => Effect.void),
+    hide: tray.hide ?? Effect.void,
+  });
+}
+
 const layerElectronTheme = Layer.succeed(ElectronTheme.ElectronTheme, {
   shouldUseDarkColors: Effect.succeed(false),
   setSource: () => Effect.void,
   onUpdated: () => Effect.void,
 });
 
-function layerElectronWindow(destroyAll: Effect.Effect<void> = Effect.void) {
+function layerElectronWindow(
+  destroyAll: Effect.Effect<void> = Effect.void,
+  currentMainOrFirst: ElectronWindow.ElectronWindow["Service"]["currentMainOrFirst"] = Effect.die(
+    "unexpected current window read",
+  ),
+) {
   return Layer.succeed(ElectronWindow.ElectronWindow, {
     create: () => Effect.die("unexpected window creation"),
     main: Effect.die("unexpected main window read"),
-    currentMainOrFirst: Effect.die("unexpected current window read"),
+    currentMainOrFirst,
     focusedMainOrFirst: Effect.die("unexpected focused window read"),
     setMain: () => Effect.void,
     clearMain: () => Effect.void,
@@ -124,6 +145,8 @@ describe("DesktopLifecycle", () => {
       const layer = DesktopLifecycle.layer.pipe(
         Layer.provideMerge(layerElectronApp(appListeners)),
         Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerDesktopAssets),
+        Layer.provideMerge(layerElectronTray()),
         Layer.provideMerge(
           layerElectronWindow(
             Effect.sync(() => {
@@ -202,6 +225,8 @@ describe("DesktopLifecycle", () => {
       const layer = DesktopLifecycle.layer.pipe(
         Layer.provideMerge(layerElectronApp(appListeners, quit)),
         Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerDesktopAssets),
+        Layer.provideMerge(layerElectronTray()),
         Layer.provideMerge(layerElectronWindow(destroyAll)),
         Layer.provideMerge(layerDesktopWindow({ flushMainWindowBounds })),
         Layer.provideMerge(layerEnvironment),
@@ -246,6 +271,8 @@ describe("DesktopLifecycle", () => {
           ),
         ),
         Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerDesktopAssets),
+        Layer.provideMerge(layerElectronTray()),
         Layer.provideMerge(layerElectronWindow()),
         Layer.provideMerge(layerDesktopWindow()),
         Layer.provideMerge(layerEnvironment),
@@ -288,6 +315,8 @@ describe("DesktopLifecycle", () => {
       const layer = DesktopLifecycle.layer.pipe(
         Layer.provideMerge(layerElectronApp(appListeners, Effect.void, exit)),
         Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerDesktopAssets),
+        Layer.provideMerge(layerElectronTray()),
         Layer.provideMerge(layerElectronWindow()),
         Layer.provideMerge(layerDesktopWindow()),
         Layer.provideMerge(layerEnvironment),
@@ -341,6 +370,8 @@ describe("DesktopLifecycle", () => {
       const layer = DesktopLifecycle.layer.pipe(
         Layer.provideMerge(layerElectronApp(appListeners)),
         Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerDesktopAssets),
+        Layer.provideMerge(layerElectronTray()),
         Layer.provideMerge(layerElectronWindow()),
         Layer.provideMerge(layerDesktopWindow({ activate })),
         Layer.provideMerge(layerEnvironment),
@@ -358,6 +389,104 @@ describe("DesktopLifecycle", () => {
           appListeners.get("activate")?.();
 
           assert.equal(activationCount, 0);
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("keeps running in the tray with every window closed while keep-alive is on", () =>
+    Effect.gen(function* () {
+      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+      let quitCount = 0;
+      let trayHidden = false;
+      const quitRequested = yield* Deferred.make<void>();
+      const trayShown = yield* Deferred.make<ElectronTray.ElectronTrayInput>();
+      const activated = yield* Deferred.make<void>();
+      const quit = Effect.sync(() => {
+        quitCount += 1;
+      }).pipe(Effect.andThen(Deferred.succeed(quitRequested, undefined)));
+      const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform: "win32",
+        displayName: "T3 Code (Alpha)",
+        // Development never starts the watchdog, so the test spawns nothing.
+        isDevelopment: true,
+      } as DesktopEnvironment.DesktopEnvironment["Service"]);
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(layerElectronApp(appListeners, quit)),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerDesktopAssets),
+        Layer.provideMerge(
+          layerElectronTray({
+            show: (input) => Deferred.succeed(trayShown, input).pipe(Effect.asVoid),
+            hide: Effect.sync(() => {
+              trayHidden = true;
+            }),
+          }),
+        ),
+        Layer.provideMerge(layerElectronWindow(Effect.void, Effect.succeedNone)),
+        Layer.provideMerge(
+          layerDesktopWindow({
+            activate: Deferred.succeed(activated, undefined).pipe(Effect.asVoid),
+          }),
+        ),
+        Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          yield* lifecycle.register;
+          yield* DesktopKeepAlive.configure(true);
+
+          appListeners.get("window-all-closed")?.();
+          const tray = yield* Deferred.await(trayShown);
+          assert.equal(tray.tooltip, "T3 Code (Alpha)");
+          assert.equal(quitCount, 0);
+
+          appListeners.get("second-instance")?.({}, ["t3"]);
+          yield* Deferred.await(activated);
+          assert.isTrue(trayHidden);
+
+          tray.onQuit();
+          yield* Deferred.await(quitRequested);
+          assert.equal(quitCount, 1);
+        }).pipe(Effect.ensuring(DesktopKeepAlive.configure(false))),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("quits when the last window closes while keep-alive is off", () =>
+    Effect.gen(function* () {
+      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const quitRequested = yield* Deferred.make<void>();
+      const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform: "win32",
+        isDevelopment: true,
+      } as DesktopEnvironment.DesktopEnvironment["Service"]);
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(
+          layerElectronApp(
+            appListeners,
+            Deferred.succeed(quitRequested, undefined).pipe(Effect.asVoid),
+          ),
+        ),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerDesktopAssets),
+        Layer.provideMerge(layerElectronTray({ show: () => Effect.die("unexpected tray") })),
+        Layer.provideMerge(layerElectronWindow()),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          appListeners.get("window-all-closed")?.();
+          yield* Deferred.await(quitRequested);
         }),
       ).pipe(Effect.provide(layer));
     }),

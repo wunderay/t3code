@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, reason = "test helpers")]
 use serde_json::{Value, json};
 use std::{
     fs,

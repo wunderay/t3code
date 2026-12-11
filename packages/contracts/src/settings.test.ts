@@ -591,6 +591,7 @@ describe("thread isolation policy", () => {
       environment: [],
       writableFolders: [],
       readableFolders: [],
+      keptFolders: [],
     });
     expect(stored.threadIsolationOverrides).toEqual({});
     // A thread's stored choices keep only the fields it set, so the rest follow the global ones.

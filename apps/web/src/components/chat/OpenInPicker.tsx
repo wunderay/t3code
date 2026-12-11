@@ -22,7 +22,7 @@ import {
   useRemoteOpenState,
 } from "../../remoteOpen";
 import { useEnvironment } from "../../state/environments";
-import { ChevronDownIcon, SquareArrowOutUpRightIcon } from "lucide-react";
+import { AppWindowIcon, ChevronDownIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 
 import { Group, GroupSeparator } from "../ui/group";
 import {
@@ -30,6 +30,7 @@ import {
   MenuItem,
   MenuItemLabel,
   MenuPopup,
+  MenuSeparator,
   MenuShortcut,
   MenuSub,
   MenuSubTrigger,
@@ -149,6 +150,20 @@ export const OpenInPicker = memo(function OpenInPicker({
     return (await result)._tag === "Success";
   };
 
+  // Without reveal the file manager hands a file to the host's default app.
+  const canOpenWithDefaultApp =
+    openInCwdIsFile &&
+    canOpenEditor &&
+    remote.mode === "local-exec" &&
+    availableEditors.includes("file-manager");
+  const openWithDefaultApp = () => {
+    if (!openInCwd || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
+    void openInEditorMutation({
+      environmentId,
+      input: { cwd: openInCwd, editor: "file-manager" },
+    });
+  };
+
   const openFavoriteEditorShortcutLabel = shortcutLabelForCommand(
     keybindings,
     "editor.openFavorite",
@@ -217,6 +232,20 @@ export const OpenInPicker = memo(function OpenInPicker({
                 ? gt`Opens over SSH. Needs your key on ${{ environment: environmentLabel }}`
                 : gt`Opens over SSH. Needs your key on this machine`}
             </MenuItem>
+          )}
+          {canOpenWithDefaultApp && (
+            <>
+              <MenuSeparator />
+              <MenuItem
+                density={presentation === "menu" ? "touch" : "default"}
+                onClick={openWithDefaultApp}
+              >
+                <AppWindowIcon aria-hidden="true" className="text-muted-foreground" />
+                <MenuItemLabel>
+                  {gt({ context: "menu item, opens a file in its default program" })`Open in app`}
+                </MenuItemLabel>
+              </MenuItem>
+            </>
           )}
         </>
       )}

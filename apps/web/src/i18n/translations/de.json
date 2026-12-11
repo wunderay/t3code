@@ -23524,5 +23524,12 @@
   "192f71916946ef6f": "Verwendet wird die vor srt eingerichtete Windows-Bridge.",
   "437a50a4466c0ed1": [["entries"], " konnte nicht hinzugefügt werden."],
   "61de20c9e97017e5": [["entry"], " konnte nicht entfernt werden."],
-  "47c4715d19dcb810": "Die vor srt eingerichtete Windows-Bridge unterstützt nur die unten aufgeführten Standardeinstellungen. Andere Einstellungen verhindern den Start von Claude- und Codex-Threads, bis sie zurückgesetzt werden oder srt eingerichtet ist."
+  "47c4715d19dcb810": "Die vor srt eingerichtete Windows-Bridge unterstützt nur die unten aufgeführten Standardeinstellungen. Andere Einstellungen verhindern den Start von Claude- und Codex-Threads, bis sie zurückgesetzt werden oder srt eingerichtet ist.",
+  "3fdfa7352d5a48cf": "In App öffnen",
+  "551163a4d43b5cef": "T3 Code weiter ausführen",
+  "0b034287d7ec91d5": "Hält T3 Code und seinen Server am Laufen, nachdem du das Fenster schließt, und startet sie neu, wenn sie abstürzen oder beendet werden. Unter Windows und macOS öffnet sich T3 Code außerdem bei der Anmeldung. Beende T3 Code, um es zu stoppen.",
+  "5bfde2bff184c432": "immer an hintergrund fenster schließen absturz neustart autostart anmeldung systemstart server",
+  "75d6b15558295c7c": "Kept folders",
+  "e0a659d3dc5c5b81": "Folders the sandbox keeps write access to, so a thread in a large one starts without waiting minutes for it. Every sandboxed thread can change them, also after it ends.",
+  "0690cc7762623baa": "No sandbox: this thread's next session starts without it."
 }

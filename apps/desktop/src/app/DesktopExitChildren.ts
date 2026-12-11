@@ -67,8 +67,11 @@ const waitUntilStopped = (pids: ReadonlyArray<number>, maxMs: number): ReadonlyA
  * as soon as main exits, so children left running then die with SIGBUS. Linux only (/proc).
  * Returns the pids that needed SIGKILL.
  */
-export const stopChildProcessesBeforeExit = (pid: number): ReadonlyArray<number> => {
-  const children = childPids(pid);
+export const stopChildProcessesBeforeExit = (
+  pid: number,
+  sparePid?: number,
+): ReadonlyArray<number> => {
+  const children = childPids(pid).filter((child) => child !== sparePid);
   signal(children, "SIGTERM");
   const survivors = waitUntilStopped(children, TERMINATE_GRACE_MS);
   signal(survivors, "SIGKILL");

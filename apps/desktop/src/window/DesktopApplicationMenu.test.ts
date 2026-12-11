@@ -46,6 +46,7 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
   quit: Effect.void,
   exit: () => Effect.void,
   relaunch: () => Effect.void,
+  setOpenAtLogin: () => Effect.void,
   setPath: () => Effect.void,
   setName: () => Effect.void,
   setAboutPanelOptions: () => Effect.void,

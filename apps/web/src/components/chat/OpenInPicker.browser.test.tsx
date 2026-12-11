@@ -99,7 +99,11 @@ async function setup() {
   async function renderPicker(
     availableEditors: readonly EditorId[] = editors,
     panel = false,
-    { openInCwd = "/work/project", fileManagerAction = "open" as FileManagerAction } = {},
+    {
+      openInCwd = "/work/project",
+      openInCwdIsFile = false,
+      fileManagerAction = "open" as FileManagerAction,
+    } = {},
   ) {
     await act(async () => {
       for (const listener of state.listeners) listener();
@@ -109,6 +113,7 @@ async function setup() {
           keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
           availableEditors={availableEditors}
           openInCwd={openInCwd}
+          openInCwdIsFile={openInCwdIsFile}
           fileManagerAction={fileManagerAction}
           displayMode={panel ? "panel" : "toolbar"}
           compact={!panel}
@@ -215,6 +220,41 @@ describe("file manager", () => {
         },
       ],
     ]);
+  });
+});
+
+describe("default app", () => {
+  it("opens a file in its app on the host without choosing it as the editor", async () => {
+    await using fixture = await setup();
+    const { renderPicker, byLabel, menuItems, click } = fixture;
+    state.allowed.add(selected);
+    const openInCwd = "C:\\work\\report.pdf";
+
+    await renderPicker(["vscode", "file-manager"], false, { openInCwd });
+    await click(byLabel("Choose editor"));
+    expect(menuItems().map((item) => item.textContent)).not.toContain("Open in app");
+
+    await renderPicker(["vscode", "file-manager"], false, {
+      openInCwd,
+      openInCwdIsFile: true,
+      fileManagerAction: "reveal",
+    });
+    const item = menuItems().find((entry) => entry.textContent === "Open in app");
+    expect(item).toBeDefined();
+    await click(item!);
+    expect(state.run.mock.calls).toEqual([
+      [{ environmentId: selected, input: { cwd: openInCwd, editor: "file-manager" } }],
+    ]);
+    expect(state.setPreferred).not.toHaveBeenCalled();
+
+    // Over SSH links the file lives on another machine, so no app here can open it.
+    state.remote = { mode: "remote-links", host: { kind: "ssh-alias", host: "devbox" } };
+    state.clientEditors = ["vscode", "file-manager"];
+    await renderPicker(["vscode", "file-manager"], false, { openInCwd, openInCwdIsFile: true });
+    if (menuItems().length === 0) await click(byLabel("Choose editor"));
+    const labels = menuItems().map((entry) => entry.textContent);
+    expect(labels.some((label) => label?.startsWith("VS Code"))).toBe(true);
+    expect(labels).not.toContain("Open in app");
   });
 });
 

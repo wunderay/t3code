@@ -53,13 +53,21 @@ describe("newThreadIsolationPatch", () => {
     });
   });
 
-  it("writes nothing once the choices were reset, unless a failed send left some", () => {
+  it("writes nothing once the choices were reset", () => {
     rememberNewThreadIsolation("laptop", { network: "provider" });
     rememberNewThreadIsolation("laptop", {});
     expect(newThreadIsolationPatch("laptop", thread, undefined)).toBeNull();
     expect(newThreadIsolationPatch("never-set", thread, undefined)).toBeNull();
-    expect(newThreadIsolationPatch("laptop", thread, { network: "provider" })).toEqual({
-      threadIsolationOverrides: { [thread]: null },
+  });
+
+  it("keeps what was chosen on the thread before its first send", () => {
+    // "No sandbox" in the composer of a new thread: the send must not erase it.
+    expect(newThreadIsolationPatch("never-set", thread, { disabled: true })).toBeNull();
+    rememberNewThreadIsolation("laptop", { backend: "srt", network: "provider" });
+    expect(newThreadIsolationPatch("laptop", thread, { disabled: true, network: "any" })).toEqual({
+      threadIsolationOverrides: {
+        [thread]: { backend: "srt", network: "any", disabled: true },
+      },
     });
   });
 });

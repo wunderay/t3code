@@ -24910,5 +24910,12 @@
   "192f71916946ef6f": "Используется мост Windows, настроенный до srt.",
   "437a50a4466c0ed1": ["Не удалось добавить: ", ["entries"], "."],
   "61de20c9e97017e5": ["Не удалось удалить: ", ["entry"], "."],
-  "47c4715d19dcb810": "Мост Windows, настроенный до srt, применяет только приведённые ниже значения по умолчанию. Другие параметры останавливают чаты Claude и Codex до сброса настроек или настройки srt."
+  "47c4715d19dcb810": "Мост Windows, настроенный до srt, применяет только приведённые ниже значения по умолчанию. Другие параметры останавливают чаты Claude и Codex до сброса настроек или настройки srt.",
+  "3fdfa7352d5a48cf": "Открыть в приложении",
+  "551163a4d43b5cef": "Не закрывать T3 Code",
+  "0b034287d7ec91d5": "Оставляет T3 Code и его сервер запущенными после закрытия окна и перезапускает их при сбое или завершении. В Windows и macOS T3 Code также открывается при входе в систему. Чтобы остановить, выйдите из T3 Code.",
+  "5bfde2bff184c432": "всегда включен фон закрыть окно сбой перезапуск автозапуск вход сервер",
+  "75d6b15558295c7c": "Kept folders",
+  "e0a659d3dc5c5b81": "Folders the sandbox keeps write access to, so a thread in a large one starts without waiting minutes for it. Every sandboxed thread can change them, also after it ends.",
+  "0690cc7762623baa": "No sandbox: this thread's next session starts without it."
 }

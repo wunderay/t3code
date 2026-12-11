@@ -11,14 +11,19 @@ import * as Scope from "effect/Scope";
 import type * as Electron from "electron";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { msg } from "gt-i18n";
+
+import { m } from "../i18n/messages.ts";
+import * as DesktopAssets from "./DesktopAssets.ts";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import * as DesktopKeepAlive from "./DesktopKeepAlive.ts";
 import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
-import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
+import * as ElectronTray from "../electron/ElectronTray.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
@@ -45,10 +50,12 @@ export type DesktopLifecycleRuntimeServices =
 
 type DesktopLifecycleRegistrationServices =
   | DesktopLifecycleRuntimeServices
+  | DesktopAssets.DesktopAssets
+  | ElectronTray.ElectronTray
   | ElectronWindow.ElectronWindow;
 
 /**
- * @effect-expect-leaking DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWindow | ElectronApp | ElectronTheme | ElectronWindow
+ * @effect-expect-leaking DesktopAssets | DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWindow | ElectronApp | ElectronTheme | ElectronTray | ElectronWindow
  */
 export class DesktopLifecycle extends Context.Service<
   DesktopLifecycle,
@@ -147,6 +154,7 @@ function handleBeforeQuit(
   ) => Promise<A>,
   quit: QuitState,
 ): void {
+  DesktopKeepAlive.disarm();
   if (quit.phase === "allowed") {
     void runEffect(
       Effect.gen(function* () {
@@ -227,16 +235,14 @@ export const make = DesktopLifecycle.of({
       yield* Effect.yieldNow;
       yield* Ref.set(state.quitting, true);
       yield* requestDesktopShutdownAndWait();
+      DesktopKeepAlive.disarm();
       if (environment.isDevelopment) {
         yield* electronApp.exit(75);
         return;
       }
-      // Startup already acted on the app link that launched it; passing it on replays it.
-      const appLinkPrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}:`;
-      const args = yield* HostProcess.Arguments;
       yield* electronApp.relaunch({
         execPath: yield* HostProcess.ExecutablePath,
-        args: args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix)),
+        args: yield* DesktopKeepAlive.relaunchArguments(),
       });
       yield* electronApp.exit(0);
     }).pipe(
@@ -254,6 +260,7 @@ export const make = DesktopLifecycle.of({
     const electronApp = yield* ElectronApp.ElectronApp;
     const electronTheme = yield* ElectronTheme.ElectronTheme;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const tray = yield* ElectronTray.ElectronTray;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
     const quit: QuitState = { phase: "running", waitingSinceNanos: 0n };
@@ -267,6 +274,7 @@ export const make = DesktopLifecycle.of({
       // Cancelling the following app "before-quit" event breaks that sequence,
       // most visibly on macOS where the native updater performs the relaunch.
       quit.phase = "allowed";
+      DesktopKeepAlive.disarm();
       // This event is synchronous and the updater's quit proceeds as soon as
       // the listener returns, so a forked destroyAll would race the quit
       // and windows could still be open when the process exits (visible on
@@ -298,10 +306,37 @@ export const make = DesktopLifecycle.of({
         Effect.gen(function* () {
           const app = yield* ElectronApp.ElectronApp;
           const state = yield* DesktopState.DesktopState;
-          if (environment.platform !== "darwin" && !(yield* Ref.get(state.quitting))) {
+          if (environment.platform === "darwin" || (yield* Ref.get(state.quitting))) return;
+          if (!DesktopKeepAlive.isEnabled()) {
             yield* app.quit;
+            return;
           }
+          // Kept running with no window: the tray is how to see it and how to quit it.
+          const iconPaths = yield* (yield* DesktopAssets.DesktopAssets).iconPaths;
+          const icon = environment.platform === "win32" ? iconPaths.ico : iconPaths.png;
+          const appName = environment.displayName;
+          yield* tray.show({
+            iconPath: Option.getOrNull(icon),
+            tooltip: appName,
+            openLabel: m(msg`Open ${{ appName }}`),
+            quitLabel: m(msg`Quit ${{ appName }}`),
+            onOpen: () => void runEffect(tray.hide.pipe(Effect.andThen(desktopWindow.activate))),
+            onQuit: () => void runEffect(app.quit),
+          });
         }).pipe(Effect.withSpan("desktop.lifecycle.windowAllClosed")),
+      );
+    });
+
+    // Windows ends the session without before-quit; relaunching into a logoff would fail anyway.
+    yield* electronApp.on("session-end", () => DesktopKeepAlive.disarm());
+    // With every window closed (keep-alive), launching the app again must bring one back.
+    yield* electronApp.on("second-instance", () => {
+      void runEffect(
+        Effect.gen(function* () {
+          if (Option.isSome(yield* electronWindow.currentMainOrFirst)) return;
+          yield* tray.hide;
+          yield* desktopWindow.activate;
+        }).pipe(Effect.withSpan("desktop.lifecycle.secondInstance")),
       );
     });
 
@@ -324,7 +359,11 @@ export const make = DesktopLifecycle.of({
                 attributes,
               );
               if (environment.platform !== "linux") return;
-              const killed = stopChildProcessesBeforeExit(process.pid);
+              // The keep-alive watchdog must survive this exit to relaunch the app.
+              const killed = stopChildProcessesBeforeExit(
+                process.pid,
+                DesktopKeepAlive.watchdogPid(),
+              );
               yield* Effect.annotateCurrentSpan({ killedChildPids: killed });
             }).pipe(Effect.withSpan("desktop.lifecycle.exit", { attributes }));
           }),

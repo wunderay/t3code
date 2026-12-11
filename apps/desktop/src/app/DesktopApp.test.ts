@@ -39,6 +39,8 @@ import * as DesktopState from "./DesktopState.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronTray from "../electron/ElectronTray.ts";
+import * as DesktopAssets from "./DesktopAssets.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
@@ -99,6 +101,14 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           resolveUserDataPath: Effect.succeed("/isolated/userdata"),
           configure: stub.record("identity"),
         } as DesktopAppIdentity.DesktopAppIdentity["Service"]),
+        Effect.provideService(
+          ElectronTray.ElectronTray,
+          {} as ElectronTray.ElectronTray["Service"],
+        ),
+        Effect.provideService(
+          DesktopAssets.DesktopAssets,
+          {} as DesktopAssets.DesktopAssets["Service"],
+        ),
         Effect.provideService(ElectronApp.ElectronApp, {
           setPath: () => Effect.void,
           whenReady: stub.record("ready"),

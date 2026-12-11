@@ -34,7 +34,9 @@ import {
   type ContextMenuSource,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  isThreadIsolationRequired,
   type ScopedThreadRef,
+  type ThreadId,
 } from "@t3tools/contracts";
 
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -54,6 +56,7 @@ import {
   MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
+  ShieldIcon,
   ShieldOffIcon,
   ShieldQuestionIcon,
   SquarePenIcon,
@@ -131,6 +134,7 @@ import {
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useServerConfigs, useThreadShell } from "../../state/entities";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
@@ -346,6 +350,7 @@ function SidebarThreadTooltip({
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
   const gt = useGT();
   const m = useMessages();
+  const sandbox = useThreadSandbox(thread.environmentId, thread.id);
   return (
     <>
       <ThreadHoverCard
@@ -430,6 +435,18 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
+        {sandbox === undefined ? null : (
+          <div className="flex min-w-0 items-center gap-2">
+            {sandbox.off ? (
+              <ShieldOffIcon aria-hidden className="size-3 shrink-0 text-warning" />
+            ) : (
+              <ShieldIcon aria-hidden className="size-3 shrink-0 stroke-muted-foreground" />
+            )}
+            <div className="min-w-0 truncate text-foreground/75">
+              {sandbox.off ? gt`No sandbox` : gt`Sandbox`}
+            </div>
+          </div>
+        )}
         {terminalStatus ? (
           <div className="flex min-w-0 items-center gap-2">
             <TerminalIcon
@@ -532,6 +549,29 @@ type SortableThreadRowBag = Pick<
   ReturnType<typeof useSortable>,
   "listeners" | "setNodeRef" | "transform" | "transition" | "isDragging"
 >;
+
+/**
+ * A thread's sandbox while thread isolation is on: off when its last session started without
+ * it (why is `reason`) or when "No sandbox" is chosen for it, which its next session obeys.
+ */
+function useThreadSandbox(environmentId: EnvironmentId, threadId: ThreadId) {
+  const config = useServerConfigs().get(environmentId);
+  const chosenOff = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.threadIsolationOverrides[threadId]?.disabled === true,
+  );
+  const isolation = config?.threadIsolation;
+  if (config === undefined || isolation === undefined) return undefined;
+  const reason = isolation.threads?.[threadId];
+  return {
+    off:
+      reason !== undefined ||
+      (chosenOff &&
+        isolation.supportsOptOut === true &&
+        !isThreadIsolationRequired(config.managedPolicy)),
+    reason,
+  };
+}
 
 export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
@@ -847,9 +887,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, messages);
   const terminalProcessCount = runningTerminalIds.length;
   const hasUnsentDraft = useThreadHasUnsentDraft(threadRef) && !props.isRouteThread;
-  const unisolatedReason = useServerConfigs().get(thread.environmentId)?.threadIsolation?.threads?.[
-    thread.id
-  ];
+  const sandbox = useThreadSandbox(thread.environmentId, thread.id);
   const handleDiscardDraftClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1369,9 +1407,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <SquarePenIcon aria-hidden className={draftPenClassName} />
     </SharedTooltipTrigger>
   ) : null;
-  // Thread isolation is on but this thread's last session started without it.
+  // Thread isolation is on but this thread runs, or will next run, without the sandbox.
   const unisolatedIndicator =
-    unisolatedReason === undefined ? null : (
+    sandbox?.off !== true ? null : (
       <SharedTooltipTrigger
         render={
           <span
@@ -1382,9 +1420,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           />
         }
         label={
-          <T>
-            Started without isolation: <Var>{unisolatedReason}</Var>.
-          </T>
+          sandbox.reason === undefined ? (
+            gt`No sandbox: this thread's next session starts without it.`
+          ) : (
+            <T>
+              Started without isolation: <Var>{sandbox.reason}</Var>.
+            </T>
+          )
         }
       >
         <ShieldOffIcon aria-hidden className="size-3 shrink-0 text-warning" />
