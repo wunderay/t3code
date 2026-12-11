@@ -31,6 +31,9 @@ import {
   parseWslRuntimeArchiveMembers,
   readWorkspaceConfig,
   createBuildConfig,
+  resolveDesktopProductName,
+  stagePlatformIcons,
+  WINDOWS_TILE_MANIFEST,
   DESKTOP_FILE_EXCLUSIONS,
   InvalidMacPasskeyRpDomainError,
   InvalidMacPasskeyPublishableKeyError,
@@ -779,6 +782,48 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
       assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.t3tools.T3Code");
     }),
+  );
+
+  it.effect("installs the Start tile's files beside the Windows executable of the black icon", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const extraFiles = (platform: "linux" | "win", target: string, version: string) =>
+        createBuildConfig(platform, target, version, false, false, undefined, undefined).pipe(
+          Effect.map((config) => config.extraFiles),
+        );
+      assert.deepEqual(yield* extraFiles("win", "nsis", "0.0.33"), [
+        { from: "apps/desktop/resources/windows-tile", to: "." },
+      ]);
+      // The nightly icon is not black, and no other system has such a tile.
+      assert.isUndefined(yield* extraFiles("win", "nsis", "0.0.33-nightly.20260101.1"));
+      assert.isUndefined(yield* extraFiles("linux", "AppImage", "0.0.33"));
+
+      // Staged as the build stages them: from the repository's own files, under the names the
+      // manifest gives, the manifest itself under the executable's name.
+      const staged = yield* fs.makeTempDirectoryScoped({ prefix: "t3-windows-tile-" });
+      const repoRoot = path.join(import.meta.dirname, "..");
+      yield* stagePlatformIcons("win", staged, repoRoot, "0.0.33", false);
+      const manifestName = `${resolveDesktopProductName("0.0.33")}.VisualElementsManifest.xml`;
+      const tileDir = path.join(staged, "windows-tile");
+      assert.deepEqual(
+        (yield* fs.readDirectory(tileDir)).toSorted(),
+        [manifestName, "t3-tile-150.png", "t3-tile-44.png", "t3-tile-70.png"].toSorted(),
+      );
+      const manifest = yield* fs.readFileString(path.join(tileDir, manifestName));
+      assert.equal(manifest, WINDOWS_TILE_MANIFEST);
+      for (const size of [150, 70, 44]) {
+        assert.include(manifest, `Square${size}x${size}Logo="t3-tile-${size}.png"`);
+        assert.deepEqual(
+          yield* fs.readFile(path.join(tileDir, `t3-tile-${size}.png`)),
+          yield* fs.readFile(path.join(repoRoot, `assets/prod/t3-black-windows-tile-${size}.png`)),
+        );
+      }
+      // A brand without a tile stages none.
+      const nightly = yield* fs.makeTempDirectoryScoped({ prefix: "t3-windows-tile-" });
+      yield* stagePlatformIcons("win", nightly, repoRoot, "0.0.33-nightly.20260101.1", false);
+      assert.isFalse(yield* fs.exists(path.join(nightly, "windows-tile")));
+    }).pipe(Effect.scoped),
   );
 
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>

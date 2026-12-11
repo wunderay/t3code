@@ -130,7 +130,42 @@ interface DesktopBuildIconAssets {
   readonly macIconPng: string;
   readonly linuxIconPng: string;
   readonly windowsIconIco: string;
+  /** Start menu tile of a brand whose icon Windows would otherwise put on a pale plate. */
+  readonly windowsTile?: WindowsTileAssets | undefined;
 }
+
+interface WindowsTileAssets {
+  /** Windows reads it beside the executable, under the executable's name. */
+  readonly manifestName: string;
+  readonly png150: string;
+  readonly png70: string;
+  readonly png44: string;
+}
+
+/** Where the tile's files are staged; they are installed beside the executable. */
+const WINDOWS_TILE_STAGE_DIR = "windows-tile";
+const WINDOWS_TILE_PNG_NAMES = {
+  png150: "t3-tile-150.png",
+  png70: "t3-tile-70.png",
+  png44: "t3-tile-44.png",
+} as const;
+
+/**
+ * Windows lightens a Start tile's plate under an image it measures as dark, and the black icon
+ * is one: its tile was pale beside every other. The tile's own images hold the same icon with
+ * their empty area filled by white too faint to see, so they measure light. BackgroundColor is
+ * required; where it was tried (Windows 10 22H2) the plate came out as every other tile's.
+ */
+export const WINDOWS_TILE_MANIFEST = `<Application xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <VisualElements
+      BackgroundColor="#005A9E"
+      ShowNameOnSquare150x150Logo="on"
+      ForegroundText="light"
+      Square150x150Logo="${WINDOWS_TILE_PNG_NAMES.png150}"
+      Square70x70Logo="${WINDOWS_TILE_PNG_NAMES.png70}"
+      Square44x44Logo="${WINDOWS_TILE_PNG_NAMES.png44}"/>
+</Application>
+`;
 
 interface PlatformConfig {
   readonly cliFlag: "--mac" | "--linux" | "--win";
@@ -2746,6 +2781,7 @@ export function stageLinuxIconSize(
 const stageWindowsIcons = Effect.fn("build-desktop-artifact.stageWindowsIcons")(function* (
   stageResourcesDir: string,
   sourceIco: string,
+  tile?: WindowsTileAssets | undefined,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -2758,6 +2794,13 @@ const stageWindowsIcons = Effect.fn("build-desktop-artifact.stageWindowsIcons")(
 
   const iconPath = path.join(stageResourcesDir, "icon.ico");
   yield* fs.copyFile(sourceIco, iconPath);
+  if (tile === undefined) return;
+  const tileDir = path.join(stageResourcesDir, WINDOWS_TILE_STAGE_DIR);
+  yield* fs.makeDirectory(tileDir, { recursive: true });
+  yield* fs.writeFileString(path.join(tileDir, tile.manifestName), WINDOWS_TILE_MANIFEST);
+  for (const size of ["png150", "png70", "png44"] as const) {
+    yield* fs.copyFile(tile[size], path.join(tileDir, WINDOWS_TILE_PNG_NAMES[size]));
+  }
 });
 
 const validateBundledClientAssets = Effect.fn("build-desktop-artifact.validateBundledClientAssets")(
@@ -2862,6 +2905,12 @@ export function resolveDesktopBuildIconAssets(version: string): DesktopBuildIcon
     macIconPng: BRAND_ASSET_PATHS.productionMacIconPng,
     linuxIconPng: BRAND_ASSET_PATHS.productionLinuxIconPng,
     windowsIconIco: BRAND_ASSET_PATHS.productionWindowsIconIco,
+    windowsTile: {
+      manifestName: `${resolveDesktopProductName(version)}.VisualElementsManifest.xml`,
+      png150: BRAND_ASSET_PATHS.productionWindowsTile150Png,
+      png70: BRAND_ASSET_PATHS.productionWindowsTile70Png,
+      png44: BRAND_ASSET_PATHS.productionWindowsTile44Png,
+    },
   };
 }
 
@@ -3113,6 +3162,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       differentialPackage: true,
       include: "apps/desktop/resources/installer.nsh",
     };
+    if (resolveDesktopBuildIconAssets(version).windowsTile !== undefined) {
+      buildConfig.extraFiles = [
+        { from: `apps/desktop/resources/${WINDOWS_TILE_STAGE_DIR}`, to: "." },
+      ];
+    }
     const winConfig: Record<string, unknown> = {
       target: [target],
       icon: "icon.ico",
@@ -3138,6 +3192,39 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   return buildConfig;
 });
 
+/** Stages the icons of the version's brand, from the repository's own asset files. */
+export const stagePlatformIcons = Effect.fn("stagePlatformIcons")(function* (
+  platform: typeof BuildPlatform.Type,
+  stageResourcesDir: string,
+  repoRoot: string,
+  version: string,
+  verbose: boolean,
+) {
+  const path = yield* Path.Path;
+  const assets = resolveDesktopBuildIconAssets(version);
+  const tile = assets.windowsTile;
+  yield* assertPlatformBuildResources(
+    platform,
+    stageResourcesDir,
+    {
+      macIconPng: path.join(repoRoot, assets.macIconPng),
+      linuxIconPng: path.join(repoRoot, assets.linuxIconPng),
+      windowsIconIco: path.join(repoRoot, assets.windowsIconIco),
+      ...(tile === undefined
+        ? {}
+        : {
+            windowsTile: {
+              manifestName: tile.manifestName,
+              png150: path.join(repoRoot, tile.png150),
+              png70: path.join(repoRoot, tile.png70),
+              png44: path.join(repoRoot, tile.png44),
+            },
+          }),
+    },
+    verbose,
+  );
+});
+
 const assertPlatformBuildResources = Effect.fn("assertPlatformBuildResources")(function* (
   platform: typeof BuildPlatform.Type,
   stageResourcesDir: string,
@@ -3155,7 +3242,7 @@ const assertPlatformBuildResources = Effect.fn("assertPlatformBuildResources")(f
   }
 
   if (platform === "win") {
-    yield* stageWindowsIcons(stageResourcesDir, iconAssets.windowsIconIco);
+    yield* stageWindowsIcons(stageResourcesDir, iconAssets.windowsIconIco, iconAssets.windowsTile);
   }
 });
 
@@ -3852,7 +3939,6 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
 
   const appVersion =
     options.version ?? resolveTaggedSourceVersion(repoRoot, serverPackageJson.version);
-  const iconAssets = resolveDesktopBuildIconAssets(appVersion);
   const commitHash = yield* resolveGitCommitHash(repoRoot);
   const mkdir = options.keepStage ? fs.makeTempDirectory : fs.makeTempDirectoryScoped;
   const stageRoot = yield* mkdir({
@@ -4011,14 +4097,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     verbose: options.verbose,
   });
 
-  yield* assertPlatformBuildResources(
+  yield* stagePlatformIcons(
     options.platform,
     stageResourcesDir,
-    {
-      macIconPng: path.join(repoRoot, iconAssets.macIconPng),
-      linuxIconPng: path.join(repoRoot, iconAssets.linuxIconPng),
-      windowsIconIco: path.join(repoRoot, iconAssets.windowsIconIco),
-    },
+    repoRoot,
+    appVersion,
     options.verbose,
   );
 

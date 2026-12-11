@@ -93,7 +93,7 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 
 ## Evals
 
-`evals/` checks how real models behave with T3 Code's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before changing that text, read [evals/README.md](evals/README.md) and run the evals it names. When fixing a model behavior bug, add a case that fails before the fix.
+`evals/` checks how real models behave with T3 Code's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before changing that text, read [evals/README.md](evals/README.md) and run the evals it names, except `mcp-tool-use`: in this fork it gets no paid run and no change waits for one (the owner, 2026-12-11), unless the owner asks. Its `--dry-run` and `--context` cost nothing and may be used; a fix to T3's MCP tools adds its case unrun. When fixing a model behavior bug, add a case that fails before the fix.
 
 ## Pull requests
 

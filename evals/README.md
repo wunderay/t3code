@@ -49,7 +49,7 @@ Every eval follows the same shape, so a new one is easy to write and an old one 
 
 ## Cost
 
-Run only the cases your change touches until they pass. Then do one full run per model before the PR merges. Each eval's summary records what the run cost.
+Run only the cases your change touches until they pass. Then do one full run per model before the PR merges. In this fork that does not hold for `mcp-tool-use`: it gets a paid run only when the owner asks, and a change to T3's MCP tools merges without one (the owner, 2026-12-11). Its `--dry-run` and `--context` cost nothing; a fix adds its case unrun, built with `--dry-run`, and the rule that a case fails before the fix waits for the owner's run. Each eval's summary records what the run cost.
 
 ## Add an eval
 
