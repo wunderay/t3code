@@ -363,7 +363,7 @@ export type SandboxRuntime = Pick<
  */
 const RECHECK_MILLIS = 5 * 60 * 1000;
 
-const TURN_OFF = "or turn off Thread isolation in Settings → Providers → Advanced";
+const TURN_OFF = "or turn off Thread isolation in Settings → Threads";
 
 export class ThreadIsolationError extends Schema.TaggedError<ThreadIsolationError>()(
   "ThreadIsolationError",
@@ -1953,7 +1953,7 @@ const make = Effect.gen(function* () {
           // Modify without deleting the folder's children by its own right: srt-win's write grant.
           if ((yield* icacls([folder, "/grant", `*${account}:(OI)(CI)(M)`, "/Q"])) === undefined) {
             return yield* fail(
-              `Thread isolation could not keep the sandbox's access to ${folder}. Remove it from the kept folders in Settings, ${TURN_OFF}.`,
+              `Thread isolation could not keep the sandbox's access to ${folder}. Turn off Keep access for it in Settings → Threads, ${TURN_OFF}.`,
             );
           }
           yield* fs.makeDirectory(keptRoot, { recursive: true });
@@ -3536,7 +3536,7 @@ const make = Effect.gen(function* () {
   ) =>
     policy.refuseUnisolated && input.thread !== undefined
       ? fail(
-          `Thread isolation cannot sandbox this thread: ${reason}. Choose another sandbox, or set "Threads that cannot be sandboxed" to start them in ${place("refuseUnisolated")}, ${TURN_OFF}.`,
+          `Thread isolation cannot sandbox this thread: ${reason}. Choose another sandbox, or select "Prefer" to allow sessions without isolation in ${place("refuseUnisolated")}, ${TURN_OFF}.`,
         )
       : Effect.logWarning(`Thread isolation: this ${input.provider} run starts without isolation`, {
           reason,

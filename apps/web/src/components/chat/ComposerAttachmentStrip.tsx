@@ -22,10 +22,10 @@ import {
   PlayIcon,
   ShieldIcon,
   ShieldOffIcon,
-  SlidersHorizontalIcon,
+  ChevronDownIcon,
   XIcon,
 } from "lucide-react";
-import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
+import { type ComponentProps, type Ref, useLayoutEffect, useRef, useState } from "react";
 
 import {
   type ComposerFileAttachment,
@@ -69,11 +69,12 @@ import {
   SnapShotAttachmentDetails,
 } from "./SnapShotAttachmentDetails";
 import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
-import { openThreadIsolationDialog } from "./ThreadIsolationDialog";
-import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { sharedFolders } from "../settings/IsolationControls";
+import { ThreadIsolationEditor } from "./ThreadIsolationDialog";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
 
@@ -781,7 +782,12 @@ export function ComposerPromptActions({
       {showAttach ? (
         <ComposerAttachButton onOpenPicker={onOpenPicker} onPickFolder={onPickFolder} />
       ) : null}
-      {showSandbox ? <ComposerSandboxButton threadRef={isolationThread} /> : null}
+      {showSandbox ? (
+        <ComposerSandboxButton
+          key={`${isolationThread.environmentId}:${isolationThread.threadId}`}
+          threadRef={isolationThread}
+        />
+      ) : null}
     </div>
   );
 }
@@ -789,9 +795,9 @@ export function ComposerPromptActions({
 function ComposerSandboxButton({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const isolationRequired = isThreadIsolationRequired(useManagedPolicy(threadRef.environmentId));
-  const canOptOut =
-    useServerConfigs().get(threadRef.environmentId)?.threadIsolation?.supportsOptOut === true &&
-    !isolationRequired;
+  const status = useServerConfigs().get(threadRef.environmentId)?.threadIsolation;
+  const canOptOut = status?.supportsOptOut === true && !isolationRequired;
+  const warning = status?.threads?.[threadRef.threadId];
   const override = useEnvironmentSettings(
     threadRef.environmentId,
     (settings) => settings.threadIsolationOverrides[threadRef.threadId],
@@ -801,119 +807,71 @@ function ComposerSandboxButton({ threadRef }: { readonly threadRef: ScopedThread
     threadRef.environmentId,
     (settings) => settings.threadIsolationPolicy,
   );
-  // What the sandbox may reach besides the thread's folder: the thread's lists, else Settings'.
-  const writable = override?.writableFolders ?? policy.writableFolders;
-  const readable = override?.readableFolders ?? policy.readableFolders;
-  const sharedCount = sandboxEnabled ? writable.length + readable.length : 0;
-  const updateSettings = useUpdateEnvironmentSettings(threadRef.environmentId);
-  const allowed = () =>
-    readEnvironmentScope(threadRef.environmentId, AuthProvidersManageScope) &&
-    readEnvironmentScope(threadRef.environmentId, AuthSettingsWriteScope);
-  const toggle = () => {
-    if (!allowed()) return;
-    const { disabled: _disabled, ...rest } = override ?? {};
-    const next = sandboxEnabled ? { ...rest, disabled: true as const } : rest;
-    updateSettings({
-      threadIsolationOverrides: {
-        [threadRef.threadId]: Object.keys(next).length === 0 ? null : next,
-      },
-    });
+  const sharedCount = sandboxEnabled ? sharedFolders(policy, override).size : 0;
+  const [open, setOpen] = useState(false);
+  const writes = useRef(0);
+  const close = () => {
+    if (!writes.current) setOpen(false);
   };
   const label = sandboxEnabled ? gt`Sandbox` : gt`No sandbox`;
+  const options =
+    sharedCount > 0
+      ? gt`Sandbox options for this thread. Shared folders: ${{ count: sharedCount }}.`
+      : gt`Sandbox options for this thread`;
   return (
-    <div className="flex items-center">
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              aria-pressed={sandboxEnabled}
-              disabled={!canOptOut}
-              onClick={toggle}
-            />
-          }
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) close();
+        else if (
+          readEnvironmentScope(threadRef.environmentId, AuthProvidersManageScope) &&
+          readEnvironmentScope(threadRef.environmentId, AuthSettingsWriteScope)
+        )
+          setOpen(true);
+      }}
+    >
+      <div
+        className={cn(
+          "rounded-lg border",
+          warning
+            ? "border-warning/40 bg-warning/10"
+            : sandboxEnabled
+              ? "border-primary/20 bg-primary/5"
+              : "border-border bg-muted/50",
+        )}
+      >
+        <PopoverTrigger
+          render={<Button type="button" size="xs" variant="ghost" />}
+          aria-label={`${label}. ${options}`}
         >
-          {sandboxEnabled ? (
-            <ShieldIcon aria-hidden className="fill-current" />
+          {warning ? (
+            <CircleAlertIcon aria-hidden className="text-warning-foreground" />
+          ) : sandboxEnabled ? (
+            <ShieldIcon aria-hidden className="fill-current text-primary" />
           ) : (
             <ShieldOffIcon aria-hidden />
           )}
           {label}
-        </TooltipTrigger>
-        <TooltipPopup>
-          {canOptOut
-            ? sandboxEnabled
-              ? gt`This thread runs sandboxed. Click to run it without a sandbox from its next session.`
-              : gt`This thread runs without a sandbox. Click to sandbox it from its next session.`
-            : gt`Your organization requires the sandbox for every thread.`}
-        </TooltipPopup>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size={sharedCount > 0 ? "xs" : "icon-xs"}
-              aria-haspopup="dialog"
-              aria-label={
-                sharedCount > 0
-                  ? gt`Sandbox options for this thread. Shared folders: ${{ count: sharedCount }}.`
-                  : gt`Sandbox options for this thread`
-              }
-              onClick={() => {
-                if (allowed()) openThreadIsolationDialog(threadRef);
-              }}
-            />
-          }
-        >
-          <SlidersHorizontalIcon aria-hidden />
-          {sharedCount > 0 ? <span className="tabular-nums">{sharedCount}</span> : null}
-        </TooltipTrigger>
-        <TooltipPopup>
-          {sharedCount === 0 ? (
-            sandboxEnabled ? (
-              gt`The sandbox reaches only this thread's folder. Click to share more.`
-            ) : (
-              gt`Sandbox options for this thread`
-            )
-          ) : (
-            <div className="flex max-w-80 flex-col gap-1">
-              {writable.length > 0 ? (
-                <div>
-                  <div className="font-medium">
-                    <T>Can change</T>
-                  </div>
-                  <ul>
-                    {writable.map((folder) => (
-                      <li key={folder} className="break-all">
-                        {folder}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-              {readable.length > 0 ? (
-                <div>
-                  <div className="font-medium">
-                    <T>Can read</T>
-                  </div>
-                  <ul>
-                    {readable.map((folder) => (
-                      <li key={folder} className="break-all">
-                        {folder}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
-          )}
-        </TooltipPopup>
-      </Tooltip>
-    </div>
+          {sharedCount > 0 ? (
+            <>
+              <FolderIcon aria-hidden />
+              <span className="tabular-nums">{sharedCount}</span>
+            </>
+          ) : null}
+          <ChevronDownIcon aria-hidden />
+        </PopoverTrigger>
+      </div>
+      <PopoverPopup
+        width="lg"
+        side="top"
+        align="start"
+        sideOffset={8}
+        aria-label={gt`Thread isolation`}
+        touchBackdrop
+      >
+        <ThreadIsolationEditor threadRef={threadRef} writesInFlightRef={writes} onClose={close} />
+      </PopoverPopup>
+    </Popover>
   );
 }
 

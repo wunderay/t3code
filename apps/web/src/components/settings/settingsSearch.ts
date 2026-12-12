@@ -787,7 +787,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/threads",
     scope: "environment-defaults",
     searchTerms: [
-      "sandbox srt sandbox runtime docker container windows contain confine network allowlist claude codex security",
+      "sandbox srt sandbox runtime docker container windows contain confine network allowlist claude codex security shared folders kept keep access environment variables allowed hosts prefer require",
     ],
   },
   {

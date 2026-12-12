@@ -52,7 +52,7 @@ describe("thread isolation status", () => {
     );
     expect(
       threadIsolationStatusText({ ...status, backend: null, detail: "srt cannot be used here: x" }),
-    ).toBe("Threads start without isolation: srt cannot be used here: x.");
+    ).toBe("Sandbox unavailable: srt cannot be used here: x.");
     const docker = "Docker isolation needs the thread's folder to be a Git repository";
     expect(
       threadIsolationStatusText({

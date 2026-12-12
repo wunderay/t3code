@@ -6,19 +6,28 @@ import {
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
+import { page } from "vite-plus/test/browser";
+import { ThreadIsolationSection } from "../settings/ThreadIsolationSettings";
 
 import { render } from "../../../test/render";
 import { ComposerPromptActions } from "./ComposerAttachmentStrip";
 
+const policy = { ...DEFAULT_UNIFIED_SETTINGS.threadIsolationPolicy, keptFolders: ["/srv/cache"] };
 const sandboxDisabled = vi.hoisted(() => ({ value: false }));
-const updateSettings = vi.hoisted(() => vi.fn());
+const updateSettings = vi.hoisted(() =>
+  vi.fn((_patch: unknown, options?: { onSaved?: () => void }) => options?.onSaved?.()),
+);
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
   useUpdateEnvironmentSettings: () => updateSettings,
-  useEnvironmentSettings: (_environment: unknown, select: (settings: UnifiedSettings) => unknown) =>
+  useEnvironmentSettings: (
+    _environment: unknown,
+    select: (settings: UnifiedSettings) => unknown = (s) => s,
+  ) =>
     select({
       ...DEFAULT_UNIFIED_SETTINGS,
       threadIsolation: true,
+      threadIsolationPolicy: policy,
       threadIsolationOverrides: sandboxDisabled.value
         ? { [ThreadId.make("thread")]: { disabled: true } }
         : {},
@@ -28,13 +37,21 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
 vi.mock("../../state/entities", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../state/entities")>()),
   useServerConfigs: () =>
-    new Map([[EnvironmentId.make("environment"), { threadIsolation: { supportsOptOut: true } }]]),
+    new Map([
+      [
+        EnvironmentId.make("environment"),
+        {
+          threadIsolation: {
+            supportsOptOut: true,
+            backend: "srt",
+            srt: { notIsolated: {} },
+            docker: { notIsolated: {}, unavailable: "Docker is not running" },
+          },
+        },
+      ],
+    ]),
 }));
 
-const openIsolation = vi.hoisted(() => vi.fn());
-vi.mock(import("./ThreadIsolationDialog"), () => ({
-  openThreadIsolationDialog: openIsolation,
-}));
 vi.mock(import("../../state/session"), async (importOriginal) => ({
   ...(await importOriginal()),
   useEnvironmentScope: () => true,
@@ -42,7 +59,6 @@ vi.mock(import("../../state/session"), async (importOriginal) => ({
 }));
 
 it("places Sandbox after Attach files, toggles isolation, and opens sandbox options", async () => {
-  openIsolation.mockClear();
   updateSettings.mockClear();
   sandboxDisabled.value = false;
   const threadRef = {
@@ -59,22 +75,112 @@ it("places Sandbox after Attach files, toggles isolation, and opens sandbox opti
   );
   await using screen = await render(showActions(threadRef));
   const attach = screen.getByRole("button", { name: "Attach files" }).element();
-  const sandbox = screen.getByRole("button", { name: "Sandbox" });
+  const sandbox = screen.getByRole("button", { name: /^Sandbox\./ });
   expect(attach.nextElementSibling).toContainElement(sandbox.element());
   expect(attach.getBoundingClientRect().right).toBeLessThanOrEqual(
     sandbox.element().getBoundingClientRect().left,
   );
   expect(sandbox.element().querySelector("svg")).toHaveClass("fill-current");
-  await screen.getByRole("button", { name: "Sandbox options for this thread" }).click();
-  expect(openIsolation).toHaveBeenCalledExactlyOnceWith(threadRef);
   await sandbox.click();
-  expect(updateSettings).toHaveBeenCalledExactlyOnceWith({
-    threadIsolationOverrides: { [threadRef.threadId]: { disabled: true } },
-  });
+  expect(updateSettings).not.toHaveBeenCalled();
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  await expect.element(sandbox).toHaveAccessibleName(/Shared folders: 1/);
+  await expect.element(page.getByText("/srv/cache")).toBeVisible();
+  await expect.element(page.getByText("Always writable")).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Remove /srv/cache" }))
+    .not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Use settings defaults" })).toBeDisabled();
+  await page.getByRole("button", { name: "Off", exact: true }).click();
+  expect(updateSettings).toHaveBeenCalledExactlyOnceWith(
+    {
+      threadIsolationOverrides: { [threadRef.threadId]: { disabled: true } },
+    },
+    expect.anything(),
+  );
+  await expect.element(page.getByRole("button", { name: "Provider only" })).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Use settings defaults" }).click();
+  await page.getByRole("button", { name: "Set Allowed hosts for this thread" }).click();
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    { threadIsolationOverrides: { [threadRef.threadId]: { hosts: [] } } },
+    expect.anything(),
+  );
+  await page.getByRole("button", { name: "Reset Allowed hosts" }).click();
+  await page.getByRole("button", { name: "Require", exact: true }).click();
+  await page.getByText(/^Advanced/).click();
+  await page.getByRole("button", { name: "Docker" }).click();
+  await page.getByRole("button", { name: "Provider only" }).click();
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    {
+      threadIsolationOverrides: {
+        [threadRef.threadId]: { refuseUnisolated: true, backend: "docker", network: "provider" },
+      },
+    },
+    expect.anything(),
+  );
+  await page.getByRole("button", { name: "Done" }).click();
   sandboxDisabled.value = true;
   await screen.rerender(showActions(threadRef));
-  const noSandbox = screen.getByRole("button", { name: "No sandbox" });
+  const noSandbox = screen.getByRole("button", { name: /^No sandbox\./ });
   expect(noSandbox.element().querySelector("svg")).not.toHaveClass("fill-current");
   await screen.rerender(showActions(null));
   await expect.element(noSandbox).not.toBeInTheDocument();
+});
+
+it("adds an allowed host and disables isolation without resetting access rules", async () => {
+  sandboxDisabled.value = false;
+  updateSettings.mockClear();
+  await using screen = await render(
+    <ThreadIsolationSection environmentId={EnvironmentId.make("environment")} />,
+  );
+  await screen.getByRole("textbox", { name: "Add to allowed hosts" }).fill("api.example.com:443");
+  await screen.getByRole("button", { name: "Add", exact: true }).first().click();
+  expect(updateSettings).toHaveBeenCalledExactlyOnceWith(
+    { threadIsolationPolicy: { hosts: ["api.example.com:443"] } },
+    expect.anything(),
+  );
+  updateSettings.mockClear();
+  await screen.getByRole("button", { name: "Off", exact: true }).click();
+  expect(updateSettings).toHaveBeenCalledExactlyOnceWith({ threadIsolation: false });
+});
+
+it("moves one folder between read, write and persistent access without duplicate grants", async () => {
+  sandboxDisabled.value = false;
+  updateSettings.mockClear();
+  await using screen = await render(
+    <ThreadIsolationSection environmentId={EnvironmentId.make("environment")} />,
+  );
+  const path = "/srv/project assets";
+  await screen.getByRole("textbox", { name: "Add to shared folders" }).fill(path);
+  await screen.getByRole("button", { name: "Add", exact: true }).last().click();
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    { threadIsolationPolicy: { readableFolders: [path] } },
+    expect.anything(),
+  );
+  await screen
+    .getByRole("group", { name: path })
+    .getByRole("button", { name: "Write", exact: true })
+    .click();
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    { threadIsolationPolicy: { readableFolders: [], writableFolders: [path] } },
+    expect.anything(),
+  );
+  await screen.getByRole("switch", { name: "Keep access to " + path }).click();
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    { threadIsolationPolicy: { keptFolders: ["/srv/cache", path], writableFolders: [] } },
+    expect.anything(),
+  );
+  await screen
+    .getByRole("group", { name: path })
+    .getByRole("button", { name: "Read", exact: true })
+    .click();
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    { threadIsolationPolicy: { keptFolders: ["/srv/cache"], readableFolders: [path] } },
+    expect.anything(),
+  );
+  await screen.getByRole("button", { name: "Remove " + path }).click();
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    { threadIsolationPolicy: { readableFolders: [] } },
+    expect.anything(),
+  );
 });

@@ -17,42 +17,40 @@ import { reconcileSnoozeDraft } from "./SnoozePresetsSettings.logic";
 import { Button, InlineButton } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { Input } from "../ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 
 export const NETWORK_CHOICES: ReadonlyArray<{
   readonly value: ThreadIsolationNetwork;
   readonly label: string;
 }> = [
   { value: "provider", label: msg("Provider only") },
-  { value: "listed", label: msg("Common and listed hosts") },
+  { value: "listed", label: msg("Common hosts") },
   { value: "any", label: msg("Any host") },
 ];
+
+export const NETWORK_DESCRIPTIONS = {
+  provider: msg("Only the provider and T3 Code tools can be reached."),
+  listed: msg("Allow the provider, GitHub, PyPI, npm and the hosts listed below."),
+  any: msg(
+    "Allow all hosts and ports except this machine, including the local network and cloud metadata.",
+  ),
+} satisfies Record<ThreadIsolationNetwork, string>;
 
 export const BACKEND_CHOICES: ReadonlyArray<{
   readonly value: ThreadIsolationBackendChoice;
   readonly label: string;
 }> = [
-  { value: "automatic", label: msg("Automatic (srt, then Docker)") },
+  { value: "automatic", label: msg("Auto") },
   { value: "srt", label: "srt" },
   // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
   { value: "docker", label: "Docker" },
 ];
 
-export const SANDBOX_CHOICES = [
-  ...BACKEND_CHOICES,
-  { value: "none", label: msg("No sandbox") },
-] as const;
-
-export type UnisolatedChoice = "start" | "refuse";
-export const UNISOLATED_CHOICES: ReadonlyArray<{
-  readonly value: UnisolatedChoice;
-  readonly label: string;
-}> = [
-  { value: "start", label: msg("Start them, marked") },
-  { value: "refuse", label: msg("Refuse them") },
-];
-export const unisolatedChoice = (refuse: boolean): UnisolatedChoice =>
-  refuse ? "refuse" : "start";
+export const FALLBACK_DESCRIPTION = {
+  start: msg("If the sandbox is unavailable, the session starts without isolation."),
+  refuse: msg("If the sandbox is unavailable, the session cannot start."),
+};
+export const unisolatedChoice = (refuse: boolean) => (refuse ? "refuse" : "start");
 
 /**
  * The status line: the backend threads start under, or why none; and the providers that start
@@ -72,7 +70,7 @@ export function threadIsolationStatusText(
         ? status.detail
           ? resolve(msg`In use: Docker, because ${{ detail: status.detail }}.`)
           : resolve(msg("In use: Docker."))
-        : resolve(msg`Threads start without isolation: ${{ detail: status.detail }}.`);
+        : resolve(msg`Sandbox unavailable: ${{ detail: status.detail }}.`);
   const groups = new Map<string, Array<string>>();
   for (const [driver, reason] of Object.entries(
     status.backend === null ? {} : status[status.backend].notIsolated,
@@ -143,50 +141,7 @@ export type ListKey =
   | "readableFolders"
   | "keptFolders";
 
-export const LIST_FIELDS: ReadonlyArray<{
-  readonly key: ListKey;
-  readonly title: string;
-  readonly description: string;
-  readonly placeholder: string;
-}> = [
-  {
-    key: "hosts",
-    title: msg("Allowed hosts"),
-    description: msg("More host:port a thread reaches when network access lists hosts."),
-    placeholder: "api.example.com:443",
-  },
-  {
-    key: "environment",
-    title: msg("Environment variables"),
-    description: msg(
-      "Variables of the server's environment a thread receives besides its sign-in.",
-    ),
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- an environment variable name
-    placeholder: "GITHUB_TOKEN",
-  },
-  {
-    key: "writableFolders",
-    title: msg("Writable folders"),
-    description: msg("Folders on this machine a thread may change besides its own."),
-    placeholder: "/srv/shared",
-  },
-  {
-    key: "readableFolders",
-    title: msg("Readable folders"),
-    description: msg("Folders on this machine a thread may read besides its own."),
-    placeholder: "/srv/reference",
-  },
-  {
-    key: "keptFolders",
-    title: msg("Kept folders"),
-    description: msg(
-      "Folders the sandbox keeps write access to, so a thread in a large one starts without waiting minutes for it. Every sandboxed thread can change them, also after it ends.",
-    ),
-    placeholder: "/srv/projects",
-  },
-];
-
-export const isFolderField = (key: ListKey) =>
+const isFolderField = (key: ListKey) =>
   key === "writableFolders" || key === "readableFolders" || key === "keptFolders";
 
 /** Hosts and variable names, separated by spaces or commas, which neither may contain. */
@@ -199,28 +154,26 @@ const parseNames = (text: string): ReadonlyArray<string> =>
 /**
  * One list of the isolation policy, edited entry by entry so a folder may hold any character:
  * an entry is added with Enter, on leaving the field or with Browse… (folders), and removed
- * with its ×. For a thread, a list it does not set shows the one in Settings; adding to it
- * starts the thread's own list from that one.
+ * with its ×.
  */
 export function ListEditor({
   listKey,
   entries,
-  inherited,
   placeholder,
   disabled,
   label,
   wide,
+  showAdd,
   onBrowse,
   onChange,
 }: {
   readonly listKey: ListKey;
-  /** Its own entries; undefined: a thread takes `inherited`, the list in Settings. */
-  readonly entries: ReadonlyArray<string> | undefined;
-  readonly inherited?: ReadonlyArray<string> | undefined;
+  readonly entries: ReadonlyArray<string>;
   readonly placeholder: string;
   readonly disabled: boolean;
   readonly label: string;
   readonly wide?: boolean;
+  readonly showAdd?: boolean;
   /** Folders only: the OS-native picker, where the folder is on this machine. */
   readonly onBrowse?: (() => Promise<string | null>) | undefined;
   /**
@@ -239,7 +192,7 @@ export function ListEditor({
   const add = (added: ReadonlyArray<string>) => {
     // Said done once saved: a change that fails is not one that happened.
     setAnnounced(`Adding ${added.join(", ")}…`);
-    onChange((current) => withEntries(current, inherited, added) ?? current, {
+    onChange((current) => withEntries(current, undefined, added) ?? current, {
       onSaved: () =>
         setAnnounced(
           gt`Added ${{ entries: added.join(", ") }} to ${{ list: label.toLowerCase() }}.`,
@@ -263,17 +216,7 @@ export function ListEditor({
   };
   return (
     <div className={cn("flex flex-col gap-1.5", wide ? "w-full" : "w-full sm:w-72")}>
-      {entries === undefined && inherited !== undefined ? (
-        <p className="text-muted-foreground text-xs">
-          {inherited.length === 0
-            ? gt`As in Settings: none`
-            : gt`As in Settings: ${{ value: inherited.join(", ") }}`}
-        </p>
-      ) : null}
-      {entries !== undefined && entries.length === 0 && inherited !== undefined ? (
-        <p className="text-muted-foreground text-xs">{gt`None for this thread.`}</p>
-      ) : null}
-      {entries !== undefined && entries.length > 0 ? (
+      {entries.length > 0 ? (
         <ul className="flex flex-wrap gap-1" aria-label={label}>
           {entries.map((entry) => (
             <li
@@ -306,7 +249,11 @@ export function ListEditor({
           onKeyDown={(event) => {
             // Enter that confirms an IME composition is not an entry.
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (event.key === "Enter") addDraft();
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.stopPropagation();
+              addDraft();
+            }
             // The first Escape drops what is typed; with nothing to drop it reaches the dialog.
             if (event.key === "Escape" && draft !== "") {
               event.stopPropagation();
@@ -314,6 +261,15 @@ export function ListEditor({
             }
           }}
         />
+        {showAdd ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled || !draft.trim()}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={addDraft}
+          >{gt`Add`}</Button>
+        ) : null}
         {onBrowse === undefined ? null : (
           <Button
             size="sm"
@@ -338,19 +294,6 @@ export function ListEditor({
           </Button>
         )}
       </div>
-      {inherited === undefined ? null : entries === undefined ? (
-        <InlineButton
-          tone="muted"
-          disabled={disabled}
-          onClick={() => onChange((current) => current ?? [...inherited])}
-        >
-          {gt`Set for this thread`}
-        </InlineButton>
-      ) : (
-        <InlineButton tone="muted" disabled={disabled} onClick={() => onChange(() => undefined)}>
-          {gt`Use the list in Settings`}
-        </InlineButton>
-      )}
       <p role="status" aria-live="polite" className="text-muted-foreground text-xs empty:hidden">
         {announced}
       </p>
@@ -455,62 +398,41 @@ export function useLatestEdit<T>(
   return { value: shown, edit };
 }
 
-/** One of a few choices; for a thread, also "As in Settings" (null) showing the global one. */
-export function ChoiceSelect<T extends string>({
+export function IsolationChoices<T extends string>({
   choices,
   value,
-  inherited,
   disabled,
   label,
-  wide,
   onChange,
 }: {
-  readonly choices: ReadonlyArray<{ readonly value: T; readonly label: string }>;
-  /** null: the thread takes the global choice. */
-  readonly value: T | null;
-  /** Shown for a thread: the global choice it would take. */
-  readonly inherited?: T;
-  readonly disabled: boolean;
+  readonly choices: ReadonlyArray<{
+    readonly value: T;
+    readonly label: string;
+    readonly disabled?: boolean;
+  }>;
+  readonly value: T;
+  readonly disabled?: boolean;
   readonly label: string;
-  readonly wide?: boolean;
-  readonly onChange: (value: T | null) => void;
+  readonly onChange: (value: T) => void;
 }) {
-  const gt = useGT();
   const messages = useMessages();
-  const labelOf = (choice: T | null) =>
-    choice === null
-      ? gt`As in Settings: ${{ choice: messages(choices.find((entry) => entry.value === inherited)?.label ?? "") }}`
-      : messages(choices.find((entry) => entry.value === choice)?.label ?? choice);
   return (
-    <Select
-      value={value ?? "inherit"}
+    <ToggleGroup
+      aria-label={label}
+      value={[value]}
       disabled={disabled}
-      onValueChange={(next) => {
-        if (next === "inherit") onChange(null);
-        const choice = choices.find((entry) => entry.value === next);
+      className="w-full flex-wrap"
+      onValueChange={([next]) => {
+        const choice = choices.find((item) => item.value === next);
         if (choice) onChange(choice.value);
       }}
     >
-      <SelectTrigger size="sm" className={wide ? "w-full" : "w-full sm:w-72"} aria-label={label}>
-        <SelectValue>
-          {(selected: string | null) =>
-            labelOf(selected === "inherit" || selected === null ? null : (selected as T))
-          }
-        </SelectValue>
-      </SelectTrigger>
-      <SelectPopup align="end" alignItemWithTrigger={false}>
-        {inherited !== undefined ? (
-          <SelectItem hideIndicator value="inherit">
-            {labelOf(null)}
-          </SelectItem>
-        ) : null}
-        {choices.map((choice) => (
-          <SelectItem hideIndicator key={choice.value} value={choice.value}>
-            {messages(choice.label)}
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
+      {choices.map((choice) => (
+        <Toggle disabled={choice.disabled} key={choice.value} value={choice.value} className="grow">
+          {messages(choice.label)}
+        </Toggle>
+      ))}
+    </ToggleGroup>
   );
 }
 

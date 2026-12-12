@@ -1,0 +1,363 @@
+import type {
+  EnvironmentId,
+  ThreadIsolationOverride,
+  ThreadIsolationPolicy,
+} from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+import {
+  ChevronRightIcon,
+  FolderIcon,
+  GlobeIcon,
+  LockKeyholeIcon,
+  ShieldIcon,
+  SlidersHorizontalIcon,
+  XIcon,
+} from "lucide-react";
+import type { ReactNode } from "react";
+import { useNativeFolderPicker } from "../../hooks/useNativeFolderPicker";
+import { Button, InlineButton } from "../ui/button";
+import { Switch } from "../ui/switch";
+import { SettingResetButton } from "./settingsLayout";
+import {
+  BACKEND_CHOICES,
+  FALLBACK_DESCRIPTION,
+  IsolationChoices,
+  ListEditor,
+  NETWORK_CHOICES,
+  NETWORK_DESCRIPTIONS,
+  unisolatedChoice,
+  type useLatestEdit,
+  withOverride,
+} from "./ThreadIsolationPolicyFields";
+
+const folderKeys = ["readableFolders", "writableFolders", "keptFolders"] as const;
+type FolderKey = (typeof folderKeys)[number];
+type Edit = ReturnType<typeof useLatestEdit<ThreadIsolationOverride>>["edit"];
+
+export function sharedFolders(policy: ThreadIsolationPolicy, own?: ThreadIsolationOverride) {
+  const folders = new Map<string, FolderKey>();
+  for (const key of folderKeys) {
+    const paths = key === "keptFolders" ? policy.keptFolders : (own?.[key] ?? policy[key]);
+    for (const path of paths) folders.set(path, key);
+  }
+  return folders;
+}
+
+// A permission change must remove the old grant in the same write. Untouched lists keep inheriting.
+function moveFolder(
+  current: ThreadIsolationOverride,
+  policy: ThreadIsolationPolicy,
+  path: string,
+  target: FolderKey | null,
+) {
+  let next = current;
+  for (const key of folderKeys) {
+    const entries = current[key] ?? policy[key];
+    if (key === target) {
+      if (!entries.includes(path)) next = withOverride(next, key, [...entries, path]);
+    } else if (entries.includes(path)) {
+      next = withOverride(
+        next,
+        key,
+        entries.filter((entry) => entry !== path),
+      );
+    }
+  }
+  return next;
+}
+
+export function IsolationControls({
+  environmentId,
+  policy,
+  value,
+  edit,
+  enabled,
+  canOptOut,
+  disabled = false,
+  backendLocked = false,
+  onEnabledChange,
+  notice,
+  runtimeStatus,
+  resetDefault,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly policy: ThreadIsolationPolicy;
+  readonly value: ThreadIsolationOverride;
+  readonly edit: Edit;
+  readonly enabled: boolean;
+  readonly canOptOut: boolean;
+  readonly disabled?: boolean;
+  readonly backendLocked?: boolean;
+  readonly onEnabledChange?: (enabled: boolean, requireIsolation: boolean) => void;
+  readonly notice?: ReactNode;
+  readonly runtimeStatus?: ReactNode;
+  readonly resetDefault?: ReactNode;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const browse = useNativeFolderPicker(environmentId);
+  const thread = onEnabledChange === undefined;
+  const required = value.refuseUnisolated ?? policy.refuseUnisolated;
+  const network = value.network ?? policy.network;
+  const backend = value.backend ?? policy.backend;
+  const foldersFor = (current: ThreadIsolationOverride) =>
+    thread ? sharedFolders(policy, current) : sharedFolders({ ...policy, ...current });
+  const folders = foldersFor(value);
+  const mode = !enabled ? "off" : required ? "require" : "prefer";
+  const inheritance = (label: string, ...keys: (keyof ThreadIsolationOverride)[]) => {
+    if (!thread) return null;
+    return keys.every((key) => value[key] === undefined) ? (
+      <span className="text-xs">
+        <InlineButton
+          tone="muted"
+          title={gt`Set for this thread`}
+          aria-label={gt`Set ${{ name: label }} for this thread`}
+          onClick={() =>
+            edit((current) =>
+              keys.reduce(
+                (next, key) => (key === "disabled" ? next : withOverride(next, key, policy[key])),
+                current,
+              ),
+            )
+          }
+        >{gt`Inherited`}</InlineButton>
+      </span>
+    ) : (
+      <SettingResetButton
+        ariaLabel={gt`Reset ${{ name: label }}`}
+        tooltip={gt`Use settings defaults`}
+        onClick={() =>
+          edit((current) => keys.reduce((next, key) => withOverride(next, key, undefined), current))
+        }
+      />
+    );
+  };
+  const list = (key: "hosts" | "environment", label: string, placeholder: string) => (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-2 text-xs font-medium">
+        {label}
+        {inheritance(label, key)}
+      </div>
+      <ListEditor
+        listKey={key}
+        entries={value[key] ?? policy[key]}
+        wide
+        showAdd
+        disabled={disabled}
+        label={label}
+        placeholder={placeholder}
+        onChange={(update, options) =>
+          edit(
+            (current) => withOverride(current, key, update(current[key] ?? policy[key]) ?? []),
+            options,
+          )
+        }
+      />
+    </div>
+  );
+  const changeFolder = (path: string, target: FolderKey | null) =>
+    edit((current) => moveFolder(current, policy, path, target));
+  const folderLabel = gt`Shared folders`;
+  const runtimeLabel = gt`Sandbox runtime`;
+  const networkLabel = gt`Network access`;
+  const isolationLabel = gt`Isolation`;
+  return (
+    <div className="divide-y text-sm">
+      <div className="space-y-2 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-semibold">
+            <ShieldIcon aria-hidden className="size-4 text-primary" />
+            {isolationLabel}
+            {inheritance(isolationLabel, "disabled", "refuseUnisolated")}
+            {resetDefault}
+          </div>
+          <div className="min-w-0">
+            <IsolationChoices
+              label={isolationLabel}
+              disabled={disabled}
+              value={mode}
+              choices={
+                [
+                  { value: "off", label: gt`Off`, disabled: !canOptOut },
+                  { value: "prefer", label: gt`Prefer` },
+                  { value: "require", label: gt`Require` },
+                ] as const
+              }
+              onChange={(choice) => {
+                if (choice === "off" && !canOptOut) return;
+                if (onEnabledChange && (choice === "off" || !enabled)) {
+                  onEnabledChange(choice !== "off", choice === "require");
+                  return;
+                }
+                edit((current) =>
+                  choice === "off"
+                    ? withOverride(current, "disabled", true)
+                    : withOverride(
+                        withOverride(current, "disabled", undefined),
+                        "refuseUnisolated",
+                        choice === "require",
+                      ),
+                );
+              }}
+            />
+          </div>
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {enabled
+            ? m(FALLBACK_DESCRIPTION[unisolatedChoice(required)])
+            : gt`New sessions run without isolation.`}
+        </p>
+        {notice}
+      </div>
+      {enabled ? (
+        <>
+          <div className="space-y-2 py-3">
+            <div className="flex items-center gap-2 font-semibold">
+              <GlobeIcon aria-hidden className="size-4 text-muted-foreground" />
+              {networkLabel}
+              {inheritance(networkLabel, "network")}
+            </div>
+            <IsolationChoices
+              label={networkLabel}
+              choices={NETWORK_CHOICES}
+              disabled={disabled}
+              value={network}
+              onChange={(next) => edit((current) => withOverride(current, "network", next))}
+            />
+            <p className="text-xs text-muted-foreground">{m(NETWORK_DESCRIPTIONS[network])}</p>
+            {network === "listed" ? list("hosts", gt`Allowed hosts`, "api.example.com:443") : null}
+          </div>
+          <div className="space-y-2 py-3">
+            <div className="flex flex-wrap items-center gap-2 font-semibold">
+              <FolderIcon aria-hidden className="size-4 text-muted-foreground" />
+              {folderLabel}
+              <span className="text-xs tabular-nums text-muted-foreground">{folders.size}</span>
+              {inheritance(folderLabel, "readableFolders", "writableFolders")}
+            </div>
+            {Array.from(folders, ([path, access]) => {
+              const kept = access === "keptFolders";
+              const locked = thread && kept;
+              return (
+                <div key={path} className="space-y-1.5 rounded-lg border px-2.5 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 basis-28 break-all font-mono text-xs">
+                      {path}
+                    </span>
+                    {locked ? (
+                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <LockKeyholeIcon aria-hidden className="size-3" />
+                        {gt`Always writable`}
+                      </span>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        <IsolationChoices
+                          label={path}
+                          disabled={disabled}
+                          value={access === "readableFolders" ? "read" : "write"}
+                          choices={
+                            [
+                              { value: "read", label: gt`Read` },
+                              { value: "write", label: gt`Write` },
+                            ] as const
+                          }
+                          onChange={(next) =>
+                            changeFolder(
+                              path,
+                              next === "read" ? "readableFolders" : "writableFolders",
+                            )
+                          }
+                        />
+                        <Button
+                          aria-label={gt`Remove ${{ entry: path }}`}
+                          variant="ghost-muted"
+                          size="icon-xs"
+                          disabled={disabled}
+                          onClick={() => changeFolder(path, null)}
+                        >
+                          <XIcon aria-hidden />
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  {!thread && access !== "readableFolders" ? (
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Switch
+                        size="sm"
+                        checked={kept}
+                        disabled={disabled}
+                        aria-label={gt`Keep access to ${{ path }}`}
+                        onCheckedChange={(keep) =>
+                          changeFolder(path, keep ? "keptFolders" : "writableFolders")
+                        }
+                      />
+                      {gt`Keep access`}
+                    </label>
+                  ) : null}
+                </div>
+              );
+            })}
+            {!thread && [...folders.values()].some((key) => key !== "readableFolders") ? (
+              <p className="text-xs text-muted-foreground">{gt`Keep access lets every sandboxed thread write to that folder, even after this session ends.`}</p>
+            ) : null}
+            <ListEditor
+              listKey="readableFolders"
+              entries={[]}
+              label={folderLabel}
+              placeholder="/srv/shared"
+              wide
+              showAdd
+              disabled={disabled}
+              onBrowse={browse}
+              onChange={(update, options) => {
+                const path = update([])?.[0];
+                if (!path || folders.has(path)) {
+                  options?.onFailed?.();
+                  return;
+                }
+                edit(
+                  (current) =>
+                    foldersFor(current).has(path)
+                      ? current
+                      : moveFolder(current, policy, path, "readableFolders"),
+                  options,
+                );
+              }}
+            />
+          </div>
+          <details className="group/advanced">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md pt-3 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+              <SlidersHorizontalIcon aria-hidden className="size-4 text-muted-foreground" />
+              {gt`Advanced`}
+              <span className="ms-auto text-xs font-normal text-muted-foreground">
+                {m(BACKEND_CHOICES.find((item) => item.value === backend)?.label ?? backend)}
+              </span>
+              <ChevronRightIcon
+                aria-hidden
+                className="size-4 text-muted-foreground group-open/advanced:rotate-90"
+              />
+            </summary>
+            <div className="space-y-3 pt-3">
+              <div className="flex items-center gap-2 font-medium">
+                {runtimeLabel}
+                {inheritance(runtimeLabel, "backend")}
+              </div>
+              <IsolationChoices
+                label={runtimeLabel}
+                choices={BACKEND_CHOICES}
+                value={backend}
+                disabled={disabled || backendLocked}
+                onChange={(next) => edit((current) => withOverride(current, "backend", next))}
+              />
+              {backend === "automatic" ? (
+                <p className="text-xs text-muted-foreground">{gt`Auto tries srt first, then Docker.`}</p>
+              ) : null}
+              {runtimeStatus}
+              {list("environment", gt`Environment variables`, "GITHUB_TOKEN")}
+              <p className="text-xs text-muted-foreground">{gt`Enter variable names only. Values come from the server.`}</p>
+            </div>
+          </details>
+        </>
+      ) : null}
+    </div>
+  );
+}

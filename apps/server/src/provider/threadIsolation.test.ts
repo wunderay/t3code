@@ -3885,7 +3885,7 @@ it.effect.each(
         const refused = (yield* Effect.flip(launch)).message;
         assert.include(refused, cause.reason);
         assert.include(refused, "Choose another sandbox");
-        assert.include(refused, '"Threads that cannot be sandboxed"');
+        assert.include(refused, '"Prefer" to allow sessions without isolation');
         assert.isUndefined((yield* harness.service.status)?.threads);
       } else {
         assert.isUndefined(yield* launch);
