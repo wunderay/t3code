@@ -5954,13 +5954,7 @@
   "691c08f08800a319": "Leverantören är inte tillåten",
   "7f6dda27bd0ba283": [["message"], " Välj en annan modell."],
   "06e3ce911dc8cc02": "Modellen är avstängd för det här projektet",
-  "daa3a3fe99993cdb": "Slå på den igen från webben eller skrivbordet, eller välj en annan modell.",
   "95893f3af79e8bf9": ["Modellen för ", ["provider"], " är inte tillgänglig"],
-  "26192bf14d0bf04d": [
-    "Konfigurera ",
-    ["provider"],
-    " på webben eller skrivbordet, eller välj en annan modell."
-  ],
   "76dd7a460d949bda": "Servern returnerade ingen PDF. Kontrollera anslutningen och försök igen.",
   "aba2fe3ecdb4e1ed": [
     [
@@ -6938,25 +6932,6 @@
   "a35685d9ad9de747": "Läser in länkade molnmiljöer.",
   "91ca3ba7b2f9d6b6": "Inga ytterligare länkade molnmiljöer.",
   "25ac3bfd75b701a9": ["Ny enhet inloggad på ", ["environment"]],
-  "dc169b011b0738a6": [
-    ["device"],
-    " anslöt via ",
-    ["product"],
-    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i T3 Code på den datorn."
-  ],
-  "c8b9648b261cadc6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " enhet"],
-        "other": [["count"], " enheter"]
-      }
-    ],
-    " anslöt via ",
-    ["product"],
-    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i T3 Code på den datorn."
-  ],
   "f4482215b2e1d77f": "Begäran väntar inte längre",
   "e6ba1e177afbaf94": "Den har gått ut eller besvarats någon annanstans.",
   "52820fec157bb739": "Begäran väntar fortfarande. Försök igen.",
@@ -9992,7 +9967,6 @@
   "0adc7b8dee7ac46e": "Visar kontots e-postadress",
   "16bc6f6dc21e6167": "Välj en ansluten miljö.",
   "229961ee1c32a532": "Begränsade behörigheter",
-  "7cc151a4ae532ee7": "Konfigurera en leverantör med inloggning i appen under Inställningar på webben eller skrivbordet.",
   "4072ed310308636f": [
     "Ange koden ",
     {
@@ -11655,7 +11629,6 @@
     ]
   ],
   "de533f3b7a625f7b": "Modellen är inte tillgänglig",
-  "a7a253c5faa4cd0d": "Konfigurera leverantören på webben eller skrivbordet, eller välj en annan modell.",
   "3affeaee1763fbcb": "Favoriter",
   "9102cb0042528fe0": "Körläge",
   "eb063890f20c2cbb": "Katalog",
@@ -12152,7 +12125,6 @@
   "1f8486f9b5a75976": "Kunde inte spara användningsåtkomst",
   "411d9136c9e0dae3": "Visa agenternas användning?",
   "b8621dc367f22530": "T3 Code läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
-  "16d1331d666983ae": "Du kan ändra detta för varje agent under Inställningar → Leverantörer på webben eller i skrivbordsappen.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Tillåt",
   "25c7d7571a5d3ccf": "Tillåt inte",
@@ -13044,5 +13016,471 @@
   "729aee320c60dae6": "Dölj alla",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "9540ac14fc2ed0ee": "Anpassad (OpenAI-kompatibel)",
+  "2febf4123273a1ec": "Leverantör",
+  "df0b1926f0b24578": "Lägg till leverantör",
+  "245c4473a9c5c88f": "Modeller",
+  "6979c1e59fade2f9": "Användningskällor",
+  "016ae47424c52991": "Slå på den igen i Inställningar → Leverantörer eller välj en annan modell.",
+  "b9d76ce3c6365fec": [
+    "Konfigurera ",
+    ["provider"],
+    " i Inställningar → Leverantörer eller välj en annan modell."
+  ],
+  "7fb5d7b73463a64c": "Rapporteras inte av servern",
+  "5d91deb6e6c5cb88": "Klar",
+  "969c6dfdfacd5f51": "Behöver åtgärdas",
+  "5cf0c12a6e91e666": [
+    "En avstängd leverantör försvinner från modellväljaren på ",
+    ["environment"],
+    "."
+  ],
+  "85291c154b3742ca": "Inbyggda agenter, ACP Registry eller en hanterad Codex-installation.",
+  "13bbe684546a67e9": "Standard-, reserv- och textgenereringsmodeller.",
+  "fb46a7802b5afa68": "Hubbar och HTTP-källor som fliken Användning läser gränser från.",
+  "0106494041812351": "lägg till leverantör",
+  "81123d7ce9c09580": "standardmodell",
+  "db92b1a00379c2d6": "textgenerering",
+  "58e3c95236a4aff2": "användningskällor",
+  "f01f3455cf9722e4": "Ingen leverantör här loggar in från appen. Lägg till en nedan.",
+  "0fc6190531fba917": "Det gick inte att starta Codex-installationen.",
+  "7f879e9053679146": "Namn (valfritt)",
+  "cd726016f1362d1f": "Inbyggd",
+  "f5cdb957400fa09c": "Logga in på en ny leverantör från dess rad under Leverantörer.",
+  "cc32c16aed520f14": "Codex, installerad av T3 Code",
+  "83963cf8153ed4d3": [
+    "T3 Code laddar ner och uppdaterar sin egen Codex på ",
+    ["environment"],
+    ", sedan loggar du in med ChatGPT."
+  ],
+  "9b43664a04147b5d": "ACP:n kunde inte förberedas.",
+  "a1dd2ca7b02c0f85": "ACP Registry",
+  "a25db270481b9def": "Agenter som talar Agent Client Protocol. T3 Code installerar den du lägger till i miljön.",
+  "470720b5b1af39f0": "Sök i ACP Registry",
+  "5ada4dd68270c9ff": "Tillagd",
+  "02af790af6ac7cb1": [["agent"], " är tillagd"],
+  "5fd4c30488070834": ["Lägg till ", ["agent"]],
+  "a8f943a37330cd64": "Inga agenter matchar sökningen.",
+  "1cc0f3ddca490b5f": "Blå",
+  "5f4606866cf58b5f": "Lila",
+  "bafa61aa4a1ae84c": "Rosa",
+  "b32b65fa2a092bf0": "Röd",
+  "2df2a81364669977": "Orange",
+  "111d23613508a6a3": "Gul",
+  "4765c26f3c0df655": "Grön",
+  "6fbe0780b2d1dc2e": "Blågrön",
+  "4ba472a56facdcf3": "Den här leverantören har tagits bort.",
+  "de5363318e61d186": [
+    "Den försvinner från modellväljaren på ",
+    ["environment"],
+    ". Trådar som använde den behåller sin historik."
+  ],
+  "6a2b3133c094485f": "Leverantör",
+  "bd6a8f4fa5ba7035": "Visas i modellväljaren.",
+  "4f0c23d0d0ca7ec4": "Dold i modellväljaren.",
+  "ca1fdd9d9012cf79": [
+    "Låter T3 Code läsa agentens användning på ",
+    ["environment"],
+    " för fliken Användning."
+  ],
+  "35a2ee8b5e99215f": "Läs användning",
+  "7471dec1deaa688e": "Ta bort leverantör",
+  "6e62f7dd4cbfec8d": "Accentfärg",
+  "3d16636a274e81bc": "Standard",
+  "d7a861b99644e9c8": "Ange ett modell-id.",
+  "521cb5f24addf2c6": "Den här leverantören har redan den modellen.",
+  "11de778c7e3a0172": "Dolda modeller visas inte i modellväljaren förrän du visar dem igen.",
+  "c7e606cf784c839f": "Filtrera modeller",
+  "be29610175cd8133": "Egna modeller",
+  "6441f053492ab801": "Modell-id:n som leverantören accepterar men inte listar.",
+  "77dbdb1f4b8a0e94": ["Ta bort ", ["model"]],
+  "5a02ad4ac00efe5f": "Modell-id",
+  "001973f69e4176da": "Det gick inte att stoppa den lokala modellen.",
+  "9585523d5f445cd4": "Lokala modeller",
+  "77c0f4d554903f1b": "Att stoppa en server som T3 Code startade avslutar även andra appars användning av den.",
+  "fa75f2257bb6060f": ["Inläst i ", ["runtime"]],
+  "a31289bb457506f2": "Inte inläst",
+  "ace562ab9defef5a": [["runtime"], " startad av T3 Code"],
+  "d9e75b9a2e6842d6": "Ladda ur",
+  "5dbc47062a2321c5": ["Stoppa och ladda ur ", ["model"]],
+  "cacc85820cd1f09f": ["Stoppa ", ["runtime"]],
+  "94906bc2c1703d86": "Konfigurationen av Codex misslyckades. Försök igen.",
+  "218759f0d931e07c": ["Laddar ner", ["progress"]],
+  "fabd1e9c76a3b35a": "Installerar",
+  "958e99e13ae75877": ["Installerad ", ["version"]],
+  "aa78a8ca0a26b798": "Installation",
+  "44ee3549daf437e6": "T3 Code håller den här Codex uppdaterad. Logga in från dess rad under Leverantörer.",
+  "dd932a57afde2082": [["provider"], " som hanteras av T3 Code"],
+  "7c16da895b8f6c2a": "Uppdatera",
+  "00170ec99e166656": "Installera",
+  "e483aac6f652d059": "Projekt och deras t3.json kan fortfarande välja egen modell.",
+  "6a8eb002d70c2a5f": "Standardmodell",
+  "ac46eff55cf8bb2b": "Automatiskt",
+  "c190142bc3ddfe92": "Reservmodell",
+  "8ee7d7ae0ae8d019": "Används för nya trådar när standardmodellens leverantör har slut på användning.",
+  "367731ba52fe87d8": "Ingen",
+  "2817cd8f9d90912d": "Textgenerering",
+  "990fb5e247e4950a": "Skriver trådtitlar och andra korta texter. Commit-meddelanden och röstrensning följer den om de inte har en egen modell.",
+  "747a2a601e144c99": "Modell för textgenerering",
+  "bd3b62f36ca897fa": [
+    "Detta tar bort API-nyckeln som sparats på ",
+    ["environment"],
+    ". Allt som använder generatorn faller tillbaka på modellen för textgenerering."
+  ],
+  "9064800223f7e641": "Textgeneratorer",
+  "44d93604563d5d75": "Ett modell-API som skriver korta texter utan att starta en kodagent. Nyckeln sparas i miljön.",
+  "8a1642d4321c4add": ["Använd ", ["name"]],
+  "b32f50354dad4dc3": "Lägg till generator",
+  "359f9895d273e77b": "Ange en API-nyckel.",
+  "a9d3f9a05a916704": "Det gick inte att lista tjänstens modeller. Kontrollera nyckeln och URL:en.",
+  "e49918b37679f2a3": "Bas-URL",
+  "a4a81c03846de043": ["Bas-URL, t.ex. ", ["url"]],
+  "88f5cba93a760f4f": "API-nyckel (valfritt)",
+  "a01b0cab13663c41": "Anslut",
+  "a1845a3599cfbf91": "Anslut listar tjänstens modeller för att kontrollera nyckeln innan den sparas.",
+  "e2f9d96f5fc65723": "Den sparade anslutningen och dess inloggningsuppgifter tas bort från miljön.",
+  "11b87388758e12f1": "Fliken Användning visar kvoterna som källorna rapporterar bredvid varje leverantör.",
+  "2a942f0bc16dcc63": "HTTP-källa för kvoter",
+  "92e1506dea6be915": "Lägg till hubb",
+  "9a288071c1535c57": "En CLIProxyAPI-hubbs samlade Codex-, Claude- och Grok-konton.",
+  "b341379b23d2eddd": "Lägg till HTTP-källa",
+  "e9f534230a579106": "En slutpunkt som rapporterar kvoter.",
+  "f5b1b8a844c0bd76": "Slutpunkts-URL",
+  "49d25a72875dfca5": "Hubb-URL",
+  "bc6f486ec0d07be1": "Bearer-token (valfritt)",
+  "31effb8eda96d61c": "Hanteringsnyckel",
+  "7c1b12524d3591c6": "Konfigurera leverantören i Inställningar → Leverantörer eller välj en annan modell.",
+  "34b8cd705864ff09": "Du kan ändra detta senare för varje agent i Inställningar → Leverantörer.",
+  "5c825d4cc3dbeced": [["name"], " togs bort, men dess installerade filer finns kvar"],
+  "333e658e2c8558e5": "T3 Code kunde inte ta bort agenten som den installerade.",
+  "2c4531d03f691884": ["Återställ ", ["name"], " till standardvärden?"],
+  "09dae6cbcae32e1b": [
+    "Namn, färg, egna modeller och andra inställningar på ",
+    ["environment"],
+    " återgår till hur T3 Code levereras."
+  ],
+  "fb2d41383aedf104": "Återställ",
+  "90078c14e75a9abf": "Återställ standardvärden",
+  "3eab59519ad18c06": ["Modell-id får vara högst ", ["max"], " tecken."],
+  "26819c0a74b63236": "Slå på den igen i Inställningar → Projekt eller välj en annan modell.",
+  "6774ed3982353218": "En leverantör som stängs av här försvinner ur projektets modellväljare.",
+  "f7f333087a622c15": "Inställt för det här projektet",
+  "fc12bd259d3c018e": ["Som på ", ["environment"]],
+  "fed0299b4b05359f": ["Leverantörer · ", ["environment"]],
+  "c410c2c4a0acc746": "Samma som textgenerering",
+  "9b6da383c9b108e4": "Commit-meddelanden och pull requests",
+  "0eb303b513574482": "Röstrensning",
+  "dffcdfb797dc8a95": ["Alternativ för ", ["name"]],
+  "817b69d5da051737": "Dölj modeller",
+  "54f49ddd8c7373af": "Visa modeller",
+  "12aa16d4e069d75c": "Den här generatorn listar inga modeller.",
+  "4975c036504edd00": "Lämna tomt för att behålla den sparade nyckeln",
+  "eed7cf1c7392ed02": "Egen färg",
+  "a8c47158ab868bc5": "Den stängs också av.",
+  "f405ab5841b711aa": ["Parkopplingskod: ", ["code"]],
+  "2847f6dea6ee3199": "Kopiera parkopplingskoden i stället.",
+  "c2463644258c0a48": "Det gick inte att skapa en parkopplingslänk.",
+  "9be51112b402887e": "Din session i den här miljön har ingen av de behörigheter som länken ger.",
+  "5ca7f69612fe028a": "Skapa parkopplingslänk",
+  "c88a35b7a69cffd2": "En annan enhet öppnar länken eller anger koden för att parkoppla med den här miljön. Den kan användas en gång innan den går ut.",
+  "1092914203e0b4f5": "Enhetsnamn (valfritt)",
+  "50438f6f8c6a1bfd": "Skapa",
+  "732a023337b9f32c": "Det gick inte att återkalla parkopplingslänken.",
+  "b73ea61f372228a9": "Det gick inte att aktivera godkännande av nya enheter.",
+  "2467762870f30ca2": [
+    "Godkännande av nya enheter är av, så en återkallad enhet som är inloggad på ditt ",
+    ["product"],
+    "-konto kan ansluta igen av sig själv."
+  ],
+  "c3634a39f8c033a6": "Återkalla",
+  "a7a700968e14b17a": "Kräv godkännande och återkalla",
+  "74e1979c3db1b4d4": ["Återkalla ", ["client"], "?"],
+  "f182c4efc87dc4b5": "Det gick inte att återkalla klienten.",
+  "9601411b66e0e2a4": "Återkalla alla andra klienter?",
+  "5e78237ca015b19b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " klient återkallad"],
+        "other": [["count"], " klienter återkallade"]
+      }
+    ]
+  ],
+  "5f6a768ed4ae3cfe": "De behöver en ny parkopplingslänk för att ansluta igen.",
+  "870ed4679302cb32": "Det gick inte att återkalla de andra klienterna.",
+  "0010f5e691c73936": "Åtkomst",
+  "3d058da91360bdc5": "Parkoppla en ny enhet med den här miljön eller logga ut alla enheter utom den här.",
+  "18d719bb42ae3698": "Återkalla andra klienter",
+  "a353886ba6693ab7": "Behöriga klienter",
+  "71c39c3fd834a887": "Kopiera parkopplingskod",
+  "71b051cc106b540c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " omfång"],
+        "other": [["count"], " omfång"]
+      }
+    ]
+  ],
+  "b0514c97e07ed5c7": "Beviljade omfång",
+  "327d060c2cf9c51c": "Parkopplingslänk",
+  "f349c9450728673c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Oanvänd · går ut om ", ["count"], " minut"],
+        "other": ["Oanvänd · går ut om ", ["count"], " minuter"]
+      }
+    ]
+  ],
+  "75e63b00c12d50dc": "Ansluten",
+  "81f3518766ece99b": ["Alternativ för ", ["client"]],
+  "242fbec3a1ab85c9": "Inga parkopplingslänkar eller klienter.",
+  "2d81b2cf2fd54185": "Det gick inte att ändra förhandsgranskningstunneln.",
+  "918229b38ab2c831": "Förhandsgranskningstunnel",
+  "8989a7161d9ee018": "Låter andra enheter öppna den här datorns lokala servrar: webbläsarflikar som läses in på enheten, Öppna på den här enheten och portvidarebefordran. Av: webbläsarflikar strömmas från den här datorn.",
+  "9296fad97c2a6585": "identifierad",
+  "aa32886149a65e0e": "standard",
+  "b647f53a6b1b9128": "Ikon",
+  "3668294eefc55e68": "Din session i den här miljön kan inte ändra dess inställningar.",
+  "56530cce23d87a06": "Miljöns ikon",
+  "6566882ecb4d7a59": "Det gick inte att ändra ikonen",
+  "0c2beb684fd0c722": [["label"], " svarade inte"],
+  "17acf807aa38a29a": [
+    "Återkalla ”T3 Code · …” under Delning och åtkomst på ",
+    ["label"],
+    " för att avsluta sessionen där också."
+  ],
+  "135dc50eb50cd920": "Kunde inte glömma länken",
+  "94bcc96d300d65f4": ["Alternativ för ", ["label"]],
+  "fe2704928c9f0189": "Glöm",
+  "4c3a326123ea9638": ["Glömma ", ["label"], "?"],
+  "518dee85f98b805d": [
+    "Agenter här slutar arbeta där, och deras session på ",
+    ["label"],
+    " avslutas också om den svarar."
+  ],
+  "de2e940a7300e919": ["Det gick inte att läsa miljöns ", ["product"], "-länk."],
+  "b5e4e80d939e3d59": ["Det gick inte att läsa miljöns ", ["product"], "-länk: ", ["detail"]],
+  "285f9e6f148b5f80": ["Det gick inte att uppdatera miljöns ", ["product"], "-inställningar."],
+  "823dbc06379f759f": [
+    "Det gick inte att uppdatera miljöns ",
+    ["product"],
+    "-inställningar: ",
+    ["detail"]
+  ],
+  "25b13cfe907a6f79": ["Det gick inte att koppla bort miljön från ", ["product"], "."],
+  "31427cb49f46b1e0": ["Det gick inte att koppla bort miljön från ", ["product"], ": ", ["detail"]],
+  "deb064ab9884d1c6": [
+    "Bortkopplad här, men ",
+    ["product"],
+    " listar den fortfarande. Avregistrera den från ditt ",
+    ["product"],
+    "-konto."
+  ],
+  "f4ced1f71bc4e443": ["Det gick inte att uppdatera ", ["product"], ". Försök igen."],
+  "1a1b1651625c3fc1": ["Koppla bort ", ["environment"], " från ", ["product"], "?"],
+  "6a4bb027192c9ec8": [
+    "Enheter som når den via ",
+    ["product"],
+    " förlorar den vägen, och den slutar skicka agentaktivitet till notiser och Live Activities."
+  ],
+  "5db62c9631e554e2": "Den slutar skicka agentaktivitet till notiser och Live Activities.",
+  "924e0352121dc0b3": "Ta bort länk",
+  "89d0c55d6c2dc28d": ["Dina andra enheter når den här miljön via ", ["product"], "."],
+  "351f77b5fc798abe": "Länkad bara för att skicka agentaktivitet till notiser och Live Activities. Andra enheter kan inte ansluta via den.",
+  "2cd984a451a49ae1": "Inte länkad. Slå på agentaktivitet under Notiser för att länka den.",
+  "2ae162803828606a": "Status",
+  "33a5b339776a29de": "Publicera agentaktivitet",
+  "c747da5dd4ed043a": "Skicka aktivitet till mobilnotiser och Live Activities.",
+  "8ff171e5aaff7018": "Håll kvar webhooks i offlineläge",
+  "27a7289166eacd48": "Behåll webhook-begäranden i upp till 24 timmar medan miljön är offline och leverera dem sedan. Av: T3 Connect vidarebefordrar bara begäranden och lagrar ingenting.",
+  "597e777d938cc3f1": "Kräv godkännande för nya enheter",
+  "24cb12984b89efcc": "Enheter som loggar in på ditt T3 Connect-konto väntar tills någon som redan är ansluten här godkänner dem.",
+  "55efe7f855f8e97e": ["Koppla bort från ", ["product"]],
+  "97fb1be74c05d771": [
+    "Den här miljön togs bort från ",
+    ["product"],
+    ". Slå på agentaktivitet under Notiser för att länka den igen."
+  ],
+  "045dc7a539b302e7": "”Standard” ger vidare det den här enheten får göra, vilket kan omfatta att köra terminalkommandon, ändra filer och hantera andra enheters åtkomst. ”Endast läsning” låter den nya enheten bara visa trådar, filer och terminalutdata.",
+  "d8b7199edb364a4e": "Standard",
+  "d6aca4bf99d4eee3": "Det gick inte att återkalla enheten.",
+  "4832fdad240c3280": [["product"], "-enheter"],
+  "ded928b838c9044f": [
+    "Enheter som är inloggade på ditt ",
+    ["product"],
+    "-konto och som den här miljön litar på."
+  ],
+  "3285a72e3c54dfb1": "Okänd enhet",
+  "3dd66ba18640a486": ["Betrodd · kod ", ["code"]],
+  "124b512db07ff273": [
+    ["device"],
+    " anslöt via ",
+    ["product"],
+    ". Om det inte var du, återkalla den här under Inställningar → Miljöer → ",
+    ["environment"],
+    ", eller under Inställningar → Åtkomst i T3 Code på den datorn."
+  ],
+  "76ae1091fe0b3036": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " enhet"],
+        "other": [["count"], " enheter"]
+      }
+    ],
+    " anslöt via ",
+    ["product"],
+    ". Om det inte var du, återkalla dem här under Inställningar → Miljöer → ",
+    ["environment"],
+    ", eller under Inställningar → Åtkomst i T3 Code på den datorn."
+  ],
+  "4a7895c2527749c6": ["Länka ytterligare en dator till ", ["environment"], "…"],
+  "c2a156c79373dce9": "Skapakommando",
+  "bdcdd717b7d6bdb4": "Borttagningskommando",
+  "79088ee5bdc1853e": "Kunde inte godkänna kommandot",
+  "010aab97503c9cb2": "Kunde inte återkalla godkännandet",
+  "bcc1acc8925fb627": "Återkalla godkännandet?",
+  "8e2690a09f7e5d44": "Nya worktree-trådar i projektet kan inte starta förrän någon godkänner kommandot igen.",
+  "4f59a24a85cd2240": "Återkalla",
+  "6dacb9494575cda5": "De här kommandona från t3.json förbereder worktree-trådar. De körs på miljöns dator med dina behörigheter, och bara så som de godkänts här: ett kommando vars text ändras måste godkännas igen.",
+  "6b361038608a1989": "Den här anslutningen kan inte godkänna kommandon. Använd en klient som får använda terminalen.",
+  "c7b178edb1443093": "Av",
+  "6eef7c4b4138e627": "Godkänt",
+  "4a9a62174b3b0632": ["Återkalla godkännandet av kommandot ", ["kind"]],
+  "6bf1a44aeca7a170": ["Godkänn kommandot ", ["kind"]],
+  "aef6883a7f6ff870": "Återkalla",
+  "3fd2ba2286086234": "Godkänn",
+  "fde32582280275c3": "Worktree-layout",
+  "3993dae9ed5ae721": ["Worktree-layout · ", ["environment"]],
+  "af96352737147d90": "Kunde inte starta uppgiften",
+  "02f4c9deb9de237f": "Kunde inte försöka förbereda arbetsytan igen",
+  "f49a87f1d9610d58": "Körs när en worktree-tråd startar och när dess mapp återställs",
+  "98afc858aabb8604": "Körs när en tråds worktree tas bort",
+  "ce85fb180ba05ba8": "Låta projektet köra sina worktree-kommandon?",
+  "36d77faf75a18a99": [
+    ["project"],
+    " förbereder worktree-trådar med egna kommandon från t3.json. De körs på miljöns dator med dina behörigheter, utanför alla agentsandlådor. Du tillfrågas igen när deras text ändras."
+  ],
+  "35f746e92e8286ae": "Godkänn och fortsätt",
+  "d8c6ecae71665200": "Projektet förbereder worktrees med ett eget kommando som ingen har godkänt i sin nuvarande lydelse. Den här anslutningen kan inte godkänna det: godkänn det från en klient som får använda terminalen.",
+  "10daa080e8af2b4c": "Kunde inte godkänna worktree-layoutkommandot.",
+  "5e710acea571c1e7": "Kunde inte starta om agentsessionen",
+  "2d3d7b18b952105e": "Starta om agentsessionen",
+  "bb6d436d372639ce": "Läser in skills, plugin-program och MCP-servrar igen",
+  "2e2d5ecf45f2566f": "Starta om agentsessionen?",
+  "bcc36f6a9e08383a": "Starta om",
+  "0e80d70022e8c9a9": "Tråd",
+  "4764ea56fa675e1b": "Sök i tråden",
+  "2fd8f7b2b667030c": "Inga träffar",
+  "46d6ecaca462ab09": [["index"], " av ", ["total"]],
+  "de15a761c845d969": "Föregående träff",
+  "0a64b8e3c2f85eed": "Nästa träff",
+  "a5c773ea160bd33a": "Stäng sökningen",
+  "6e597eeb80483dda": "Redigera härifrån",
+  "776ab34cf264684a": "Kunde inte återställa tråden",
+  "610f839389fc092f": "Redigera härifrån?",
+  "fbfb8272d9c0d068": "Spola tillbaka chatten till före det här meddelandet. Din prompt kommer tillbaka till inmatningsfältet. ”Återställ även filer” ångrar också dina egna ändringar.",
+  "4f095c375e52c696": "Spola tillbaka chatten till före det här meddelandet. Din prompt kommer tillbaka till inmatningsfältet.",
+  "578c5e17788600b9": "Återställ även filer",
+  "50929c5aabf537e6": "Återställ och behåll ändringar",
+  "85da5e5141fa2893": "Kunde inte ta bort länken till ärendet",
+  "8b025c5face1b204": "Kunde inte länka ärendet",
+  "46f3ce2313cc1fbf": "Länka till tråd",
+  "f1f6a06b9a756a5b": "Länka till tråd",
+  "46c22d8b660ea821": ["Ta bort länk från ", ["title"]],
+  "b497b7251141b532": "Trådfamilj",
+  "281fcdef0491a38c": "Ursprunglig tråd",
+  "115160d8a72959ca": "Förgrening",
+  "b609fa881a7ce64c": [["relationship"], " · den här tråden"],
+  "2ac8267acef98f28": "Den här tråden har inga förgreningar, subagenter eller sidochattar.",
+  "78807d2cfb173b59": "Automatiseringar",
+  "2632d402fc451eb9": "Inga automatiseringar körs i den här tråden.",
+  "ac242b57dbfa5259": "Hantera schemalagda uppgifter",
+  "9180a4347a2499ce": "Tråd från en annan miljö",
+  "e62036f678c2d9d8": "Kunde inte importera tråden",
+  "7caa0727e1cf8198": "Den här tråden överskrider storleksgränsen för bilagor. Prova en kortare tråd.",
+  "963b2d5c1e45350d": "Lägg undan prompten",
+  "3c51ba8c9b444cd9": "Undanlagda promptar",
+  "38cff4f1fa314e4a": "Återställ",
+  "26fefa51882ff187": "Undanlagt är fullt",
+  "6de54fd75c0aec96": [
+    "Återställ eller ta bort en undanlagd prompt först. Undanlagt rymmer ",
+    ["max"],
+    "."
+  ],
+  "5bc8abb22e79c66a": "Kunde inte återställa prompten",
+  "bcd11604540bab33": "Det här meddelandet har inte plats för sitt sammanhang. Ta bort en del sammanhang och försök igen.",
+  "b4166372ce095fd6": "Tidsgränsen nåddes i väntan på att tråden skulle spolas tillbaka.",
+  "21ef7c14403b514b": "Återställd utan kontext",
+  "9e71e20ea95d4819": "Inmatningsfältet har inte plats för den här promptens kontext. Texten är tillbaka utan den.",
+  "102105bfd68eab6e": "Vissa repon spolades inte tillbaka",
+  "e93f78005207c7b9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["repositories"],
+          " hade ingen ögonblicksbild från före de här omgångarna och behåller därför ändringarna. Kontrollera de ej committade ändringarna där."
+        ],
+        "other": [
+          ["repositories"],
+          " hade inga ögonblicksbilder från före de här omgångarna och behåller därför ändringarna. Kontrollera de ej committade ändringarna där."
+        ]
+      }
+    ]
+  ],
+  "ae5628a258d22edb": "Spola tillbaka chatten till före det här meddelandet. Din prompt kommer tillbaka till inmatningsfältet. ”Återställ även repon” ångrar också dina egna ändringar i trådens repo-worktrees. Filer i själva projektmappen lämnas som de är.",
+  "0548d03c9b20dae3": "Återställ även repon",
+  "919f686a21fca87d": "Sök trådar eller projekt",
+  "56c2c1f874d5288a": "Stäng trådväljaren",
+  "21f8d5ffbd23fc32": "Inga aktiva trådar att länka",
+  "2cd76da715a088a8": "Prova en annan titel eller ett annat projekt.",
+  "b493b6e030f8c2f7": "Bara den här miljöns oarkiverade trådar kan länkas.",
+  "ea559d07e960a4ca": "Kunde inte läsa in layoutkommandona för worktrees",
+  "145f5b3f7a5759b4": "Det gick inte att läsa in skills, plugins och MCP-servrar igen",
+  "4c7f2639cd19bc55": "Ta bort bilagorna för att lägga undan den här prompten",
+  "e4c50692435464b0": "En pågående tur stoppas. Ditt nästa meddelande startar om agenten. Konversationen behålls.",
+  "b52927b2f63dffdc": "Den här miljön tar inte emot filbilagor.",
+  "4d741f8a16f15162": "Sök trådar eller miljöer",
+  "eae02a6b4bb9edd5": "Inga trådar att importera",
+  "d30837c29b046558": "Prova en annan titel eller miljö.",
+  "5f35ad9928221d96": "Bara oarkiverade trådar i andra anslutna miljöer kan importeras.",
+  "742ce4cd7cd769fd": "Vissa bilagor återställdes inte",
+  "2487d3556b683330": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["names"], " kunde inte återställas. Bifoga den igen om du behöver den."],
+        "other": [["names"], " kunde inte återställas. Bifoga dem igen om du behöver dem."]
+      }
+    ]
+  ],
+  "f5ca502cdae8a0b8": "Tråden ändrades medan du bekräftade. Kontrollera den och välj Redigera härifrån igen.",
+  "98511d9a2d8ea2c6": "Tråden ändrades",
+  "e6b4765ccef6101d": "Tråden spolades tillbaka",
+  "d6ffc6cd3e5da825": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["names"],
+          " kunde inte laddas ner, så tråden spolades inte tillbaka. Försök igen."
+        ],
+        "other": [
+          ["names"],
+          " kunde inte laddas ner, så tråden spolades inte tillbaka. Försök igen."
+        ]
+      }
+    ]
+  ]
 }

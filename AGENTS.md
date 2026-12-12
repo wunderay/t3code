@@ -64,7 +64,7 @@ Of note: Most T3 Code contributions will come from T3 Code itself, often control
 The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling frontend work done, walk this list and say which entries applied:
 
 - **Entry points.** Chat view, Settings, command palette, and keybindings. Fixing one is not fixing the feature.
-- **Clients.** Web, desktop (Electron shell/IPC), and mobile (React Native). Shared logic lives in `packages/client-runtime`.
+- **Clients.** Web, desktop (Electron shell/IPC), and mobile (React Native). Shared logic lives in `packages/client-runtime`. Mobile keeps parity with desktop (the owner, 2026-12-11): a change that makes web or desktop call a server method or send an orchestration or Coordinator command makes mobile do it too, or lists it in `scripts/mobile-parity.test.ts` as host-only with a one-line reason; the known gaps there only shrink. The test enforces it, and fails on a listed entry that web no longer uses or mobile now does. It cannot see settings fields an app builds itself, or HTTP routes.
 - **Providers.** Every provider adapter needs a decision, even if the decision is "not supported here".
 - **Agents.** Capabilities a user triggers should be service methods reachable by MCP tools and scheduled tasks, not inline handler code.
 - **Contracts.** Wire changes go in `packages/contracts` so server, web, mobile, and desktop follow.

@@ -44,6 +44,7 @@ vi.mock("react-native", () => ({
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: { children?: ReactNode }) => children,
 }));
+vi.mock("./ForgetLinkMenu", () => ({ ForgetLinkMenu: () => null }));
 vi.mock("../settings/components/SettingsSection", () => ({
   SettingsSection: ({ children }: { children?: ReactNode }) => children,
 }));

@@ -1,0 +1,123 @@
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as Haptics from "expo-haptics";
+import { useNavigation } from "@react-navigation/native";
+import { useGT, useMessages } from "gt-react-native";
+
+import * as Dialog from "../../components/ui/Dialog";
+import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
+import { useProject, useThreadShell } from "../../state/entities";
+import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import { openThreadFind } from "./threadFind";
+
+/** The thread bar's menu of actions on the thread itself. */
+export function useThreadActionsMenu(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}): AppBarMenu | null {
+  const gt = useGT();
+  const m = useMessages();
+  const navigation = useNavigation();
+  const thread = useThreadShell(scopeThreadRef(props.environmentId, props.threadId));
+  const project = useProject(
+    thread ? scopeProjectRef(props.environmentId, thread.projectId) : null,
+  );
+  const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const stopSession = useAtomCommand(threadEnvironment.stopSession, { reportFailure: false });
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  if (!thread) return null;
+
+  // Skills, plugins and MCP servers load when a session starts, so a restart picks up new ones.
+  const restartSession = async () => {
+    if (thread.runtime !== null) {
+      const stopped = await stopSession({
+        environmentId: props.environmentId,
+        input: { threadId: thread.id },
+      });
+      if (stopped._tag === "Failure") {
+        Dialog.alert(
+          gt`Could not restart the agent session`,
+          errorDisplayMessage(squashAtomCommandFailure(stopped), m) ?? gt`Try again.`,
+        );
+        return;
+      }
+    }
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    if (!project) return;
+    const refreshed = await refreshProviders({
+      environmentId: props.environmentId,
+      input: {
+        instanceId: thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId,
+        cwd: thread.worktreePath ?? project.workspaceRoot,
+        fresh: true,
+      },
+    });
+    if (refreshed._tag === "Failure") {
+      Dialog.alert(
+        gt`Could not reload skills, plugins and MCP servers`,
+        errorDisplayMessage(squashAtomCommandFailure(refreshed), m) ?? gt`Try again.`,
+      );
+    }
+  };
+
+  const items: AppBarMenuItem[] = [
+    {
+      id: "thread-find",
+      title: gt`Find in thread`,
+      icon: "magnifyingglass",
+      onPress: () => openThreadFind(scopedThreadKey(props.environmentId, props.threadId)),
+    },
+    {
+      id: "thread-family",
+      title: gt`Thread family`,
+      icon: "arrow.triangle.branch",
+      onPress: () =>
+        navigation.navigate("ThreadFamily", {
+          environmentId: props.environmentId,
+          threadId: props.threadId,
+        }),
+    },
+    {
+      id: "thread-automations",
+      title: gt`Automations`,
+      icon: "calendar.badge.clock",
+      onPress: () =>
+        navigation.navigate("ThreadAutomations", {
+          environmentId: props.environmentId,
+          threadId: props.threadId,
+        }),
+    },
+    {
+      id: "thread-restart-session",
+      title: gt`Restart agent session`,
+      icon: "arrow.clockwise",
+      subtitle: gt`Reloads skills, plugins and MCP servers`,
+      disabled: !canOperate,
+      onPress: () =>
+        Dialog.confirm({
+          title: gt`Restart agent session?`,
+          message: gt`A running turn is stopped. Your next message restarts the agent. This conversation is kept.`,
+          confirmText: gt({ context: "verb, confirm button" })`Restart`,
+          onConfirm: () => void restartSession(),
+        }),
+    },
+  ];
+  return {
+    title: gt({ context: "menu of actions on the open thread" })`Thread`,
+    icon: "ellipsis.circle",
+    separateBackground: false,
+    items,
+  };
+}

@@ -115,6 +115,24 @@ it("keeps an MCP app call's tool activity beside its app card", () => {
   expect(activities[0]?.getFullDetail()).toContain("@type:view");
 });
 
+it("finds a question row by the item id the server returns as its entry id", () => {
+  const requestId = RuntimeRequestId.make("find-question");
+  const question = {
+    ...base("found-question", "2026-06-20T00:00:02.000Z", 1),
+    type: "user_input_request",
+    requestId,
+    questions: [],
+    questionAnswer: { requestId, answers: { color: "Blue" }, attachmentsByQuestionId: {} },
+  } as OrchestrationV2TurnItem;
+  const feed = buildThreadFeed([projected(userMessage(), 0), projected(question, 1)]);
+  const index = feed.findIndex((entry) => threadFeedEntryMatchesSource(entry, question.id));
+  expect(feed[index]).toMatchObject({
+    type: "activity-group",
+    activities: [{ projectedItem: { item: { id: question.id } } }],
+  });
+  expect(feed.some((entry) => threadFeedEntryMatchesSource(entry, "missing-question"))).toBe(false);
+});
+
 it("keeps historical plan detail accessible from its paged turn item", () => {
   const item = {
     ...base("historical-plan", "2026-08-29T00:00:00.000Z", 1),
@@ -735,6 +753,24 @@ describe("buildThreadFeed", () => {
     )[0]!;
     expect(workEntryRowLabel(activity.workEntry)).toBe("src/a.ts +2 more");
     expect(summarizeToolGroup([activity.workEntry]).summary).toBe("Changed 3 files");
+    expect(activity.getFullDetail()).toBe(
+      "update src/a.ts\nadd src/b.ts\nupdate src/original.ts -> src/renamed.ts",
+    );
+  });
+
+  it("lists a single file change by name, with its line counts", () => {
+    const item: OrchestrationV2TurnItem = {
+      ...base("single-file-change", "2026-06-20T00:00:04.000Z", 3),
+      type: "file_change",
+      fileName: "src/example.ts",
+    };
+    const detail = (extra: Partial<typeof item>) =>
+      buildThreadFeed([projected({ ...item, ...extra }, 0)])
+        .flatMap((entry) => (entry.type === "activity-group" ? entry.activities : []))[0]!
+        .getFullDetail();
+    expect(detail({})).toBe("src/example.ts");
+    expect(detail({ additions: 3, deletions: 0 })).toBe("src/example.ts\n+3 -0");
+    expect(detail({ deletions: 2 })).toBe("src/example.ts\n+0 -2");
   });
 
   it("labels a running command without command text by its status", () => {

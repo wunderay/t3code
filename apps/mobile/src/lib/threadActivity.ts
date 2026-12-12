@@ -930,6 +930,23 @@ export function formatItemFullDetail(
   );
 }
 
+// The changed paths, as web's inspector lists them, instead of the raw item;
+// patch bodies stay out, as for every other expanded row.
+export function formatFileChangeDetail(
+  item: Extract<OrchestrationV2TurnItem, { type: "file_change" }>,
+): string {
+  const paths = item.changes?.length
+    ? item.changes.map(
+        (change) =>
+          `${change.operation} ${change.oldPath ? `${change.oldPath} -> ` : ""}${change.path}`,
+      )
+    : [item.fileName];
+  if (item.additions !== undefined || item.deletions !== undefined) {
+    paths.push(`+${item.additions ?? 0} -${item.deletions ?? 0}`);
+  }
+  return paths.join("\n");
+}
+
 function toFeedActivity(
   row: OrchestrationV2ProjectedTurnItem,
   attemptId: RunAttemptId | null,
@@ -952,7 +969,9 @@ function toFeedActivity(
         ? readPaths.join("\n") || null
         : item.type === "notification"
           ? item.detail?.trim() || null
-          : formatItemFullDetail(row, item),
+          : item.type === "file_change"
+            ? formatFileChangeDetail(item)
+            : formatItemFullDetail(row, item),
   );
   const getCopyText = memoizeValue(() =>
     item.type === "proposed_plan"
@@ -1197,8 +1216,8 @@ export function threadFeedEntryMatchesSource(
 ): boolean {
   if (entry.type === "message") return entry.id === sourceId;
   if (entry.type !== "activity-group") return false;
-  const item = entry.activities?.[0]?.projectedItem.item;
-  return item?.type === "proposed_plan" && item.id === sourceId;
+  // The server names a plan or question row by its item id.
+  return (entry.activities ?? []).some((activity) => activity.projectedItem.item.id === sourceId);
 }
 
 /**

@@ -16,7 +16,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -45,6 +45,7 @@ import {
   useProviderInstanceMutation,
 } from "./ClaudeAccounts";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
+import { EnvironmentProviderSetup } from "./EnvironmentProviderSetup";
 
 export function SettingsProviderAccountsRouteScreen() {
   const gt = useGT();
@@ -66,9 +67,9 @@ export function SettingsProviderAccountsRouteScreen() {
             <T>Select a connected environment.</T>
           </Text>
         ) : (
-          selectedTargets.map((environment) => (
-            <SettingsSection key={environment.environmentId} title={environment.label}>
-              {!permittedEnvironments.has(environment.environmentId) ? (
+          selectedTargets.map((environment) =>
+            !permittedEnvironments.has(environment.environmentId) ? (
+              <SettingsSection key={environment.environmentId} title={environment.label}>
                 <View className="gap-1 p-4">
                   <Text className="text-base text-foreground">
                     <T>Limited permissions</T>
@@ -77,14 +78,22 @@ export function SettingsProviderAccountsRouteScreen() {
                     {gt`This session can view ${{ environment: environment.label }}'s providers but can't change their settings.`}
                   </Text>
                 </View>
-              ) : (
-                <EnvironmentProviders
+              </SettingsSection>
+            ) : (
+              <Fragment key={environment.environmentId}>
+                <SettingsSection title={environment.label}>
+                  <EnvironmentProviders
+                    environment={environment}
+                    providers={managedProviders(environment, providersByEnvironment)}
+                  />
+                </SettingsSection>
+                <EnvironmentProviderSetup
                   environment={environment}
                   providers={managedProviders(environment, providersByEnvironment)}
                 />
-              )}
-            </SettingsSection>
-          ))
+              </Fragment>
+            ),
+          )
         )}
       </ScreenScrollView>
     </SettingsScreen>
@@ -120,7 +129,7 @@ function EnvironmentProviders({
       ))}
       {accounts.length === 0 ? (
         <Text className="p-4 text-foreground-muted">
-          <T>Configure a provider with in-app sign-in in web or desktop Settings.</T>
+          <T>No provider here signs in from the app. Add one below.</T>
         </Text>
       ) : null}
       {settingsOnlyAccounts.map((provider) => (

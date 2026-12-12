@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   defaultInstanceIdForDriver,
+  type ServerSettingsPatch,
   isManagedSettingPath,
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -38,7 +39,7 @@ import {
 } from "./claude-accounts";
 import type { SettingsTarget } from "./settings-environment-filter";
 
-export function useProviderInstanceMutation(environment: SettingsTarget) {
+export function useProviderInstanceMutation(environment: Pick<SettingsTarget, "environmentId">) {
   const mutate = useAtomCommand(serverEnvironment.mutateProviderInstance, {
     reportFailure: false,
     reportDefect: false,
@@ -46,14 +47,17 @@ export function useProviderInstanceMutation(environment: SettingsTarget) {
   const pendingRef = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function run(providerInstanceMutation: ProviderInstanceMutation) {
+  async function run(
+    providerInstanceMutation: ProviderInstanceMutation,
+    patch: ServerSettingsPatch = {},
+  ) {
     if (pendingRef.current) return false;
     pendingRef.current = true;
     setPending(true);
     setError(null);
     const result = await mutate({
       environmentId: environment.environmentId,
-      input: { patch: {}, providerInstanceMutation },
+      input: { patch, providerInstanceMutation },
     });
     pendingRef.current = false;
     setPending(false);

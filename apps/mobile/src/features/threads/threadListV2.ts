@@ -172,6 +172,15 @@ export function resolveThreadListV2SwipeActions(input: {
   };
 }
 
+// Slim (settled) rows draw no unread status, so marking one unread would show nothing.
+export function threadListV2CanMarkUnread(input: {
+  readonly variant: "card" | "slim";
+  readonly runCompleted: boolean;
+  readonly canArchive: boolean;
+}): boolean {
+  return input.variant !== "slim" && input.runCompleted && input.canArchive;
+}
+
 // Nested keeps iOS menus short: UIKit scrolls a taller menu, and that scroll
 // cancels press-drag-release selection.
 export function layoutThreadListV2RowMenuActions(

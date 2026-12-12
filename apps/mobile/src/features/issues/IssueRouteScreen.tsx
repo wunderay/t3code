@@ -14,6 +14,7 @@ import type {
   IssueState,
   IssueSummary,
 } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type ThreadId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react-native";
 import { useContext, useState } from "react";
@@ -29,7 +30,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { IconButton } from "../../components/ui/IconButton";
 import { Menu } from "../../components/ui/Menu";
+import * as Dialog from "../../components/ui/Dialog";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
@@ -43,9 +46,10 @@ import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspace
 import { useDeviceType, useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useEnvironmentServerConfig } from "../../state/entities";
+import { useEnvironmentScope } from "../../state/session";
 import { issueEnvironment, refreshIssueLists } from "../../state/issues";
 import { useEnvironmentQuery } from "../../state/query";
-import { environmentThreadShells } from "../../state/threads";
+import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { usePullToRefresh } from "../../state/use-pull-to-refresh";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
@@ -301,26 +305,29 @@ function LinkedPullRequests(props: {
   );
 }
 
-/** The threads this issue is linked to, most recently active first; hidden while there are none. */
+/**
+ * The threads this issue is linked to, most recently active first, and the picker that links it
+ * to one more. Hidden while there are none and the viewer cannot link.
+ */
 function LinkedThreads(props: { readonly params: IssueParams; readonly host: string }) {
   const gt = useGT();
+  const navigation = useNavigation();
   const openThread = useOpenThread();
   const { environmentId, input } = issueTarget(props.params);
   const listsThreads =
     useEnvironmentServerConfig(environmentId)?.environment.capabilities.issueLinkedThreads === true;
+  const key = { tracker: input.tracker, host: props.host, scope: input.scope, key: input.key };
   const relations = useEnvironmentQuery(
-    listsThreads
-      ? issueEnvironment.linkedThreads({
-          environmentId,
-          input: { tracker: input.tracker, host: props.host, scope: input.scope, key: input.key },
-        })
-      : null,
+    listsThreads ? issueEnvironment.linkedThreads({ environmentId, input: key }) : null,
   );
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const hidingAnywhere = useAtomValue(environmentThreadShells.anyEnvironmentHidingAtom);
   const loadedThreadRefs = useAtomValue(
     environmentThreadShells.environmentThreadRefsAtom(environmentId),
   );
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const unlink = useAtomCommand(threadEnvironment.unlinkIssue, { reportFailure: false });
+  const [pending, setPending] = useState(false);
   const threads = visibleLinkedThreads(
     relations.data?.threads ?? [],
     environmentId,
@@ -328,37 +335,77 @@ function LinkedThreads(props: { readonly params: IssueParams; readonly host: str
     hiddenKeys,
     hidingAnywhere,
   );
-  if (threads.length === 0) return null;
+
+  const unlinkThread = async (threadId: ThreadId) => {
+    if (pending) return;
+    setPending(true);
+    const result = await unlink({ environmentId, input: { threadId, ...key } });
+    setPending(false);
+    const failure = issueCommandError(result);
+    if (failure !== null) {
+      Dialog.alert(gt`Could not unlink the issue`, failure);
+      return;
+    }
+    relations.refresh();
+  };
+
+  if (threads.length === 0 && !canOperate) return null;
   return (
     <View className="gap-2">
-      <PullRequestSectionHeading>
-        <T>Linked threads</T>
-      </PullRequestSectionHeading>
+      <View className="flex-row items-center justify-between gap-2">
+        <PullRequestSectionHeading>
+          <T>Linked threads</T>
+        </PullRequestSectionHeading>
+        {canOperate ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Link to thread`}
+            disabled={pending}
+            hitSlop={8}
+            onPress={() => navigation.navigate("IssueThreadLink", issueIdentity(props.params))}
+            className="min-h-8 flex-row items-center gap-1 active:opacity-70"
+          >
+            <SymbolView name="link" size={13} tintColorClassName="accent-icon-muted" />
+            <Text className="text-xs font-t3-medium text-foreground-secondary">
+              <T>Link to thread</T>
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
       {threads.map((thread) => {
         const title = thread.title || gt`Untitled thread`;
         return (
-          <Pressable
-            key={thread.id}
-            accessibilityRole="button"
-            accessibilityLabel={gt`Open thread ${{ title }}`}
-            onPress={() =>
-              openThread({ environmentId: props.params.environmentId, threadId: thread.id })
-            }
-            className="flex-row items-center gap-2 rounded-2xl bg-grouped-card p-3 active:opacity-70"
-          >
-            <SymbolView name="bubble.left" size={15} tintColorClassName="accent-icon-muted" />
-            <View className="min-w-0 flex-1">
-              <Text className="text-sm" numberOfLines={2}>
-                {title}
-              </Text>
-              {thread.archivedAt !== null ? (
-                <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
-                  <T>Archived thread</T>
+          <View key={thread.id} className="flex-row items-center gap-2">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Open thread ${{ title }}`}
+              onPress={() =>
+                openThread({ environmentId: props.params.environmentId, threadId: thread.id })
+              }
+              className="min-w-0 flex-1 flex-row items-center gap-2 rounded-2xl bg-grouped-card p-3 active:opacity-70"
+            >
+              <SymbolView name="bubble.left" size={15} tintColorClassName="accent-icon-muted" />
+              <View className="min-w-0 flex-1">
+                <Text className="text-sm" numberOfLines={2}>
+                  {title}
                 </Text>
-              ) : null}
-            </View>
-            <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-muted" />
-          </Pressable>
+                {thread.archivedAt !== null ? (
+                  <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
+                    <T>Archived thread</T>
+                  </Text>
+                ) : null}
+              </View>
+              <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-muted" />
+            </Pressable>
+            {canOperate ? (
+              <IconButton
+                icon="xmark"
+                accessibilityLabel={gt`Unlink from ${{ title }}`}
+                disabled={pending}
+                onPress={() => void unlinkThread(thread.id)}
+              />
+            ) : null}
+          </View>
         );
       })}
     </View>

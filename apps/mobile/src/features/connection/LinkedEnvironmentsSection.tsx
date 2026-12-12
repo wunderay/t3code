@@ -14,6 +14,7 @@ import { peerLinkEnvironment } from "../../state/peerLinks";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { SettingsSection } from "../settings/components/SettingsSection";
+import { ForgetLinkMenu } from "./ForgetLinkMenu";
 
 export function LinkedEnvironmentsSection(props: {
   readonly environmentId: EnvironmentId;
@@ -84,18 +85,21 @@ export function LinkedEnvironmentsSection(props: {
                       )}`
                     : gt`Reachable`;
           return (
-            <View key={link.environmentId} className="gap-0.5 p-4">
-              <Text className="text-base font-t3-bold text-foreground">{link.label}</Text>
-              <Text
-                className={
-                  health.kind === "reachable" && health.expiresInDays === null
-                    ? "text-xs text-foreground-muted"
-                    : "text-xs text-danger-foreground"
-                }
-                numberOfLines={2}
-              >
-                {status}
-              </Text>
+            <View key={link.environmentId} className="flex-row items-center gap-3 p-4">
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text className="text-base font-t3-bold text-foreground">{link.label}</Text>
+                <Text
+                  className={
+                    health.kind === "reachable" && health.expiresInDays === null
+                      ? "text-xs text-foreground-muted"
+                      : "text-xs text-danger-foreground"
+                  }
+                  numberOfLines={2}
+                >
+                  {status}
+                </Text>
+              </View>
+              <ForgetLinkMenu environmentId={props.environmentId} link={link} />
             </View>
           );
         })}

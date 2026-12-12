@@ -52,10 +52,24 @@ export interface DraftComposerFileAttachment {
   readonly uploadEnvironmentId?: EnvironmentId;
 }
 
-export async function createPastedTextComposerAttachment(input: {
+export function createPastedTextComposerAttachment(input: {
   readonly text: string;
   readonly name: string;
   readonly maxBytes: number;
+}): Promise<DraftComposerFileAttachment> {
+  return createTextComposerAttachment({
+    ...input,
+    mimeType: "text/plain;charset=utf-8",
+    source: { _tag: "pasted-text" },
+  });
+}
+
+export async function createTextComposerAttachment(input: {
+  readonly text: string;
+  readonly name: string;
+  readonly maxBytes: number;
+  readonly mimeType: string;
+  readonly source?: PastedTextAttachmentSource;
 }): Promise<DraftComposerFileAttachment> {
   const bytes = new TextEncoder().encode(input.text).byteLength;
   if (bytes <= 0) {
@@ -74,10 +88,10 @@ export async function createPastedTextComposerAttachment(input: {
     id: uuidv4(),
     type: "file",
     name: input.name,
-    mimeType: "text/plain;charset=utf-8",
+    mimeType: input.mimeType,
     sizeBytes: bytes,
     fileUri: file.uri,
-    source: { _tag: "pasted-text" },
+    ...(input.source === undefined ? {} : { source: input.source }),
   };
 }
 
@@ -257,6 +271,20 @@ async function ownedComposerImageAttachment(input: {
     await removePersistedComposerAttachmentFile(input.fileUri);
     throw error;
   }
+}
+
+/** Copies a local image into the composer's own folder as an image attachment. */
+export async function createComposerImageAttachment(input: {
+  readonly uri: string;
+  readonly name: string;
+  readonly mimeType: string;
+}): Promise<DraftComposerImageAttachment> {
+  const fileUri = await persistComposerAttachmentFile(
+    input.uri,
+    input.name,
+    PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  );
+  return ownedComposerImageAttachment({ fileUri, name: input.name, mimeType: input.mimeType });
 }
 
 export async function removePersistedComposerAttachmentFile(uri: string): Promise<void> {

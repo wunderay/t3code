@@ -270,20 +270,43 @@ const make = Effect.gen(function* () {
 
   /**
    * Where a project's issues live: its bound standalone tracker, its git host's, or both. The
-   * tracker bound in Settings leads, as the one the user chose for the project.
+   * tracker bound in Settings leads, as the one the user chose for the project. A
+   * multi-repository project's folder is usually not a repository itself: each tracked
+   * repository adds its host's tracker, read from its own folder.
    */
   const resolveProjectTracker = (
     project: OrchestrationProjectShell,
     binding: IssueTrackerProjectBinding | undefined,
   ) =>
-    (project.repositoryIdentity != null
-      ? Effect.succeed(project.repositoryIdentity)
-      : repositoryIdentities.resolve(project.workspaceRoot)
+    Effect.all(
+      [
+        project.repositoryIdentity != null
+          ? Effect.succeed(project.repositoryIdentity)
+          : repositoryIdentities.resolve(project.workspaceRoot),
+        Effect.forEach(
+          project.trackedFolders ?? [],
+          (folder) =>
+            repositoryIdentities.resolve(folder.path).pipe(
+              Effect.map((repositoryIdentity) => ({
+                ...project,
+                workspaceRoot: folder.path,
+                repositoryIdentity,
+              })),
+            ),
+          { concurrency: SCOPE_CONCURRENCY },
+        ),
+      ],
+      { concurrency: 2 },
     ).pipe(
-      Effect.map((repositoryIdentity) => {
-        const gitHost = resolveGitHostBindings({ ...project, repositoryIdentity });
-        return [...resolveStandaloneBindings(binding), ...gitHost];
-      }),
+      Effect.map(([repositoryIdentity, folders]) => [
+        ...resolveStandaloneBindings(binding).map((candidate) => ({ project, ...candidate })),
+        ...[{ ...project, repositoryIdentity }, ...folders].flatMap((repository) =>
+          resolveGitHostBindings(repository).map((candidate) => ({
+            project: repository,
+            ...candidate,
+          })),
+        ),
+      ]),
     );
 
   const listProjects = (filter: {
@@ -325,12 +348,7 @@ const make = Effect.gen(function* () {
           );
           return yield* Effect.forEach(
             shells,
-            (project) =>
-              resolveProjectTracker(project, bound.get(project.id)).pipe(
-                Effect.map((candidates) =>
-                  candidates.map((candidate) => ({ project, ...candidate })),
-                ),
-              ),
+            (project) => resolveProjectTracker(project, bound.get(project.id)),
             { concurrency: SCOPE_CONCURRENCY },
           );
         }),

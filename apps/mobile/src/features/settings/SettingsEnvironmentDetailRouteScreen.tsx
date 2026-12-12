@@ -32,6 +32,9 @@ import { environmentSession, useEnvironmentScope, readEnvironmentScope } from ".
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ConnectionEnvironmentRow } from "../connection/ConnectionEnvironmentRow";
+import { EnvironmentAccessSections } from "./EnvironmentAccessSections";
+import { EnvironmentIconRow } from "./EnvironmentIconRow";
+import { EnvironmentT3ConnectSection } from "./EnvironmentT3ConnectSection";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
@@ -230,6 +233,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 onSetEnabled={connections.onSetEnvironmentEnabled}
                 onUpdate={connections.onUpdateEnvironment}
               />
+              {config && connected ? (
+                <EnvironmentIconRow environmentId={environmentId} config={config} />
+              ) : null}
             </SettingsSection>
             <EnvironmentRoutesSection
               environmentId={environmentId}
@@ -450,6 +456,18 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     ))}
                 </SettingsSection>
               </>
+            ) : null}
+            {connected && !outdated ? (
+              <EnvironmentAccessSections
+                environmentId={environmentId}
+                relayManaged={environment.isRelayManaged}
+              />
+            ) : null}
+            {connected && !outdated ? (
+              <EnvironmentT3ConnectSection
+                environmentId={environmentId}
+                environmentLabel={environment.environmentLabel}
+              />
             ) : null}
           </>
         )}

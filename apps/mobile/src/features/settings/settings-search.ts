@@ -145,6 +145,11 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`sign in`,
     msg({ context: "settings search keyword" })`login`,
     msg({ context: "settings search keyword" })`auth`,
+    msg({ context: "settings search keyword" })`add provider`,
+    msg({ context: "settings search keyword" })`default model`,
+    msg({ context: "settings search keyword" })`text generation`,
+    msg({ context: "settings search keyword" })`usage sources`,
+    "acp",
   ],
   SettingsEnvironmentSourceControl: [
     "git",

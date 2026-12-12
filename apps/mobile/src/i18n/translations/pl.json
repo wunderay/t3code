@@ -6639,13 +6639,7 @@
   "691c08f08800a319": "Dostawca niedozwolony",
   "7f6dda27bd0ba283": [["message"], " Wybierz inny model."],
   "06e3ce911dc8cc02": "Model wyłączony dla tego projektu",
-  "daa3a3fe99993cdb": "Włącz go ponownie z poziomu webu albo desktopa, albo wybierz inny model.",
   "95893f3af79e8bf9": ["Model ", ["provider"], " niedostępny"],
-  "26192bf14d0bf04d": [
-    "Skonfiguruj ",
-    ["provider"],
-    " na webie albo desktopie, albo wybierz inny model."
-  ],
   "76dd7a460d949bda": "Serwer nie zwrócił pliku PDF. Sprawdź połączenie i spróbuj ponownie.",
   "aba2fe3ecdb4e1ed": [
     [
@@ -7841,27 +7835,6 @@
   "a35685d9ad9de747": "Wczytywanie połączonych środowisk chmurowych.",
   "91ca3ba7b2f9d6b6": "Brak dodatkowych połączonych środowisk chmurowych.",
   "25ac3bfd75b701a9": ["Nowe urządzenie zalogowało się do ", ["environment"]],
-  "dc169b011b0738a6": [
-    ["device"],
-    " połączyło się przez ",
-    ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w T3 Code na tym komputerze."
-  ],
-  "c8b9648b261cadc6": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Połączono ", ["count"], " urządzenia"],
-        "many": ["Połączono ", ["count"], " urządzeń"],
-        "one": ["Połączono ", ["count"], " urządzenie"],
-        "other": ["Połączono ", ["count"], " urządzeń"]
-      }
-    ],
-    " przez ",
-    ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w T3 Code na tym komputerze."
-  ],
   "f4482215b2e1d77f": "Żądanie już nie czeka",
   "e6ba1e177afbaf94": "Wygasło lub zostało odpowiedziane gdzie indziej.",
   "52820fec157bb739": "Żądanie wciąż czeka. Spróbuj ponownie.",
@@ -11027,7 +11000,6 @@
   "0adc7b8dee7ac46e": "Odsłania adres e-mail konta",
   "16bc6f6dc21e6167": "Wybierz połączone środowisko.",
   "229961ee1c32a532": "Ograniczone uprawnienia",
-  "7cc151a4ae532ee7": "Skonfiguruj dostawcę z logowaniem w aplikacji w Ustawieniach webowych lub desktopowych.",
   "4072ed310308636f": [
     "Wpisz kod ",
     {
@@ -12735,7 +12707,6 @@
     ]
   ],
   "de533f3b7a625f7b": "Model niedostępny",
-  "a7a253c5faa4cd0d": "Skonfiguruj tego dostawcę na webie lub desktopie albo wybierz inny model.",
   "3affeaee1763fbcb": "Ulubione",
   "9102cb0042528fe0": "Środowisko uruchomieniowe",
   "eb063890f20c2cbb": "Katalog",
@@ -13253,7 +13224,6 @@
   "1f8486f9b5a75976": "Nie udało się zapisać dostępu do użycia",
   "411d9136c9e0dae3": "Pokazać użycie agentów?",
   "b8621dc367f22530": "T3 Code odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
-  "16d1331d666983ae": "Możesz to zmienić dla każdego agenta w wersji webowej lub desktopowej: Ustawienia → Dostawcy.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Zezwól",
   "25c7d7571a5d3ccf": "Nie zezwalaj",
@@ -14193,5 +14163,498 @@
   "729aee320c60dae6": "Ukryj wszystko",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Wywołania narzędzi na czacie",
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "9540ac14fc2ed0ee": "Niestandardowy (zgodny z OpenAI)",
+  "2febf4123273a1ec": "Dostawca",
+  "df0b1926f0b24578": "Dodaj dostawcę",
+  "245c4473a9c5c88f": "Modele",
+  "6979c1e59fade2f9": "Źródła użycia",
+  "016ae47424c52991": "Włącz go ponownie w Ustawienia → Dostawcy lub wybierz inny model.",
+  "b9d76ce3c6365fec": [
+    "Skonfiguruj ",
+    ["provider"],
+    " w Ustawienia → Dostawcy lub wybierz inny model."
+  ],
+  "7fb5d7b73463a64c": "Nie zgłoszony przez serwer",
+  "5d91deb6e6c5cb88": "Gotowy",
+  "969c6dfdfacd5f51": "Wymaga uwagi",
+  "5cf0c12a6e91e666": ["Wyłączony dostawca znika z wyboru modelu w ", ["environment"], "."],
+  "85291c154b3742ca": "Wbudowani agenci, ACP Registry lub zarządzana instalacja Codex.",
+  "13bbe684546a67e9": "Modele domyślny, zapasowy i do generowania tekstu.",
+  "fb46a7802b5afa68": "Huby i źródła HTTP, z których karta Użycie odczytuje limity.",
+  "0106494041812351": "dodaj dostawcę",
+  "81123d7ce9c09580": "domyślny model",
+  "db92b1a00379c2d6": "generowanie tekstu",
+  "58e3c95236a4aff2": "źródła użycia",
+  "f01f3455cf9722e4": "Żaden dostawca tutaj nie loguje się z aplikacji. Dodaj go poniżej.",
+  "0fc6190531fba917": "Nie udało się rozpocząć instalacji Codex.",
+  "7f879e9053679146": "Nazwa (opcjonalnie)",
+  "cd726016f1362d1f": "Wbudowane",
+  "f5cdb957400fa09c": "Zaloguj się do nowego dostawcy z jego wiersza w Dostawcach.",
+  "cc32c16aed520f14": "Codex instalowany przez T3 Code",
+  "83963cf8153ed4d3": [
+    "T3 Code pobiera i aktualizuje własny Codex na ",
+    ["environment"],
+    ", a potem logujesz się przez ChatGPT."
+  ],
+  "9b43664a04147b5d": "Nie udało się przygotować ACP.",
+  "a1dd2ca7b02c0f85": "ACP Registry",
+  "a25db270481b9def": "Agenci obsługujący Agent Client Protocol. T3 Code instaluje dodanego agenta w środowisku.",
+  "470720b5b1af39f0": "Szukaj w ACP Registry",
+  "5ada4dd68270c9ff": "Dodano",
+  "02af790af6ac7cb1": [["agent"], " jest dodany"],
+  "5fd4c30488070834": ["Dodaj ", ["agent"]],
+  "a8f943a37330cd64": "Żaden agent nie pasuje do tego wyszukiwania.",
+  "1cc0f3ddca490b5f": "Niebieski",
+  "5f4606866cf58b5f": "Fioletowy",
+  "bafa61aa4a1ae84c": "Różowy",
+  "b32b65fa2a092bf0": "Czerwony",
+  "2df2a81364669977": "Pomarańczowy",
+  "111d23613508a6a3": "Żółty",
+  "4765c26f3c0df655": "Zielony",
+  "6fbe0780b2d1dc2e": "Morski",
+  "4ba472a56facdcf3": "Ten dostawca został usunięty.",
+  "de5363318e61d186": [
+    "Znika z wyboru modelu w ",
+    ["environment"],
+    ". Wątki, które go używały, zachowują historię."
+  ],
+  "6a2b3133c094485f": "Dostawca",
+  "bd6a8f4fa5ba7035": "Dostępny w wyborze modelu.",
+  "4f0c23d0d0ca7ec4": "Ukryty w wyborze modelu.",
+  "ca1fdd9d9012cf79": [
+    "Pozwala T3 Code odczytywać użycie tego agenta na ",
+    ["environment"],
+    " dla karty Użycie."
+  ],
+  "35a2ee8b5e99215f": "Odczytuj użycie",
+  "7471dec1deaa688e": "Usuń dostawcę",
+  "6e62f7dd4cbfec8d": "Kolor akcentu",
+  "3d16636a274e81bc": "Domyślny",
+  "d7a861b99644e9c8": "Wpisz identyfikator modelu.",
+  "521cb5f24addf2c6": "Ten dostawca ma już ten model.",
+  "11de778c7e3a0172": "Ukryte modele nie pojawiają się w wyborze modelu, dopóki ich nie pokażesz.",
+  "c7e606cf784c839f": "Filtruj modele",
+  "be29610175cd8133": "Modele niestandardowe",
+  "6441f053492ab801": "Identyfikatory modeli, które ten dostawca przyjmuje, ale ich nie wymienia.",
+  "77dbdb1f4b8a0e94": ["Usuń ", ["model"]],
+  "5a02ad4ac00efe5f": "Identyfikator modelu",
+  "001973f69e4176da": "Nie udało się zatrzymać modelu lokalnego.",
+  "9585523d5f445cd4": "Modele lokalne",
+  "77c0f4d554903f1b": "Zatrzymanie serwera uruchomionego przez T3 Code kończy też jego użycie przez inne aplikacje.",
+  "fa75f2257bb6060f": ["Załadowany na serwerze ", ["runtime"]],
+  "a31289bb457506f2": "Niezaładowany",
+  "ace562ab9defef5a": ["Serwer ", ["runtime"], " uruchomiony przez T3 Code"],
+  "d9e75b9a2e6842d6": "Wyładuj",
+  "5dbc47062a2321c5": ["Zatrzymaj i wyładuj ", ["model"]],
+  "cacc85820cd1f09f": ["Zatrzymaj serwer ", ["runtime"]],
+  "94906bc2c1703d86": "Konfiguracja Codex nie powiodła się. Spróbuj ponownie.",
+  "218759f0d931e07c": ["Pobieranie", ["progress"]],
+  "fabd1e9c76a3b35a": "Instalowanie",
+  "958e99e13ae75877": ["Zainstalowano ", ["version"]],
+  "aa78a8ca0a26b798": "Instalacja",
+  "44ee3549daf437e6": "T3 Code aktualizuje ten Codex. Zaloguj się z jego wiersza w Dostawcach.",
+  "dd932a57afde2082": [["provider"], " zarządzany przez T3 Code"],
+  "7c16da895b8f6c2a": "Zaktualizuj",
+  "00170ec99e166656": "Zainstaluj",
+  "e483aac6f652d059": "Projekty i ich t3.json nadal mogą wybrać własny model.",
+  "6a8eb002d70c2a5f": "Domyślny model",
+  "ac46eff55cf8bb2b": "Automatycznie",
+  "c190142bc3ddfe92": "Model zapasowy",
+  "8ee7d7ae0ae8d019": "Używany dla nowych wątków, gdy dostawca domyślnego modelu wykorzystał limit.",
+  "367731ba52fe87d8": "Brak",
+  "2817cd8f9d90912d": "Generowanie tekstu",
+  "990fb5e247e4950a": "Pisze tytuły wątków i inne krótkie teksty. Komunikaty commitów i porządkowanie mowy używają go, jeśli nie mają własnego modelu.",
+  "747a2a601e144c99": "Model generowania tekstu",
+  "bd3b62f36ca897fa": [
+    "To usuwa klucz API zapisany na ",
+    ["environment"],
+    ". Wszystko, co używa tego generatora, wróci do modelu generowania tekstu."
+  ],
+  "9064800223f7e641": "Generatory tekstu",
+  "44d93604563d5d75": "API modelu, które pisze krótkie teksty bez uruchamiania agenta kodującego. Jego klucz jest zapisany w środowisku.",
+  "8a1642d4321c4add": ["Używaj ", ["name"]],
+  "b32f50354dad4dc3": "Dodaj generator",
+  "359f9895d273e77b": "Wpisz klucz API.",
+  "a9d3f9a05a916704": "Nie udało się pobrać listy modeli tej usługi. Sprawdź klucz i URL.",
+  "e49918b37679f2a3": "Bazowy URL",
+  "a4a81c03846de043": ["Bazowy URL, np. ", ["url"]],
+  "88f5cba93a760f4f": "Klucz API (opcjonalnie)",
+  "a01b0cab13663c41": "Połącz",
+  "a1845a3599cfbf91": "Połącz pobiera listę modeli usługi, aby sprawdzić klucz przed zapisaniem.",
+  "e2f9d96f5fc65723": "Zapisane połączenie i jego dane logowania zostaną usunięte z tego środowiska.",
+  "11b87388758e12f1": "Karta Użycie pokazuje limity zgłaszane przez te źródła obok każdego dostawcy.",
+  "2a942f0bc16dcc63": "Źródło limitów HTTP",
+  "92e1506dea6be915": "Dodaj hub",
+  "9a288071c1535c57": "Wspólne konta Codex, Claude i Grok huba CLIProxyAPI.",
+  "b341379b23d2eddd": "Dodaj źródło HTTP",
+  "e9f534230a579106": "Punkt końcowy zgłaszający limity.",
+  "f5b1b8a844c0bd76": "URL punktu końcowego",
+  "49d25a72875dfca5": "URL huba",
+  "bc6f486ec0d07be1": "Token Bearer (opcjonalnie)",
+  "31effb8eda96d61c": "Klucz zarządzania",
+  "7c1b12524d3591c6": "Skonfiguruj tego dostawcę w Ustawienia → Dostawcy lub wybierz inny model.",
+  "34b8cd705864ff09": "Możesz to później zmienić dla każdego agenta w Ustawienia → Dostawcy.",
+  "5c825d4cc3dbeced": [["name"], " został usunięty, ale jego zainstalowane pliki pozostały"],
+  "333e658e2c8558e5": "T3 Code nie mógł usunąć zainstalowanego agenta.",
+  "2c4531d03f691884": ["Przywrócić ustawienia domyślne dla ", ["name"], "?"],
+  "09dae6cbcae32e1b": [
+    "Nazwa, kolor, własne modele i inne ustawienia na ",
+    ["environment"],
+    " wrócą do stanu, w jakim dostarcza je T3 Code."
+  ],
+  "fb2d41383aedf104": "Resetuj",
+  "90078c14e75a9abf": "Przywróć ustawienia domyślne",
+  "3eab59519ad18c06": ["Identyfikator modelu może mieć najwyżej ", ["max"], " znaków."],
+  "26819c0a74b63236": "Włącz go ponownie w Ustawienia → Projekty lub wybierz inny model.",
+  "6774ed3982353218": "Dostawca wyłączony tutaj znika z wyboru modelu w tym projekcie.",
+  "f7f333087a622c15": "Ustawione dla tego projektu",
+  "fc12bd259d3c018e": ["Jak na ", ["environment"]],
+  "fed0299b4b05359f": ["Dostawcy · ", ["environment"]],
+  "c410c2c4a0acc746": "Tak jak generowanie tekstu",
+  "9b6da383c9b108e4": "Opisy commitów i pull requesty",
+  "0eb303b513574482": "Porządkowanie dyktowania",
+  "dffcdfb797dc8a95": ["Opcje: ", ["name"]],
+  "817b69d5da051737": "Ukryj modele",
+  "54f49ddd8c7373af": "Pokaż modele",
+  "12aa16d4e069d75c": "Ten generator nie podaje żadnych modeli.",
+  "4975c036504edd00": "Zostaw puste, aby zachować zapisany klucz",
+  "eed7cf1c7392ed02": "Własny kolor",
+  "a8c47158ab868bc5": "Zostanie też wyłączony.",
+  "f405ab5841b711aa": ["Kod parowania: ", ["code"]],
+  "2847f6dea6ee3199": "Zamiast tego skopiuj kod parowania.",
+  "c2463644258c0a48": "Nie udało się utworzyć linku parowania.",
+  "9be51112b402887e": "Twoja sesja w tym środowisku nie ma żadnego z uprawnień, które nadaje ten link.",
+  "5ca7f69612fe028a": "Utwórz link parowania",
+  "c88a35b7a69cffd2": "Inne urządzenie otwiera link lub wpisuje kod, aby sparować się z tym środowiskiem. Można go użyć raz, przed wygaśnięciem.",
+  "1092914203e0b4f5": "Nazwa urządzenia (opcjonalnie)",
+  "50438f6f8c6a1bfd": "Utwórz",
+  "732a023337b9f32c": "Nie udało się unieważnić linku parowania.",
+  "b73ea61f372228a9": "Nie udało się włączyć zatwierdzania nowych urządzeń.",
+  "2467762870f30ca2": [
+    "Zatwierdzanie nowych urządzeń jest wyłączone, więc unieważnione urządzenie zalogowane na Twoje konto ",
+    ["product"],
+    " może samo połączyć się ponownie."
+  ],
+  "c3634a39f8c033a6": "Unieważnij",
+  "a7a700968e14b17a": "Wymagaj zatwierdzania i unieważnij",
+  "74e1979c3db1b4d4": ["Unieważnić ", ["client"], "?"],
+  "f182c4efc87dc4b5": "Nie udało się unieważnić klienta.",
+  "9601411b66e0e2a4": "Unieważnić wszystkie pozostałe klienty?",
+  "5e78237ca015b19b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Unieważniono ", ["count"], " klienta"],
+        "few": ["Unieważniono ", ["count"], " klientów"],
+        "many": ["Unieważniono ", ["count"], " klientów"],
+        "other": ["Unieważniono ", ["count"], " klienta"]
+      }
+    ]
+  ],
+  "5f6a768ed4ae3cfe": "Aby połączyć się ponownie, potrzebują nowego linku parowania.",
+  "870ed4679302cb32": "Nie udało się unieważnić pozostałych klientów.",
+  "0010f5e691c73936": "Dostęp",
+  "3d058da91360bdc5": "Sparuj nowe urządzenie z tym środowiskiem lub wyloguj wszystkie urządzenia oprócz tego.",
+  "18d719bb42ae3698": "Unieważnij pozostałe klienty",
+  "a353886ba6693ab7": "Autoryzowane klienty",
+  "71c39c3fd834a887": "Kopiuj kod parowania",
+  "71b051cc106b540c": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " zakresy"],
+        "many": [["count"], " zakresów"],
+        "one": [["count"], " zakres"],
+        "other": [["count"], " zakresów"]
+      }
+    ]
+  ],
+  "b0514c97e07ed5c7": "Nadane zakresy",
+  "327d060c2cf9c51c": "Link parowania",
+  "f349c9450728673c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nieużyty · wygasa za ", ["count"], " minutę"],
+        "few": ["Nieużyty · wygasa za ", ["count"], " minuty"],
+        "many": ["Nieużyty · wygasa za ", ["count"], " minut"],
+        "other": ["Nieużyty · wygasa za ", ["count"], " minuty"]
+      }
+    ]
+  ],
+  "75e63b00c12d50dc": "Połączony",
+  "81f3518766ece99b": ["Opcje: ", ["client"]],
+  "242fbec3a1ab85c9": "Brak linków parowania i klientów.",
+  "2d81b2cf2fd54185": "Nie udało się zmienić tunelu podglądu.",
+  "918229b38ab2c831": "Tunel podglądu",
+  "8989a7161d9ee018": "Pozwala innym urządzeniom otwierać lokalne serwery tego komputera: karty przeglądarki wczytane na urządzeniu, Otwórz na tym urządzeniu i przekierowanie portów. Wyłączone: karty przeglądarki streamują z tego komputera.",
+  "9296fad97c2a6585": "wykryte",
+  "aa32886149a65e0e": "domyślny",
+  "b647f53a6b1b9128": "Ikona",
+  "3668294eefc55e68": "Twoja sesja w tym środowisku nie może zmieniać jego ustawień.",
+  "56530cce23d87a06": "Ikona środowiska",
+  "6566882ecb4d7a59": "Nie udało się zmienić ikony",
+  "0c2beb684fd0c722": [["label"], " nie odpowiedział"],
+  "17acf807aa38a29a": [
+    "Odwołaj \"T3 Code · …\" w Udostępnianiu i dostępie ",
+    ["label"],
+    "'s, aby tam też zakończyć sesję."
+  ],
+  "135dc50eb50cd920": "Nie udało się zapomnieć powiązania",
+  "94bcc96d300d65f4": ["Opcje: ", ["label"]],
+  "fe2704928c9f0189": "Zapomnij",
+  "4c3a326123ea9638": ["Zapomnieć ", ["label"], "?"],
+  "518dee85f98b805d": [
+    "Agenci stąd przestają tam działać, a ich sesja na ",
+    ["label"],
+    " także się kończy, jeśli odpowie."
+  ],
+  "de2e940a7300e919": ["Nie udało się odczytać połączenia ", ["product"], " środowiska."],
+  "b5e4e80d939e3d59": [
+    "Nie udało się odczytać połączenia ",
+    ["product"],
+    " środowiska: ",
+    ["detail"]
+  ],
+  "285f9e6f148b5f80": ["Nie udało się zaktualizować preferencji ", ["product"], " środowiska."],
+  "823dbc06379f759f": [
+    "Nie udało się zaktualizować preferencji ",
+    ["product"],
+    " środowiska: ",
+    ["detail"]
+  ],
+  "25b13cfe907a6f79": ["Nie udało się odłączyć środowiska od ", ["product"], "."],
+  "31427cb49f46b1e0": ["Nie udało się odłączyć środowiska od ", ["product"], ": ", ["detail"]],
+  "deb064ab9884d1c6": [
+    "Odłączono tutaj, ale ",
+    ["product"],
+    " nadal je wyświetla. Wyrejestruj je na swoim koncie ",
+    ["product"],
+    "."
+  ],
+  "f4ced1f71bc4e443": ["Nie udało się zaktualizować ", ["product"], ". Spróbuj ponownie."],
+  "1a1b1651625c3fc1": ["Odłączyć ", ["environment"], " od ", ["product"], "?"],
+  "6a4bb027192c9ec8": [
+    "Urządzenia łączące się przez ",
+    ["product"],
+    " tracą tę drogę, a środowisko przestaje wysyłać aktywność agentów do powiadomień i aktywności na żywo."
+  ],
+  "5db62c9631e554e2": "Przestaje wysyłać aktywność agentów do powiadomień i aktywności na żywo.",
+  "924e0352121dc0b3": "Odwiąż",
+  "89d0c55d6c2dc28d": [
+    "Twoje inne urządzenia łączą się z tym środowiskiem przez ",
+    ["product"],
+    "."
+  ],
+  "351f77b5fc798abe": "Połączone tylko po to, by wysyłać aktywność agentów do powiadomień i aktywności na żywo. Inne urządzenia nie mogą się przez nie połączyć.",
+  "2cd984a451a49ae1": "Niepołączone. Włącz aktywność agentów w Powiadomieniach, aby je połączyć.",
+  "2ae162803828606a": "Status",
+  "33a5b339776a29de": "Publikuj aktywność agenta",
+  "c747da5dd4ed043a": "Wysyłaj aktywność do powiadomień mobilnych i aktywności na żywo.",
+  "8ff171e5aaff7018": "Przechowuj webhooki w trybie offline",
+  "27a7289166eacd48": "Przechowuj żądania webhooków do 24 godzin, gdy to środowisko jest offline, a następnie je dostarczaj. Wyłączone: T3 Connect tylko przekazuje żądania i nic nie przechowuje.",
+  "597e777d938cc3f1": "Wymagaj zatwierdzenia nowych urządzeń",
+  "24cb12984b89efcc": "Urządzenia, które logują się na Twoje konto T3 Connect, czekają, aż ktoś już połączony tutaj je zatwierdzi.",
+  "55efe7f855f8e97e": ["Odłącz od ", ["product"]],
+  "97fb1be74c05d771": [
+    "To środowisko zostało usunięte z ",
+    ["product"],
+    ". Włącz aktywność agentów w Powiadomieniach, aby połączyć je ponownie."
+  ],
+  "045dc7a539b302e7": "„Standardowe” przekazuje to, co może to urządzenie, w tym potencjalnie uruchamianie poleceń terminala, zmienianie plików i zarządzanie dostępem innych urządzeń. „Tylko do odczytu” pozwala nowemu urządzeniu tylko przeglądać wątki, pliki i wyjście terminala.",
+  "d8b7199edb364a4e": "Standardowe",
+  "d6aca4bf99d4eee3": "Nie udało się unieważnić urządzenia.",
+  "4832fdad240c3280": ["Urządzenia ", ["product"]],
+  "ded928b838c9044f": [
+    "Urządzenia zalogowane na Twoje konto ",
+    ["product"],
+    ", którym ufa to środowisko."
+  ],
+  "3285a72e3c54dfb1": "Nieznane urządzenie",
+  "3dd66ba18640a486": ["Zaufane · kod ", ["code"]],
+  "124b512db07ff273": [
+    ["device"],
+    " połączyło się przez ",
+    ["product"],
+    ". Jeśli to nie ty, odwołaj je tutaj w Ustawienia → Środowiska → ",
+    ["environment"],
+    " albo w Ustawienia → Dostęp w T3 Code na tym komputerze."
+  ],
+  "76ae1091fe0b3036": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Połączono ", ["count"], " urządzenia"],
+        "many": ["Połączono ", ["count"], " urządzeń"],
+        "one": ["Połączono ", ["count"], " urządzenie"],
+        "other": ["Połączono ", ["count"], " urządzeń"]
+      }
+    ],
+    " przez ",
+    ["product"],
+    ". Jeśli to nie ty, odwołaj je tutaj w Ustawienia → Środowiska → ",
+    ["environment"],
+    " albo w Ustawienia → Dostęp w T3 Code na tym komputerze."
+  ],
+  "4a7895c2527749c6": ["Połącz kolejną maszynę z ", ["environment"], "…"],
+  "c2a156c79373dce9": "Polecenie tworzenia",
+  "bdcdd717b7d6bdb4": "Polecenie usuwania",
+  "79088ee5bdc1853e": "Nie udało się zatwierdzić polecenia",
+  "010aab97503c9cb2": "Nie udało się unieważnić zatwierdzenia",
+  "bcc1acc8925fb627": "Unieważnić zatwierdzenie?",
+  "8e2690a09f7e5d44": "Nowe wątki z worktree w tym projekcie nie wystartują, dopóki ktoś ponownie nie zatwierdzi polecenia.",
+  "4f59a24a85cd2240": "Unieważnij",
+  "6dacb9494575cda5": "Te polecenia z t3.json przygotowują wątki z worktree. Działają na maszynie tego środowiska z Twoimi uprawnieniami i tylko w zatwierdzonej tu postaci: polecenie, którego tekst się zmieni, wymaga ponownego zatwierdzenia.",
+  "6b361038608a1989": "To połączenie nie może zatwierdzać poleceń. Użyj klienta, który może korzystać z terminala.",
+  "c7b178edb1443093": "Wyłączone",
+  "6eef7c4b4138e627": "Zatwierdzone",
+  "4a9a62174b3b0632": ["Unieważnij zatwierdzenie polecenia ", ["kind"]],
+  "6bf1a44aeca7a170": ["Zatwierdź polecenie ", ["kind"]],
+  "aef6883a7f6ff870": "Unieważnij",
+  "3fd2ba2286086234": "Zatwierdź",
+  "fde32582280275c3": "Układ worktree",
+  "3993dae9ed5ae721": ["Układ worktree · ", ["environment"]],
+  "af96352737147d90": "Nie udało się rozpocząć zadania",
+  "02f4c9deb9de237f": "Nie udało się ponowić przygotowania obszaru roboczego",
+  "f49a87f1d9610d58": "Uruchamiane przy starcie wątku z worktree i przy przywracaniu jego folderu",
+  "98afc858aabb8604": "Uruchamiane przy usuwaniu worktree wątku",
+  "ce85fb180ba05ba8": "Pozwolić temu projektowi uruchamiać polecenia worktree?",
+  "36d77faf75a18a99": [
+    ["project"],
+    " przygotowuje wątki z worktree własnymi poleceniami z t3.json. Działają one na maszynie tego środowiska z Twoimi uprawnieniami, poza sandboxem agenta. Zapytamy ponownie przy każdej zmianie ich tekstu."
+  ],
+  "35f746e92e8286ae": "Zatwierdź i kontynuuj",
+  "d8c6ecae71665200": "Ten projekt przygotowuje worktree własnym poleceniem, którego obecnej treści nikt nie zatwierdził. To połączenie nie może go zatwierdzić: zatwierdź je z klienta, który może korzystać z terminala.",
+  "10daa080e8af2b4c": "Nie udało się zatwierdzić polecenia układu worktree.",
+  "5e710acea571c1e7": "Nie udało się ponownie uruchomić sesji agenta",
+  "2d3d7b18b952105e": "Uruchom ponownie sesję agenta",
+  "bb6d436d372639ce": "Ponownie wczytuje skille, wtyczki i serwery MCP",
+  "2e2d5ecf45f2566f": "Uruchomić ponownie sesję agenta?",
+  "bcc36f6a9e08383a": "Uruchom ponownie",
+  "0e80d70022e8c9a9": "Wątek",
+  "4764ea56fa675e1b": "Znajdź w wątku",
+  "2fd8f7b2b667030c": "Brak wyników",
+  "46d6ecaca462ab09": [["index"], " z ", ["total"]],
+  "de15a761c845d969": "Poprzedni wynik",
+  "0a64b8e3c2f85eed": "Następny wynik",
+  "a5c773ea160bd33a": "Zamknij wyszukiwanie",
+  "6e597eeb80483dda": "Edytuj od tego miejsca",
+  "776ab34cf264684a": "Nie udało się przywrócić wątku",
+  "610f839389fc092f": "Edytować od tego miejsca?",
+  "fbfb8272d9c0d068": "Przewiń czat do miejsca przed tą wiadomością. Twój prompt wraca do kompozytora. Opcja “Przywróć też pliki” cofa również Twoje własne edycje.",
+  "4f095c375e52c696": "Przewiń czat do miejsca przed tą wiadomością. Twój prompt wraca do kompozytora.",
+  "578c5e17788600b9": "Przywróć też pliki",
+  "50929c5aabf537e6": "Przywróć i zachowaj zmiany",
+  "85da5e5141fa2893": "Nie udało się odlinkować zgłoszenia",
+  "8b025c5face1b204": "Nie udało się podlinkować zgłoszenia",
+  "46f3ce2313cc1fbf": "Powiąż z wątkiem",
+  "f1f6a06b9a756a5b": "Powiąż z wątkiem",
+  "46c22d8b660ea821": ["Odwiąż od ", ["title"]],
+  "b497b7251141b532": "Rodzina wątku",
+  "281fcdef0491a38c": "Pierwotny wątek",
+  "115160d8a72959ca": "Fork",
+  "b609fa881a7ce64c": [["relationship"], " · ten wątek"],
+  "2ac8267acef98f28": "Ten wątek nie ma forków, subagentów ani czatów pobocznych.",
+  "78807d2cfb173b59": "Automatyzacje",
+  "2632d402fc451eb9": "W tym wątku nie działają żadne automatyzacje.",
+  "ac242b57dbfa5259": "Zarządzaj zaplanowanymi zadaniami",
+  "9180a4347a2499ce": "Wątek z innego środowiska",
+  "e62036f678c2d9d8": "Nie udało się zaimportować wątku",
+  "7caa0727e1cf8198": "Ten wątek przekracza limit rozmiaru załącznika. Wypróbuj krótszy wątek.",
+  "963b2d5c1e45350d": "Odłóż prompt",
+  "3c51ba8c9b444cd9": "Odłożone prompty",
+  "38cff4f1fa314e4a": "Przywróć",
+  "26fefa51882ff187": "Schowek jest pełny",
+  "6de54fd75c0aec96": ["Najpierw przywróć lub usuń odłożony prompt. Schowek mieści ", ["max"], "."],
+  "5bc8abb22e79c66a": "Nie udało się przywrócić promptu",
+  "bcd11604540bab33": "W tej wiadomości nie ma miejsca na jej kontekst. Usuń część kontekstu i spróbuj ponownie.",
+  "b4166372ce095fd6": "Upłynął limit czasu oczekiwania na cofnięcie wątku.",
+  "21ef7c14403b514b": "Przywrócono bez kontekstu",
+  "9e71e20ea95d4819": "W kompozytorze nie ma miejsca na kontekst tego promptu. Jego tekst wrócił bez niego.",
+  "102105bfd68eab6e": "Część repozytoriów nie została przewinięta",
+  "e93f78005207c7b9": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          ["repositories"],
+          " nie miały migawki sprzed tych tur, więc zachowują zmiany. Sprawdź tam niezatwierdzone zmiany."
+        ],
+        "many": [
+          ["repositories"],
+          " nie miało migawki sprzed tych tur, więc zachowuje zmiany. Sprawdź tam niezatwierdzone zmiany."
+        ],
+        "one": [
+          ["repositories"],
+          " nie miało migawki sprzed tych tur, więc zachowuje zmiany. Sprawdź tam niezatwierdzone zmiany."
+        ],
+        "other": [
+          ["repositories"],
+          " nie miało migawki sprzed tych tur, więc zachowuje zmiany. Sprawdź tam niezatwierdzone zmiany."
+        ]
+      }
+    ]
+  ],
+  "ae5628a258d22edb": "Przewiń czat do miejsca przed tą wiadomością. Twój prompt wraca do kompozytora. Opcja “Przywróć też repozytoria” cofa również Twoje własne edycje w worktree repozytoriów tego wątku. Pliki w samym folderze projektu pozostają bez zmian.",
+  "0548d03c9b20dae3": "Przywróć też repozytoria",
+  "919f686a21fca87d": "Szukaj wątków lub projektów",
+  "56c2c1f874d5288a": "Zamknij wybór wątku",
+  "21f8d5ffbd23fc32": "Brak aktywnych wątków do połączenia",
+  "2cd76da715a088a8": "Spróbuj innego tytułu lub projektu.",
+  "b493b6e030f8c2f7": "Można połączyć tylko niezarchiwizowane wątki z tego środowiska.",
+  "ea559d07e960a4ca": "Nie udało się wczytać poleceń układu worktree",
+  "145f5b3f7a5759b4": "Nie udało się ponownie wczytać skilli, wtyczek i serwerów MCP",
+  "4c7f2639cd19bc55": "Usuń załączniki, aby odłożyć ten prompt",
+  "e4c50692435464b0": "Trwająca tura zostanie zatrzymana. Twoja następna wiadomość uruchomi agenta ponownie. Ta rozmowa zostanie zachowana.",
+  "b52927b2f63dffdc": "To środowisko nie przyjmuje załączników plików.",
+  "4d741f8a16f15162": "Szukaj wątków lub środowisk",
+  "eae02a6b4bb9edd5": "Brak wątków do zaimportowania",
+  "d30837c29b046558": "Spróbuj innego tytułu lub środowiska.",
+  "5f35ad9928221d96": "Zaimportować można tylko niezarchiwizowane wątki z innych połączonych środowisk.",
+  "742ce4cd7cd769fd": "Części załączników nie przywrócono",
+  "2487d3556b683330": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["names"], " nie udało się przywrócić. W razie potrzeby dołącz je ponownie."],
+        "many": [["names"], " nie udało się przywrócić. W razie potrzeby dołącz je ponownie."],
+        "one": [["names"], " nie udało się przywrócić. W razie potrzeby dołącz go ponownie."],
+        "other": [["names"], " nie udało się przywrócić. W razie potrzeby dołącz je ponownie."]
+      }
+    ]
+  ],
+  "f5ca502cdae8a0b8": "Wątek zmienił się podczas potwierdzania. Sprawdź go i ponownie wybierz Edytuj od tego miejsca.",
+  "98511d9a2d8ea2c6": "Wątek się zmienił",
+  "e6b4765ccef6101d": "Wątek przewinięty",
+  "d6ffc6cd3e5da825": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          ["names"],
+          " nie udało się pobrać, więc wątek nie został przewinięty. Spróbuj ponownie."
+        ],
+        "many": [
+          ["names"],
+          " nie udało się pobrać, więc wątek nie został przewinięty. Spróbuj ponownie."
+        ],
+        "one": [
+          ["names"],
+          " nie udało się pobrać, więc wątek nie został przewinięty. Spróbuj ponownie."
+        ],
+        "other": [
+          ["names"],
+          " nie udało się pobrać, więc wątek nie został przewinięty. Spróbuj ponownie."
+        ]
+      }
+    ]
+  ]
 }

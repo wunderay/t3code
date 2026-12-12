@@ -63,6 +63,8 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
+import { useComposerStash } from "./useComposerStash";
+import { useThreadTranscriptImport } from "./useThreadTranscriptImport";
 import {
   ComposerAttachmentStrip,
   ComposerAttachmentThumbnail,
@@ -304,6 +306,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
   const composerOwnerKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
   const composerDraftKey = props.draftKey ?? composerOwnerKey;
+  const stash = useComposerStash(composerDraftKey);
+  const threadImport = useThreadTranscriptImport({
+    environmentId: props.environmentId,
+    draftKey: composerDraftKey,
+    serverConfig: props.serverConfig,
+  });
   const readResetGeneration = useComposerDraftResetGeneration(composerDraftKey);
   const {
     text: draftMessage,
@@ -871,6 +879,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 supportsFiles={props.serverConfig !== null}
                 onPickMedia={props.onPickDraftMedia}
                 onPickFiles={props.onPickDraftFiles}
+                threadImport={threadImport}
+                stash={stash}
               />
               <Animated.View
                 className="min-w-0 flex-1"

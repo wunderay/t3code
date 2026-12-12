@@ -26,6 +26,9 @@ import {
 } from "@t3tools/client-runtime/state/thread-activity-announcement";
 import {
   deriveAvailableRevertTurnCounts,
+  findRevertCheckpoint,
+} from "@t3tools/client-runtime/state/thread-revert";
+import {
   deriveThreadPendingBackgroundTasks,
   presentThreadShellFromProjection,
 } from "./ChatView.logic";
@@ -187,7 +190,6 @@ import {
   deriveActiveWorkStartedAt,
   deriveCanInterruptRunningThread,
   findLatestTaskList,
-  findRevertCheckpoint,
   isLatestRunSettled,
   type TimelineEntry,
 } from "../session-logic";

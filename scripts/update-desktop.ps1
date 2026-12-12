@@ -312,3 +312,5 @@ Save-Result @{
   stalled = $stalled
 }
 Write-Log "Done."
+# Without it, PowerShell exits with the last CLI call's code, which fails when no thread was listed.
+exit 0

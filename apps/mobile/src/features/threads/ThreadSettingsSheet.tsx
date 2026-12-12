@@ -570,7 +570,7 @@ function ThreadSettingsSessionProvider(
       if (!canCommitPendingModel(pendingModel, props.providerGroups)) {
         Dialog.alert(
           gt`Model unavailable`,
-          gt`Set up this provider on web or desktop, or select another model.`,
+          gt`Set up this provider in Settings → Providers, or select another model.`,
         );
         return false;
       }

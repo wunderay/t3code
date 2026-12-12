@@ -40,7 +40,9 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { ProjectProvidersSection } from "./ProjectProvidersSection";
 import { ProjectRepositoriesSection } from "./ProjectRepositoriesSection";
+import { ProjectWorktreeLayoutSection } from "./ProjectWorktreeLayoutSection";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import { leaveSettingsPage } from "./settings-navigation";
@@ -155,6 +157,7 @@ function ProjectOverviewContent(props: {
   const [isSaving, setIsSaving] = useState(false);
   const threads = useThreadShells();
   const allMembers = props.group.members.map((member) => member.project);
+  const providerEnvironmentIds = [...new Set(props.members.map((member) => member.environmentId))];
   const removableEnvironments = useEnvironmentsWithScope(allMembers, AuthOrchestrationOperateScope);
   const canRemoveGroup = props.members.every((member) =>
     removableEnvironments.has(member.environmentId),
@@ -451,6 +454,43 @@ function ProjectOverviewContent(props: {
               props.members.length === 1
                 ? gt`Repositories`
                 : gt`Repositories · ${{ environment: environment ?? gt`Environment` }}`
+            }
+          />
+        );
+      })}
+      {props.members
+        .filter((member) => !member.isScratch)
+        .map((member) => {
+          const environment = props.environments.find(
+            (entry) => entry.environmentId === member.environmentId,
+          )?.label;
+          return (
+            <ProjectWorktreeLayoutSection
+              key={`${member.environmentId}:${member.id}`}
+              member={member}
+              title={
+                props.members.length === 1
+                  ? gt`Worktree layout`
+                  : gt`Worktree layout · ${{ environment: environment ?? gt`Environment` }}`
+              }
+            />
+          );
+        })}
+      {providerEnvironmentIds.map((environmentId) => {
+        const environment = props.environments.find(
+          (entry) => entry.environmentId === environmentId,
+        )?.label;
+        return (
+          <ProjectProvidersSection
+            key={environmentId}
+            environmentId={environmentId}
+            projectIds={allMembers
+              .filter((member) => member.environmentId === environmentId)
+              .map((member) => member.id)}
+            title={
+              providerEnvironmentIds.length === 1
+                ? gt`Providers`
+                : gt`Providers · ${{ environment: environment ?? gt`Environment` }}`
             }
           />
         );

@@ -72,31 +72,34 @@ function fakeStandaloneTracker(
   };
 }
 
+function identity(repository: string, host = "github.com", provider = "github") {
+  return {
+    canonicalKey: normalizeGitRemoteUrl(`https://${host}/${repository}.git`),
+    locator: {
+      source: "git-remote" as const,
+      remoteName: "origin",
+      remoteUrl: `https://${host}/${repository}.git`,
+    },
+    provider: SourceControlProviderKind.make(provider),
+    displayName: repository,
+  };
+}
+
 function project(input: {
   readonly id: string;
   readonly repository?: string;
   readonly provider?: string;
   readonly host?: string;
+  readonly trackedFolders?: OrchestrationProjectShell["trackedFolders"];
 }): OrchestrationProjectShell {
-  const host = input.host ?? "github.com";
   return {
     id: input.id as ProjectId,
     title: input.id,
     workspaceRoot: `/w/${input.id}`,
     ...(input.repository
-      ? {
-          repositoryIdentity: {
-            canonicalKey: normalizeGitRemoteUrl(`https://${host}/${input.repository}.git`),
-            locator: {
-              source: "git-remote" as const,
-              remoteName: "origin",
-              remoteUrl: `https://${host}/${input.repository}.git`,
-            },
-            provider: SourceControlProviderKind.make(input.provider ?? "github"),
-            displayName: input.repository,
-          },
-        }
+      ? { repositoryIdentity: identity(input.repository, input.host, input.provider) }
       : {}),
+    ...(input.trackedFolders ? { trackedFolders: input.trackedFolders } : {}),
     defaultModelSelection: null,
     scripts: [],
     createdAt: "2026-07-01T00:00:00Z",
@@ -159,6 +162,8 @@ function makeService(input: {
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
   readonly trackers: ReadonlyArray<IssueTrackerApi>;
   readonly bindings?: Record<string, IssueTrackerProjectBinding>;
+  /** What git says of a folder, by path. */
+  readonly identities?: Record<string, ReturnType<typeof identity>>;
   readonly readBindings?: ReturnType<
     IssueTrackerBindings.IssueTrackerBindingsRepository["Service"]["list"]
   >;
@@ -192,7 +197,7 @@ function makeService(input: {
                 ),
             }),
             Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
-              resolve: () => Effect.succeed(null),
+              resolve: (cwd) => Effect.succeed(input.identities?.[cwd] ?? null),
             }),
           ),
         ),
@@ -502,6 +507,50 @@ describe("IssueService", () => {
       );
       expect(reaction._tag).toBe("IssueOperationError");
       expect(calls).toBe(1);
+    }),
+  );
+
+  it.effect("lists the issues of each repository a multi-repository project tracks", () =>
+    Effect.gen(function* () {
+      const listed: Array<{ scope: string; cwd: string }> = [];
+      const service = yield* makeService({
+        projects: [
+          project({
+            id: "many",
+            trackedFolders: [
+              { path: "/w/many/web", name: "web", discovered: true },
+              { path: "/w/many/api", name: "api", discovered: true },
+              { path: "/w/many/notes", name: "notes" },
+            ],
+          }),
+        ],
+        identities: {
+          "/w/many/web": identity("acme/web"),
+          "/w/many/api": identity("acme/api"),
+        },
+        trackers: [
+          fakeTracker({
+            listIssues: (input) =>
+              Effect.sync(() => {
+                listed.push({ scope: input.scope, cwd: input.cwd });
+                return { items: [issue(input.scope === "acme/web" ? "1" : "2")], nextCursor: null };
+              }),
+          }),
+        ],
+      });
+      const result = yield* service.list({ state: "open" });
+      expect(listed.toSorted((a, b) => a.scope.localeCompare(b.scope))).toEqual([
+        { scope: "acme/api", cwd: "/w/many/api" },
+        { scope: "acme/web", cwd: "/w/many/web" },
+      ]);
+      expect(result.entries.map((entry) => [entry.projectId, entry.scope, entry.key])).toEqual(
+        expect.arrayContaining([
+          ["many", "acme/web", "1"],
+          ["many", "acme/api", "2"],
+        ]),
+      );
+      expect(result.trackers).toMatchObject([{ host: "github.com", projectCount: 1 }]);
+      expect(result.errors).toEqual([]);
     }),
   );
 

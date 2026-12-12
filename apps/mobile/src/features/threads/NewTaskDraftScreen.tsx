@@ -9,6 +9,7 @@ import { submittedThreadParams } from "./thread-route-state";
 import { ThreadScreenBinding, ThreadScreenFallback } from "./ThreadScreenHost";
 import { draftThreadShell } from "./draft-thread-shell";
 import { useRememberThreadProject } from "./useRememberThreadProject";
+import { ensureWorktreeLayoutApproved } from "./worktreeLayoutApproval";
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
@@ -696,6 +697,20 @@ export function NewTaskDraftScreen(props: {
           : gt`"${{ title: strandedThread.title }}" is on another machine. Switch back to ${{ owner }} or remove it from the draft.`,
       );
       return null;
+    }
+
+    if (environmentConnected && workspaceMode === "worktree") {
+      flow.setSubmitting(true);
+      const approval = await ensureWorktreeLayoutApproved({
+        environmentId: selectedProject.environmentId,
+        projectId: selectedProject.id,
+        projectTitle: selectedProject.title,
+      }).finally(() => flow.setSubmitting(false));
+      if (approval.status === "cancelled") return null;
+      if (approval.status === "blocked") {
+        Dialog.alert(gt`Could not start task`, approval.message);
+        return null;
+      }
     }
 
     const message = flow.buildPendingTaskMessage(creationMetadata, {

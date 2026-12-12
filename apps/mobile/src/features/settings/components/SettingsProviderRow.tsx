@@ -32,16 +32,12 @@ export function SettingsProviderRow(props: {
   const summary = (
     <View className="min-w-0 flex-1 gap-0.5">
       <View className="flex-row items-center gap-2 overflow-hidden">
-        <View className="size-5 items-center justify-center">
-          {props.icon}
-          <View className="absolute -top-1 -left-1">
-            <ConnectionStatusDot
-              state={props.ready ? "connected" : "available"}
-              pulse={false}
-              size={7}
-            />
-          </View>
-        </View>
+        <ConnectionStatusDot
+          state={props.ready ? "connected" : "available"}
+          pulse={false}
+          size={7}
+        />
+        <View className="size-5 items-center justify-center">{props.icon}</View>
         <Text className="shrink-0 text-base font-t3-bold leading-snug text-foreground">
           {props.label}
         </Text>

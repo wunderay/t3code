@@ -58,7 +58,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -119,7 +119,9 @@ import Animated, {
 import { useAssetUrl } from "../../state/assets";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
-import { useThreadShell } from "../../state/entities";
+import { useProject, useThreadShell } from "../../state/entities";
+import * as Dialog from "../../components/ui/Dialog";
+import { ensureWorktreeLayoutApproved } from "./worktreeLayoutApproval";
 import { environmentPresentations } from "../../state/presentation";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
@@ -796,22 +798,43 @@ function WorkspacePreparationRetryButton(props: {
   readonly runId: RunId;
   readonly inline?: boolean;
 }) {
-  const retryable = useAtomValue(
-    environmentThreadDetails.threadAtom(scopeThreadRef(props.environmentId, props.threadId)),
-    (thread) => {
-      const projection = thread?.projection;
-      const run = projection?.runs.find((candidate) => candidate.id === props.runId);
-      return (
-        projection !== undefined &&
-        run !== undefined &&
-        workspacePreparationRetryRunIds([run], projection.turnItems).has(run.id)
-      );
-    },
+  const threadRef = scopeThreadRef(props.environmentId, props.threadId);
+  const preparation = useAtomValue(environmentThreadDetails.threadAtom(threadRef), (thread) => {
+    const projection = thread?.projection;
+    const run = projection?.runs.find((candidate) => candidate.id === props.runId);
+    return projection !== undefined &&
+      run !== undefined &&
+      workspacePreparationRetryRunIds([run], projection.turnItems).has(run.id)
+      ? (run.workspacePreparation?.type ?? null)
+      : null;
+  });
+  const thread = useThreadShell(threadRef);
+  const project = useProject(
+    thread ? scopeProjectRef(props.environmentId, thread.projectId) : null,
   );
   const gt = useGT();
   const retry = useAtomCommand(threadEnvironment.retryWorkspacePreparation, "retry setup");
   const [busy, setBusy] = useState(false);
-  if (!retryable) return null;
+  if (preparation === null) return null;
+  const retryPreparation = async () => {
+    // A worktree that failed on the project's own commands needs them approved first.
+    if (preparation === "worktree" && thread) {
+      const approval = await ensureWorktreeLayoutApproved({
+        environmentId: props.environmentId,
+        projectId: thread.projectId,
+        projectTitle: project?.title ?? thread.title,
+      });
+      if (approval.status === "cancelled") return;
+      if (approval.status === "blocked") {
+        Dialog.alert(gt`Could not retry workspace preparation`, approval.message);
+        return;
+      }
+    }
+    await retry({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, runId: props.runId },
+    });
+  };
   return (
     <View className={props.inline ? "shrink-0" : "ml-7 mt-2"}>
       <Button
@@ -822,10 +845,7 @@ function WorkspacePreparationRetryButton(props: {
         onPress={() => {
           setBusy(true);
           void Haptics.selectionAsync();
-          void retry({
-            environmentId: props.environmentId,
-            input: { threadId: props.threadId, runId: props.runId },
-          }).finally(() => setBusy(false));
+          void retryPreparation().finally(() => setBusy(false));
         }}
         icon="arrow.clockwise"
       />

@@ -211,7 +211,8 @@ export const updateLinkedEnvironmentLiveActivityPreference = Effect.fn(
   );
 });
 
-// Linking can install the relay client and start a managed tunnel before it answers.
+// Linking can install the relay client and start a managed tunnel before it answers, and a
+// preference change waits while the environment passes it on to the relay.
 const CLOUD_LINK_REQUEST_TIMEOUT_MS = 60_000;
 
 /** Links the supervised environment, signing its requests with this device's own credential. */
@@ -339,3 +340,107 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
     ),
   );
 });
+
+/** The supervised environment's T3 Connect link, read with this device's own credential. */
+export const readEnvironmentCloudLinkState = Effect.fn(
+  "linkEnvironment.readEnvironmentCloudLinkState",
+)(function* () {
+  return yield* executeConnectedEnvironmentHttpRequest({
+    group: "connect",
+    method: "GET",
+    url: (urls) => urls.linkState(),
+    timeoutMs: CLOUD_LINK_REQUEST_TIMEOUT_MS,
+    request: ({ client, headers }) => client.linkState({ headers }),
+  }).pipe(
+    Effect.mapError(
+      cloudEnvironmentLinkError(
+        m(msg`Could not read the environment's ${{ product: "T3 Connect" }} link.`),
+        (detail) =>
+          m(msg`Could not read the environment's ${{ product: "T3 Connect" }} link: ${{ detail }}`),
+      ),
+    ),
+  );
+});
+
+export const updateEnvironmentCloudPreferences = Effect.fn(
+  "linkEnvironment.updateEnvironmentCloudPreferences",
+)(function* (payload: {
+  readonly publishAgentActivity: boolean;
+  readonly holdWebhooksWhileOffline?: boolean;
+}) {
+  return yield* executeConnectedEnvironmentHttpRequest({
+    group: "connect",
+    method: "POST",
+    url: (urls) => urls.preferences(),
+    timeoutMs: CLOUD_LINK_REQUEST_TIMEOUT_MS,
+    request: ({ client, headers }) => client.preferences({ headers, payload }),
+  }).pipe(
+    Effect.mapError(
+      cloudEnvironmentLinkError(
+        m(msg`Could not update the environment's ${{ product: "T3 Connect" }} preferences.`),
+        (detail) =>
+          m(
+            msg`Could not update the environment's ${{ product: "T3 Connect" }} preferences: ${{ detail }}`,
+          ),
+      ),
+    ),
+  );
+});
+
+/** For an unlink that reached the environment but not T3 Connect's own record of it. */
+export const unlinkedHereOnlyMessage = () =>
+  m(
+    msg`Unlinked here, but ${{ product: "T3 Connect" }} still lists it. Deregister it from your ${{ product: "T3 Connect" }} account.`,
+  );
+
+/**
+ * Unlinks the supervised environment, then asks T3 Connect to forget it. The local unlink needs
+ * no account token, so a signed-out device can still unlink.
+ */
+export const unlinkEnvironmentFromCloud = Effect.fn("linkEnvironment.unlinkEnvironmentFromCloud")(
+  function* (input: { readonly clerkToken: string | null }) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+    if (Option.isNone(prepared)) {
+      return yield* new CloudEnvironmentLinkError({
+        message: m(msg("The environment is not connected.")),
+      });
+    }
+    yield* executeConnectedEnvironmentHttpRequest({
+      group: "connect",
+      method: "POST",
+      url: (urls) => urls.unlink(),
+      timeoutMs: CLOUD_LINK_REQUEST_TIMEOUT_MS,
+      request: ({ client, headers }) => client.unlink({ headers }),
+    }).pipe(
+      Effect.mapError(
+        cloudEnvironmentLinkError(
+          m(msg`Could not unlink the environment from ${{ product: "T3 Connect" }}.`),
+          (detail) =>
+            m(
+              msg`Could not unlink the environment from ${{ product: "T3 Connect" }}: ${{ detail }}`,
+            ),
+        ),
+      ),
+    );
+    const relayUrl = readRelayUrl();
+    if (!relayUrl || !input.clerkToken) return;
+    const relayClient = yield* ManagedRelay.ManagedRelayClient;
+    yield* relayClient
+      .unlinkEnvironment({
+        clerkToken: input.clerkToken,
+        environmentId: prepared.value.environmentId,
+      })
+      .pipe(
+        Effect.mapError((cause) => {
+          const traceId =
+            cause._tag === "ManagedRelayRequestFailedError" ? cause.traceId : undefined;
+          return new CloudEnvironmentLinkError({
+            message: unlinkedHereOnlyMessage(),
+            cause,
+            ...(traceId ? { traceId } : {}),
+          });
+        }),
+      );
+  },
+);

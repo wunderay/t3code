@@ -19,16 +19,18 @@ import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hook
 import {
   checkTextGeneratorConfig,
   rereadTextGeneratorModels,
-  nextTextGeneratorId,
   refreshTextGeneratorModels,
   testTextGeneratorModel,
   useTextGenerationTargets,
   useTextGeneratorModels,
+} from "../../textGenerators";
+import {
+  nextTextGeneratorId,
   TEXT_GENERATOR_PRESETS,
   type TextGeneratorPreset,
   textGeneratorBrand,
   textGeneratorDisplayName,
-} from "../../textGenerators";
+} from "@t3tools/client-runtime/text-generators";
 import { getTextGenerationModelOptionsByInstance } from "../../modelSelection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";

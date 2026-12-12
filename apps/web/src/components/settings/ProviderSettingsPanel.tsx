@@ -13,6 +13,7 @@ import {
   safeErrorLogAttributes,
   thrownErrorMessage,
 } from "@t3tools/client-runtime/errors";
+import { buildProviderInstanceOverridePatch } from "@t3tools/client-runtime/project-provider-overrides";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -131,7 +132,6 @@ import {
 } from "./settingsLayout";
 import {
   buildProviderEnvironmentOptions,
-  buildProviderInstanceOverridePatch,
   classifyProviderEnvironmentAccess,
   isProviderSettingsEnvironmentAvailable,
   type ProviderEnvironmentAccess,

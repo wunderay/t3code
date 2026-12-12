@@ -713,9 +713,12 @@ describe("mobile model options", () => {
       const selection = { instanceId, model: "model-a" };
 
       expect(isModelSelectionUnavailable(configWith(settings), selection, projectId)).toBe(true);
-      expect(
-        describeUnavailableModelSelection(configWith(settings), selection, projectId).title,
-      ).toBe("Model turned off for this project");
+      expect(describeUnavailableModelSelection(configWith(settings), selection, projectId)).toEqual(
+        {
+          title: "Model turned off for this project",
+          detail: "Turn it back on in Settings → Providers, or choose another model.",
+        },
+      );
       expect(isModelSelectionUnavailable(configWith(settings), selection, null)).toBe(true);
     });
 
@@ -735,6 +738,9 @@ describe("mobile model options", () => {
 
       expect(options).toHaveLength(1);
       expect(options[0]).toMatchObject({ selection: fallback, isUnavailable: true });
+      expect(
+        describeUnavailableModelSelection(configWith(settings), fallback, projectId).detail,
+      ).toBe("Turn it back on in Settings → Projects, or choose another model.");
     });
 
     it("rejects a project-disabled antigravity instance's selection instead of keeping it", () => {

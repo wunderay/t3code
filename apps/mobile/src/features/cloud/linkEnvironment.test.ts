@@ -1,9 +1,11 @@
 import { beforeEach, vi } from "vite-plus/test";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import { EnvironmentId } from "@t3tools/contracts";
 import { RelayMobileClientId } from "@t3tools/contracts/relay";
 import {
@@ -20,6 +22,9 @@ import * as MobileStorage from "../../persistence/mobile-storage";
 
 import {
   linkEnvironmentToCloudWithPreference,
+  readEnvironmentCloudLinkState,
+  unlinkEnvironmentFromCloud,
+  updateEnvironmentCloudPreferences,
   updateLinkedEnvironmentLiveActivityPreference,
 } from "./linkEnvironment";
 
@@ -144,14 +149,26 @@ const linkedSupervisor = Effect.gen(function* () {
   });
 });
 
-const linkPreparedEnvironment = (liveActivitiesEnabled: boolean) =>
+const onPreparedEnvironment = <A, E>(
+  effect: Effect.Effect<
+    A,
+    E,
+    | EnvironmentSupervisor.EnvironmentSupervisor
+    | HttpClient.HttpClient
+    | ManagedRelay.ManagedRelayClient
+    | ManagedRelay.ManagedRelayDpopSigner
+    | MobileStorage.MobileStorage
+  >,
+) =>
   Effect.flatMap(linkedSupervisor, (supervisor) =>
     withCloudServices(
-      linkEnvironmentToCloudWithPreference({
-        clerkToken: "clerk-token",
-        liveActivitiesEnabled,
-      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor)),
+      effect.pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor)),
     ),
+  );
+
+const linkPreparedEnvironment = (liveActivitiesEnabled: boolean) =>
+  onPreparedEnvironment(
+    linkEnvironmentToCloudWithPreference({ clerkToken: "clerk-token", liveActivitiesEnabled }),
   );
 
 function validLinkProof() {
@@ -338,6 +355,106 @@ describe("mobile cloud link environment client", () => {
         cloudUserId: "user_123",
         environmentCredential: "environment-credential",
       });
+    }),
+  );
+
+  it.effect("waits past a slow relay when reading or changing the T3 Connect link", () =>
+    Effect.gen(function* () {
+      const linked = { ...linkStateResponse(), linked: true, holdWebhooksWhileOffline: true };
+      for (const request of [
+        readEnvironmentCloudLinkState(),
+        updateEnvironmentCloudPreferences({
+          publishAgentActivity: true,
+          holdWebhooksWhileOffline: true,
+        }),
+      ]) {
+        let answer = (_response: Response) => {};
+        let started = () => {};
+        const fetching = new Promise<void>((resolve) => {
+          started = resolve;
+        });
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(() => {
+            started();
+            return new Promise<Response>((resolve) => {
+              answer = resolve;
+            });
+          }),
+        );
+
+        const fiber = yield* onPreparedEnvironment(request).pipe(Effect.forkChild);
+        yield* Effect.promise(() => fetching);
+        // The environment gives the relay 10 seconds to take a preference change.
+        yield* TestClock.adjust("11 seconds");
+        answer(Response.json(linked));
+        expect(yield* Fiber.join(fiber)).toMatchObject({ holdWebhooksWhileOffline: true });
+      }
+    }),
+  );
+
+  it.effect("unlinks here only, without asking T3 Connect, when signed out", () =>
+    Effect.gen(function* () {
+      const fetchMock = vi.fn((_url: string | URL) =>
+        Promise.resolve(Response.json({ ok: true, endpointRuntimeStatus: null })),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      yield* onPreparedEnvironment(unlinkEnvironmentFromCloud({ clerkToken: null }));
+
+      expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+        "https://desktop.example.test/api/connect/unlink",
+      ]);
+    }),
+  );
+
+  it.effect("unlinks here, then asks T3 Connect to forget the environment", () =>
+    Effect.gen(function* () {
+      const requests: Array<string> = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((url: string | URL, init?: RequestInit) => {
+          requests.push(`${init?.method ?? "GET"} ${String(url)}`);
+          return Promise.resolve(
+            String(url).includes("/v1/")
+              ? Response.json({ ok: true })
+              : Response.json({ ok: true, endpointRuntimeStatus: null }),
+          );
+        }),
+      );
+
+      yield* onPreparedEnvironment(unlinkEnvironmentFromCloud({ clerkToken: "clerk-token" }));
+
+      expect(requests).toEqual([
+        "POST https://desktop.example.test/api/connect/unlink",
+        "DELETE https://relay.example.test/v1/client/environment-links/env-1",
+      ]);
+    }),
+  );
+
+  it.effect("says the environment is unlinked here when T3 Connect fails to forget it", () =>
+    Effect.gen(function* () {
+      const fetchMock = vi.fn((url: string | URL) =>
+        Promise.resolve(
+          String(url).includes("/v1/")
+            ? Response.json({ error: "unavailable" }, { status: 503 })
+            : Response.json({ ok: true, endpointRuntimeStatus: null }),
+        ),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const error = yield* onPreparedEnvironment(
+        unlinkEnvironmentFromCloud({ clerkToken: "clerk-token" }),
+      ).pipe(Effect.flip);
+
+      expect(error).toMatchObject({
+        _tag: "CloudEnvironmentLinkError",
+        message:
+          "Unlinked here, but T3 Connect still lists it. Deregister it from your T3 Connect account.",
+      });
+      expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+        "https://desktop.example.test/api/connect/unlink",
+      );
     }),
   );
 });

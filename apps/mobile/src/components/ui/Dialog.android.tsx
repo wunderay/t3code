@@ -251,14 +251,12 @@ function DialogPresentation(props: DialogPresentationProps) {
                   cursorColor: colors["--color-focus"],
                 }}
               >
+                {/* The label stays in view once typing starts, so it names the field, not the dialog. */}
                 <OutlinedTextField.Label>
-                  <Text style={bodyTypography}>{props.request.title}</Text>
+                  <Text style={bodyTypography}>
+                    {props.inputPlaceholder ?? props.request.title}
+                  </Text>
                 </OutlinedTextField.Label>
-                {props.inputPlaceholder ? (
-                  <OutlinedTextField.Placeholder>
-                    <Text style={bodyTypography}>{props.inputPlaceholder}</Text>
-                  </OutlinedTextField.Placeholder>
-                ) : null}
               </OutlinedTextField>
             </Column>
           </AlertDialog.Text>

@@ -5997,13 +5997,7 @@
   "691c08f08800a319": "Proveedor no permitido",
   "7f6dda27bd0ba283": [["message"], " Elige otro modelo."],
   "06e3ce911dc8cc02": "Modelo desactivado para este proyecto",
-  "daa3a3fe99993cdb": "Vuelve a activarlo desde la web o el escritorio, o elige otro modelo.",
   "95893f3af79e8bf9": ["Modelo de ", ["provider"], " no disponible"],
-  "26192bf14d0bf04d": [
-    "Configura ",
-    ["provider"],
-    " en la web o el escritorio, o elige otro modelo."
-  ],
   "76dd7a460d949bda": "El servidor no devolvió un PDF. Comprueba la conexión y vuelve a intentarlo.",
   "aba2fe3ecdb4e1ed": [
     [
@@ -6991,25 +6985,6 @@
   "a35685d9ad9de747": "Cargando entornos en la nube vinculados.",
   "91ca3ba7b2f9d6b6": "No hay más entornos en la nube vinculados.",
   "25ac3bfd75b701a9": ["Nuevo dispositivo conectado a ", ["environment"]],
-  "dc169b011b0738a6": [
-    ["device"],
-    " se conectó a través de ",
-    ["product"],
-    ". Si no fuiste tú, quítalo en Ajustes → Acceso en T3 Code en ese ordenador."
-  ],
-  "c8b9648b261cadc6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " dispositivo se conectó"],
-        "other": [["count"], " dispositivos se conectaron"]
-      }
-    ],
-    " a través de ",
-    ["product"],
-    ". Si no fuiste tú, quítalos en Ajustes → Acceso en T3 Code en ese ordenador."
-  ],
   "f4482215b2e1d77f": "La solicitud ya no está en espera",
   "e6ba1e177afbaf94": "Caducó o se respondió en otro sitio.",
   "52820fec157bb739": "La solicitud sigue en espera. Inténtalo de nuevo.",
@@ -10081,7 +10056,6 @@
   "0adc7b8dee7ac46e": "Muestra el correo de la cuenta",
   "16bc6f6dc21e6167": "Selecciona un entorno conectado.",
   "229961ee1c32a532": "Permisos limitados",
-  "7cc151a4ae532ee7": "Configura un proveedor con inicio de sesión en la app en los ajustes de la web o el escritorio.",
   "4072ed310308636f": [
     "Introduce el código ",
     {
@@ -11748,7 +11722,6 @@
     ]
   ],
   "de533f3b7a625f7b": "Modelo no disponible",
-  "a7a253c5faa4cd0d": "Configura este proveedor en la web o el escritorio, o selecciona otro modelo.",
   "3affeaee1763fbcb": "Favoritos",
   "9102cb0042528fe0": "Modo de ejecución",
   "eb063890f20c2cbb": "Catálogo",
@@ -12249,7 +12222,6 @@
   "1f8486f9b5a75976": "No se pudo guardar el acceso al uso",
   "411d9136c9e0dae3": "¿Mostrar el uso de los agentes?",
   "b8621dc367f22530": "T3 Code lee esto de cada agente en todo el sistema. Elige qué agentes permitir.",
-  "16d1331d666983ae": "Puedes cambiarlo para cada agente en Configuración → Proveedores en la web o el escritorio.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Permitir",
   "25c7d7571a5d3ccf": "No permitir",
@@ -13179,5 +13151,479 @@
   "729aee320c60dae6": "Ocultar todo",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Llamadas a herramientas en el chat",
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "9540ac14fc2ed0ee": "Personalizado (compatible con OpenAI)",
+  "2febf4123273a1ec": "Proveedor",
+  "df0b1926f0b24578": "Añadir proveedor",
+  "245c4473a9c5c88f": "Modelos",
+  "6979c1e59fade2f9": "Fuentes de uso",
+  "016ae47424c52991": "Vuelve a activarlo en Ajustes → Proveedores o elige otro modelo.",
+  "b9d76ce3c6365fec": [
+    "Configura ",
+    ["provider"],
+    " en Ajustes → Proveedores o elige otro modelo."
+  ],
+  "7fb5d7b73463a64c": "No informado por el servidor",
+  "5d91deb6e6c5cb88": "Listo",
+  "969c6dfdfacd5f51": "Requiere atención",
+  "5cf0c12a6e91e666": [
+    "Un proveedor desactivado desaparece del selector de modelos en ",
+    ["environment"],
+    "."
+  ],
+  "85291c154b3742ca": "Agentes integrados, el ACP Registry o una instalación gestionada de Codex.",
+  "13bbe684546a67e9": "Modelos predeterminado, de respaldo y de generación de texto.",
+  "fb46a7802b5afa68": "Hubs y fuentes HTTP de las que la pestaña Uso lee los límites.",
+  "0106494041812351": "añadir proveedor",
+  "81123d7ce9c09580": "modelo predeterminado",
+  "db92b1a00379c2d6": "generación de texto",
+  "58e3c95236a4aff2": "fuentes de uso",
+  "f01f3455cf9722e4": "Ningún proveedor de aquí inicia sesión desde la app. Añade uno abajo.",
+  "0fc6190531fba917": "No se pudo iniciar la instalación de Codex.",
+  "7f879e9053679146": "Nombre (opcional)",
+  "cd726016f1362d1f": "Integrado",
+  "f5cdb957400fa09c": "Inicia sesión en un proveedor nuevo desde su fila en Proveedores.",
+  "cc32c16aed520f14": "Codex, instalado por T3 Code",
+  "83963cf8153ed4d3": [
+    "T3 Code descarga y actualiza su propio Codex en ",
+    ["environment"],
+    "; luego inicias sesión con ChatGPT."
+  ],
+  "9b43664a04147b5d": "No se pudo preparar el ACP.",
+  "a1dd2ca7b02c0f85": "ACP Registry",
+  "a25db270481b9def": "Agentes que hablan el Agent Client Protocol. T3 Code instala en el entorno el que añadas.",
+  "470720b5b1af39f0": "Buscar en el ACP Registry",
+  "5ada4dd68270c9ff": "Añadido",
+  "02af790af6ac7cb1": [["agent"], " está añadido"],
+  "5fd4c30488070834": ["Añadir ", ["agent"]],
+  "a8f943a37330cd64": "Ningún agente coincide con esta búsqueda.",
+  "1cc0f3ddca490b5f": "Azul",
+  "5f4606866cf58b5f": "Morado",
+  "bafa61aa4a1ae84c": "Rosa",
+  "b32b65fa2a092bf0": "Rojo",
+  "2df2a81364669977": "Naranja",
+  "111d23613508a6a3": "Amarillo",
+  "4765c26f3c0df655": "Verde",
+  "6fbe0780b2d1dc2e": "Verde azulado",
+  "4ba472a56facdcf3": "Este proveedor se ha eliminado.",
+  "de5363318e61d186": [
+    "Desaparece del selector de modelos en ",
+    ["environment"],
+    ". Los hilos que lo usaron conservan su historial."
+  ],
+  "6a2b3133c094485f": "Proveedor",
+  "bd6a8f4fa5ba7035": "Disponible en el selector de modelos.",
+  "4f0c23d0d0ca7ec4": "Oculto en el selector de modelos.",
+  "ca1fdd9d9012cf79": [
+    "Permite que T3 Code lea el uso de este agente en ",
+    ["environment"],
+    " para la pestaña Uso."
+  ],
+  "35a2ee8b5e99215f": "Leer el uso",
+  "7471dec1deaa688e": "Eliminar proveedor",
+  "6e62f7dd4cbfec8d": "Color de acento",
+  "3d16636a274e81bc": "Predeterminado",
+  "d7a861b99644e9c8": "Introduce un ID de modelo.",
+  "521cb5f24addf2c6": "Este proveedor ya incluye ese modelo.",
+  "11de778c7e3a0172": "Los modelos ocultos no aparecen en el selector hasta que los vuelvas a mostrar.",
+  "c7e606cf784c839f": "Filtrar modelos",
+  "be29610175cd8133": "Modelos personalizados",
+  "6441f053492ab801": "ID de modelo que este proveedor acepta pero no muestra.",
+  "77dbdb1f4b8a0e94": ["Eliminar ", ["model"]],
+  "5a02ad4ac00efe5f": "ID del modelo",
+  "001973f69e4176da": "No se pudo detener el modelo local.",
+  "9585523d5f445cd4": "Modelos locales",
+  "77c0f4d554903f1b": "Detener un servidor que inició T3 Code también corta su uso por otras apps.",
+  "fa75f2257bb6060f": ["Cargado en ", ["runtime"]],
+  "a31289bb457506f2": "No cargado",
+  "ace562ab9defef5a": [["runtime"], " iniciado por T3 Code"],
+  "d9e75b9a2e6842d6": "Descargar de memoria",
+  "5dbc47062a2321c5": ["Detener y descargar ", ["model"]],
+  "cacc85820cd1f09f": ["Detener ", ["runtime"]],
+  "94906bc2c1703d86": "Falló la configuración de Codex. Vuelve a intentarlo.",
+  "218759f0d931e07c": ["Descargando", ["progress"]],
+  "fabd1e9c76a3b35a": "Instalando",
+  "958e99e13ae75877": ["Instalado ", ["version"]],
+  "aa78a8ca0a26b798": "Instalación",
+  "44ee3549daf437e6": "T3 Code mantiene este Codex actualizado. Inicia sesión desde su fila en Proveedores.",
+  "dd932a57afde2082": [["provider"], " gestionado por T3 Code"],
+  "7c16da895b8f6c2a": "Actualizar",
+  "00170ec99e166656": "Instalar",
+  "e483aac6f652d059": "Los proyectos y su t3.json pueden seguir eligiendo su propio modelo.",
+  "6a8eb002d70c2a5f": "Modelo predeterminado",
+  "ac46eff55cf8bb2b": "Automático",
+  "c190142bc3ddfe92": "Modelo de respaldo",
+  "8ee7d7ae0ae8d019": "Se usa para los nuevos hilos cuando el proveedor del modelo predeterminado se queda sin uso.",
+  "367731ba52fe87d8": "Ninguno",
+  "2817cd8f9d90912d": "Generación de texto",
+  "990fb5e247e4950a": "Escribe títulos de hilos y otros textos cortos. Los mensajes de commit y la limpieza de voz lo siguen salvo que tengan su propio modelo.",
+  "747a2a601e144c99": "Modelo de generación de texto",
+  "bd3b62f36ca897fa": [
+    "Esto elimina la clave de API guardada en ",
+    ["environment"],
+    ". Lo que use este generador pasa al modelo de generación de texto."
+  ],
+  "9064800223f7e641": "Generadores de texto",
+  "44d93604563d5d75": "Una API de modelos que escribe textos cortos sin iniciar un agente de código. Su clave se guarda en el entorno.",
+  "8a1642d4321c4add": ["Usar ", ["name"]],
+  "b32f50354dad4dc3": "Añadir generador",
+  "359f9895d273e77b": "Introduce una clave de API.",
+  "a9d3f9a05a916704": "No se pudieron listar los modelos de este servicio. Revisa la clave y la URL.",
+  "e49918b37679f2a3": "URL base",
+  "a4a81c03846de043": ["URL base, p. ej. ", ["url"]],
+  "88f5cba93a760f4f": "Clave de API (opcional)",
+  "a01b0cab13663c41": "Conectar",
+  "a1845a3599cfbf91": "Conectar lista los modelos del servicio para comprobar la clave antes de guardarla.",
+  "e2f9d96f5fc65723": "La conexión guardada y sus credenciales se eliminan de este entorno.",
+  "11b87388758e12f1": "La pestaña Uso muestra las cuotas que informan estas fuentes junto a cada proveedor.",
+  "2a942f0bc16dcc63": "Fuente de cuotas HTTP",
+  "92e1506dea6be915": "Añadir hub",
+  "9a288071c1535c57": "Las cuentas agrupadas de Codex, Claude y Grok de un hub CLIProxyAPI.",
+  "b341379b23d2eddd": "Añadir fuente HTTP",
+  "e9f534230a579106": "Un endpoint que informa cuotas.",
+  "f5b1b8a844c0bd76": "URL del endpoint",
+  "49d25a72875dfca5": "URL del hub",
+  "bc6f486ec0d07be1": "Token de portador (opcional)",
+  "31effb8eda96d61c": "Clave de gestión",
+  "7c1b12524d3591c6": "Configura este proveedor en Ajustes → Proveedores o selecciona otro modelo.",
+  "34b8cd705864ff09": "Puedes cambiarlo más tarde para cada agente en Ajustes → Proveedores.",
+  "5c825d4cc3dbeced": [["name"], " se quitó, pero sus archivos instalados siguen ahí"],
+  "333e658e2c8558e5": "T3 Code no pudo borrar el agente que instaló.",
+  "2c4531d03f691884": ["¿Restablecer ", ["name"], " a sus valores predeterminados?"],
+  "09dae6cbcae32e1b": [
+    "Su nombre, color, modelos personalizados y demás ajustes en ",
+    ["environment"],
+    " vuelven a como los trae T3 Code."
+  ],
+  "fb2d41383aedf104": "Restablecer",
+  "90078c14e75a9abf": "Restablecer valores predeterminados",
+  "3eab59519ad18c06": ["Los ID de modelo deben tener ", ["max"], " caracteres o menos."],
+  "26819c0a74b63236": "Vuelve a activarlo en Ajustes → Proyectos o elige otro modelo.",
+  "6774ed3982353218": "Un proveedor desactivado aquí sale del selector de modelos de este proyecto.",
+  "f7f333087a622c15": "Definido para este proyecto",
+  "fc12bd259d3c018e": ["Igual que en ", ["environment"]],
+  "fed0299b4b05359f": ["Proveedores · ", ["environment"]],
+  "c410c2c4a0acc746": "Igual que la generación de texto",
+  "9b6da383c9b108e4": "Mensajes de commit y pull requests",
+  "0eb303b513574482": "Limpieza de voz",
+  "dffcdfb797dc8a95": ["Opciones de ", ["name"]],
+  "817b69d5da051737": "Ocultar modelos",
+  "54f49ddd8c7373af": "Mostrar modelos",
+  "12aa16d4e069d75c": "Este generador no muestra ningún modelo.",
+  "4975c036504edd00": "Déjalo vacío para conservar la clave guardada",
+  "eed7cf1c7392ed02": "Color personalizado",
+  "a8c47158ab868bc5": "También se desactivará.",
+  "f405ab5841b711aa": ["Código de vinculación: ", ["code"]],
+  "2847f6dea6ee3199": "Copia el código de vinculación en su lugar.",
+  "c2463644258c0a48": "No se pudo crear el enlace de vinculación.",
+  "9be51112b402887e": "Tu sesión en este entorno no tiene ninguno de los accesos que concede ese enlace.",
+  "5ca7f69612fe028a": "Crear enlace de vinculación",
+  "c88a35b7a69cffd2": "Otro dispositivo abre el enlace o introduce el código para vincularse con este entorno. Se puede usar una vez, antes de que caduque.",
+  "1092914203e0b4f5": "Nombre del dispositivo (opcional)",
+  "50438f6f8c6a1bfd": "Crear",
+  "732a023337b9f32c": "No se pudo revocar el enlace de vinculación.",
+  "b73ea61f372228a9": "No se pudo activar la aprobación de dispositivos nuevos.",
+  "2467762870f30ca2": [
+    "La aprobación de dispositivos nuevos está desactivada, así que un dispositivo revocado con sesión en tu cuenta de ",
+    ["product"],
+    " puede volver a conectarse por sí solo."
+  ],
+  "c3634a39f8c033a6": "Revocar",
+  "a7a700968e14b17a": "Exigir aprobación y revocar",
+  "74e1979c3db1b4d4": ["¿Revocar ", ["client"], "?"],
+  "f182c4efc87dc4b5": "No se pudo revocar el cliente.",
+  "9601411b66e0e2a4": "¿Revocar todos los demás clientes?",
+  "5e78237ca015b19b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cliente revocado"],
+        "other": [["count"], " clientes revocados"]
+      }
+    ]
+  ],
+  "5f6a768ed4ae3cfe": "Necesitan un nuevo enlace de vinculación para volver a conectarse.",
+  "870ed4679302cb32": "No se pudieron revocar los demás clientes.",
+  "0010f5e691c73936": "Acceso",
+  "3d058da91360bdc5": "Vincula un dispositivo nuevo con este entorno o cierra la sesión de todos los dispositivos salvo este.",
+  "18d719bb42ae3698": "Revocar los demás clientes",
+  "a353886ba6693ab7": "Clientes autorizados",
+  "71c39c3fd834a887": "Copiar código de vinculación",
+  "71b051cc106b540c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ámbito"],
+        "other": [["count"], " ámbitos"]
+      }
+    ]
+  ],
+  "b0514c97e07ed5c7": "Ámbitos concedidos",
+  "327d060c2cf9c51c": "Enlace de vinculación",
+  "f349c9450728673c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sin usar · caduca en ", ["count"], " minuto"],
+        "other": ["Sin usar · caduca en ", ["count"], " minutos"]
+      }
+    ]
+  ],
+  "75e63b00c12d50dc": "Conectado",
+  "81f3518766ece99b": ["Opciones de ", ["client"]],
+  "242fbec3a1ab85c9": "No hay enlaces de vinculación ni clientes.",
+  "2d81b2cf2fd54185": "No se pudo cambiar el túnel de vista previa.",
+  "918229b38ab2c831": "Túnel de vista previa",
+  "8989a7161d9ee018": "Permite que otros dispositivos abran los servidores locales de esta máquina: pestañas del navegador cargadas en el dispositivo, Abrir en este dispositivo y reenvío de puertos. Desactivado: las pestañas del navegador se transmiten desde esta máquina.",
+  "9296fad97c2a6585": "detectado",
+  "aa32886149a65e0e": "predeterminado",
+  "b647f53a6b1b9128": "Icono",
+  "3668294eefc55e68": "Tu sesión en este entorno no puede cambiar sus ajustes.",
+  "56530cce23d87a06": "Icono del entorno",
+  "6566882ecb4d7a59": "No se pudo cambiar el icono",
+  "0c2beb684fd0c722": [["label"], " no respondió"],
+  "17acf807aa38a29a": [
+    "Revoca \"T3 Code · …\" en Compartir y acceso de ",
+    ["label"],
+    " para cerrar también la sesión allí."
+  ],
+  "135dc50eb50cd920": "No se pudo olvidar el vínculo",
+  "94bcc96d300d65f4": ["Opciones de ", ["label"]],
+  "fe2704928c9f0189": "Olvidar",
+  "4c3a326123ea9638": ["¿Olvidar ", ["label"], "?"],
+  "518dee85f98b805d": [
+    "Los agentes de aquí dejan de trabajar allí, y su sesión en ",
+    ["label"],
+    " también termina si responde."
+  ],
+  "de2e940a7300e919": ["No se pudo leer el enlace de ", ["product"], " del entorno."],
+  "b5e4e80d939e3d59": ["No se pudo leer el enlace de ", ["product"], " del entorno: ", ["detail"]],
+  "285f9e6f148b5f80": [
+    "No se pudieron actualizar las preferencias de ",
+    ["product"],
+    " del entorno."
+  ],
+  "823dbc06379f759f": [
+    "No se pudieron actualizar las preferencias de ",
+    ["product"],
+    " del entorno: ",
+    ["detail"]
+  ],
+  "25b13cfe907a6f79": ["No se pudo desvincular el entorno de ", ["product"], "."],
+  "31427cb49f46b1e0": ["No se pudo desvincular el entorno de ", ["product"], ": ", ["detail"]],
+  "deb064ab9884d1c6": [
+    "Desvinculado aquí, pero ",
+    ["product"],
+    " todavía lo muestra. Elimínalo del registro en tu cuenta de ",
+    ["product"],
+    "."
+  ],
+  "f4ced1f71bc4e443": ["No se pudo actualizar ", ["product"], ". Inténtalo de nuevo."],
+  "1a1b1651625c3fc1": ["¿Desvincular ", ["environment"], " de ", ["product"], "?"],
+  "6a4bb027192c9ec8": [
+    "Los dispositivos que llegan a él a través de ",
+    ["product"],
+    " pierden esa ruta, y deja de enviar la actividad de los agentes a las notificaciones y Actividades en vivo."
+  ],
+  "5db62c9631e554e2": "Deja de enviar la actividad de los agentes a las notificaciones y Actividades en vivo.",
+  "924e0352121dc0b3": "Desvincular",
+  "89d0c55d6c2dc28d": [
+    "Tus otros dispositivos llegan a este entorno a través de ",
+    ["product"],
+    "."
+  ],
+  "351f77b5fc798abe": "Vinculado solo para enviar la actividad de los agentes a las notificaciones y Actividades en vivo. Otros dispositivos no pueden conectarse a través de él.",
+  "2cd984a451a49ae1": "Sin vincular. Activa la actividad de los agentes en Notificaciones para vincularlo.",
+  "2ae162803828606a": "Estado",
+  "33a5b339776a29de": "Publicar la actividad de los agentes",
+  "c747da5dd4ed043a": "Envía la actividad a las notificaciones móviles y Actividades en vivo.",
+  "8ff171e5aaff7018": "Retener webhooks sin conexión",
+  "27a7289166eacd48": "Guarda las solicitudes de webhook hasta 24 horas mientras este entorno está sin conexión y después las entrega. Desactivado: T3 Connect solo reenvía las solicitudes y no guarda nada.",
+  "597e777d938cc3f1": "Requerir aprobación para dispositivos nuevos",
+  "24cb12984b89efcc": "Los dispositivos que inician sesión en tu cuenta de T3 Connect esperan hasta que alguien ya conectado aquí los apruebe.",
+  "55efe7f855f8e97e": ["Desvincular de ", ["product"]],
+  "97fb1be74c05d771": [
+    "Este entorno se quitó de ",
+    ["product"],
+    ". Activa la actividad de los agentes en Notificaciones para volver a vincularlo."
+  ],
+  "045dc7a539b302e7": "«Estándar» transmite lo que puede hacer este dispositivo, lo que puede incluir ejecutar comandos de terminal, cambiar archivos y gestionar el acceso de otros dispositivos. «Solo lectura» permite al nuevo dispositivo ver hilos, archivos y la salida de la terminal.",
+  "d8b7199edb364a4e": "Estándar",
+  "d6aca4bf99d4eee3": "No se pudo revocar el dispositivo.",
+  "4832fdad240c3280": ["Dispositivos de ", ["product"]],
+  "ded928b838c9044f": [
+    "Dispositivos con sesión iniciada en tu cuenta de ",
+    ["product"],
+    " en los que confía este entorno."
+  ],
+  "3285a72e3c54dfb1": "Dispositivo desconocido",
+  "3dd66ba18640a486": ["De confianza · código ", ["code"]],
+  "124b512db07ff273": [
+    ["device"],
+    " se conectó a través de ",
+    ["product"],
+    ". Si no fuiste tú, revócalo aquí en Ajustes → Entornos → ",
+    ["environment"],
+    ", o en Ajustes → Acceso en T3 Code en ese ordenador."
+  ],
+  "76ae1091fe0b3036": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dispositivo se conectó"],
+        "other": [["count"], " dispositivos se conectaron"]
+      }
+    ],
+    " a través de ",
+    ["product"],
+    ". Si no fuiste tú, revócalos aquí en Ajustes → Entornos → ",
+    ["environment"],
+    ", o en Ajustes → Acceso en T3 Code en ese ordenador."
+  ],
+  "4a7895c2527749c6": ["Vincular otra máquina a ", ["environment"], "…"],
+  "c2a156c79373dce9": "Comando de creación",
+  "bdcdd717b7d6bdb4": "Comando de eliminación",
+  "79088ee5bdc1853e": "No se pudo aprobar el comando",
+  "010aab97503c9cb2": "No se pudo revocar la aprobación",
+  "bcc1acc8925fb627": "¿Revocar la aprobación?",
+  "8e2690a09f7e5d44": "Los nuevos hilos con worktree de este proyecto no podrán empezar hasta que alguien vuelva a aprobar el comando.",
+  "4f59a24a85cd2240": "Revocar",
+  "6dacb9494575cda5": "Estos comandos de t3.json preparan los hilos con worktree. Se ejecutan en la máquina de este entorno con tus permisos, y solo tal como se aprueban aquí: un comando cuyo texto cambia necesita una nueva aprobación.",
+  "6b361038608a1989": "Esta conexión no puede aprobar comandos. Usa un cliente que pueda usar la terminal.",
+  "c7b178edb1443093": "Desactivado",
+  "6eef7c4b4138e627": "Aprobado",
+  "4a9a62174b3b0632": ["Revocar la aprobación del comando ", ["kind"]],
+  "6bf1a44aeca7a170": ["Aprobar el comando ", ["kind"]],
+  "aef6883a7f6ff870": "Revocar",
+  "3fd2ba2286086234": "Aprobar",
+  "fde32582280275c3": "Estructura de worktrees",
+  "3993dae9ed5ae721": ["Estructura de worktrees · ", ["environment"]],
+  "af96352737147d90": "No se pudo iniciar la tarea",
+  "02f4c9deb9de237f": "No se pudo reintentar la preparación del espacio de trabajo",
+  "f49a87f1d9610d58": "Se ejecuta cuando empieza un hilo con worktree y cuando se restaura su carpeta",
+  "98afc858aabb8604": "Se ejecuta cuando se elimina el worktree de un hilo",
+  "ce85fb180ba05ba8": "¿Permitir que este proyecto ejecute sus comandos de worktree?",
+  "36d77faf75a18a99": [
+    ["project"],
+    " prepara los hilos con worktree con sus propios comandos de t3.json. Se ejecutan en la máquina de este entorno con tus permisos, fuera de cualquier sandbox de agente. Se te volverá a preguntar cada vez que cambie su texto."
+  ],
+  "35f746e92e8286ae": "Aprobar y continuar",
+  "d8c6ecae71665200": "Este proyecto prepara los worktrees con su propio comando, que nadie ha aprobado tal como está escrito ahora. Esta conexión no puede aprobarlo: apruébalo desde un cliente que pueda usar la terminal.",
+  "10daa080e8af2b4c": "No se pudo aprobar el comando de estructura de worktrees.",
+  "5e710acea571c1e7": "No se pudo reiniciar la sesión del agente",
+  "2d3d7b18b952105e": "Reiniciar la sesión del agente",
+  "bb6d436d372639ce": "Vuelve a cargar skills, plugins y servidores MCP",
+  "2e2d5ecf45f2566f": "¿Reiniciar la sesión del agente?",
+  "bcc36f6a9e08383a": "Reiniciar",
+  "0e80d70022e8c9a9": "Hilo",
+  "4764ea56fa675e1b": "Buscar en el hilo",
+  "2fd8f7b2b667030c": "Sin coincidencias",
+  "46d6ecaca462ab09": [["index"], " de ", ["total"]],
+  "de15a761c845d969": "Coincidencia anterior",
+  "0a64b8e3c2f85eed": "Coincidencia siguiente",
+  "a5c773ea160bd33a": "Cerrar búsqueda",
+  "6e597eeb80483dda": "Editar desde aquí",
+  "776ab34cf264684a": "No se pudo revertir el hilo",
+  "610f839389fc092f": "¿Editar desde aquí?",
+  "fbfb8272d9c0d068": "Vuelve atrás en el chat hasta antes de este mensaje. Tu prompt vuelve al cuadro de mensaje. «Revertir también los archivos» también deshace tus propias ediciones.",
+  "4f095c375e52c696": "Vuelve atrás en el chat hasta antes de este mensaje. Tu prompt vuelve al cuadro de mensaje.",
+  "578c5e17788600b9": "Revertir también los archivos",
+  "50929c5aabf537e6": "Revertir y conservar los cambios",
+  "85da5e5141fa2893": "No se pudo desvincular la issue",
+  "8b025c5face1b204": "No se pudo vincular la issue",
+  "46f3ce2313cc1fbf": "Vincular al hilo",
+  "f1f6a06b9a756a5b": "Vincular al hilo",
+  "46c22d8b660ea821": ["Desvincular de ", ["title"]],
+  "b497b7251141b532": "Familia del hilo",
+  "281fcdef0491a38c": "Hilo original",
+  "115160d8a72959ca": "Bifurcación",
+  "b609fa881a7ce64c": [["relationship"], " · este hilo"],
+  "2ac8267acef98f28": "Este hilo no tiene bifurcaciones, subagentes ni chats laterales.",
+  "78807d2cfb173b59": "Automatizaciones",
+  "2632d402fc451eb9": "No hay automatizaciones que se ejecuten en este hilo.",
+  "ac242b57dbfa5259": "Gestionar tareas programadas",
+  "9180a4347a2499ce": "Hilo de otro entorno",
+  "e62036f678c2d9d8": "No se pudo importar el hilo",
+  "7caa0727e1cf8198": "Este hilo supera el límite de tamaño de los adjuntos. Prueba con un hilo más corto.",
+  "963b2d5c1e45350d": "Guardar el prompt en el stash",
+  "3c51ba8c9b444cd9": "Prompts en el stash",
+  "38cff4f1fa314e4a": "Restaurar",
+  "26fefa51882ff187": "El stash está lleno",
+  "6de54fd75c0aec96": [
+    "Restaura o elimina primero un prompt guardado. El stash admite ",
+    ["max"],
+    "."
+  ],
+  "5bc8abb22e79c66a": "No se pudo restaurar el prompt",
+  "bcd11604540bab33": "Este mensaje no tiene espacio para su contexto. Quita parte del contexto e inténtalo de nuevo.",
+  "b4166372ce095fd6": "Se agotó el tiempo de espera para volver atrás en el hilo.",
+  "21ef7c14403b514b": "Restaurado sin contexto",
+  "9e71e20ea95d4819": "El cuadro de mensaje no tiene espacio para el contexto de este prompt. Su texto ha vuelto sin él.",
+  "102105bfd68eab6e": "Algunos repositorios no se revirtieron",
+  "e93f78005207c7b9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["repositories"],
+          " no tenía ninguna instantánea anterior a estos turnos, así que conserva los cambios. Revisa allí los cambios sin commit."
+        ],
+        "other": [
+          ["repositories"],
+          " no tenían ninguna instantánea anterior a estos turnos, así que conservan los cambios. Revisa allí los cambios sin commit."
+        ]
+      }
+    ]
+  ],
+  "ae5628a258d22edb": "Vuelve atrás en el chat hasta antes de este mensaje. Tu prompt vuelve al cuadro de mensaje. «Revertir también los repositorios» también deshace tus propias ediciones en los worktrees de repositorio de este hilo. Los archivos de la propia carpeta del proyecto se quedan como están.",
+  "0548d03c9b20dae3": "Revertir también los repositorios",
+  "919f686a21fca87d": "Buscar hilos o proyectos",
+  "56c2c1f874d5288a": "Cerrar el selector de hilos",
+  "21f8d5ffbd23fc32": "No hay hilos activos para vincular",
+  "2cd76da715a088a8": "Prueba con otro título o proyecto.",
+  "b493b6e030f8c2f7": "Solo se pueden vincular los hilos no archivados de este entorno.",
+  "ea559d07e960a4ca": "No se pudieron cargar los comandos de diseño de worktrees",
+  "145f5b3f7a5759b4": "No se pudieron recargar las skills, los plugins y los servidores MCP",
+  "4c7f2639cd19bc55": "Quita los adjuntos para guardar este prompt",
+  "e4c50692435464b0": "Se detiene el turno en curso. Tu próximo mensaje reinicia el agente. Esta conversación se conserva.",
+  "b52927b2f63dffdc": "Este entorno no acepta archivos adjuntos.",
+  "4d741f8a16f15162": "Buscar hilos o entornos",
+  "eae02a6b4bb9edd5": "No hay hilos para importar",
+  "d30837c29b046558": "Prueba con otro título o entorno.",
+  "5f35ad9928221d96": "Solo se pueden importar hilos no archivados de otros entornos conectados.",
+  "742ce4cd7cd769fd": "Algunos adjuntos no se restauraron",
+  "2487d3556b683330": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["names"], " no se pudo restaurar. Vuelve a adjuntarlo si lo necesitas."],
+        "other": [["names"], " no se pudieron restaurar. Vuelve a adjuntarlos si los necesitas."]
+      }
+    ]
+  ],
+  "f5ca502cdae8a0b8": "El hilo cambió mientras confirmabas. Revísalo y vuelve a elegir Editar desde aquí.",
+  "98511d9a2d8ea2c6": "El hilo cambió",
+  "e6b4765ccef6101d": "Hilo revertido",
+  "d6ffc6cd3e5da825": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["names"],
+          " no se pudo descargar, así que el hilo no se revirtió. Inténtalo de nuevo."
+        ],
+        "other": [
+          ["names"],
+          " no se pudieron descargar, así que el hilo no se revirtió. Inténtalo de nuevo."
+        ]
+      }
+    ]
+  ]
 }

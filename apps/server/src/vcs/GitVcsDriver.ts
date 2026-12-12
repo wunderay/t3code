@@ -795,6 +795,11 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       hasStderrLine(result.stderr, [
         "fatal: not a git repository",
         "fatal: cannot use bare repository",
+        // A `.git` file that names no repository, such as an empty one: nothing to read here.
+        "fatal: invalid gitfile format",
+        // Git 2.56 words a `.git` file that points at a missing folder this way.
+        "fatal: gitfile does not point to a valid repository",
+        "fatal: no path in gitfile",
       ]) ||
       !(yield* fileSystem.exists(cwd).pipe(Effect.orElseSucceed(() => true)))
     ) {
@@ -2548,16 +2553,18 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         onSpawn,
       });
       let cleaned = yield* clean;
+      // Git for Windows removes an emptied './' itself on every pass; it is recreated, not left over.
+      const removed = /^Removing (?!\.\/$)/m;
       // Removing a new .gitignore exposes the files it hid; clean again until nothing is left.
       for (
         let pass = 1;
-        pass < 4 && cleaned.exitCode === 0 && /^Removing /m.test(cleaned.stdout);
+        pass < 4 && cleaned.exitCode === 0 && removed.test(cleaned.stdout);
         pass++
       ) {
         yield* recreateWorkspace;
         cleaned = yield* clean;
       }
-      if (cleaned.exitCode === 0 && /^Removing /m.test(cleaned.stdout)) {
+      if (cleaned.exitCode === 0 && removed.test(cleaned.stdout)) {
         yield* recreateWorkspace;
         const remaining = yield* execute({
           operation,

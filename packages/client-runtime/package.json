@@ -471,6 +471,10 @@
       "types": "./src/state/threadCheckpoints.ts",
       "default": "./src/state/threadCheckpoints.ts"
     },
+    "./state/thread-revert": {
+      "types": "./src/state/threadRevert.ts",
+      "default": "./src/state/threadRevert.ts"
+    },
     "./state/thread-repositories": {
       "types": "./src/state/threadRepositories.ts",
       "default": "./src/state/threadRepositories.ts"
@@ -698,6 +702,18 @@
     "./provider-instance-ids": {
       "types": "./src/providerInstanceIds.ts",
       "default": "./src/providerInstanceIds.ts"
+    },
+    "./project-provider-overrides": {
+      "types": "./src/projectProviderOverrides.ts",
+      "default": "./src/projectProviderOverrides.ts"
+    },
+    "./text-generators": {
+      "types": "./src/textGenerators.ts",
+      "default": "./src/textGenerators.ts"
+    },
+    "./usage-limit-sources": {
+      "types": "./src/usageLimitSources.ts",
+      "default": "./src/usageLimitSources.ts"
     },
     "./provider-accounts": {
       "types": "./src/providerAccounts.ts",

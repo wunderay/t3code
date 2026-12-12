@@ -221,6 +221,9 @@ import {
   ThreadComposer,
   type ThreadComposerProps,
 } from "./ThreadComposer";
+import { ThreadFindBar } from "./ThreadFindBar";
+import { useThreadFindOpen } from "./threadFind";
+import { useThreadRevert } from "./useThreadRevert";
 import { ComposerPopoverHost } from "./ComposerPopoverHost";
 import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
@@ -537,6 +540,7 @@ function ThreadDetailBody(
   const nativeMetrics = usesNativeWorkspaceColumns ? columnMetrics : screenMetrics;
   const controlInsets = deriveBottomControlInsets(nativeMetrics);
   const selectedThreadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
+  const findOpen = useThreadFindOpen(selectedThreadKey) && !props.draftMode;
   const childThreadInputs = useChildThreadInputs({
     environmentId: props.environmentId,
     threadId: props.selectedThread.id,
@@ -980,14 +984,25 @@ function ThreadDetailBody(
   const jumpHistoryUnloaded =
     historyForJump !== undefined &&
     (historyForJump.hasMoreHistory || historyForJump.gaps.length > 0);
+  // The page loaded around a jump target either holds its row or never will; loading again loops.
+  const jumpLoadedThroughRef = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- requests earlier history from the server until the jump target message loads, or ends the jump
   useEffect(() => {
-    if (jumpMessageId === null || jumpMessageLoaded || contentPresentationKind !== "ready") return;
-    if (historyForJump?.loading) return;
-    if (!jumpHistoryUnloaded || historyForJump?.error !== null) {
+    if (jumpMessageId === null || jumpMessageLoaded) {
+      jumpLoadedThroughRef.current = null;
+      return;
+    }
+    if (contentPresentationKind !== "ready" || historyForJump?.loading) return;
+    if (
+      !jumpHistoryUnloaded ||
+      historyForJump?.error !== null ||
+      jumpLoadedThroughRef.current === jumpMessageId
+    ) {
+      jumpLoadedThroughRef.current = null;
       finishThreadMessageJump(selectedThreadKey);
       return;
     }
+    jumpLoadedThroughRef.current = jumpMessageId;
     loadEarlierForJump();
   }, [
     contentPresentationKind,
@@ -1292,6 +1307,33 @@ function ThreadDetailBody(
   const providerSubagentProvider = props.serverConfig?.providers.find(
     (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
   );
+  const conversationInstanceId =
+    props.selectedThread.runtime?.providerInstanceId ??
+    props.selectedThread.modelSelection.instanceId;
+  const conversationProvider = props.serverConfig?.providers.find(
+    (provider) => provider.instanceId === conversationInstanceId,
+  );
+  const revert = useThreadRevert({
+    environmentId: props.environmentId,
+    threadId: props.selectedThread.id,
+    detailRef: props.selectedThreadDetailRef,
+    feed: selectedThreadFeed,
+    hasMoreHistory: props.historyControls?.hasMoreHistory === true,
+    historyGaps: props.historyControls?.gaps ?? [],
+    latestRun: props.selectedThread.latestRun ?? null,
+    enabled:
+      !props.draftMode &&
+      props.canOperateThread &&
+      !props.activeThreadBusy &&
+      props.connectionStateLabel === "connected" &&
+      props.dispatchingMessageId === null &&
+      props.queuedMessages.length === 0 &&
+      conversationProvider !== undefined &&
+      conversationProvider.supportsConversationRollback !== false,
+    composerDraftKey: props.composerDraftKey,
+    maxFileAttachmentBytes:
+      props.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes,
+  });
   const providerSubagentModelSlug = providerSubagentProvider
     ? resolveSelectableModel(
         providerSubagentProvider.driver,
@@ -1463,6 +1505,7 @@ function ThreadDetailBody(
     !composerSlotHidden &&
     !props.isSavingQueuedEdit &&
     !props.draftMode?.interactionLocked &&
+    !revert.reverting &&
     !(
       voiceInputSession.ownerKey === props.composerDraftKey &&
       voiceInputBlocksSubmission(voiceInputSession.controller.currentState)
@@ -1502,7 +1545,10 @@ function ThreadDetailBody(
     });
   };
 
-  const showScrollToEndButton = !props.draftMode && contentPresentationKind === "ready" && !isAtEnd;
+  // Find jumps leave the feed short of its end, where the button would sit on the rows above the
+  // find bar; the bar steps through matches and closing it brings the button back.
+  const showScrollToEndButton =
+    !props.draftMode && contentPresentationKind === "ready" && !isAtEnd && !findOpen;
   const { themeAppearance } = useAppearancePreferences();
   const isDarkMode = themeAppearance === "dark";
 
@@ -1582,6 +1628,7 @@ function ThreadDetailBody(
                   detailRef={props.selectedThreadDetailRef}
                   workspaceRoot={props.threadCwd}
                   feed={props.selectedThreadFeed}
+                  revert={revert}
                   pendingHandoff={props.pendingHandoff}
                   statusLines={statusLines}
                   footer={
@@ -1761,6 +1808,20 @@ function ThreadDetailBody(
                     keyboardShouldPersistTaps="handled"
                     nestedScrollEnabled
                   >
+                    {/* Above the panels, so a question, handoff or subagent bar never hides it. */}
+                    {findOpen ? (
+                      <View
+                        className="w-full shrink-0 self-center px-3"
+                        style={{ maxWidth: contentMaxWidth }}
+                      >
+                        <ThreadFindBar
+                          environmentId={props.environmentId}
+                          threadId={props.selectedThread.id}
+                          threadKey={selectedThreadKey}
+                          skills={selectedProviderSkills}
+                        />
+                      </View>
+                    ) : null}
                     {props.queuedRunEdit !== null ? (
                       <Animated.View
                         className="shrink-0"
@@ -2033,7 +2094,9 @@ function ThreadDetailBody(
                                 ? gt`Starting the task…`
                                 : null
                         }
-                        interactionLocked={props.draftMode?.interactionLocked}
+                        interactionLocked={
+                          props.draftMode?.interactionLocked === true || revert.reverting
+                        }
                         draftKey={props.composerDraftKey ?? undefined}
                         followUpBehavior={
                           props.activePendingApprovals.length > 0 &&

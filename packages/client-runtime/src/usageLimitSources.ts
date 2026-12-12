@@ -1,8 +1,8 @@
-import { type UnifiedSettings, UsageLimitSourceId } from "@t3tools/contracts";
+import { type ServerSettings, UsageLimitSourceId } from "@t3tools/contracts";
 
 export function sourceIdFromUrl(
   url: string,
-  sources: UnifiedSettings["usageLimitSources"],
+  sources: ServerSettings["usageLimitSources"],
   kind: "http" | "cliproxy" = "cliproxy",
 ): UsageLimitSourceId {
   const saved = Object.entries(sources).find(

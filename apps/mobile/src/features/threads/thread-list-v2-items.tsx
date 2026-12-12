@@ -89,6 +89,7 @@ import {
   resolveThreadListV2Status,
   resolveThreadListV2ProviderStack,
   resolveThreadListV2SwipeActions,
+  threadListV2CanMarkUnread,
   layoutThreadListV2RowMenuActions,
   threadListV2RowAccessibilityLabel,
   type ThreadListV2Status,
@@ -1228,7 +1229,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         },
         m,
       ),
-      ...(thread.latestRun?.completedAt != null && threadCanArchive(thread.runtime)
+      ...(threadListV2CanMarkUnread({
+        variant,
+        runCompleted: thread.latestRun?.completedAt != null,
+        canArchive: threadCanArchive(thread.runtime),
+      })
         ? [{ id: "mark-unread", title: gt`Mark unread`, image: "envelope.badge" }]
         : []),
       ...(canTurnIntoProject
@@ -1249,6 +1254,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       props.titleRegenerationSupported,
       thread.latestRun,
       thread.runtime,
+      variant,
       isRegeneratingTitle,
     ],
   );

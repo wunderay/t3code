@@ -236,12 +236,14 @@ export function describeUnavailableModelSelection(
   return isDisabledForProject(config, provider, selection.instanceId, projectId)
     ? {
         title: m(msg("Model turned off for this project")),
-        detail: m(msg("Turn it back on from web or desktop, or choose another model.")),
+        detail: isProjectDisabledOverride(config, selection.instanceId, projectId)
+          ? m(msg("Turn it back on in Settings → Projects, or choose another model."))
+          : m(msg("Turn it back on in Settings → Providers, or choose another model.")),
       }
     : {
         title: m(msg`${{ provider: "Antigravity" }} model unavailable`),
         detail: m(
-          msg`Set up ${{ provider: "Antigravity" }} on web or desktop, or choose another model.`,
+          msg`Set up ${{ provider: "Antigravity" }} in Settings → Providers, or choose another model.`,
         ),
       };
 }

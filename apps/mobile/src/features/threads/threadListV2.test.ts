@@ -40,6 +40,7 @@ import {
   layoutThreadListV2RowMenuActions,
   resolveThreadListV2SnoozeMenuSelection,
   resolveThreadListV2SwipeActions,
+  threadListV2CanMarkUnread,
   resolveThreadListV2SnoozePresets,
   resolveThreadListV2SnoozePresetsByEnvironment,
   resolveThreadListV2RowStatus,
@@ -404,6 +405,20 @@ describe("resolveThreadListV2SwipeActions", () => {
       snoozeEnvironmentIds: new Set([environmentId]),
     });
     expect(layout.snoozedCount).toBe(1);
+  });
+});
+
+describe("threadListV2CanMarkUnread", () => {
+  it("offers Mark unread only on card rows of a finished, archivable run", () => {
+    const finished = { runCompleted: true, canArchive: true };
+    expect(threadListV2CanMarkUnread({ variant: "card", ...finished })).toBe(true);
+    expect(threadListV2CanMarkUnread({ variant: "slim", ...finished })).toBe(false);
+    expect(
+      threadListV2CanMarkUnread({ variant: "card", runCompleted: false, canArchive: true }),
+    ).toBe(false);
+    expect(
+      threadListV2CanMarkUnread({ variant: "card", runCompleted: true, canArchive: false }),
+    ).toBe(false);
   });
 });
 

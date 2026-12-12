@@ -1,7 +1,7 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { nextTextGeneratorId, textGeneratorBrand } from "./textGenerators";
+import { nextTextGeneratorId, textGeneratorBrand } from "./textGenerators.ts";
 
 describe("nextTextGeneratorId", () => {
   it("skips ids that would make a selection name another target", () => {

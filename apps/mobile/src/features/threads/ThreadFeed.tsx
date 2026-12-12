@@ -265,6 +265,7 @@ import {
   messageFoldRunId,
   threadFeedEntryMatchesSource,
 } from "../../lib/threadActivity";
+import type { ThreadRevert } from "./useThreadRevert";
 import {
   historyGapSeamsByRow,
   type ThreadHistoryGapSeam,
@@ -404,6 +405,8 @@ export interface ThreadFeedProps {
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
   readonly dispatchingMessageId: MessageId | null;
   readonly onEditPendingMessage: ((message: QueuedThreadMessage) => void) | null;
+  /** Edit from here on prompts the thread can rewind to. */
+  readonly revert?: ThreadRevert;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   /** Null while the thread's creation is queued: reading detail then caches a not-found as deleted. */
@@ -2024,6 +2027,7 @@ function renderFeedEntry(
     | "skills"
     | "dispatchingMessageId"
     | "onEditPendingMessage"
+    | "revert"
     | "threadId"
     | "workspaceRoot"
     | "worktreeSetup"
@@ -2420,6 +2424,7 @@ function renderFeedEntry(
           : null);
       const foldExpanded = foldRowId !== null && (props.expandedWorkRows[foldRowId] ?? false);
       const bubbleBodyVisible = foldRowId === null || foldExpanded;
+      const revertTurnCount = props.revert?.turnCountByMessageId.get(message.id);
       const intentBadge = props.userMessageGrouping.continuesSteer
         ? null
         : resolveUserMessageIntentBadge(
@@ -2729,6 +2734,18 @@ function renderFeedEntry(
                   }
                   tintColor={iconSubtleColor}
                 />
+              ) : null}
+              {revertTurnCount !== undefined ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={m(msg("Edit from here"))}
+                  // 48dp to touch, without making the row taller than the copy button.
+                  hitSlop={6}
+                  className="-my-1 size-9 items-center justify-center"
+                  onPress={() => props.revert?.onRevert(message, revertTurnCount)}
+                >
+                  <SymbolView name="arrow.uturn.backward" size={14} tintColor={iconSubtleColor} />
+                </Pressable>
               ) : null}
             </View>
           ) : null}
@@ -4372,6 +4389,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             setupDetailsOpen,
             onOpenSetupDetails: openSetupDetails,
             onEditPendingMessage: props.onEditPendingMessage,
+            revert: props.revert,
             onUseArtifactTemplate: props.onUseArtifactTemplate,
             onCiteAssistantText: props.onCiteAssistantText,
             threadId: props.threadId,

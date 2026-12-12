@@ -41,6 +41,7 @@ import { PullRequestLabelsScreen } from "./features/pull-requests/PullRequestLab
 import { PullRequestEditScreen } from "./features/pull-requests/PullRequestEditScreen";
 import { PullRequestFilterSearchScreen } from "./features/pull-requests/PullRequestFilterSearchScreen";
 import { IssueAssigneesScreen } from "./features/issues/IssueAssigneesScreen";
+import { IssueThreadLinkScreen } from "./features/issues/IssueThreadLinkScreen";
 import { IssueEditScreen } from "./features/issues/IssueEditScreen";
 import { IssueLabelsScreen } from "./features/issues/IssueLabelsScreen";
 import { IssueFilterSearchScreen } from "./features/issues/IssueFilterSearchScreen";
@@ -76,6 +77,9 @@ import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet"
 import { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
 import { ThreadHandoffSheet } from "./features/threads/ThreadHandoffSheet";
 import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
+import { ThreadAutomationsSheet } from "./features/threads/ThreadAutomationsSheet";
+import { ThreadFamilySheet } from "./features/threads/ThreadFamilySheet";
+import { ThreadTranscriptImportScreen } from "./features/threads/ThreadTranscriptImportScreen";
 import { ThreadQueueSheet } from "./features/threads/ThreadQueueControl";
 import {
   FullscreenThreadRouteScreen,
@@ -110,6 +114,10 @@ import { SettingsAppearanceRouteScreen } from "./features/settings/SettingsAppea
 import { SettingsClientStorageRouteScreen } from "./features/settings/SettingsClientStorageRouteScreen";
 import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
 import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
+import { SettingsProviderAddRouteScreen } from "./features/settings/SettingsProviderAddRouteScreen";
+import { SettingsProviderInstanceRouteScreen } from "./features/settings/SettingsProviderInstanceRouteScreen";
+import { SettingsDefaultModelsRouteScreen } from "./features/settings/SettingsDefaultModelsRouteScreen";
+import { SettingsProviderUsageRouteScreen } from "./features/settings/SettingsProviderUsageRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
 import {
@@ -188,6 +196,10 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsWorktrees: msg("Worktrees"),
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
+  SettingsProviderInstance: msg({ context: "settings page of one agent provider" })`Provider`,
+  SettingsProviderAdd: msg("Add provider"),
+  SettingsDefaultModels: msg("Models"),
+  SettingsProviderUsage: msg("Usage sources"),
   // A name, not copy: the page is called what the user named the Coordinator.
   SettingsCoordinator: DEFAULT_COORDINATOR_LABELS.coordinatorSingular,
   SettingsEnvironmentMaintenance: msg("Maintenance"),
@@ -300,6 +312,22 @@ const SETTINGS_SCREENS = {
   SettingsProviderAccounts: createNativeStackScreen({
     screen: SettingsProviderAccountsRouteScreen,
     linking: "settings/provider-accounts",
+    options: settingsPage(),
+  }),
+  SettingsProviderInstance: createNativeStackScreen({
+    screen: SettingsProviderInstanceRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsProviderAdd: createNativeStackScreen({
+    screen: SettingsProviderAddRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsDefaultModels: createNativeStackScreen({
+    screen: SettingsDefaultModelsRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsProviderUsage: createNativeStackScreen({
+    screen: SettingsProviderUsageRouteScreen,
     options: settingsPage(),
   }),
   SettingsCoordinator: createNativeStackScreen({
@@ -672,6 +700,14 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: IssueAssigneesScreen,
       options: SEARCH_SHEET_ROUTE,
     }),
+    IssueThreadLink: createNativeStackScreen({
+      screen: IssueThreadLinkScreen,
+      options: SEARCH_SHEET_ROUTE,
+    }),
+    ThreadTranscriptImport: createNativeStackScreen({
+      screen: ThreadTranscriptImportScreen,
+      options: SEARCH_SHEET_ROUTE,
+    }),
     IssueFilterSearch: createNativeStackScreen({
       screen: IssueFilterSearchScreen,
       options: SEARCH_SHEET_ROUTE,
@@ -824,6 +860,14 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ThreadAgents: createNativeStackScreen({
       screen: ThreadAgentsSheet,
+      options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
+    }),
+    ThreadFamily: createNativeStackScreen({
+      screen: ThreadFamilySheet,
+      options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
+    }),
+    ThreadAutomations: createNativeStackScreen({
+      screen: ThreadAutomationsSheet,
       options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
     }),
     LinkedThread: createNativeStackScreen({

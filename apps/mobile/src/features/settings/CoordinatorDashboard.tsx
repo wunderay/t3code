@@ -49,6 +49,7 @@ export function CoordinatorDashboardSwitch({
           ? gt`Hide the dashboard in ${{ coordinator: coordinatorInText(labels) }}'s thread on this device`
           : gt`Show the dashboard in ${{ coordinator: coordinatorInText(labels) }}'s thread on this device`
       }
+      fullWidth
       onPress={() => void save({ coordinatorDashboard: !enabled })}
     />
   );

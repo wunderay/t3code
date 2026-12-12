@@ -275,6 +275,8 @@ it.effect.each(["interrupt", "timeout", "success"] as const)(
         Effect.sync(() =>
           NodeNet.createServer((socket) => {
             sockets.add(socket);
+            // A filter killed on Windows resets its connection.
+            socket.on("error", () => {});
             connected.resolve(socket);
             // Git can run the filter again while refreshing the staged entry.
             if (released) socket.end();
@@ -331,12 +333,15 @@ it.effect.each(["interrupt", "timeout", "success"] as const)(
           ),
         ),
       );
-      const packs = (yield* fs.readDirectory(path.join(objectDirectory, "pack"))).filter(
-        (name) => name.startsWith("tmp_pack_") && name !== "tmp_pack_other_operation",
+      // Batched fsync (macOS, Windows) has Git write the pack in an object folder of its own inside.
+      const packs = (yield* fs.readDirectory(objectDirectory, { recursive: true })).filter(
+        (name) =>
+          path.basename(name).startsWith("tmp_pack_") &&
+          path.basename(name) !== "tmp_pack_other_operation",
       );
       assert.strictEqual(packs.length, 1);
       assert.isAbove(
-        Number((yield* fs.stat(path.join(objectDirectory, "pack", packs[0]!))).size),
+        Number((yield* fs.stat(path.join(objectDirectory, packs[0]!))).size),
         1024 * 1024,
       );
       // An overlapping capture publishes the same large blob while the first
@@ -380,7 +385,7 @@ it.effect.each(["interrupt", "timeout", "success"] as const)(
         sharedPackBytes,
       );
       assert.strictEqual((yield* git(["rev-parse", concurrentRef])).stdout, concurrentOid);
-      assert.isFalse(yield* fs.exists(path.join(objectDirectory, "pack", packs[0]!)));
+      assert.isFalse(yield* fs.exists(path.join(objectDirectory, packs[0]!)));
       assert.isFalse(yield* fs.exists(objectDirectory));
       assert.strictEqual(yield* fs.readFileString(sharedPack), "owned by another Git operation");
       if (stop !== "success")
@@ -425,6 +430,8 @@ it.effect.each(["interrupt", "timeout"] as const)(
         Effect.sync(() =>
           NodeNet.createServer((socket) => {
             sockets.add(socket);
+            // A filter killed on Windows resets its connection.
+            socket.on("error", () => {});
             connected.resolve();
           }),
         ),
@@ -2873,6 +2880,20 @@ it.effect("restores empty checkpoints without changing paths outside the workspa
         assert.isTrue(yield* fileSystem.exists(cwd));
         assert.isFalse(yield* fileSystem.exists(addedPath));
       }
+      // After the last pass one exposed .gitignore is all that is left of an untracked
+      // workspace, and Git's dry run then names only './'.
+      let chain = cwd;
+      for (let depth = 0; depth < 4; depth++) {
+        yield* fileSystem.writeFileString(path.join(chain, ".gitignore"), "d/.gitignore\n");
+        chain = path.join(chain, "d");
+        yield* fileSystem.makeDirectory(chain);
+      }
+      yield* fileSystem.writeFileString(path.join(chain, ".gitignore"), "\n");
+      const leftover = yield* driver.checkpoints
+        .restoreCheckpoint({ cwd, checkpointRef, fallbackToHead: false })
+        .pipe(Effect.flip);
+      assert.strictEqual(leftover._tag, "VcsProcessExitError");
+      yield* fileSystem.remove(path.join(cwd, "d"), { recursive: true });
       yield* fileSystem.writeFileString(
         path.join(root, ".git", "info", "exclude"),
         "ignored.txt\n",
@@ -3460,6 +3481,26 @@ it.effect("GitVcsDriver fails repository probes when git cannot read the reposit
         { isInsideWorkTree: true, detectRepository: true, hasCheckpointRef: true },
         `a bad ${name} config is an operational failure, not an absent repository or ref`,
       );
+    }
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect("GitVcsDriver reports no repository at or under a .git file that names none", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bad-gitfile-" });
+    const inside = path.join(root, "workspace");
+    yield* fileSystem.makeDirectory(inside);
+    const driver = yield* GitVcsDriver.makeVcsDriverShape();
+
+    const missing = path.join(root, "missing");
+    for (const gitfile of ["", "not a gitfile\n", "gitdir: \n", `gitdir: ${missing}\n`]) {
+      yield* fileSystem.writeFileString(path.join(root, ".git"), gitfile);
+      for (const cwd of [root, inside]) {
+        assert.equal(yield* driver.isInsideWorkTree(cwd), false, cwd);
+        assert.equal(yield* driver.detectRepository(cwd), null, cwd);
+      }
     }
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );

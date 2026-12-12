@@ -40,7 +40,7 @@ import { LINK_ACCESS_CHOICES } from "../threads/LinkRequestCard";
 const NO_MACHINES: ReadonlySet<EnvironmentId> = new Set();
 const NO_OUTCOMES: ReadonlyMap<EnvironmentId, LinkBatchOutcome> = new Map();
 
-/** Offers a batch link from `environmentId` once this app has two other machines saved. */
+/** Offers linking `environmentId` to the other machines this app has saved, one or several. */
 export function LinkSeveralEnvironmentsAction(props: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
@@ -50,16 +50,25 @@ export function LinkSeveralEnvironmentsAction(props: {
   const config = useEnvironmentServerConfig(props.environmentId);
   const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(props.environmentId));
   const otherMachines = useEnvironments().environments.length - 1;
-  if (!canLink || !offersLinkedEnvironments(config) || otherMachines < 2) return null;
+  if (!canLink || !offersLinkedEnvironments(config) || otherMachines < 1) return null;
+  const single = otherMachines === 1;
   return (
     <View className="mt-3">
       <Button
-        label={gt`Link several machines to ${{ environment: props.environmentLabel }}…`}
+        label={
+          single
+            ? gt`Link another machine to ${{ environment: props.environmentLabel }}…`
+            : gt`Link several machines to ${{ environment: props.environmentLabel }}…`
+        }
         onPress={() => setOpen(true)}
         fullWidth
       />
       {open ? (
-        <LinkSeveralSheet environmentId={props.environmentId} onClose={() => setOpen(false)} />
+        <LinkSeveralSheet
+          environmentId={props.environmentId}
+          title={single ? gt`Link a machine` : gt`Link several environments`}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </View>
   );
@@ -71,6 +80,7 @@ export function LinkSeveralEnvironmentsAction(props: {
  */
 function LinkSeveralSheet(props: {
   readonly environmentId: EnvironmentId;
+  readonly title: string;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -151,7 +161,7 @@ function LinkSeveralSheet(props: {
 
   return (
     <Sheet
-      title={gt`Link several environments`}
+      title={props.title}
       onClose={props.onClose}
       // A batch that lands after a close would still link.
       dismissDisabled={busy}

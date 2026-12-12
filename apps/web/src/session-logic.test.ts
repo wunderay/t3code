@@ -23,6 +23,7 @@ import type { ThreadRuntimeSummary } from "@t3tools/client-runtime/state/shell";
 import { deriveMessagesTimelineRows } from "./components/chat/MessagesTimeline.logic";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
+import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-revert";
 
 import {
   deriveCanInterruptRunningThread,
@@ -31,7 +32,6 @@ import {
   deriveRevertTurnCountByUserMessageId,
   derivePhase,
   findLatestTaskList,
-  findRevertCheckpoint,
   isLatestRunSettled,
   selectHandoffImageResources,
   selectMessageImageResources,

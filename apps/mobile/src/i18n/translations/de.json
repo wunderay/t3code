@@ -6054,13 +6054,7 @@
   "691c08f08800a319": "Anbieter nicht erlaubt",
   "7f6dda27bd0ba283": [["message"], " Wähle ein anderes Modell."],
   "06e3ce911dc8cc02": "Modell für dieses Projekt ausgeschaltet",
-  "daa3a3fe99993cdb": "Schalte es im Web oder auf dem Desktop wieder ein oder wähle ein anderes Modell.",
   "95893f3af79e8bf9": [["provider"], "-Modell nicht verfügbar"],
-  "26192bf14d0bf04d": [
-    "Richte ",
-    ["provider"],
-    " im Web oder auf dem Desktop ein oder wähle ein anderes Modell."
-  ],
   "76dd7a460d949bda": "Der Server hat kein PDF zurückgegeben. Prüfe die Verbindung und versuche es erneut.",
   "aba2fe3ecdb4e1ed": [
     [
@@ -7054,25 +7048,6 @@
   "a35685d9ad9de747": "Verknüpfte Cloud-Umgebungen werden geladen.",
   "91ca3ba7b2f9d6b6": "Keine weiteren verknüpften Cloud-Umgebungen.",
   "25ac3bfd75b701a9": ["Neues Gerät bei ", ["environment"], " angemeldet"],
-  "dc169b011b0738a6": [
-    ["device"],
-    " hat sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne es in T3 Code auf diesem Computer unter Einstellungen → Zugriff."
-  ],
-  "c8b9648b261cadc6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Gerät hat"],
-        "other": [["count"], " Geräte haben"]
-      }
-    ],
-    " sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne sie in T3 Code auf diesem Computer unter Einstellungen → Zugriff."
-  ],
   "f4482215b2e1d77f": "Anfrage wartet nicht mehr",
   "e6ba1e177afbaf94": "Sie ist abgelaufen oder wurde anderswo beantwortet.",
   "52820fec157bb739": "Die Anfrage wartet noch. Versuch es erneut.",
@@ -10098,7 +10073,6 @@
   "0adc7b8dee7ac46e": "Zeigt die Konto-E-Mail an",
   "16bc6f6dc21e6167": "Wähle eine verbundene Umgebung.",
   "229961ee1c32a532": "Eingeschränkte Berechtigungen",
-  "7cc151a4ae532ee7": "Konfiguriere einen Anbieter mit In-App-Anmeldung in den Einstellungen im Web oder auf dem Desktop.",
   "4072ed310308636f": [
     "Gib den Code ",
     {
@@ -11790,7 +11764,6 @@
     ]
   ],
   "de533f3b7a625f7b": "Modell nicht verfügbar",
-  "a7a253c5faa4cd0d": "Richte diesen Anbieter im Web oder auf dem Desktop ein oder wähle ein anderes Modell.",
   "3affeaee1763fbcb": "Favoriten",
   "9102cb0042528fe0": "Laufzeit",
   "eb063890f20c2cbb": "Katalog",
@@ -12295,7 +12268,6 @@
   "1f8486f9b5a75976": "Nutzungszugriff konnte nicht gespeichert werden",
   "411d9136c9e0dae3": "Agenten-Nutzung anzeigen?",
   "b8621dc367f22530": "T3 Code liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
-  "16d1331d666983ae": "Du kannst das für jeden Agenten in den Web- oder Desktop-Einstellungen unter Anbieter ändern.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Erlauben",
   "25c7d7571a5d3ccf": "Nicht erlauben",
@@ -13219,5 +13191,495 @@
   "729aee320c60dae6": "Alle ausblenden",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "9540ac14fc2ed0ee": "Benutzerdefiniert (OpenAI-kompatibel)",
+  "2febf4123273a1ec": "Anbieter",
+  "df0b1926f0b24578": "Anbieter hinzufügen",
+  "245c4473a9c5c88f": "Modelle",
+  "6979c1e59fade2f9": "Nutzungsquellen",
+  "016ae47424c52991": "Schalte ihn unter Einstellungen → Anbieter wieder ein oder wähle ein anderes Modell.",
+  "b9d76ce3c6365fec": [
+    "Richte ",
+    ["provider"],
+    " unter Einstellungen → Anbieter ein oder wähle ein anderes Modell."
+  ],
+  "7fb5d7b73463a64c": "Vom Server nicht gemeldet",
+  "5d91deb6e6c5cb88": "Bereit",
+  "969c6dfdfacd5f51": "Erfordert Aufmerksamkeit",
+  "5cf0c12a6e91e666": [
+    "Ein ausgeschalteter Anbieter verschwindet aus der Modellauswahl auf ",
+    ["environment"],
+    "."
+  ],
+  "85291c154b3742ca": "Integrierte Agenten, die ACP Registry oder eine verwaltete Codex-Installation.",
+  "13bbe684546a67e9": "Standard-, Ausweich- und Textgenerierungsmodelle.",
+  "fb46a7802b5afa68": "Hubs und HTTP-Quellen, aus denen der Nutzung-Tab Limits liest.",
+  "0106494041812351": "anbieter hinzufügen",
+  "81123d7ce9c09580": "standardmodell",
+  "db92b1a00379c2d6": "textgenerierung",
+  "58e3c95236a4aff2": "nutzungsquellen",
+  "f01f3455cf9722e4": "Kein Anbieter hier meldet sich in der App an. Füge unten einen hinzu.",
+  "0fc6190531fba917": "Die Codex-Installation konnte nicht gestartet werden.",
+  "7f879e9053679146": "Name (optional)",
+  "cd726016f1362d1f": "Integriert",
+  "f5cdb957400fa09c": "Melde dich bei einem neuen Anbieter über seine Zeile unter Anbieter an.",
+  "cc32c16aed520f14": "Codex, installiert von T3 Code",
+  "83963cf8153ed4d3": [
+    "T3 Code lädt sein eigenes Codex auf ",
+    ["environment"],
+    " herunter und hält es aktuell, dann meldest du dich mit ChatGPT an."
+  ],
+  "9b43664a04147b5d": "Der ACP konnte nicht vorbereitet werden.",
+  "a1dd2ca7b02c0f85": "ACP Registry",
+  "a25db270481b9def": "Agenten, die das Agent Client Protocol sprechen. T3 Code installiert den hinzugefügten auf der Umgebung.",
+  "470720b5b1af39f0": "ACP Registry durchsuchen",
+  "5ada4dd68270c9ff": "Hinzugefügt",
+  "02af790af6ac7cb1": [["agent"], " ist hinzugefügt"],
+  "5fd4c30488070834": [["agent"], " hinzufügen"],
+  "a8f943a37330cd64": "Keine Agenten passen zu dieser Suche.",
+  "1cc0f3ddca490b5f": "Blau",
+  "5f4606866cf58b5f": "Lila",
+  "bafa61aa4a1ae84c": "Pink",
+  "b32b65fa2a092bf0": "Rot",
+  "2df2a81364669977": "Orange",
+  "111d23613508a6a3": "Gelb",
+  "4765c26f3c0df655": "Grün",
+  "6fbe0780b2d1dc2e": "Blaugrün",
+  "4ba472a56facdcf3": "Dieser Anbieter wurde entfernt.",
+  "de5363318e61d186": [
+    "Er verschwindet aus der Modellauswahl auf ",
+    ["environment"],
+    ". Threads, die ihn genutzt haben, behalten ihren Verlauf."
+  ],
+  "6a2b3133c094485f": "Anbieter",
+  "bd6a8f4fa5ba7035": "In der Modellauswahl angeboten.",
+  "4f0c23d0d0ca7ec4": "In der Modellauswahl ausgeblendet.",
+  "ca1fdd9d9012cf79": [
+    "Erlaubt T3 Code, die Nutzung dieses Agenten auf ",
+    ["environment"],
+    " für den Nutzung-Tab zu lesen."
+  ],
+  "35a2ee8b5e99215f": "Nutzung lesen",
+  "7471dec1deaa688e": "Anbieter entfernen",
+  "6e62f7dd4cbfec8d": "Akzentfarbe",
+  "3d16636a274e81bc": "Standard",
+  "d7a861b99644e9c8": "Gib eine Modell-ID ein.",
+  "521cb5f24addf2c6": "Dieser Anbieter listet dieses Modell bereits.",
+  "11de778c7e3a0172": "Ausgeblendete Modelle bleiben aus der Modellauswahl, bis du sie wieder einblendest.",
+  "c7e606cf784c839f": "Modelle filtern",
+  "be29610175cd8133": "Eigene Modelle",
+  "6441f053492ab801": "Modell-IDs, die dieser Anbieter akzeptiert, aber nicht auflistet.",
+  "77dbdb1f4b8a0e94": [["model"], " entfernen"],
+  "5a02ad4ac00efe5f": "Modell-ID",
+  "001973f69e4176da": "Das lokale Modell konnte nicht gestoppt werden.",
+  "9585523d5f445cd4": "Lokale Modelle",
+  "77c0f4d554903f1b": "Stoppt man einen von T3 Code gestarteten Server, endet auch die Nutzung durch andere Apps.",
+  "fa75f2257bb6060f": ["In ", ["runtime"], " geladen"],
+  "a31289bb457506f2": "Nicht geladen",
+  "ace562ab9defef5a": [["runtime"], " von T3 Code gestartet"],
+  "d9e75b9a2e6842d6": "Entladen",
+  "5dbc47062a2321c5": [["model"], " stoppen und entladen"],
+  "cacc85820cd1f09f": [["runtime"], " stoppen"],
+  "94906bc2c1703d86": "Codex-Einrichtung fehlgeschlagen. Versuche es erneut.",
+  "218759f0d931e07c": ["Wird heruntergeladen", ["progress"]],
+  "fabd1e9c76a3b35a": "Wird installiert",
+  "958e99e13ae75877": [["version"], " installiert"],
+  "aa78a8ca0a26b798": "Installation",
+  "44ee3549daf437e6": "T3 Code hält dieses Codex aktuell. Melde dich über seine Zeile unter Anbieter an.",
+  "dd932a57afde2082": [["provider"], ", verwaltet von T3 Code"],
+  "7c16da895b8f6c2a": "Aktualisieren",
+  "00170ec99e166656": "Installieren",
+  "e483aac6f652d059": "Projekte und ihre t3.json können weiterhin ihr eigenes Modell wählen.",
+  "6a8eb002d70c2a5f": "Standardmodell",
+  "ac46eff55cf8bb2b": "Automatisch",
+  "c190142bc3ddfe92": "Ausweichmodell",
+  "8ee7d7ae0ae8d019": "Wird für neue Threads verwendet, wenn das Nutzungskontingent des Anbieters des Standardmodells aufgebraucht ist.",
+  "367731ba52fe87d8": "Keins",
+  "2817cd8f9d90912d": "Textgenerierung",
+  "990fb5e247e4950a": "Schreibt Thread-Titel und andere kurze Texte. Commit-Nachrichten und Sprachbereinigung folgen ihm, sofern sie kein eigenes Modell haben.",
+  "747a2a601e144c99": "Modell für Textgenerierung",
+  "bd3b62f36ca897fa": [
+    "Dadurch wird der auf ",
+    ["environment"],
+    " gespeicherte API-Schlüssel gelöscht. Alles, was diesen Generator nutzt, fällt auf das Modell für Textgenerierung zurück."
+  ],
+  "9064800223f7e641": "Textgeneratoren",
+  "44d93604563d5d75": "Eine Modell-API, die kurze Texte schreibt, ohne einen Coding-Agenten zu starten. Ihr Schlüssel wird auf der Umgebung gespeichert.",
+  "8a1642d4321c4add": [["name"], " verwenden"],
+  "b32f50354dad4dc3": "Generator hinzufügen",
+  "359f9895d273e77b": "Gib einen API-Schlüssel ein.",
+  "a9d3f9a05a916704": "Die Modelle dieses Dienstes konnten nicht aufgelistet werden. Prüfe Schlüssel und URL.",
+  "e49918b37679f2a3": "Basis-URL",
+  "a4a81c03846de043": ["Basis-URL, z. B. ", ["url"]],
+  "88f5cba93a760f4f": "API-Schlüssel (optional)",
+  "a01b0cab13663c41": "Verbinden",
+  "a1845a3599cfbf91": "Verbinden listet die Modelle des Dienstes, um den Schlüssel vor dem Speichern zu prüfen.",
+  "e2f9d96f5fc65723": "Die gespeicherte Verbindung und ihre Zugangsdaten werden von dieser Umgebung entfernt.",
+  "11b87388758e12f1": "Der Nutzung-Tab zeigt die von diesen Quellen gemeldeten Kontingente neben jedem Anbieter.",
+  "2a942f0bc16dcc63": "HTTP-Kontingentquelle",
+  "92e1506dea6be915": "Hub hinzufügen",
+  "9a288071c1535c57": "Die gebündelten Codex-, Claude- und Grok-Konten eines CLIProxyAPI-Hubs.",
+  "b341379b23d2eddd": "HTTP-Quelle hinzufügen",
+  "e9f534230a579106": "Ein Endpunkt, der Kontingente meldet.",
+  "f5b1b8a844c0bd76": "Endpunkt-URL",
+  "49d25a72875dfca5": "Hub-URL",
+  "bc6f486ec0d07be1": "Bearer-Token (optional)",
+  "31effb8eda96d61c": "Verwaltungsschlüssel",
+  "7c1b12524d3591c6": "Richte diesen Anbieter unter Einstellungen → Anbieter ein oder wähle ein anderes Modell.",
+  "34b8cd705864ff09": "Du kannst das später für jeden Agenten unter Einstellungen → Anbieter ändern.",
+  "5c825d4cc3dbeced": [["name"], " wurde entfernt, aber seine installierten Dateien sind noch da"],
+  "333e658e2c8558e5": "T3 Code konnte den installierten Agenten nicht löschen.",
+  "2c4531d03f691884": [["name"], " auf die Standardwerte zurücksetzen?"],
+  "09dae6cbcae32e1b": [
+    "Name, Farbe, eigene Modelle und andere Einstellungen auf ",
+    ["environment"],
+    " werden auf den Auslieferungszustand von T3 Code zurückgesetzt."
+  ],
+  "fb2d41383aedf104": "Zurücksetzen",
+  "90078c14e75a9abf": "Auf Standardwerte zurücksetzen",
+  "3eab59519ad18c06": ["Modell-IDs dürfen höchstens ", ["max"], " Zeichen lang sein."],
+  "26819c0a74b63236": "Schalte ihn unter Einstellungen → Projekte wieder ein oder wähle ein anderes Modell.",
+  "6774ed3982353218": "Ein hier ausgeschalteter Anbieter verschwindet aus der Modellauswahl dieses Projekts.",
+  "f7f333087a622c15": "Für dieses Projekt festgelegt",
+  "fc12bd259d3c018e": ["Wie auf ", ["environment"]],
+  "fed0299b4b05359f": ["Anbieter · ", ["environment"]],
+  "c410c2c4a0acc746": "Wie Textgenerierung",
+  "9b6da383c9b108e4": "Commit-Nachrichten und Pull Requests",
+  "0eb303b513574482": "Sprachbereinigung",
+  "dffcdfb797dc8a95": ["Optionen für ", ["name"]],
+  "817b69d5da051737": "Modelle ausblenden",
+  "54f49ddd8c7373af": "Modelle anzeigen",
+  "12aa16d4e069d75c": "Dieser Generator listet keine Modelle.",
+  "4975c036504edd00": "Leer lassen, um den gespeicherten Schlüssel zu behalten",
+  "eed7cf1c7392ed02": "Eigene Farbe",
+  "a8c47158ab868bc5": "Er wird außerdem ausgeschaltet.",
+  "f405ab5841b711aa": ["Kopplungscode: ", ["code"]],
+  "2847f6dea6ee3199": "Kopiere stattdessen den Kopplungscode.",
+  "c2463644258c0a48": "Kopplungslink konnte nicht erstellt werden.",
+  "9be51112b402887e": "Deine Sitzung in dieser Umgebung hat keinen der Zugriffe, die dieser Link gewährt.",
+  "5ca7f69612fe028a": "Kopplungslink erstellen",
+  "c88a35b7a69cffd2": "Ein anderes Gerät öffnet den Link oder gibt den Code ein, um sich mit dieser Umgebung zu koppeln. Er gilt einmal und nur bis zum Ablauf.",
+  "1092914203e0b4f5": "Gerätename (optional)",
+  "50438f6f8c6a1bfd": "Erstellen",
+  "732a023337b9f32c": "Kopplungslink konnte nicht widerrufen werden.",
+  "b73ea61f372228a9": "Freigabe für neue Geräte konnte nicht aktiviert werden.",
+  "2467762870f30ca2": [
+    "Die Freigabe neuer Geräte ist aus, daher kann sich ein widerrufenes Gerät, das bei deinem ",
+    ["product"],
+    "-Konto angemeldet ist, von selbst wieder verbinden."
+  ],
+  "c3634a39f8c033a6": "Widerrufen",
+  "a7a700968e14b17a": "Freigabe verlangen und widerrufen",
+  "74e1979c3db1b4d4": [["client"], " widerrufen?"],
+  "f182c4efc87dc4b5": "Client konnte nicht widerrufen werden.",
+  "9601411b66e0e2a4": "Alle anderen Clients widerrufen?",
+  "5e78237ca015b19b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Client widerrufen"],
+        "other": [["count"], " Clients widerrufen"]
+      }
+    ]
+  ],
+  "5f6a768ed4ae3cfe": "Sie brauchen einen neuen Kopplungslink, um sich wieder zu verbinden.",
+  "870ed4679302cb32": "Die anderen Clients konnten nicht widerrufen werden.",
+  "0010f5e691c73936": "Zugriff",
+  "3d058da91360bdc5": "Kopple ein neues Gerät mit dieser Umgebung oder melde alle Geräte außer diesem ab.",
+  "18d719bb42ae3698": "Andere Clients widerrufen",
+  "a353886ba6693ab7": "Autorisierte Clients",
+  "71c39c3fd834a887": "Kopplungscode kopieren",
+  "71b051cc106b540c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Berechtigung"],
+        "other": [["count"], " Berechtigungen"]
+      }
+    ]
+  ],
+  "b0514c97e07ed5c7": "Erteilte Berechtigungen",
+  "327d060c2cf9c51c": "Kopplungslink",
+  "f349c9450728673c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Unbenutzt · läuft in ", ["count"], " Minute ab"],
+        "other": ["Unbenutzt · läuft in ", ["count"], " Minuten ab"]
+      }
+    ]
+  ],
+  "75e63b00c12d50dc": "Verbunden",
+  "81f3518766ece99b": ["Optionen für ", ["client"]],
+  "242fbec3a1ab85c9": "Keine Kopplungslinks oder Clients.",
+  "2d81b2cf2fd54185": "Der Vorschau-Tunnel konnte nicht geändert werden.",
+  "918229b38ab2c831": "Vorschau-Tunnel",
+  "8989a7161d9ee018": "Erlaubt anderen Geräten, die lokalen Server dieses Rechners zu öffnen: auf dem Gerät geladene Browser-Tabs, Auf diesem Gerät öffnen und Portweiterleitung. Aus: Browser-Tabs werden von diesem Rechner gestreamt.",
+  "9296fad97c2a6585": "erkannt",
+  "aa32886149a65e0e": "Standard",
+  "b647f53a6b1b9128": "Symbol",
+  "3668294eefc55e68": "Deine Sitzung in dieser Umgebung kann ihre Einstellungen nicht ändern.",
+  "56530cce23d87a06": "Umgebungssymbol",
+  "6566882ecb4d7a59": "Symbol konnte nicht geändert werden",
+  "0c2beb684fd0c722": [["label"], " hat nicht geantwortet"],
+  "17acf807aa38a29a": [
+    "Widerrufe „T3 Code · …“ unter „Freigabe & Zugriff“ auf ",
+    ["label"],
+    ", um die Sitzung auch dort zu beenden."
+  ],
+  "135dc50eb50cd920": "Verknüpfung konnte nicht vergessen werden",
+  "94bcc96d300d65f4": ["Optionen für ", ["label"]],
+  "fe2704928c9f0189": "Vergessen",
+  "4c3a326123ea9638": [["label"], " vergessen?"],
+  "518dee85f98b805d": [
+    "Agenten hier arbeiten dort nicht mehr, und ihre Sitzung auf ",
+    ["label"],
+    " endet ebenfalls, wenn es antwortet."
+  ],
+  "de2e940a7300e919": [
+    "Die ",
+    ["product"],
+    "-Verknüpfung der Umgebung konnte nicht gelesen werden."
+  ],
+  "b5e4e80d939e3d59": [
+    "Die ",
+    ["product"],
+    "-Verknüpfung der Umgebung konnte nicht gelesen werden: ",
+    ["detail"]
+  ],
+  "285f9e6f148b5f80": [
+    "Die ",
+    ["product"],
+    "-Einstellungen der Umgebung konnten nicht aktualisiert werden."
+  ],
+  "823dbc06379f759f": [
+    "Die ",
+    ["product"],
+    "-Einstellungen der Umgebung konnten nicht aktualisiert werden: ",
+    ["detail"]
+  ],
+  "25b13cfe907a6f79": ["Die Umgebung konnte nicht von ", ["product"], " getrennt werden."],
+  "31427cb49f46b1e0": [
+    "Die Umgebung konnte nicht von ",
+    ["product"],
+    " getrennt werden: ",
+    ["detail"]
+  ],
+  "deb064ab9884d1c6": [
+    "Hier getrennt, aber ",
+    ["product"],
+    " führt sie noch. Melde sie in deinem ",
+    ["product"],
+    "-Konto ab."
+  ],
+  "f4ced1f71bc4e443": [["product"], " konnte nicht aktualisiert werden. Versuche es erneut."],
+  "1a1b1651625c3fc1": [["environment"], " von ", ["product"], " trennen?"],
+  "6a4bb027192c9ec8": [
+    "Geräte, die sie über ",
+    ["product"],
+    " erreichen, verlieren diesen Weg, und sie sendet keine Agentenaktivität mehr an Benachrichtigungen und Live-Aktivitäten."
+  ],
+  "5db62c9631e554e2": "Sie sendet keine Agentenaktivität mehr an Benachrichtigungen und Live-Aktivitäten.",
+  "924e0352121dc0b3": "Verknüpfung lösen",
+  "89d0c55d6c2dc28d": ["Deine anderen Geräte erreichen diese Umgebung über ", ["product"], "."],
+  "351f77b5fc798abe": "Nur verknüpft, um Agentenaktivität an Benachrichtigungen und Live-Aktivitäten zu senden. Andere Geräte können sich darüber nicht verbinden.",
+  "2cd984a451a49ae1": "Nicht verknüpft. Schalte die Agentenaktivität unter Benachrichtigungen ein, um sie zu verknüpfen.",
+  "2ae162803828606a": "Status",
+  "33a5b339776a29de": "Agentenaktivität veröffentlichen",
+  "c747da5dd4ed043a": "Aktivität an mobile Benachrichtigungen und Live-Aktivitäten senden.",
+  "8ff171e5aaff7018": "Webhooks offline zurückhalten",
+  "27a7289166eacd48": "Webhook-Anfragen bis zu 24 Stunden zurückhalten, solange diese Umgebung offline ist, und sie dann zustellen. Aus: T3 Connect leitet Anfragen nur weiter und speichert nichts.",
+  "597e777d938cc3f1": "Genehmigung für neue Geräte verlangen",
+  "24cb12984b89efcc": "Geräte, die sich bei deinem T3-Connect-Konto anmelden, warten, bis jemand, der hier bereits verbunden ist, sie genehmigt.",
+  "55efe7f855f8e97e": ["Von ", ["product"], " trennen"],
+  "97fb1be74c05d771": [
+    "Diese Umgebung wurde aus ",
+    ["product"],
+    " entfernt. Schalte die Agentenaktivität unter Benachrichtigungen ein, um sie erneut zu verknüpfen."
+  ],
+  "045dc7a539b302e7": "„Standard“ gibt weiter, was dieses Gerät darf, etwa Terminalbefehle ausführen, Dateien ändern und den Zugriff anderer Geräte verwalten. „Nur lesen“ lässt das neue Gerät Threads, Dateien und Terminalausgaben nur ansehen.",
+  "d8b7199edb364a4e": "Standard",
+  "d6aca4bf99d4eee3": "Das Gerät konnte nicht widerrufen werden.",
+  "4832fdad240c3280": [["product"], "-Geräte"],
+  "ded928b838c9044f": [
+    "Geräte, die bei deinem ",
+    ["product"],
+    "-Konto angemeldet sind und denen diese Umgebung vertraut."
+  ],
+  "3285a72e3c54dfb1": "Unbekanntes Gerät",
+  "3dd66ba18640a486": ["Vertraut · Code ", ["code"]],
+  "124b512db07ff273": [
+    ["device"],
+    " hat sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, widerrufe es hier unter Einstellungen → Umgebungen → ",
+    ["environment"],
+    " oder in T3 Code auf diesem Computer unter Einstellungen → Zugriff."
+  ],
+  "76ae1091fe0b3036": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Gerät hat"],
+        "other": [["count"], " Geräte haben"]
+      }
+    ],
+    " sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, widerrufe sie hier unter Einstellungen → Umgebungen → ",
+    ["environment"],
+    " oder in T3 Code auf diesem Computer unter Einstellungen → Zugriff."
+  ],
+  "4a7895c2527749c6": ["Einen weiteren Rechner mit ", ["environment"], " verknüpfen…"],
+  "c2a156c79373dce9": "Erstellbefehl",
+  "bdcdd717b7d6bdb4": "Entfernbefehl",
+  "79088ee5bdc1853e": "Befehl konnte nicht genehmigt werden",
+  "010aab97503c9cb2": "Genehmigung konnte nicht widerrufen werden",
+  "bcc1acc8925fb627": "Genehmigung widerrufen?",
+  "8e2690a09f7e5d44": "Neue Worktree-Threads in diesem Projekt können erst starten, wenn jemand den Befehl erneut genehmigt.",
+  "4f59a24a85cd2240": "Widerrufen",
+  "6dacb9494575cda5": "Diese Befehle aus t3.json richten Worktree-Threads ein. Sie laufen mit deinen Berechtigungen auf dem Rechner dieser Umgebung, und nur wie hier genehmigt: Ein Befehl, dessen Text sich ändert, braucht eine neue Genehmigung.",
+  "6b361038608a1989": "Diese Verbindung kann keine Befehle genehmigen. Verwende einen Client, der das Terminal nutzen darf.",
+  "c7b178edb1443093": "Aus",
+  "6eef7c4b4138e627": "Genehmigt",
+  "4a9a62174b3b0632": ["Genehmigung des Befehls ", ["kind"], " widerrufen"],
+  "6bf1a44aeca7a170": ["Befehl ", ["kind"], " genehmigen"],
+  "aef6883a7f6ff870": "Widerrufen",
+  "3fd2ba2286086234": "Genehmigen",
+  "fde32582280275c3": "Worktree-Layout",
+  "3993dae9ed5ae721": ["Worktree-Layout · ", ["environment"]],
+  "af96352737147d90": "Aufgabe konnte nicht gestartet werden",
+  "02f4c9deb9de237f": "Vorbereitung des Arbeitsbereichs konnte nicht wiederholt werden",
+  "f49a87f1d9610d58": "Läuft, wenn ein Worktree-Thread startet und wenn sein Ordner wiederhergestellt wird",
+  "98afc858aabb8604": "Läuft, wenn der Worktree eines Threads entfernt wird",
+  "ce85fb180ba05ba8": "Darf dieses Projekt seine Worktree-Befehle ausführen?",
+  "36d77faf75a18a99": [
+    ["project"],
+    " richtet Worktree-Threads mit eigenen Befehlen aus t3.json ein. Sie laufen mit deinen Berechtigungen auf dem Rechner dieser Umgebung, außerhalb jeder Agent-Sandbox. Du wirst erneut gefragt, sobald sich ihr Text ändert."
+  ],
+  "35f746e92e8286ae": "Genehmigen und fortfahren",
+  "d8c6ecae71665200": "Dieses Projekt richtet Worktrees mit einem eigenen Befehl ein, den in seiner jetzigen Fassung niemand genehmigt hat. Diese Verbindung kann ihn nicht genehmigen: Genehmige ihn in einem Client, der das Terminal nutzen darf.",
+  "10daa080e8af2b4c": "Der Worktree-Layout-Befehl konnte nicht genehmigt werden.",
+  "5e710acea571c1e7": "Agent-Sitzung konnte nicht neu gestartet werden",
+  "2d3d7b18b952105e": "Agent-Sitzung neu starten",
+  "bb6d436d372639ce": "Lädt Skills, Plugins und MCP-Server neu",
+  "2e2d5ecf45f2566f": "Agent-Sitzung neu starten?",
+  "bcc36f6a9e08383a": "Neu starten",
+  "0e80d70022e8c9a9": "Thread",
+  "4764ea56fa675e1b": "Im Thread suchen",
+  "2fd8f7b2b667030c": "Keine Treffer",
+  "46d6ecaca462ab09": [["index"], " von ", ["total"]],
+  "de15a761c845d969": "Vorheriger Treffer",
+  "0a64b8e3c2f85eed": "Nächster Treffer",
+  "a5c773ea160bd33a": "Suche schließen",
+  "6e597eeb80483dda": "Ab hier bearbeiten",
+  "776ab34cf264684a": "Thread konnte nicht zurückgesetzt werden",
+  "610f839389fc092f": "Ab hier bearbeiten?",
+  "fbfb8272d9c0d068": "Chat auf den Stand vor dieser Nachricht zurückspulen. Dein Prompt kehrt ins Eingabefeld zurück. „Auch Dateien zurücksetzen“ macht auch deine eigenen Änderungen rückgängig.",
+  "4f095c375e52c696": "Chat auf den Stand vor dieser Nachricht zurückspulen. Dein Prompt kehrt ins Eingabefeld zurück.",
+  "578c5e17788600b9": "Auch Dateien zurücksetzen",
+  "50929c5aabf537e6": "Zurücksetzen und Änderungen behalten",
+  "85da5e5141fa2893": "Die Verknüpfung des Issues konnte nicht aufgehoben werden",
+  "8b025c5face1b204": "Das Issue konnte nicht verknüpft werden",
+  "46f3ce2313cc1fbf": "Mit Thread verknüpfen",
+  "f1f6a06b9a756a5b": "Mit Thread verknüpfen",
+  "46c22d8b660ea821": ["Verknüpfung mit ", ["title"], " lösen"],
+  "b497b7251141b532": "Thread-Familie",
+  "281fcdef0491a38c": "Ursprünglicher Thread",
+  "115160d8a72959ca": "Fork",
+  "b609fa881a7ce64c": [["relationship"], " · dieser Thread"],
+  "2ac8267acef98f28": "Dieser Thread hat keine Forks, Subagents oder Nebenchats.",
+  "78807d2cfb173b59": "Automatisierungen",
+  "2632d402fc451eb9": "In diesem Thread laufen keine Automatisierungen.",
+  "ac242b57dbfa5259": "Geplante Aufgaben verwalten",
+  "9180a4347a2499ce": "Thread aus einer anderen Umgebung",
+  "e62036f678c2d9d8": "Thread konnte nicht importiert werden",
+  "7caa0727e1cf8198": "Dieser Thread überschreitet das Größenlimit für Anhänge. Versuche einen kürzeren Thread.",
+  "963b2d5c1e45350d": "Prompt ablegen",
+  "3c51ba8c9b444cd9": "Abgelegte Prompts",
+  "38cff4f1fa314e4a": "Wiederherstellen",
+  "26fefa51882ff187": "Ablage ist voll",
+  "6de54fd75c0aec96": [
+    "Stelle zuerst einen abgelegten Prompt wieder her oder lösche ihn. Die Ablage fasst ",
+    ["max"],
+    "."
+  ],
+  "5bc8abb22e79c66a": "Prompt konnte nicht wiederhergestellt werden",
+  "bcd11604540bab33": "Diese Nachricht hat keinen Platz für ihren Kontext. Entferne etwas Kontext und versuche es erneut.",
+  "b4166372ce095fd6": "Zeitüberschreitung beim Warten auf das Zurückspulen des Threads.",
+  "21ef7c14403b514b": "Ohne Kontext wiederhergestellt",
+  "9e71e20ea95d4819": "Im Eingabefeld ist kein Platz für den Kontext dieses Prompts. Sein Text ist ohne ihn zurück.",
+  "102105bfd68eab6e": "Einige Repositorys wurden nicht zurückgespult",
+  "e93f78005207c7b9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["repositories"],
+          " hatte keinen Snapshot von vor diesen Runden und behält daher die Änderungen. Prüfe dort die nicht committeten Änderungen."
+        ],
+        "other": [
+          ["repositories"],
+          " hatten keinen Snapshot von vor diesen Runden und behalten daher die Änderungen. Prüfe dort die nicht committeten Änderungen."
+        ]
+      }
+    ]
+  ],
+  "ae5628a258d22edb": "Chat auf den Stand vor dieser Nachricht zurückspulen. Dein Prompt kehrt ins Eingabefeld zurück. „Auch Repositorys zurücksetzen“ macht auch deine eigenen Änderungen in den Repository-Worktrees dieses Threads rückgängig. Dateien im Projektordner selbst bleiben unverändert.",
+  "0548d03c9b20dae3": "Auch Repositorys zurücksetzen",
+  "919f686a21fca87d": "Threads oder Projekte suchen",
+  "56c2c1f874d5288a": "Thread-Auswahl schließen",
+  "21f8d5ffbd23fc32": "Keine aktiven Threads zum Verknüpfen",
+  "2cd76da715a088a8": "Versuche einen anderen Titel oder ein anderes Projekt.",
+  "b493b6e030f8c2f7": "Nur nicht archivierte Threads dieser Umgebung können verknüpft werden.",
+  "ea559d07e960a4ca": "Die Worktree-Layout-Befehle konnten nicht geladen werden",
+  "145f5b3f7a5759b4": "Skills, Plugins und MCP-Server konnten nicht neu geladen werden",
+  "4c7f2639cd19bc55": "Entferne die Anhänge, um diesen Prompt zurückzulegen",
+  "e4c50692435464b0": "Ein laufender Turn wird gestoppt. Deine nächste Nachricht startet den Agent neu. Diese Unterhaltung bleibt erhalten.",
+  "b52927b2f63dffdc": "Diese Umgebung nimmt keine Dateianhänge an.",
+  "4d741f8a16f15162": "Threads oder Umgebungen suchen",
+  "eae02a6b4bb9edd5": "Keine Threads zum Importieren",
+  "d30837c29b046558": "Versuche einen anderen Titel oder eine andere Umgebung.",
+  "5f35ad9928221d96": "Nur nicht archivierte Threads anderer verbundener Umgebungen können importiert werden.",
+  "742ce4cd7cd769fd": "Einige Anhänge wurden nicht wiederhergestellt",
+  "2487d3556b683330": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["names"],
+          " konnte nicht wiederhergestellt werden. Hänge ihn bei Bedarf erneut an."
+        ],
+        "other": [
+          ["names"],
+          " konnten nicht wiederhergestellt werden. Hänge sie bei Bedarf erneut an."
+        ]
+      }
+    ]
+  ],
+  "f5ca502cdae8a0b8": "Der Thread hat sich während deiner Bestätigung geändert. Prüfe ihn und wähle erneut „Ab hier bearbeiten“.",
+  "98511d9a2d8ea2c6": "Der Thread hat sich geändert",
+  "e6b4765ccef6101d": "Thread zurückgespult",
+  "d6ffc6cd3e5da825": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["names"],
+          " konnte nicht heruntergeladen werden, daher wurde der Thread nicht zurückgespult. Versuche es erneut."
+        ],
+        "other": [
+          ["names"],
+          " konnten nicht heruntergeladen werden, daher wurde der Thread nicht zurückgespult. Versuche es erneut."
+        ]
+      }
+    ]
+  ]
 }
