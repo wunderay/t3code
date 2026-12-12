@@ -36,7 +36,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import { isWindowsCommandNotFound } from "@t3tools/provider-core/server/snapshotProbe";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
-import { localOllamaEndpoint, loopbackUrl } from "./OllamaRuntime.ts";
+import { localOllamaEndpoint, localServerEndpoint, loopbackUrl } from "./OllamaRuntime.ts";
 import { collectStreamAsString } from "@t3tools/provider-core/server/snapshotProbe";
 import * as NetService from "@t3tools/shared/Net";
 import { AgentIsolation } from "@t3tools/shared/AgentIsolation";
@@ -171,6 +171,17 @@ export function reachedFromSandbox(url: string, thisMachine: string | undefined)
   const parsed = thisMachine === undefined ? null : URL.parse(url);
   if (parsed === null || loopbackUrl(url) === null) return url;
   parsed.hostname = thisMachine!;
+  return parsed.href;
+}
+
+/**
+ * The reverse, for a URL a server in a sandbox reports: its configuration names a local
+ * model's server by the sandbox's name, and T3 Code finds and starts that server here.
+ */
+export function reachedOnThisMachine(url: string, thisMachine: string | undefined): string {
+  const parsed = thisMachine === undefined ? null : URL.parse(url);
+  if (parsed === null || parsed.hostname !== thisMachine) return url;
+  parsed.hostname = "127.0.0.1";
   return parsed.href;
 }
 
@@ -433,7 +444,44 @@ export interface OpenCodeCatalogModel {
   readonly contextWindow: number | undefined;
   /** Set when the model is served by an Ollama on this host. */
   readonly localOllama?: { readonly endpoint: string; readonly runtimeModel: string };
+  /** Set when the model is served by another server on this host. */
+  readonly localServer?: {
+    readonly endpoint: string;
+    readonly runtimeModel: string;
+    readonly runtime: string;
+  };
 }
+
+const localModelAt = (
+  model: ParsedOpenCodeModelSlug,
+  baseUrl: string | undefined,
+  runtimeModel: string,
+): Pick<OpenCodeCatalogModel, "localOllama" | "localServer"> => {
+  const served = { providerID: model.providerID, baseUrl };
+  const endpoint = localOllamaEndpoint(served);
+  const server = localServerEndpoint(served);
+  return {
+    ...(endpoint === null ? {} : { localOllama: { endpoint, runtimeModel } }),
+    ...(server === null
+      ? {}
+      : { localServer: { endpoint: server, runtimeModel, runtime: model.providerID } }),
+  };
+};
+
+/**
+ * The server on this machine that the owner's OpenCode configuration names for a model's
+ * provider. A server's own catalog is not relied on alone: one just started lists no models.
+ */
+export const readConfiguredLocalModel = Effect.fn("OpenCodeRuntime.readConfiguredLocalModel")(
+  function* (model: ParsedOpenCodeModelSlug, environment: NodeJS.ProcessEnv | undefined) {
+    const configs = yield* readOpenCodeUserConfigs(environment);
+    const configured = openCodeEndpoints([
+      ...configs,
+      resolveOpenCodeConfigContent(environment),
+    ]).find((endpoint) => endpoint.provider === model.providerID);
+    return localModelAt(model, configured?.baseURL, model.modelID);
+  },
+);
 
 export type OpenCodeVariantCache = Map<string, OpenCodeCatalogModel | undefined>;
 
@@ -443,6 +491,7 @@ export const readOpenCodeCatalogModel = Effect.fnUntraced(function* (
   model: ParsedOpenCodeModelSlug,
   abortSignal?: AbortSignal,
   cache?: OpenCodeVariantCache,
+  thisMachine?: string,
 ) {
   const key = `${model.providerID}/${model.modelID}`;
   if (cache?.has(key)) return cache.get(key);
@@ -460,18 +509,15 @@ export const readOpenCodeCatalogModel = Effect.fnUntraced(function* (
   const provider = response.data.all.find((candidate) => candidate.id === model.providerID);
   const catalogModel = provider?.models[model.modelID];
   const baseURL = provider?.options?.baseURL;
-  const endpoint = localOllamaEndpoint({
-    providerID: model.providerID,
-    baseUrl: typeof baseURL === "string" ? baseURL : catalogModel?.api?.url,
-  });
+  const baseUrl = typeof baseURL === "string" ? baseURL : catalogModel?.api?.url;
   const entry: OpenCodeCatalogModel | undefined = catalogModel && {
     variants: new Set(Object.keys(catalogModel.variants ?? {})),
     contextWindow: catalogModel.limit?.input ?? catalogModel.limit?.context,
-    ...(endpoint === null
-      ? {}
-      : {
-          localOllama: { endpoint, runtimeModel: catalogModel.api?.id || model.modelID },
-        }),
+    ...localModelAt(
+      model,
+      baseUrl && reachedOnThisMachine(baseUrl, thisMachine),
+      catalogModel.api?.id || model.modelID,
+    ),
   };
   // Keep only what this model needs; provider.list can return several megabytes.
   cache?.set(key, entry);
@@ -484,10 +530,11 @@ export const resolveOpenCodeVariant = Effect.fnUntraced(function* (
   variant: string | undefined,
   abortSignal?: AbortSignal,
   cache?: OpenCodeVariantCache,
+  thisMachine?: string,
 ) {
   if (!variant || !model) return variant;
   // Only a confirmed catalog mismatch can invalidate a persisted selection.
-  const entry = yield* readOpenCodeCatalogModel(client, model, abortSignal, cache);
+  const entry = yield* readOpenCodeCatalogModel(client, model, abortSignal, cache, thisMachine);
   return entry !== undefined && !entry.variants.has(variant) ? undefined : variant;
 });
 

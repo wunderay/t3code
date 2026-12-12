@@ -668,11 +668,12 @@ jobs:
   # runtime; they wait for that artifact partway through instead of for the
   # whole Linux job. Every job builds the desktop app; all but macOS x64 also
   # build the CLI archive for their platform, so a target either ships fully or
-  # not at all.
+  # not at all. A fork builds only Linux and Windows x64: the macOS and Windows
+  # arm64 jobs run in the official repository alone.
   desktop_mac_arm64:
     name: Desktop macOS arm64
     needs: [preflight, relay_public_config, build_bundle]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
+    if: ${{ github.repository == 'pingdotgg/t3code' && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
     uses: ./.github/workflows/release-desktop.yml
     secrets: inherit
     with:
@@ -698,7 +699,7 @@ jobs:
   desktop_mac_x64:
     name: Desktop macOS x64
     needs: [preflight, relay_public_config, build_bundle]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
+    if: ${{ github.repository == 'pingdotgg/t3code' && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
     uses: ./.github/workflows/release-desktop.yml
     secrets: inherit
     with:
@@ -802,7 +803,7 @@ jobs:
   desktop_win_arm64:
     name: Desktop Windows arm64
     needs: [preflight, relay_public_config, build_bundle]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
+    if: ${{ github.repository == 'pingdotgg/t3code' && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
     uses: ./.github/workflows/release-desktop.yml
     secrets: inherit
     with:
@@ -840,7 +841,7 @@ jobs:
         desktop_win_x64,
         desktop_win_arm64,
       ]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && (needs.quality.result == 'success' || (needs.quality.result == 'skipped' && github.repository != 'pingdotgg/t3code')) && (needs.test.result == 'success' || (needs.test.result == 'skipped' && github.repository != 'pingdotgg/t3code')) && (needs.test_web.result == 'success' || (needs.test_web.result == 'skipped' && github.repository != 'pingdotgg/t3code')) && (needs.test_server.result == 'success' || (needs.test_server.result == 'skipped' && github.repository != 'pingdotgg/t3code')) && needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && (needs.quality.result == 'success' || (needs.quality.result == 'skipped' && github.repository != 'pingdotgg/t3code')) && (needs.test.result == 'success' || (needs.test.result == 'skipped' && github.repository != 'pingdotgg/t3code')) && (needs.test_web.result == 'success' || (needs.test_web.result == 'skipped' && github.repository != 'pingdotgg/t3code')) && (needs.test_server.result == 'success' || (needs.test_server.result == 'skipped' && github.repository != 'pingdotgg/t3code')) && (needs.desktop_mac_arm64.result == 'success' || (needs.desktop_mac_arm64.result == 'skipped' && github.repository != 'pingdotgg/t3code')) && (needs.desktop_mac_x64.result == 'success' || (needs.desktop_mac_x64.result == 'skipped' && github.repository != 'pingdotgg/t3code')) && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && (needs.desktop_win_arm64.result == 'success' || (needs.desktop_win_arm64.result == 'skipped' && github.repository != 'pingdotgg/t3code')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -939,8 +940,19 @@ jobs:
       # platform's two build jobs to have produced matching metadata before
       # merging it, so a successful release can never strand one architecture.
       - name: Merge desktop updater manifests
-        if: needs.preflight.outputs.release_channel != 'preview'
+        if: github.repository == 'pingdotgg/t3code' && needs.preflight.outputs.release_channel != 'preview'
         run: node scripts/merge-release-update-manifests.ts release-assets
+
+      # A fork builds no macOS and no Windows arm64, so its one Windows manifest
+      # (latest-win-x64.yml) only takes the name the updater reads (latest.yml).
+      - name: Name the fork's Windows x64 updater manifest
+        if: github.repository != 'pingdotgg/t3code' && needs.preflight.outputs.release_channel != 'preview'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          manifests=(release-assets/*-win-x64.yml)
+          [[ ${#manifests[@]} -gt 0 ]] || { echo "No Windows x64 updater manifest." >&2; exit 1; }
+          for m in "${manifests[@]}"; do mv "$m" "${m%-win-x64.yml}.yml"; done
 
       # Updater manifests and blockmaps are what electron-updater consumes.
       # They are only listed for channels an updater is meant to follow.
@@ -950,7 +962,10 @@ jobs:
         run: |
           {
             echo 'files<<EOF'
-            echo 'release-assets/*.dmg'
+            # A fork builds no macOS target.
+            if [[ "$GITHUB_REPOSITORY" == "pingdotgg/t3code" ]]; then
+              echo 'release-assets/*.dmg'
+            fi
             echo 'release-assets/*.zip'
             echo 'release-assets/*.AppImage'
             echo 'release-assets/*.deb'

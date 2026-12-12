@@ -132,6 +132,8 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Server URL", msg("Server URL")],
   ["Server password", msg("Server password")],
   ["Ollama binary path", msg("Ollama binary path")],
+  ["Local model server command", msg("Local model server command")],
+  ["Unload local models after", msg("Unload local models after")],
   ["Access token", msg("Access token")],
   ["Atlassian account email", msg("Atlassian account email")],
   ["API token", msg("API token")],
@@ -230,6 +232,16 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   [
     "Started when a model served by Ollama on this host is used and Ollama is not running.",
     msg("Started when a model served by Ollama on this host is used and Ollama is not running."),
+  ],
+  [
+    "Run when a model's server on this host, other than Ollama, does not answer. Leave blank to start nothing.",
+    msg(
+      "Run when a model's server on this host, other than Ollama, does not answer. Leave blank to start nothing.",
+    ),
+  ],
+  [
+    "Minutes after the last turn before that server unloads its models. 0 never unloads them.",
+    msg("Minutes after the last turn before that server unloads its models. 0 never unloads them."),
   ],
   ["Path to the Pi coding agent binary.", msg("Path to the Pi coding agent binary.")],
   [

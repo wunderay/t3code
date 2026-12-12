@@ -191,6 +191,8 @@ export const LocalModel = Schema.Struct({
   loaded: Schema.Boolean,
   /** T3 Code started the runtime's server, so the user may stop it with `stopServer`. */
   serverStartedByT3: Schema.Boolean,
+  /** What the user knows the runtime by when it is not Ollama: the provider it is configured as. */
+  runtime: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type LocalModel = typeof LocalModel.Type;
 

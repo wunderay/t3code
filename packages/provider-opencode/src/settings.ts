@@ -61,13 +61,44 @@ export const OpenCodeSettings = makeProviderSettingsSchema(
         },
       }),
     ),
+    localServerCommand: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Local model server command",
+        description:
+          "Run when a model's server on this host, other than Ollama, does not answer. Leave blank to start nothing.",
+        providerSettingsForm: {
+          placeholder: "llama-swap -config config.yaml -listen 127.0.0.1:8080",
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
+    localModelIdleMinutes: TrimmedString.check(Schema.isPattern(/^\d*$/)).pipe(
+      Schema.withDecodingDefault(Effect.succeed("10")),
+      Schema.annotateKey({
+        title: "Unload local models after",
+        description:
+          "Minutes after the last turn before that server unloads its models. 0 never unloads them.",
+        providerSettingsForm: {
+          placeholder: "10",
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
     customModels: Schema.Array(CustomModelSetting).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
   {
-    order: ["binaryPath", "serverUrl", "serverPassword", "ollamaBinaryPath"],
+    order: [
+      "binaryPath",
+      "serverUrl",
+      "serverPassword",
+      "ollamaBinaryPath",
+      "localServerCommand",
+      "localModelIdleMinutes",
+    ],
   },
 );
 export type OpenCodeSettings = typeof OpenCodeSettings.Type;

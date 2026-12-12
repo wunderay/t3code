@@ -14,6 +14,7 @@ import {
   NodeId,
   ProviderInstanceId,
   ProviderSessionId,
+  ProviderSetupError,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
@@ -52,6 +53,7 @@ import {
   OPENCODE_PROVIDER,
   t3McpServerName,
 } from "@t3tools/provider-opencode/testing";
+import * as OllamaRuntime from "@t3tools/provider-opencode/server/OllamaRuntime";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { openCode2ReplayRuntime } from "./OpenCode2AdapterV2.testkit.ts";
 import {
@@ -710,6 +712,246 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
       yield* runtime.startTurn(turnInput(forkedRow));
       assert.equal((yield* Fiber.join(terminal))?.providerThreadId, forkedRow.id);
+    }),
+  );
+
+  // Not the config folder of whoever runs the tests, which may name these providers.
+  const NO_USER_CONFIG = { XDG_CONFIG_HOME: "/t3code-test-no-opencode-config" };
+  const localServerRuntime = Effect.fn(function* (
+    entries: ReadonlyArray<ProviderReplayEntry>,
+    input: {
+      readonly starts?: boolean;
+      readonly serverUrl?: string;
+      /** Null for a catalog that lists no models, as a server just started answers. */
+      readonly baseURL?: string | null;
+      readonly thisMachine?: string;
+      readonly environment?: NodeJS.ProcessEnv;
+    } = {},
+  ) {
+    const ensured: Array<OllamaRuntime.LocalServerEnsureInput> = [];
+    const ended: Array<string> = [];
+    const runtime = yield* openCode2ReplayRuntime(
+      [
+        out("event.subscribe"),
+        out("model.list", "<any>"),
+        reply("model.list", {
+          ...modelCatalog,
+          data:
+            input.baseURL === null
+              ? []
+              : [
+                  {
+                    ...modelCatalog.data[0],
+                    settings: { baseURL: input.baseURL ?? "http://127.0.0.1:47821/v1" },
+                  },
+                ],
+        }),
+        out("session.get", { sessionID: SESSION }),
+        replyData("session.get", sessionInfo()),
+        ...noOpenRequests,
+        ...entries,
+      ],
+      {
+        localModels: {
+          binaryPath: "ollama",
+          serverUrl: input.serverUrl ?? "",
+          environment: input.environment ?? NO_USER_CONFIG,
+          localServerCommand: "llama-swap -listen 127.0.0.1:47821",
+          localModelIdleMinutes: 25,
+        },
+        ...(input.thisMachine === undefined ? {} : { thisMachine: input.thisMachine }),
+      },
+    ).pipe(
+      Effect.provideService(OllamaRuntime.OllamaRuntime, {
+        ensureServer: (ensure: OllamaRuntime.LocalServerEnsureInput) =>
+          Effect.suspend(() => {
+            ensured.push(ensure);
+            return input.starts !== false
+              ? Effect.void
+              : Effect.fail(
+                  new ProviderSetupError({
+                    instanceId: ensure.instanceId,
+                    operation: "start-local-model",
+                    detail: "The local model server did not answer",
+                  }),
+                );
+          }),
+        turnEnded: (turn: string) => Effect.sync(() => void ended.push(turn)),
+      } as unknown as OllamaRuntime.OllamaRuntime["Service"]),
+    );
+    const thread = yield* runtime.resumeThread({
+      providerThread: providerThread(yield* DateTime.now),
+      threadId,
+      modelSelection: bigPickle,
+      runtimePolicy: policy(),
+    });
+    return { runtime, thread, ensured, ended };
+  });
+  const promptSent = withInstructions([
+    out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+    promptAccepted,
+  ]);
+  const promptAnswered = [
+    ...promptSent,
+    event("session.execution.succeeded", { sessionID: SESSION }),
+  ];
+
+  it.effect.each([true, false])(
+    "has the local server behind the turn's model ensured before the prompt (starts: %s)",
+    (starts) =>
+      Effect.gen(function* () {
+        const { runtime, thread, ensured, ended } = yield* localServerRuntime(
+          starts ? promptAnswered : [],
+          { starts },
+        );
+
+        if (starts) {
+          const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+          yield* runtime.startTurn(turnInput(thread));
+          yield* Fiber.join(terminal);
+        } else {
+          const refusal = yield* runtime.startTurn(turnInput(thread)).pipe(Effect.flip);
+          assert.propertyVal(refusal, "refusedBeforePrompt", true);
+        }
+
+        assert.deepEqual(ensured, [
+          {
+            instanceId,
+            model: "opencode/big-pickle",
+            endpoint: "http://127.0.0.1:47821",
+            runtimeModel: "big-pickle",
+            runtime: "opencode",
+            command: "llama-swap -listen 127.0.0.1:47821",
+            idleMinutes: 25,
+            turn: "attempt:opencode2-adapter",
+            environment: NO_USER_CONFIG,
+          },
+        ]);
+        assert.deepEqual(ended, ["attempt:opencode2-adapter"]);
+      }),
+  );
+
+  it.effect(
+    "finds the local server in the owner's OpenCode configuration when the catalog lists no models",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-opencode-config-" });
+        yield* fs.makeDirectory(`${home}/opencode`);
+        yield* fs.writeFileString(
+          `${home}/opencode/opencode.json`,
+          JSON.stringify({
+            provider: { llamacpp: { options: { baseURL: "http://127.0.0.1:47821/v1" } } },
+          }),
+        );
+        const { runtime, thread, ensured } = yield* localServerRuntime(
+          withInstructions([
+            out("session.switchModel", {
+              sessionID: SESSION,
+              model: { providerID: "llamacpp", id: "qwen4-35b-a3b" },
+            }),
+            reply("session.switchModel", null),
+            out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+            promptAccepted,
+          ]),
+          { baseURL: null, environment: { XDG_CONFIG_HOME: home } },
+        );
+
+        yield* runtime.startTurn(
+          turnInput(thread, { instanceId, model: "llamacpp/qwen4-35b-a3b" }),
+        );
+
+        assert.deepEqual(
+          ensured.map(({ model, endpoint, runtimeModel, runtime, command }) => ({
+            model,
+            endpoint,
+            runtimeModel,
+            runtime,
+            command,
+          })),
+          [
+            {
+              model: "llamacpp/qwen4-35b-a3b",
+              endpoint: "http://127.0.0.1:47821",
+              runtimeModel: "qwen4-35b-a3b",
+              runtime: "llamacpp",
+              command: "llama-swap -listen 127.0.0.1:47821",
+            },
+          ],
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("has the local server ensured for a continuation, which sends no prompt", () =>
+    Effect.gen(function* () {
+      const { runtime, thread, ensured, ended } = yield* localServerRuntime([]);
+      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+
+      yield* runtime.startTurn({
+        ...turnInput(thread),
+        message: {
+          ...turnInput(thread).message,
+          createdBy: "agent",
+          creationSource: "provider",
+        },
+      });
+      yield* Fiber.join(terminal);
+
+      assert.deepEqual(
+        ensured.map((ensure) => ensure.turn),
+        ["attempt:opencode2-adapter"],
+      );
+      assert.deepEqual(ended, ["attempt:opencode2-adapter"]);
+    }),
+  );
+
+  it.effect("starts no local server for an OpenCode that runs on another host", () =>
+    Effect.gen(function* () {
+      const { runtime, thread, ensured, ended } = yield* localServerRuntime(promptAnswered, {
+        serverUrl: "http://gpu-box:4096",
+      });
+      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+
+      yield* runtime.startTurn(turnInput(thread));
+      yield* Fiber.join(terminal);
+
+      assert.deepEqual(ensured, []);
+      assert.deepEqual(ended, []);
+    }),
+  );
+
+  it.effect.each([{ sandboxed: true }, { sandboxed: false }])(
+    "takes the sandbox's name for this machine as local only from a sandboxed OpenCode (sandboxed: $sandboxed)",
+    ({ sandboxed }) =>
+      Effect.gen(function* () {
+        const { runtime, thread, ensured } = yield* localServerRuntime(promptAnswered, {
+          baseURL: "http://this-machine.t3code.internal:47821/v1",
+          ...(sandboxed ? { thisMachine: "this-machine.t3code.internal" } : {}),
+        });
+        const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+
+        yield* runtime.startTurn(turnInput(thread));
+        yield* Fiber.join(terminal);
+
+        assert.deepEqual(
+          ensured.map((ensure) => ensure.endpoint),
+          sandboxed ? ["http://127.0.0.1:47821"] : [],
+        );
+      }),
+  );
+
+  it.effect("ends the turn a closed session leaves running, so its server can idle", () =>
+    Effect.gen(function* () {
+      const ended = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { runtime, thread, ended } = yield* localServerRuntime(promptSent);
+          yield* runtime.startTurn(turnInput(thread));
+          assert.deepEqual(ended, []);
+          return ended;
+        }),
+      );
+
+      assert.deepEqual(ended, ["attempt:opencode2-adapter"]);
     }),
   );
 

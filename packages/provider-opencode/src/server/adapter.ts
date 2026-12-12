@@ -2409,6 +2409,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                     parsedModel,
                     undefined,
                     variantCache,
+                    connection.thisMachine,
                   ),
                 ).pipe(Effect.exit);
               }
@@ -2424,6 +2425,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                     : providerRef(turn.nativeUserMessageId, "weak"),
               });
               state.activeTurn = null;
+              if (ollama !== undefined && turn.providerTurn.runAttemptId !== null) {
+                yield* ollama.turnEnded(turn.providerTurn.runAttemptId);
+              }
               if (!turn.isRoot) {
                 yield* emitProviderEvent({
                   type: "node.updated",
@@ -3445,9 +3449,17 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
 
         yield* Scope.addFinalizer(
           scope,
-          Effect.sync(() => {
+          Effect.suspend(() => {
             closing = true;
             for (const state of threads.values()) state.wake = null;
+            // A turn the closed session leaves running never ends, and would hold off its
+            // local server's idle unload until T3 Code restarts.
+            return Effect.forEach(
+              Array.from(threads.values(), (state) => state.activeTurn?.providerTurn.runAttemptId),
+              (turn) =>
+                ollama === undefined || turn == null ? Effect.void : ollama.turnEnded(turn),
+              { discard: true },
+            );
           }),
         );
 
@@ -3661,6 +3673,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             variant,
             abortController.signal,
             variantCache,
+            connection.thisMachine,
           );
           const payload = {
             ...payloadWithoutVariant,
@@ -3890,39 +3903,67 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   `OpenCode model '${turnInput.modelSelection.model}' must use provider/model format`,
                 );
               }
-              const localOllama =
-                ollama === undefined ||
-                continuation ||
-                !OllamaRuntime.openCodeRunsOnThisHost(options.settings.serverUrl)
-                  ? undefined
-                  : (yield* OpenCodeRuntime.readOpenCodeCatalogModel(
-                      client,
+              const startsLocalModels =
+                ollama !== undefined &&
+                OllamaRuntime.openCodeRunsOnThisHost(options.settings.serverUrl);
+              const listed = startsLocalModels
+                ? yield* OpenCodeRuntime.readOpenCodeCatalogModel(
+                    client,
+                    parsedModel,
+                    undefined,
+                    variantCache,
+                    connection.thisMachine,
+                  )
+                : undefined;
+              const localModel =
+                !startsLocalModels || listed?.localOllama || listed?.localServer
+                  ? listed
+                  : yield* OpenCodeRuntime.readConfiguredLocalModel(
                       parsedModel,
-                      undefined,
-                      variantCache,
-                    ))?.localOllama;
-              if (ollama !== undefined && localOllama !== undefined) {
+                      options.environment,
+                    ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+              yield* Effect.annotateCurrentSpan({
+                "localModel.endpoint":
+                  (localModel?.localServer ?? localModel?.localOllama)?.endpoint ?? "none",
+                "localModel.source": !startsLocalModels
+                  ? "off"
+                  : localModel === listed
+                    ? "catalog"
+                    : "configuration",
+              });
+              const refused = (cause: ProviderSetupError) =>
+                new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver: OPENCODE_PROVIDER,
+                  threadId: turnInput.threadId,
+                  providerThreadId: turnInput.providerThread.id,
+                  runId: turnInput.runId,
+                  cause,
+                  refusedBeforePrompt: true,
+                });
+              if (ollama !== undefined && localModel?.localOllama !== undefined && !continuation) {
                 yield* ollama
                   .ensure({
                     instanceId: options.instanceId,
                     model: turnInput.modelSelection.model,
-                    ...localOllama,
+                    ...localModel.localOllama,
                     binaryPath: options.settings.ollamaBinaryPath,
                     environment: options.environment,
                   })
-                  .pipe(
-                    Effect.mapError(
-                      (cause) =>
-                        new ProviderAdapter.ProviderAdapterTurnStartError({
-                          driver: OPENCODE_PROVIDER,
-                          threadId: turnInput.threadId,
-                          providerThreadId: turnInput.providerThread.id,
-                          runId: turnInput.runId,
-                          cause,
-                          refusedBeforePrompt: true,
-                        }),
-                    ),
-                  );
+                  .pipe(Effect.mapError(refused));
+              }
+              // A continuation too: the server's idle unload must not end the wake it runs.
+              if (ollama !== undefined && localModel?.localServer !== undefined) {
+                yield* ollama
+                  .ensureServer({
+                    instanceId: options.instanceId,
+                    model: turnInput.modelSelection.model,
+                    ...localModel.localServer,
+                    command: options.settings.localServerCommand,
+                    idleMinutes: Number(options.settings.localModelIdleMinutes),
+                    turn: turnInput.attemptId,
+                    environment: options.environment,
+                  })
+                  .pipe(Effect.mapError(refused));
               }
               yield* applyPermissionRules(state, turnInput.runtimePolicy);
               // A continuation admits a wake OpenCode is already running, so it sends no prompt.
@@ -4176,6 +4217,13 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 return effect.pipe(
                   Effect.onError(() =>
                     state !== undefined && wake != null ? stopWake(state, wake) : Effect.void,
+                  ),
+                  // A turn that did not start will not end.
+                  Effect.onError(() =>
+                    ollama === undefined ||
+                    state?.activeTurn?.providerTurn.runAttemptId === turnInput.attemptId
+                      ? Effect.void
+                      : ollama.turnEnded(turnInput.attemptId),
                   ),
                   Effect.mapError(
                     (cause) =>

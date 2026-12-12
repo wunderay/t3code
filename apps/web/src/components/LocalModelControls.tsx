@@ -25,6 +25,8 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
 const NO_MODELS: ReadonlyArray<LocalModel> = [];
 
+const runtimeOf = (model: LocalModel) => model.runtime ?? "Ollama";
+
 /** Local models T3 Code started for an instance and that are still live. */
 export function useLiveLocalModels(
   environmentId: EnvironmentId | null,
@@ -62,7 +64,7 @@ function useStopLocalModel(environmentId: EnvironmentId) {
       toastManager.add({
         type: "error",
         title: stopServer
-          ? gt`Could not stop Ollama`
+          ? gt`Could not stop ${{ runtime: runtimeOf(model) }}`
           : gt`Could not stop ${{ model: model.runtimeModel }}`,
         description: thrownErrorMessage(error, m) ?? String(error),
       });
@@ -84,8 +86,9 @@ export function ComposerLocalModelControl(props: {
   );
   const { canStop, stopping, stop } = useStopLocalModel(props.environmentId);
   if (live === undefined || !canStop) return null;
+  const runtime = runtimeOf(live);
   const label = gt`Stop and unload ${{ model: live.runtimeModel }}`;
-  const stopServerHint = gt`Stop the Ollama server T3 Code started. This also ends any other app's use of it.`;
+  const stopServerHint = gt`Stop the ${{ runtime }} server T3 Code started. This also ends any other app's use of it.`;
   return (
     <>
       {live.loaded ? (
@@ -105,7 +108,7 @@ export function ComposerLocalModelControl(props: {
             <ComposerControlIcon icon={PowerIcon} size={props.size} />
           </TooltipTrigger>
           <TooltipPopup side="top">
-            {gt`${{ model: live.runtimeModel }} is loaded in Ollama. Unload it.`}
+            {gt`${{ model: live.runtimeModel }} is loaded in ${{ runtime }}. Unload it.`}
           </TooltipPopup>
         </Tooltip>
       ) : null}
@@ -116,7 +119,7 @@ export function ComposerLocalModelControl(props: {
             render={
               <ComposerControl
                 size={props.size}
-                aria-label={gt`Stop Ollama`}
+                aria-label={gt`Stop ${{ runtime }}`}
                 data-local-model-stop-server=""
                 disabled={stopping !== null}
                 onClick={() => void stop(live, true)}
@@ -139,15 +142,14 @@ export function LocalModelSettingsRows(props: {
 }) {
   const gt = useGT();
   const { canStop, stopping, stop } = useStopLocalModel(props.environmentId);
-  const stopServerHint = gt`Stop the Ollama server T3 Code started. This also ends any other app's use of it.`;
   return props.models.map((model) => (
     <SettingsRow
       key={model.model}
       data-local-model-row=""
       title={gt`Local model: ${{ model: model.runtimeModel }}`}
       description={[
-        model.loaded ? gt`Loaded in Ollama` : gt`Not loaded`,
-        model.serverStartedByT3 ? gt`Ollama started by T3 Code` : null,
+        model.loaded ? gt`Loaded in ${{ runtime: runtimeOf(model) }}` : gt`Not loaded`,
+        model.serverStartedByT3 ? gt`${{ runtime: runtimeOf(model) }} started by T3 Code` : null,
       ]
         .filter(Boolean)
         .join(" · ")}
@@ -168,11 +170,11 @@ export function LocalModelSettingsRows(props: {
               <Button
                 size="sm"
                 variant="outline"
-                title={stopServerHint}
+                title={gt`Stop the ${{ runtime: runtimeOf(model) }} server T3 Code started. This also ends any other app's use of it.`}
                 disabled={stopping !== null}
                 onClick={() => void stop(model, true)}
               >
-                {gt`Stop Ollama`}
+                {gt`Stop ${{ runtime: runtimeOf(model) }}`}
               </Button>
             ) : null}
           </div>

@@ -417,6 +417,8 @@ export const OpenCodeDriver: ProviderDriver<
           binaryPath: effectiveConfig.ollamaBinaryPath,
           serverUrl: effectiveConfig.serverUrl,
           environment: processEnv,
+          localServerCommand: effectiveConfig.localServerCommand,
+          localModelIdleMinutes: Number(effectiveConfig.localModelIdleMinutes),
         },
         // A server T3 Code is only given the address of is not its to sandbox.
         effectiveConfig.serverUrl.trim().length > 0

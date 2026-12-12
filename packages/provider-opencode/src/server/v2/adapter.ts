@@ -42,6 +42,7 @@ import {
   type ProviderApprovalDecision,
   mcpServerVariableRecord,
   type ProviderInstanceId,
+  type ProviderSetupError,
   type RunId,
   type RuntimeRequestId,
   ThreadId,
@@ -873,6 +874,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
     readonly binaryPath: string;
     readonly serverUrl: string;
     readonly environment: NodeJS.ProcessEnv;
+    readonly localServerCommand: string;
+    readonly localModelIdleMinutes: number;
   },
   /**
    * A server of one thread's own, in that thread's sandbox: the instance's server runs every
@@ -951,6 +954,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
     const localOllamaModels = new Map<
       string,
       { readonly endpoint: string; readonly runtimeModel: string }
+    >();
+    const localServerModels = new Map<
+      string,
+      { readonly endpoint: string; readonly runtimeModel: string; readonly runtime: string }
     >();
     const directoryOf = (cwd: string | null | undefined) => cwd ?? host.paths.cwd;
     const windowOf = (cwd: string | null | undefined, model: string) =>
@@ -2488,6 +2495,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
       if (turn === undefined) return;
       const promptDropped = terminal.status === "interrupted" && turn.unsent;
       state.active = undefined;
+      if (ollama !== undefined && turn.providerTurn.runAttemptId !== null) {
+        yield* ollama.turnEnded(turn.providerTurn.runAttemptId);
+      }
       for (const inboxID of turn.steers) state.strandedSteers.add(inboxID);
       for (const entry of pending.values()) {
         const background = callsAbove(entry.sessionId).some((call) => call.background);
@@ -4075,6 +4085,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
 
     let currentScope = initial.scope;
     yield* Effect.addFinalizer(() => Scope.close(currentScope, Exit.void));
+    // A turn the closed session leaves running never ends, and would hold off its local
+    // server's idle unload until T3 Code restarts.
+    yield* Effect.addFinalizer(() =>
+      Effect.forEach(
+        Array.from(threads.values(), (state) => state.active?.providerTurn.runAttemptId),
+        (turn) => (ollama === undefined || turn == null ? Effect.void : ollama.turnEnded(turn)),
+        { discard: true },
+      ),
+    );
     const follow = (
       stream: Stream.Stream<OpenCode2Client.OpenCode2StreamEvent, unknown>,
     ): Effect.Effect<void> =>
@@ -4204,12 +4223,25 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
                 windows.set(slug, model.limit.input ?? model.limit.context);
                 variants.set(slug, new Set(model.variants.map((variant) => variant.id)));
                 const baseURL = model.settings?.baseURL;
-                const endpoint = OllamaRuntime.localOllamaEndpoint({
+                const served = {
                   providerID: model.providerID,
-                  baseUrl: typeof baseURL === "string" ? baseURL : undefined,
-                });
+                  baseUrl:
+                    typeof baseURL === "string"
+                      ? OpenCodeRuntime.reachedOnThisMachine(baseURL, connection.thisMachine)
+                      : undefined,
+                };
+                const endpoint = OllamaRuntime.localOllamaEndpoint(served);
                 if (endpoint === null) localOllamaModels.delete(slug);
                 else localOllamaModels.set(slug, { endpoint, runtimeModel: model.modelID });
+                const server = OllamaRuntime.localServerEndpoint(served);
+                if (server === null) localServerModels.delete(slug);
+                else {
+                  localServerModels.set(slug, {
+                    endpoint: server,
+                    runtimeModel: model.modelID,
+                    runtime: model.providerID,
+                  });
+                }
               }
             }),
           ),
@@ -5328,7 +5360,36 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
               cause: streamFailure,
             });
           }
-          const localOllama = localOllamaModels.get(turnInput.modelSelection.model);
+          const refused = (cause: ProviderSetupError) =>
+            new ProviderAdapter.ProviderAdapterTurnStartError({
+              driver,
+              threadId: turnInput.threadId,
+              providerThreadId: turnInput.providerThread.id,
+              runId: turnInput.runId,
+              cause,
+              refusedBeforePrompt: true,
+            });
+          const startsLocalModels = ollama !== undefined && ollamaLaunch !== undefined;
+          const listedOllama = localOllamaModels.get(turnInput.modelSelection.model);
+          const listedServer = localServerModels.get(turnInput.modelSelection.model);
+          const slug = OpenCodeRuntime.parseOpenCodeModelSlug(turnInput.modelSelection.model);
+          const configured =
+            startsLocalModels && !listedOllama && !listedServer && slug !== null
+              ? yield* OpenCodeRuntime.readConfiguredLocalModel(
+                  slug,
+                  ollamaLaunch.environment,
+                ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem))
+              : undefined;
+          const localOllama = listedOllama ?? configured?.localOllama;
+          const localServer = listedServer ?? configured?.localServer;
+          yield* Effect.annotateCurrentSpan({
+            "localModel.endpoint": (localServer ?? localOllama)?.endpoint ?? "none",
+            "localModel.source": !startsLocalModels
+              ? "off"
+              : configured === undefined
+                ? "catalog"
+                : "configuration",
+          });
           if (
             ollama !== undefined &&
             ollamaLaunch !== undefined &&
@@ -5343,19 +5404,21 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
                 binaryPath: ollamaLaunch.binaryPath,
                 environment: ollamaLaunch.environment,
               })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new ProviderAdapter.ProviderAdapterTurnStartError({
-                      driver,
-                      threadId: turnInput.threadId,
-                      providerThreadId: turnInput.providerThread.id,
-                      runId: turnInput.runId,
-                      cause,
-                      refusedBeforePrompt: true,
-                    }),
-                ),
-              );
+              .pipe(Effect.mapError(refused));
+          }
+          // A continuation too: the server's idle unload must not end the wake it runs.
+          if (ollama !== undefined && ollamaLaunch !== undefined && localServer !== undefined) {
+            yield* ollama
+              .ensureServer({
+                instanceId,
+                model: turnInput.modelSelection.model,
+                ...localServer,
+                command: ollamaLaunch.localServerCommand,
+                idleMinutes: ollamaLaunch.localModelIdleMinutes,
+                turn: turnInput.attemptId,
+                environment: ollamaLaunch.environment,
+              })
+              .pipe(Effect.mapError(refused));
           }
           // Gate checks/setup so rollback/fork sees either no turn or the installed turn; prompt outside it.
           const started = yield* exclusive(turnInput.providerThread)(
@@ -5489,6 +5552,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
         },
         (effect, turnInput) =>
           effect.pipe(
+            // A turn that did not start will not end.
+            Effect.onError(() =>
+              ollama === undefined ||
+              [...threads.values()].some(
+                (state) => state.active?.providerTurn.runAttemptId === turnInput.attemptId,
+              )
+                ? Effect.void
+                : ollama.turnEnded(turnInput.attemptId),
+            ),
             Effect.mapError((cause) =>
               isProviderAdapterError(cause)
                 ? cause

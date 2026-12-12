@@ -23,6 +23,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type ProviderOptionSelection,
+  ProviderSetupError,
 } from "@t3tools/contracts";
 import { OpenCodeSettings } from "../settings.ts";
 import * as Effect from "effect/Effect";
@@ -31,6 +32,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Queue from "effect/Queue";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -42,6 +44,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import type * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import * as OllamaRuntime from "./OllamaRuntime.ts";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -227,6 +230,9 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
     readonly options?: ReadonlyArray<ProviderOptionSelection>;
     readonly interactionMode?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["interactionMode"];
     readonly attachments?: ProviderAdapter.ProviderAdapterV2TurnInput["message"]["attachments"];
+    readonly settings?: OpenCodeSettings;
+    readonly thisMachine?: string;
+    readonly environment?: NodeJS.ProcessEnv;
   } = {},
 ) {
   const instanceId = ProviderInstanceId.make(`opencode-${suffix}`);
@@ -242,8 +248,8 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
   });
   const adapter = yield* makeOpenCodeAdapterV2({
     instanceId,
-    settings: OPEN_CODE_TEST_SETTINGS,
-    environment: {},
+    settings: turnSettings.settings ?? OPEN_CODE_TEST_SETTINGS,
+    environment: turnSettings.environment ?? {},
   }).pipe(
     Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
       connectToOpenCodeServer: () =>
@@ -252,6 +258,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
           version: "1.14.19",
           external: turnSettings.exitCode === undefined,
           exitCode: turnSettings.exitCode ?? null,
+          thisMachine: turnSettings.thisMachine,
         }),
       createOpenCodeSdkClient: () => client,
     } as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"]),
@@ -3772,6 +3779,239 @@ describe("OpenCodeAdapterV2", () => {
       );
       assert.equal(Option.getOrUndefined(terminal)?.providerThreadId, forkedRow.id);
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  // Not the config folder of whoever runs the tests, which may name these providers.
+  const NO_USER_CONFIG = { XDG_CONFIG_HOME: "/t3code-test-no-opencode-config" };
+  const localServerHarness = Effect.fn(function* (
+    input: {
+      readonly starts?: boolean;
+      readonly serverUrl?: string;
+      /** Null for a catalog that states no base URL. */
+      readonly baseURL?: string | null;
+      readonly thisMachine?: string;
+      readonly model?: string;
+      readonly environment?: NodeJS.ProcessEnv;
+    } = {},
+  ) {
+    const model = input.model ?? "Qwen4";
+    const nativeEvents = asyncEventStream();
+    const ensured: Array<OllamaRuntime.LocalServerEnsureInput> = [];
+    const ended: Array<string> = [];
+    const prompts = { sent: 0 };
+    const harness = yield* makeOpenCodeRuntimeHarness(
+      "local-server",
+      "native-opencode-local-server",
+      {
+        event: {
+          subscribe: async (_input: unknown, options: { signal?: AbortSignal }) => {
+            options.signal?.addEventListener("abort", () => nativeEvents.close(), {
+              once: true,
+            });
+            return { stream: nativeEvents.stream };
+          },
+        },
+        provider: {
+          list: async () => ({
+            data: {
+              all: [
+                {
+                  id: "llamacpp",
+                  ...(input.baseURL === null
+                    ? {}
+                    : { options: { baseURL: input.baseURL ?? "http://127.0.0.1:47821/v1" } }),
+                  models: { [model]: { api: { id: model, url: "" }, variants: {} } },
+                },
+              ],
+            },
+          }),
+        },
+        session: {
+          create: async () => ({
+            data: { id: "native-opencode-local-server", time: { created: 1, updated: 1 } },
+          }),
+          summarize: async () => {
+            prompts.sent += 1;
+            return { data: true };
+          },
+          promptAsync: async () => ({ data: true }),
+        },
+      },
+      {},
+      {
+        model: `llamacpp/${model}`,
+        environment: input.environment ?? NO_USER_CONFIG,
+        settings: yield* decodeOpenCodeSettings({
+          serverUrl: input.serverUrl ?? "",
+          localServerCommand: "llama-swap -listen 127.0.0.1:47821",
+          localModelIdleMinutes: "25",
+        }),
+        ...(input.thisMachine === undefined ? {} : { thisMachine: input.thisMachine }),
+      },
+    ).pipe(
+      Effect.provideService(OllamaRuntime.OllamaRuntime, {
+        ensureServer: (ensure: OllamaRuntime.LocalServerEnsureInput) =>
+          Effect.suspend(() => {
+            ensured.push(ensure);
+            return input.starts !== false
+              ? Effect.void
+              : Effect.fail(
+                  new ProviderSetupError({
+                    instanceId: ensure.instanceId,
+                    operation: "start-local-model",
+                    detail: "The local model server did not answer",
+                  }),
+                );
+          }),
+        turnEnded: (turn: string) => Effect.sync(() => void ended.push(turn)),
+      } as unknown as OllamaRuntime.OllamaRuntime["Service"]),
+    );
+    const terminal = harness.events.pipe(
+      Stream.filter((event) => event.type === "turn.terminal"),
+      Stream.runHead,
+    );
+    return { harness, ensured, ended, prompts, terminal };
+  });
+  const localServerLayer = Layer.merge(IdAllocator.layer, McpProviderSessions.layer);
+
+  it.effect.each([{ starts: true }, { starts: false }])(
+    "has the local server behind the turn's model ensured before the prompt (starts: $starts)",
+    ({ starts }) =>
+      Effect.gen(function* () {
+        const { harness, ensured, ended, prompts, terminal } = yield* localServerHarness({
+          starts,
+        });
+
+        if (starts) {
+          yield* harness.startTurn("/compact");
+          yield* terminal;
+        } else {
+          const refusal = yield* harness.startTurn("/compact").pipe(Effect.flip);
+          assert.propertyVal(refusal.cause, "refusedBeforePrompt", true);
+        }
+
+        assert.strictEqual(prompts.sent, starts ? 1 : 0);
+        assert.deepEqual(ensured, [
+          {
+            instanceId: ProviderInstanceId.make("opencode-local-server"),
+            model: "llamacpp/Qwen4",
+            endpoint: "http://127.0.0.1:47821",
+            runtimeModel: "Qwen4",
+            runtime: "llamacpp",
+            command: "llama-swap -listen 127.0.0.1:47821",
+            idleMinutes: 25,
+            turn: "attempt-opencode-local-server",
+            environment: NO_USER_CONFIG,
+          },
+        ]);
+        assert.deepEqual(ended, ["attempt-opencode-local-server"]);
+      }).pipe(Effect.provide(localServerLayer)),
+  );
+
+  it.effect(
+    "finds the local server in the owner's OpenCode configuration when the catalog states none",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-opencode-config-" });
+        yield* fs.makeDirectory(`${home}/opencode`);
+        yield* fs.writeFileString(
+          `${home}/opencode/opencode.json`,
+          JSON.stringify({
+            provider: { llamacpp: { options: { baseURL: "http://127.0.0.1:47821/v1" } } },
+          }),
+        );
+        const { harness, ensured, terminal } = yield* localServerHarness({
+          baseURL: null,
+          model: "qwen4-35b-a3b",
+          environment: { XDG_CONFIG_HOME: home },
+        });
+
+        yield* harness.startTurn("/compact");
+        yield* terminal;
+
+        assert.deepEqual(
+          ensured.map(({ model, endpoint, runtimeModel, runtime, command }) => ({
+            model,
+            endpoint,
+            runtimeModel,
+            runtime,
+            command,
+          })),
+          [
+            {
+              model: "llamacpp/qwen4-35b-a3b",
+              endpoint: "http://127.0.0.1:47821",
+              runtimeModel: "qwen4-35b-a3b",
+              runtime: "llamacpp",
+              command: "llama-swap -listen 127.0.0.1:47821",
+            },
+          ],
+        );
+      }).pipe(Effect.provide(Layer.merge(localServerLayer, NodeServices.layer))),
+  );
+
+  it.effect("has the local server ensured for a continuation, which sends no prompt", () =>
+    Effect.gen(function* () {
+      const { harness, ensured, ended, terminal } = yield* localServerHarness();
+
+      yield* harness.startTurn("", undefined, undefined, false, "local-server", {});
+      yield* terminal;
+
+      assert.deepEqual(
+        ensured.map((ensure) => ensure.turn),
+        ["attempt-opencode-local-server"],
+      );
+      assert.deepEqual(ended, ["attempt-opencode-local-server"]);
+    }).pipe(Effect.provide(localServerLayer)),
+  );
+
+  it.effect("starts no local server for an OpenCode that runs on another host", () =>
+    Effect.gen(function* () {
+      const { harness, ensured, prompts, terminal } = yield* localServerHarness({
+        serverUrl: "http://gpu-box:4096",
+      });
+
+      yield* harness.startTurn("/compact");
+      yield* terminal;
+
+      assert.strictEqual(prompts.sent, 1);
+      assert.deepEqual(ensured, []);
+    }).pipe(Effect.provide(localServerLayer)),
+  );
+
+  it.effect.each([{ sandboxed: true }, { sandboxed: false }])(
+    "takes the sandbox's name for this machine as local only from a sandboxed OpenCode (sandboxed: $sandboxed)",
+    ({ sandboxed }) =>
+      Effect.gen(function* () {
+        const { harness, ensured, terminal } = yield* localServerHarness({
+          baseURL: "http://this-machine.t3code.internal:47821/v1",
+          ...(sandboxed ? { thisMachine: "this-machine.t3code.internal" } : {}),
+        });
+
+        yield* harness.startTurn("/compact");
+        yield* terminal;
+
+        assert.deepEqual(
+          ensured.map((ensure) => ensure.endpoint),
+          sandboxed ? ["http://127.0.0.1:47821"] : [],
+        );
+      }).pipe(Effect.provide(localServerLayer)),
+  );
+
+  it.effect("ends the turn a closed session leaves running, so its server can idle", () =>
+    Effect.gen(function* () {
+      const ended = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { harness, ended } = yield* localServerHarness();
+          yield* harness.startTurn();
+          assert.deepEqual(ended, []);
+          return ended;
+        }),
+      );
+
+      assert.deepEqual(ended, ["attempt-opencode-local-server"]);
+    }).pipe(Effect.provide(localServerLayer)),
   );
 
   it.effect("does not restore messages beyond OpenCode's persisted revert boundary", () =>

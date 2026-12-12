@@ -86,6 +86,21 @@ describe("ComposerLocalModelControl", () => {
     });
   });
 
+  it("names a server that is not Ollama by its OpenCode provider", async () => {
+    setup.models = [
+      { ...qwen, model: "llamacpp/Qwen4", runtimeModel: "Qwen4", runtime: "llamacpp" },
+    ];
+    setup.stop.mockReset().mockResolvedValue({ _tag: "Success", value: { models: [] } });
+    await using screen = await render(control("llamacpp/Qwen4"));
+
+    await screen.getByRole("button", { name: "Stop llamacpp" }).click();
+
+    expect(setup.stop).toHaveBeenCalledWith({
+      environmentId,
+      input: { instanceId, model: "llamacpp/Qwen4", stopServer: true },
+    });
+  });
+
   it("offers no Stop Ollama for an Ollama T3 Code did not start", async () => {
     setup.models = [{ ...qwen, serverStartedByT3: false }];
     await using screen = await render(control("ollama/qwen3:8b"));

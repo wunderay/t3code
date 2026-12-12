@@ -6,12 +6,16 @@ import {
   ProviderSetupError,
 } from "@t3tools/contracts";
 import { isCommandMissingCause } from "@t3tools/provider-core/server/snapshotProbe";
+import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -65,6 +69,18 @@ export function localOllamaEndpoint(input: {
   return `http://${url.hostname === "0.0.0.0" ? "127.0.0.1" : url.hostname}:${port}`;
 }
 
+/**
+ * The server on this host behind a provider's base URL when it is not Ollama's, such as
+ * llama-swap: T3 Code starts it with the instance's command and unloads its models when idle.
+ */
+export function localServerEndpoint(input: {
+  readonly providerID: string;
+  readonly baseUrl: string | undefined;
+}): string | null {
+  const url = input.baseUrl ? loopbackUrl(input.baseUrl) : null;
+  return url === null || localOllamaEndpoint(input) !== null ? null : url.origin;
+}
+
 export interface OllamaEnsureInput {
   readonly instanceId: ProviderInstanceId;
   /** The model as the thread selects it. */
@@ -76,16 +92,43 @@ export interface OllamaEnsureInput {
   readonly environment?: NodeJS.ProcessEnv;
 }
 
+export interface LocalServerEnsureInput {
+  readonly instanceId: ProviderInstanceId;
+  /** The model as the thread selects it. */
+  readonly model: string;
+  /** The model as the server names it. */
+  readonly runtimeModel: string;
+  /** The OpenCode provider the server is configured as, which is what the user knows it by. */
+  readonly runtime: string;
+  readonly endpoint: string;
+  /** Run when the endpoint does not answer; empty starts nothing. */
+  readonly command: string;
+  /** Minutes without a turn before the server's models are unloaded; 0 never unloads them. */
+  readonly idleMinutes: number;
+  /** Names the turn to `turnEnded`. */
+  readonly turn: string;
+  readonly environment?: NodeJS.ProcessEnv;
+}
+
 export class OllamaRuntime extends Context.Service<
   OllamaRuntime,
   {
     /** Starts Ollama if it is down, then loads the model, before a turn uses it. */
     readonly ensure: (input: OllamaEnsureInput) => Effect.Effect<void, ProviderSetupError>;
+    /**
+     * Starts the server behind a local endpoint that does not answer, before a turn uses it.
+     * The server loads the model itself, on the turn's first request.
+     */
+    readonly ensureServer: (
+      input: LocalServerEnsureInput,
+    ) => Effect.Effect<void, ProviderSetupError>;
+    /** The turn no longer uses its server: the idle unload waits from the last one's end. */
+    readonly turnEnded: (turn: string) => Effect.Effect<void>;
     readonly state: Effect.Effect<LocalModelsState>;
     readonly changes: Stream.Stream<LocalModelsState>;
     /**
-     * Unloads the model. With `stopServer`, also stops the Ollama T3 Code started for it,
-     * which ends any other client's use of that server; never an Ollama it did not start.
+     * Unloads the model. With `stopServer`, also stops the server T3 Code started for it,
+     * which ends any other client's use of that server; never a server it did not start.
      */
     readonly stop: (
       input: LocalModelStopInput,
@@ -99,10 +142,32 @@ interface TrackedModel {
   readonly runtimeModel: string;
   readonly endpoint: string;
   readonly loaded: boolean;
+  /** Set when the endpoint is a server's that is not Ollama. */
+  readonly runtime?: string;
 }
 
 interface OwnedServer {
   readonly scope: Scope.Closeable;
+}
+
+interface ServerStart {
+  readonly instanceId: ProviderInstanceId;
+  readonly endpoint: string;
+  /** Opens each failure's message. */
+  readonly name: string;
+  readonly missing: string;
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly env: NodeJS.ProcessEnv;
+  readonly extendEnv: boolean;
+  readonly ready: Effect.Effect<boolean>;
+}
+
+interface ServerUse {
+  readonly turns: Set<string>;
+  /** Raised when a turn starts or the last one ends, so an older idle wait unloads nothing. */
+  generation: number;
+  idleMinutes: number;
 }
 
 const OllamaError = Schema.Struct({ error: Schema.String });
@@ -111,17 +176,36 @@ const OllamaRunning = Schema.Struct({
   models: Schema.Array(Schema.Struct({ name: Schema.String })),
 });
 const decodeOllamaRunning = Schema.decodeUnknownOption(Schema.fromJsonString(OllamaRunning));
+// llama-swap's list of the models it has loaded.
+const ServerRunning = Schema.Struct({
+  running: Schema.Array(Schema.Struct({ model: Schema.String })),
+});
+const decodeServerRunning = Schema.decodeUnknownOption(Schema.fromJsonString(ServerRunning));
 
 const sameModel = (left: string, right: string) =>
   left === right || `${left}:latest` === right || left === `${right}:latest`;
+
+// In a Windows path a backslash is never an escape and an apostrophe never a quote.
+const splitWindowsCommand = (command: string) =>
+  Array.from(command.matchAll(/(?:[^\s"]|"[^"]*")+/g), ([token]) => token.replaceAll('"', ""));
 
 export const make = Effect.fn("OllamaRuntime.make")(function* () {
   const http = yield* HttpClient.HttpClient;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const layerScope = yield* Scope.Scope;
-  const lock = yield* Semaphore.make(1);
+  const locks = new Map<string, Semaphore.Semaphore>();
+  // Per endpoint, so one server's slow start or unload does not hold up another's turns.
+  const locked =
+    (endpoint: string) =>
+    <A, E>(effect: Effect.Effect<A, E>) =>
+      Effect.suspend(() => {
+        const lock = locks.get(endpoint) ?? Semaphore.makeUnsafe(1);
+        locks.set(endpoint, lock);
+        return lock.withPermits(1)(effect);
+      });
   let tracked: ReadonlyArray<TrackedModel> = [];
   const servers = new Map<string, OwnedServer>();
+  const uses = new Map<string, ServerUse>();
   const stateRef = yield* SubscriptionRef.make<LocalModelsState>({ models: [] });
 
   const snapshot = (): LocalModelsState => ({
@@ -131,17 +215,12 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
       runtimeModel: entry.runtimeModel,
       loaded: entry.loaded,
       serverStartedByT3: servers.has(entry.endpoint),
+      ...(entry.runtime === undefined ? {} : { runtime: entry.runtime }),
     })),
   });
-  const publish = Effect.suspend(() => {
+  const publish = SubscriptionRef.updateSome(stateRef, (current) => {
     const next = snapshot();
-    return SubscriptionRef.get(stateRef).pipe(
-      Effect.flatMap((current) =>
-        JSON.stringify(current) === JSON.stringify(next)
-          ? Effect.void
-          : SubscriptionRef.set(stateRef, next),
-      ),
-    );
+    return JSON.stringify(current) === JSON.stringify(next) ? Option.none() : Option.some(next);
   });
 
   const setupError = (instanceId: ProviderInstanceId, operation: string, detail: string) =>
@@ -161,6 +240,19 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
       Effect.map((text) =>
         decodeOllamaRunning(text).pipe((option) =>
           option._tag === "Some" ? option.value.models.map((model) => model.name) : null,
+        ),
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+
+  /** The models the server has loaded: none when it is not llama-swap, null when it is down. */
+  const readServer = (endpoint: string) =>
+    http.get(`${endpoint}/running`).pipe(
+      Effect.flatMap((response) => response.text),
+      Effect.timeout(PROBE_TIMEOUT),
+      Effect.map((text) =>
+        decodeServerRunning(text).pipe((option) =>
+          option._tag === "Some" ? option.value.running.map((entry) => entry.model) : [],
         ),
       ),
       Effect.orElseSucceed(() => null),
@@ -194,21 +286,19 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
       return server === undefined ? Effect.void : Scope.close(server.scope, Exit.void);
     });
 
-  const startServer = Effect.fn("OllamaRuntime.startServer")(function* (input: OllamaEnsureInput) {
-    const url = new URL(input.endpoint);
+  const startServer = Effect.fn("OllamaRuntime.startServer")(function* (input: ServerStart) {
     const scope = yield* Scope.fork(layerScope);
-    const environment = { ...input.environment, OLLAMA_HOST: url.host };
     const started = Effect.gen(function* () {
-      const command = yield* resolveSpawnCommand(input.binaryPath, ["serve"], {
-        env: environment,
-        extendEnv: input.environment === undefined,
+      const command = yield* resolveSpawnCommand(input.command, input.args, {
+        env: input.env,
+        extendEnv: input.extendEnv,
       });
       const child = yield* spawner
         .spawn(
           ChildProcess.make(command.command, command.args, {
             shell: command.shell,
-            env: environment,
-            extendEnv: input.environment === undefined,
+            env: input.env,
+            extendEnv: input.extendEnv,
           }),
         )
         .pipe(Effect.provideService(Scope.Scope, scope));
@@ -232,13 +322,13 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
       const exited = child.exitCode.pipe(
         Effect.flatMap((code) =>
           Effect.fail(
-            `Ollama exited before it was ready (exit code ${Number(code)})${
+            `${input.name} exited before it was ready (exit code ${Number(code)})${
               stderr.trim() ? `: ${stderr.trim().split("\n").at(-1)}` : ""
             }`,
           ),
         ),
       );
-      const ready = responding(input.endpoint).pipe(
+      const ready = input.ready.pipe(
         Effect.filterOrFail(
           (up) => up,
           () => "not ready",
@@ -246,7 +336,7 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
         Effect.retry(Schedule.spaced("250 millis")),
         Effect.timeoutOrElse({
           duration: START_TIMEOUT,
-          orElse: () => Effect.fail(`Ollama did not answer within ${START_TIMEOUT}`),
+          orElse: () => Effect.fail(`${input.name} did not answer within ${START_TIMEOUT}`),
         }),
       );
       yield* Effect.raceFirst(ready, exited);
@@ -254,7 +344,7 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
       // A server that exits on its own leaves nothing to stop.
       yield* child.exitCode.pipe(
         Effect.andThen(
-          lock.withPermits(1)(
+          locked(input.endpoint)(
             Effect.suspend(() => {
               if (servers.get(input.endpoint)?.scope !== scope) return Effect.void;
               servers.delete(input.endpoint);
@@ -272,21 +362,32 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
         typeof cause === "string"
           ? cause
           : isCommandMissingCause(cause)
-            ? `Ollama is not installed, so ${input.runtimeModel} cannot start. Install it from ollama.com, or set Ollama's binary path in OpenCode's settings.`
-            : `Ollama could not start: ${cause instanceof Error ? cause.message : String(cause)}`,
+            ? input.missing
+            : `${input.name} could not start: ${cause instanceof Error ? cause.message : String(cause)}`,
       ),
-      Effect.tapError(() => Scope.close(scope, Exit.void)),
+      // An interrupted start too: nothing else would stop its child before T3 Code exits.
+      Effect.onError(() => Scope.close(scope, Exit.void)),
       Effect.mapError((detail) => setupError(input.instanceId, "start-local-model", detail)),
     );
   });
 
   const ensure = Effect.fn("OllamaRuntime.ensure")(function* (input: OllamaEnsureInput) {
-    yield* lock.withPermits(1)(
+    yield* locked(input.endpoint)(
       Effect.gen(function* () {
         if (!(yield* responding(input.endpoint))) {
           // A server T3 started that stopped answering is replaced.
           yield* closeServer(input.endpoint);
-          yield* startServer(input);
+          yield* startServer({
+            instanceId: input.instanceId,
+            endpoint: input.endpoint,
+            name: "Ollama",
+            missing: `Ollama is not installed, so ${input.runtimeModel} cannot start. Install it from ollama.com, or set Ollama's binary path in OpenCode's settings.`,
+            command: input.binaryPath,
+            args: ["serve"],
+            env: { ...input.environment, OLLAMA_HOST: new URL(input.endpoint).host },
+            extendEnv: input.environment === undefined,
+            ready: responding(input.endpoint),
+          });
         }
       }),
     );
@@ -303,7 +404,7 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
         ),
       ),
       Effect.onExit((exit) =>
-        lock.withPermits(1)(
+        locked(input.endpoint)(
           Effect.suspend(() => {
             if (Exit.isFailure(exit)) return Effect.void;
             const entry: TrackedModel = {
@@ -327,6 +428,110 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
     );
   });
 
+  // Ollama and llama-swap unload an idle model on their own; the state follows them. A model
+  // a running turn is still loading stays listed.
+  const refresh = Effect.fnUntraced(function* (endpoint: string) {
+    const first = tracked.find((entry) => entry.endpoint === endpoint);
+    if (first === undefined) return;
+    const names = yield* (first.runtime === undefined ? readRunning : readServer)(endpoint);
+    tracked = tracked.flatMap((entry) => {
+      if (entry.endpoint !== endpoint) return [entry];
+      const loaded = names?.some((name) => sameModel(entry.runtimeModel, name)) ?? false;
+      return loaded || servers.has(endpoint) || uses.get(endpoint)?.turns.size
+        ? [{ ...entry, loaded }]
+        : [];
+    });
+    yield* publish;
+  });
+
+  const ensureServer = Effect.fn("OllamaRuntime.ensureServer")(function* (
+    input: LocalServerEnsureInput,
+  ) {
+    const platform = yield* HostProcess.Platform;
+    yield* locked(input.endpoint)(
+      Effect.gen(function* () {
+        let running = yield* readServer(input.endpoint);
+        if (running === null) {
+          if (input.command === "") return;
+          yield* closeServer(input.endpoint);
+          const [command = "", ...args] = (
+            platform === "win32" ? splitWindowsCommand : tokenizeCliArgs
+          )(input.command);
+          const name = `The local model server at ${input.endpoint} (command: ${input.command})`;
+          yield* startServer({
+            instanceId: input.instanceId,
+            endpoint: input.endpoint,
+            name,
+            missing: `${name} could not start: its program was not found.`,
+            command,
+            args,
+            env: input.environment ?? {},
+            extendEnv: input.environment === undefined,
+            ready: readServer(input.endpoint).pipe(Effect.map((models) => models !== null)),
+          });
+          running = [];
+        }
+        const use = uses.get(input.endpoint) ?? { turns: new Set(), generation: 0, idleMinutes: 0 };
+        uses.set(input.endpoint, use);
+        use.turns.add(input.turn);
+        use.generation += 1;
+        use.idleMinutes = input.idleMinutes;
+        tracked = [
+          ...tracked.filter(
+            (existing) =>
+              existing.instanceId !== input.instanceId || existing.model !== input.model,
+          ),
+          {
+            instanceId: input.instanceId,
+            model: input.model,
+            runtimeModel: input.runtimeModel,
+            endpoint: input.endpoint,
+            loaded: running.some((name) => sameModel(input.runtimeModel, name)),
+            runtime: input.runtime,
+          },
+        ];
+        yield* publish;
+      }),
+    );
+  });
+
+  const unloadServer = (endpoint: string) =>
+    HttpClientRequest.post(`${endpoint}/api/models/unload`).pipe(
+      http.execute,
+      // llama-swap answers once the models' processes have ended.
+      Effect.timeout(START_TIMEOUT),
+      Effect.filterOrFail((response) => response.status === 200),
+      Effect.mapError(() => "its server did not answer the request"),
+    );
+
+  const turnEnded = (turn: string) =>
+    Effect.forEach(
+      [...uses].filter(([, use]) => use.turns.delete(turn) && use.turns.size === 0),
+      ([endpoint, use]) => {
+        const generation = ++use.generation;
+        return use.idleMinutes > 0
+          ? Effect.sleep(Duration.minutes(use.idleMinutes)).pipe(
+              Effect.andThen(
+                locked(endpoint)(
+                  Effect.suspend(() =>
+                    use.generation === generation
+                      ? unloadServer(endpoint).pipe(
+                          // A server without llama-swap's API frees its memory only by
+                          // ending, and only the one T3 Code started is T3 Code's to end.
+                          Effect.catch(() => closeServer(endpoint)),
+                          Effect.andThen(refresh(endpoint)),
+                        )
+                      : Effect.void,
+                  ),
+                ),
+              ),
+              Effect.forkIn(layerScope),
+            )
+          : Effect.void;
+      },
+      { discard: true },
+    );
+
   const unload = (entry: TrackedModel) =>
     postGenerate(entry.endpoint, { model: entry.runtimeModel, keep_alive: 0 }).pipe(
       Effect.timeout(PROBE_TIMEOUT),
@@ -342,14 +547,32 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
   // Ollama cannot tell which client uses a model, so stopping the server is only ever
   // the user's explicit choice, never a side effect of unloading.
   const stop = Effect.fn("OllamaRuntime.stop")(function* (input: LocalModelStopInput) {
-    yield* lock.withPermits(1)(
+    const find = () =>
+      tracked.find(
+        (candidate) => candidate.instanceId === input.instanceId && candidate.model === input.model,
+      );
+    const endpoint = find()?.endpoint;
+    if (endpoint === undefined) return snapshot();
+    yield* locked(endpoint)(
       Effect.gen(function* () {
-        const entry = tracked.find(
-          (candidate) =>
-            candidate.instanceId === input.instanceId && candidate.model === input.model,
-        );
-        if (entry === undefined) return;
+        const entry = find();
+        if (entry?.endpoint !== endpoint) return;
         const owned = servers.has(entry.endpoint);
+        if (entry.runtime !== undefined) {
+          yield* input.stopServer === true && owned
+            ? closeServer(entry.endpoint)
+            : unloadServer(entry.endpoint).pipe(
+                Effect.mapError((reason) =>
+                  setupError(
+                    entry.instanceId,
+                    "stop-local-model",
+                    `${entry.runtimeModel} could not be unloaded: ${reason}`,
+                  ),
+                ),
+              );
+          yield* refresh(endpoint);
+          return;
+        }
         if (input.stopServer === true && owned) {
           const onServer = tracked.filter((candidate) => candidate.endpoint === entry.endpoint);
           for (const model of onServer) {
@@ -372,24 +595,18 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
     return snapshot();
   });
 
-  // Ollama unloads an idle model on its own (keep_alive); the state follows it.
-  const refresh = lock.withPermits(1)(
-    Effect.gen(function* () {
-      const endpoints = [...new Set(tracked.map((entry) => entry.endpoint))];
-      const running = new Map<string, ReadonlyArray<string> | null>();
-      for (const endpoint of endpoints) running.set(endpoint, yield* readRunning(endpoint));
-      tracked = tracked.flatMap((entry) => {
-        const names = running.get(entry.endpoint) ?? null;
-        const loaded = names?.some((name) => sameModel(entry.runtimeModel, name)) ?? false;
-        return loaded || servers.has(entry.endpoint) ? [{ ...entry, loaded }] : [];
-      });
-      yield* publish;
-    }),
-  );
-  yield* refresh.pipe(Effect.delay(REFRESH_INTERVAL), Effect.forever, Effect.forkIn(layerScope));
+  yield* Effect.suspend(() =>
+    Effect.forEach(
+      new Set(tracked.map((entry) => entry.endpoint)),
+      (endpoint) => locked(endpoint)(refresh(endpoint)),
+      { concurrency: "unbounded", discard: true },
+    ),
+  ).pipe(Effect.delay(REFRESH_INTERVAL), Effect.forever, Effect.forkIn(layerScope));
 
   return OllamaRuntime.of({
     ensure,
+    ensureServer,
+    turnEnded,
     state: SubscriptionRef.get(stateRef),
     changes: SubscriptionRef.changes(stateRef),
     stop,

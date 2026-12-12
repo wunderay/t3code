@@ -25,4 +25,10 @@ T3 Code detects your installed version automatically. OpenCode 1.x has **Limited
 
 When the selected model comes from an Ollama provider in your OpenCode config whose base URL is on the server machine (for example `http://127.0.0.1:11434/v1`), T3 Code starts `ollama serve` if Ollama is not running and loads the model before sending your message. Set **Ollama binary path** if `ollama` is not on `PATH`.
 
-While the model is live, a power button beside the composer's model picker (web and desktop) and a row on the OpenCode provider card in **Settings → Providers** unload it; Ollama keeps running. If T3 Code started Ollama, both places also offer **Stop Ollama**, which stops that server, ending any other app's use of it. T3 Code never stops an Ollama it did not start. Ollama also unloads an idle model on its own after its keep-alive time. Other local runtimes, such as LM Studio, are not started.
+While the model is live, a power button beside the composer's model picker (web and desktop) and a row on the OpenCode provider card in **Settings → Providers** unload it; Ollama keeps running. If T3 Code started Ollama, both places also offer **Stop Ollama**, which stops that server, ending any other app's use of it. T3 Code never stops an Ollama it did not start. Ollama also unloads an idle model on its own after its keep-alive time.
+
+## Other local model servers
+
+For a model from any other provider in your OpenCode config whose base URL is on the server machine (for example llama-swap at `http://127.0.0.1:8080/v1`), set **Local model server command** to the command that starts that server, with any path that has spaces in double quotes. When the address does not answer, T3 Code runs the command, waits for the address to answer, then sends your message; the server loads the model itself. Leave the command blank to start nothing.
+
+**Unload local models after** is the number of minutes after the last turn (default 10, 0 for never) before T3 Code asks the server to unload its models through llama-swap's `POST /api/models/unload`. A server without that API is stopped instead, if T3 Code started it. The power button and the Settings row work as they do for Ollama; unloading frees every model on that server.
