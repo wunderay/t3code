@@ -9,11 +9,16 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import {
   AuthSettingsWriteScope,
   type EnvironmentId,
-  type SourceControlProviderKind,
+  SourceControlProviderKind,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react-native";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import * as Dialog from "../../components/ui/Dialog";
+import { ListActionRow } from "../../components/ui/ListActionRow";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { settingsActionOptions, useSettingsAction } from "./useSettingsAction";
+import { SettingsError } from "./ProviderSettingsPage";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -129,6 +134,7 @@ export function SettingsSourceControlProviderRouteScreen({
               />
             </SettingsSection>
           ) : null}
+          {kind === "github" ? <GitHubStar key={environmentId} environment={environment} /> : null}
           {!credentials && definition.settings ? (
             <SettingsSection title={gt`Credentials`}>
               <SourceControlHostFieldsForm
@@ -160,6 +166,63 @@ export function SettingsSourceControlProviderRouteScreen({
         </>
       )}
     </DetailPage>
+  );
+}
+
+function GitHubStar({ environment }: { readonly environment: SettingsTarget }) {
+  const gt = useGT();
+  const { environmentId } = environment;
+  const canStar = useAtomValue(sourceControlEnvironment.star.permissionAtom(environmentId));
+  const check = useAtomCommand(sourceControlEnvironment.checkStarred, settingsActionOptions);
+  const star = useAtomCommand(sourceControlEnvironment.star, settingsActionOptions);
+  const action = useSettingsAction();
+  const [starred, setStarred] = useState(false);
+  if (!canStar) return null;
+  const target = {
+    environmentId,
+    input: {
+      provider: SourceControlProviderKind.make("github"),
+      host: "github.com",
+      repository: "pingdotgg/t3code",
+    },
+  };
+  const label = gt`Star on GitHub`;
+  const request = async () => {
+    const current = await action.run(() => check(target));
+    if (current === undefined) return;
+    if (current) {
+      setStarred(true);
+      return;
+    }
+    Dialog.alert(
+      label,
+      gt`Star ${{ repository: target.input.repository }} with the GitHub account on ${{ environment: environment.label }}?`,
+      [
+        { text: gt`Cancel`, style: "cancel" },
+        {
+          text: label,
+          onPress: () =>
+            void action
+              .run(() => star(target))
+              .then((success) => {
+                if (success) setStarred(true);
+                else if (success === false) action.setError(gt`The environment request failed.`);
+              }),
+        },
+      ],
+    );
+  };
+  return (
+    <SettingsSection>
+      <ListActionRow
+        label={starred ? gt`Starred` : label}
+        description={target.input.repository}
+        disabled={starred}
+        loading={action.pending}
+        onPress={() => void request()}
+      />
+      <SettingsError message={action.error} />
+    </SettingsSection>
   );
 }
 

@@ -1,4 +1,4 @@
-import { msg } from "gt-react";
+import { msg } from "gt-i18n";
 import type { UsageModelPriceOverride } from "@t3tools/contracts";
 
 export const USAGE_PRICE_FIELDS = [

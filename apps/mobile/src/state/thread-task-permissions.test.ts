@@ -152,6 +152,14 @@ vi.mock("@effect/atom-react", async () => {
   return { useAtomValue: <A>(atom: Atom.Atom<A>) => appAtomRegistry.get(atom) };
 });
 vi.mock("./entities", () => ({ useServerConfigs: () => new Map() }));
+vi.mock("./orchestration", () => ({
+  orchestrationEnvironment: { v2: { promptSuggestion: (args: unknown) => args } },
+}));
+vi.mock("./query", () => ({
+  useEnvironmentQuery: (query: unknown) => ({
+    data: query === null ? null : { runId: "done", text: "Show the results" },
+  }),
+}));
 vi.mock("./session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
     scope === AuthOrchestrationOperateScope && state.grantedEnvironments.has(environmentId),
@@ -292,6 +300,27 @@ beforeEach(() => {
 });
 
 describe("mobile task permissions", () => {
+  it("only offers a prediction for the current completed run when suggestions are enabled", () => {
+    state.thread.latestRun = {
+      runId: "done",
+      status: "completed",
+      startedAt: "2026-09-05T00:00:00.000Z",
+    };
+    expect(useThreadComposerState(NO_SIDE_CHATS).promptSuggestion).toBeNull();
+    state.serverConfig = {
+      ...state.serverConfig!,
+      settings: { ...DEFAULT_SERVER_SETTINGS, promptSuggestionsEnabled: true },
+    };
+    expect(useThreadComposerState(NO_SIDE_CHATS).promptSuggestion?.text).toBe("Show the results");
+    state.thread.latestRun = {
+      runId: "new",
+      status: "completed",
+      startedAt: "2026-09-05T01:00:00.000Z",
+    };
+    expect(useThreadComposerState(NO_SIDE_CHATS).promptSuggestion).toBeNull();
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
   it("consumes an approval reply without queueing a parent message", async () => {
     state.grantedEnvironments.add("secondary");
     const composer = useThreadComposerState(NO_SIDE_CHATS);

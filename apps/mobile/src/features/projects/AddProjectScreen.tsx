@@ -61,6 +61,8 @@ import {
   type EnvironmentMachineKind,
   ProjectId,
   type ScopedThreadRef,
+  type ScopedProjectRef,
+  type ProjectCloneStartResult,
   type TurnItemId,
   resolveEnvironmentMachineKind,
   SourceControlProviderKind,
@@ -85,6 +87,7 @@ import { cn } from "../../lib/cn";
 import { m } from "../../i18n/messages";
 import { useProjects, useServerConfigs, waitForProject } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
+import { useIgnoredFileCopy } from "./useIgnoredFileCopy";
 import { waitForHandoffClone } from "../../state/projectClones";
 import { threadHandoffEnvironment } from "../../state/threadHandoff";
 import { threadHasQueuedMessages } from "../../state/use-thread-outbox";
@@ -1613,11 +1616,12 @@ export function AddProjectDestinationScreen(props: {
   readonly repositoryTitle?: string | string[];
   readonly repositoryName?: string | string[];
   readonly prompt?: string | string[];
+  readonly copyFrom?: ScopedProjectRef;
   readonly handoff?: (ScopedThreadRef & { readonly turnItemId?: TurnItemId }) | undefined;
 }) {
   const openNewTaskDraft = useOpenNewTaskDraft();
   const startHandoff = useAtomCommand(threadHandoffEnvironment.start, { reportFailure: false });
-  const [clonedProject, setClonedProject] = useState<ProjectId | null>(null);
+  const [clonedProject, setClonedProject] = useState<ProjectCloneStartResult | null>(null);
   const startProjectClone = useAtomCommand(sourceControlEnvironment.startProjectClone, {
     reportFailure: false,
   });
@@ -1649,6 +1653,11 @@ export function AddProjectDestinationScreen(props: {
     useBrowsePathInput(environment, cloneDirectoryName, ghqDirectoryPath ?? repositoryName);
   const openExistingProject = useOpenExistingProject(environment);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const ignored = useIgnoredFileCopy(
+    props.copyFrom,
+    environment?.environmentId ?? null,
+    isSubmitting,
+  );
   const [error, setError] = useState<string | null>(null);
   const gt = useGT();
 
@@ -1688,9 +1697,15 @@ export function AddProjectDestinationScreen(props: {
         navigation.dispatch(StackActions.pop(handoff.turnItemId === undefined ? 2 : 1));
       }
     };
+    const finishCopy = async (project: ProjectCloneStartResult) => {
+      const failed = await ignored.copy(project.cwd);
+      if (failed) setError(failed);
+      else if (handoff) await move(project.projectId);
+      else if (navigation.isFocused()) navigation.goBack();
+    };
     if (clonedProject !== null) {
       setIsSubmitting(true);
-      await move(clonedProject);
+      await finishCopy(clonedProject);
       setIsSubmitting(false);
       return;
     }
@@ -1711,6 +1726,7 @@ export function AddProjectDestinationScreen(props: {
     setIsSubmitting(true);
     if (
       !handoff &&
+      !props.copyFrom &&
       (await openExistingProject(await resolveHomePath(resolved.path), originRoute, {
         remoteUrl,
         prompt: prompt ?? null,
@@ -1735,11 +1751,11 @@ export function AddProjectDestinationScreen(props: {
     } else {
       void suggestAppAccessForRemote(checkAppAccess, environment.environmentId, remoteUrl);
       const { projectId } = startResult.value;
-      if (handoff) {
+      if (handoff || props.copyFrom) {
         const clone = await waitForHandoffClone(environment.environmentId, projectId);
         if (clone?.phase === "done") {
-          setClonedProject(projectId);
-          await move(projectId);
+          setClonedProject(startResult.value);
+          await finishCopy(startResult.value);
         } else {
           setError(clone?.error ?? gt`Could not start the clone.`);
         }
@@ -1793,11 +1809,19 @@ export function AddProjectDestinationScreen(props: {
       ) : null}
       {environment ? (
         <>
-          <ProjectPathInput value={pathInput} onChangeText={setPathInput} onSubmit={submitPath} />
+          {clonedProject ? (
+            <Text selectable>{clonedProject.cwd}</Text>
+          ) : (
+            <ProjectPathInput value={pathInput} onChangeText={setPathInput} onSubmit={submitPath} />
+          )}
+          {props.copyFrom ? (
+            <Text className="text-sm text-foreground-muted">{environment.label}</Text>
+          ) : null}
+          {ignored.picker}
           <PrimaryActionButton
             label={
               clonedProject
-                ? gt`Move`
+                ? gt`Retry`
                 : props.handoff
                   ? gt`Add project and move`
                   : gt`Clone project`
@@ -1811,14 +1835,16 @@ export function AddProjectDestinationScreen(props: {
               {gt`This connection cannot clone projects.`}
             </Text>
           ) : null}
-          <FolderBrowser
-            environment={environment}
-            navigateToBrowsePath={navigateToBrowsePath}
-            pathInput={pathInput}
-            setPathInput={setPathInput}
-            pinnedDirectoryName={cloneDirectoryName}
-            cloning={Boolean(remoteUrl)}
-          />
+          {!clonedProject ? (
+            <FolderBrowser
+              environment={environment}
+              navigateToBrowsePath={navigateToBrowsePath}
+              pathInput={pathInput}
+              setPathInput={setPathInput}
+              pinnedDirectoryName={cloneDirectoryName}
+              cloning={Boolean(remoteUrl)}
+            />
+          ) : null}
         </>
       ) : (
         <EmptyEnvironmentState />

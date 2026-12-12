@@ -120,6 +120,7 @@ import { SettingsDefaultModelsRouteScreen } from "./features/settings/SettingsDe
 import { SettingsProviderUsageRouteScreen } from "./features/settings/SettingsProviderUsageRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
+import { SettingsServerDiagnosticsRouteScreen } from "./features/settings/SettingsServerDiagnosticsRouteScreen";
 import {
   SettingsIssueTrackerRouteScreen,
   SettingsSourceControlProviderRouteScreen,
@@ -156,6 +157,8 @@ import { SettingsProjectGroupingRouteScreen } from "./features/settings/Settings
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
 import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
+import { WebhookDeliveries } from "./features/settings/WebhookDeliveries";
+import { WorkflowDefinitions } from "./features/workflows/WorkflowDefinitions";
 import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
 import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
@@ -203,6 +206,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   // A name, not copy: the page is called what the user named the Coordinator.
   SettingsCoordinator: DEFAULT_COORDINATOR_LABELS.coordinatorSingular,
   SettingsEnvironmentMaintenance: msg("Maintenance"),
+  SettingsServerDiagnostics: msg("Diagnostics"),
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Threads"),
   SettingsAbout: msg("About"),
@@ -236,6 +240,8 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   NewTaskRepositories: msg("Repositories"),
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
+  WebhookDeliveries: msg("Deliveries"),
+  WorkflowDefinitions: msg({ context: "workflow definition files" })`Definitions`,
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
   SettingsLegal: msg("Legal"),
   ConnectOnboarding: msg`Set up ${{ product: "T3 Connect" }}`,
@@ -333,6 +339,11 @@ const SETTINGS_SCREENS = {
   SettingsCoordinator: createNativeStackScreen({
     screen: SettingsCoordinatorRouteScreen,
     linking: "settings/coordinator",
+    options: settingsPage(),
+  }),
+  SettingsServerDiagnostics: createNativeStackScreen({
+    screen: SettingsServerDiagnosticsRouteScreen,
+    linking: "settings/maintenance/diagnostics/:environmentId",
     options: settingsPage(),
   }),
   SettingsEnvironmentMaintenance: createNativeStackScreen({
@@ -844,6 +855,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadQueue: createNativeStackScreen({
       screen: ThreadQueueSheet,
       options: sheetRoute({ detent: 0.65, androidMaxDetent: 0.95 }),
+    }),
+    WebhookDeliveries: createNativeStackScreen({ screen: WebhookDeliveries, options: pageRoute() }),
+    WorkflowDefinitions: createNativeStackScreen({
+      screen: WorkflowDefinitions,
+      options: pageRoute(),
     }),
     WorkflowRun: createNativeStackScreen({
       screen: WorkflowRunRouteScreen,

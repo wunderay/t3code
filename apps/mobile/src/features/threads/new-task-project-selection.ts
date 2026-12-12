@@ -1,3 +1,5 @@
+import type { NewTaskDraftRouteParams } from "./thread-route-state";
+import type { ComposerDraft } from "../../state/use-composer-drafts";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import {
@@ -230,11 +232,12 @@ export function newTaskFilteredProject(
 export function newTaskDestination(options: {
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly requestId: string;
+  readonly environmentFilter?: EnvironmentId | null;
   readonly useLastProject: boolean | undefined;
   readonly currentProject: ProjectRef | undefined;
   readonly filteredProject: ProjectRef | undefined;
   readonly lastProject: ProjectRef | undefined;
-}) {
+}): { draft: NewTaskDraftRouteParams } {
   const find = (ref: ProjectRef | undefined) =>
     ref &&
     options.projects.find(
@@ -252,9 +255,56 @@ export function newTaskDestination(options: {
     ? {
         draft: {
           requestId: options.requestId,
+          ...(options.environmentFilter === null && !options.currentProject
+            ? { allowLoadBalancing: true as const }
+            : {}),
           environmentId: String(project.environmentId),
           projectId: String(project.id),
         },
       }
     : { draft: { requestId: options.requestId } };
+}
+
+/** Only rank open copies of the same grouped repository. Never infer a destination from a folder name. */
+export function matchingLoadTargets(
+  groups: readonly HomeProjectScope[],
+  selected: EnvironmentProject,
+  weights: Readonly<Record<string, number>>,
+  accepts: (project: EnvironmentProject) => boolean,
+) {
+  const group = groups.find((g) =>
+    g.projects.some((p) => p.id === selected.id && p.environmentId === selected.environmentId),
+  );
+  const seen = new Set<EnvironmentId>();
+  return (group?.projects ?? []).flatMap((project) => {
+    const id = project.environmentId;
+    const weight = weights[id] ?? 50;
+    if (
+      weight <= 0 ||
+      seen.has(id) ||
+      !isPickableProjectMember(project) ||
+      !isSameRepository(project, selected) ||
+      !accepts(project)
+    )
+      return [];
+    seen.add(id);
+    return [{ project, weight }];
+  });
+}
+
+export function canRouteBlankDraft(draft: ComposerDraft, selected: EnvironmentProject | null) {
+  return (
+    !!selected &&
+    draft.project?.environmentId === selected.environmentId &&
+    draft.project.projectId === selected.id &&
+    !draft.text &&
+    !draft.attachments.length &&
+    !draft.context &&
+    !draft.importedShareIds?.length &&
+    !draft.workspaceSelection &&
+    !draft.modelSelection &&
+    !draft.runtimeMode &&
+    !draft.interactionMode &&
+    !draft.freshContext
+  );
 }

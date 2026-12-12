@@ -46,7 +46,14 @@ vi.mock("../../state/preferences", () => ({
   saveMobilePreferences: {},
 }));
 vi.mock("./components/AutoSettleDaysField", () => ({ AutoSettleDaysField: () => null }));
-vi.mock("./CoordinatorSection", () => ({ CoordinatorSection: () => <p>Coordinator section</p> }));
+vi.mock("./CoordinatorSection", () => ({
+  CoordinatorSection: ({ environmentId }: { environmentId: string }) => (
+    <p>
+      Coordinator section {environmentId}
+      <input />
+    </p>
+  ),
+}));
 vi.mock("../../state/coordinator", async () => {
   const { DEFAULT_COORDINATOR_LABELS } = await import("@t3tools/contracts");
   return { useCoordinatorLabels: () => DEFAULT_COORDINATOR_LABELS };
@@ -59,6 +66,7 @@ vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ b
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
 vi.mock("../../state/session", () => ({
   readEnvironmentScope: () => true,
+  useEnvironmentScope: (environmentId: string) => !mocks.readOnly.has(environmentId),
   useEnvironmentsWithScope: () =>
     new Set(
       mocks.targets
@@ -76,7 +84,24 @@ vi.mock("../threads/thread-settings-options", () => ({
   withManagedRuntimeModeLimits: (choices: readonly unknown[]) => choices,
 }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
-vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: Children,
+  AppTextInput: ({
+    accessibilityLabel,
+    value,
+    onChangeText,
+  }: {
+    accessibilityLabel: string;
+    value: string;
+    onChangeText: (s: string) => void;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      value={value}
+      onChange={(e) => onChangeText(e.target.value)}
+    />
+  ),
+}));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({
     label,
@@ -102,7 +127,14 @@ vi.mock("./components/SettingsEnvironmentFilterHeader", () => ({
 }));
 vi.mock("./components/DatabaseStorageNotice", () => ({ DatabaseStorageNotice: () => null }));
 vi.mock("./components/SettingsSection", () => ({ SettingsSection: Children }));
-vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
+vi.mock("../../components/ui/ListActionRow", () => ({ ListActionRow: () => null }));
+vi.mock("../../components/ui/ListRowLayout", () => ({ ListRowLayout: () => null }));
+vi.mock("../../state/presentation", () => ({ environmentPresentations: {} }));
+vi.mock("../../components/ui/ListChoiceRow", () => ({
+  ListChoiceRow: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button onClick={onPress}>{label}</button>
+  ),
+}));
 vi.mock("./components/SettingsSwitchRow", () => ({
   SettingsSwitchRow: ({
     label,
@@ -192,6 +224,25 @@ afterEach(() => {
 });
 
 describe("SettingsServerControlsRouteScreen", () => {
+  it("names the active Coordinator host and discards edits when switching machines", () => {
+    mocks.targets = [environment("local", "Local"), environment("other", "Lab Board")];
+    act(() => root.render(<SettingsCoordinatorRouteScreen />));
+    expect(container.textContent).toContain("Coordinator section local");
+    container.querySelector("input")!.value = "local edit";
+    act(() =>
+      Array.from(container.querySelectorAll("button"))
+        .find((item) => item.textContent === "Lab Board")!
+        .click(),
+    );
+    expect(container.textContent).toContain("Coordinator section other");
+    expect(container.querySelector("input")!.value).toBe("");
+    mocks.targets = [environment("local", "Local")];
+    act(() => root.render(<SettingsCoordinatorRouteScreen />));
+    expect(container.textContent).not.toContain("Coordinator section");
+    expect(container.textContent).toContain("Local");
+    act(() => container.querySelector("button")!.click());
+    expect(container.textContent).toContain("Coordinator section local");
+  });
   it("shows the Coordinator's settings only with no project selected", () => {
     act(() => root.render(<SettingsCoordinatorRouteScreen />));
     expect(container.textContent).toContain("Coordinator section");

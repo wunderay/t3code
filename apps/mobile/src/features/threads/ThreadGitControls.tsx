@@ -295,6 +295,7 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
 
   return {
     currentBranchLabel,
+    canWriteSourceControl,
     isRepo,
     openGitInspector,
     openReview,
@@ -391,14 +392,18 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
               },
             ]
         : [
-            {
-              id: "git-status",
-              title: compactMenuBranchLabel(model.currentBranchLabel),
-              icon: "point.topleft.down.curvedto.point.bottomright.up",
-              disabled: true,
-              subtitle: compactMenuStatus(props.gitStatus, messages),
-              onPress: () => {},
-            },
+            ...(model.isRepo
+              ? [
+                  {
+                    id: "git-status",
+                    title: compactMenuBranchLabel(model.currentBranchLabel),
+                    icon: "point.topleft.down.curvedto.point.bottomright.up",
+                    disabled: true,
+                    subtitle: compactMenuStatus(props.gitStatus, messages),
+                    onPress: () => {},
+                  },
+                ]
+              : []),
             {
               id: "git-quick-action",
               title: model.quickAction.label,
@@ -444,9 +449,11 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
             ? gt`Available after the first message`
             : repositoriesOnly
               ? gt`Repositories`
-              : props.tracksRepositories === true
-                ? gt`Commit, branches, repositories`
-                : gt`Commit, files, branches`,
+              : !model.isRepo && model.canWriteSourceControl
+                ? gt`Initialize repository`
+                : props.tracksRepositories === true
+                  ? gt`Commit, branches, repositories`
+                  : gt`Commit, files, branches`,
         onPress: model.openGitInspector,
       },
     ],

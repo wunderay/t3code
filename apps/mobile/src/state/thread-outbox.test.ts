@@ -1304,6 +1304,8 @@ describe("thread outbox", () => {
         ...creationMessage.creation,
         branch: null,
         repositories: ["/workspace/api"],
+        repositoryFolders: { "/workspace/api": "packages/app" },
+        isolation: { refuseUnisolated: true, network: "provider" },
         startsFromRepositoryDefaults: true,
       },
     } satisfies QueuedThreadMessage;

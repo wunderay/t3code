@@ -8,6 +8,8 @@ import {
   buildReviewSectionItems,
   filterReviewParsedDiffToFolder,
   resolveReviewSelectedSectionId,
+  reviewCommitSection,
+  wholeFileLines,
   type ReviewRenderableFile,
   type ReviewSectionItem,
 } from "./reviewModel";
@@ -450,4 +452,58 @@ describe("applyReviewDiffMetadata", () => {
       paths.map((path) => [path, null]),
     );
   });
+});
+
+it("keeps the chosen commit separate from cached or late branch previews", () => {
+  const source = {
+    id: "abc",
+    kind: "commit",
+    title: "Commit abc",
+    commitSubject: "Rename",
+    baseRef: "parent",
+    headRef: "abc",
+    diff: "patch",
+    diffHash: "hash",
+    truncated: false,
+  } as const;
+  expect(reviewCommitSection("def", [source], true)).toMatchObject({
+    id: "commit:def",
+    diff: null,
+    isLoading: true,
+  });
+  expect(reviewCommitSection("abc", [source], false)).toMatchObject({
+    source,
+    kind: "commit",
+    diff: "patch",
+    isLoading: false,
+  });
+});
+
+it("fills omitted context only when the returned files still match the patch", () => {
+  const parsed = buildReviewParsedDiff(
+    "diff --git a/main b/main\n--- a/main\n+++ b/main\n@@ -2 +2,2 @@\n-old\n+first\n+second\n",
+    "context",
+  );
+  if (parsed.kind !== "files") throw Error("Expected a patch");
+  const rows = parsed.files[0]!.rows;
+  const input = { oldContents: "start\nold\nend", newContents: "start\nfirst\nsecond\nend" };
+  expect(wholeFileLines(input, rows)).toEqual(wholeFileLines(input));
+  expect(wholeFileLines({ ...input, newContents: "start\nfirst\nsecond\nchanged" }, rows)).toBe(
+    "stale",
+  );
+});
+
+it("numbers both sides across unseen context, inserted lines and an unterminated last line", () => {
+  expect(
+    wholeFileLines({ oldContents: "first\r\nold\nlast", newContents: "first\nnew\nmore\nlast" }),
+  ).toEqual([
+    { old: 1, next: 1, text: "first" },
+    { old: 2, next: null, text: "old" },
+    { old: null, next: 2, text: "new" },
+    { old: null, next: 3, text: "more" },
+    { old: 3, next: 4, text: "last" },
+  ]);
+  expect(wholeFileLines({ oldContents: "", newContents: "new\n" })).toEqual([
+    { old: null, next: 1, text: "new" },
+  ]);
 });

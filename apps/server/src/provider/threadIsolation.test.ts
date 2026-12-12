@@ -60,6 +60,7 @@ import {
   providerAccess,
   reachableHosts,
   refusesTunnel,
+  sharedPortVariables,
   type SandboxRuntime,
   SandboxRuntimeSource,
   WINDOWS_FENCE_INACTIVE,
@@ -68,6 +69,7 @@ import {
   srtCommandLine,
   srtNetwork,
   srtSettings,
+  withoutDenied,
   srtWinFoldersAbove,
   srtWinReadGrants,
   THIS_MACHINE,
@@ -75,7 +77,7 @@ import {
   warm,
   type WrapInput,
 } from "./threadIsolation.ts";
-import { SRT_WIN_LAUNCHER } from "./windowsSandbox.ts";
+import { SRT_WIN_LAUNCHER, SRT_WIN_PROXY_PORTS } from "./windowsSandbox.ts";
 
 const policy: IsolationPolicy = {
   cwd: "/home/ada/worktrees/feature",
@@ -3311,6 +3313,348 @@ it.effect.each(["srt", "docker"] as const)(
     ),
 );
 
+it.effect.each(["srt", "docker"] as const)(
+  "lets every %s thread reach a shared port of this machine at its own, whatever its network",
+  (backend) =>
+    live(
+      Effect.gen(function* () {
+        const program = NodeNet.createServer((socket) => socket.end("adb says hello"));
+        yield* Effect.promise(
+          () => new Promise<void>((resolve) => program.listen(0, "127.0.0.1", resolve)),
+        );
+        yield* Effect.addFinalizer(() => Effect.sync(() => program.close()));
+        const port = (program.address() as NodeNet.AddressInfo).port;
+        const { claude, bin, recorded, mcp, proxyPort, proxyIdOf } = yield* isolation({
+          enabled: true,
+          ...(backend === "docker"
+            ? { srtRuns: { ok: false }, tools: ["docker", "socat"] }
+            : { tools: [] }),
+          settings: {
+            threadIsolationPolicy: { sharedPorts: [String(port)] },
+            // A thread's own list cannot narrow what Settings shares with all.
+            threadIsolationOverrides: byThread({
+              "thread-1": { network: "provider" },
+              "thread-2": { network: "any", sharedPorts: [] },
+            }),
+          },
+        });
+        let proxyAt: number | string = 0;
+        const launchOf = (thread: string) =>
+          Effect.gen(function* () {
+            const launch = (yield* claude({
+              env: { PATH: bin },
+              key: `session-${thread}`,
+              thread,
+            }))!;
+            if (backend === "srt") {
+              proxyAt = proxyPort();
+              const command = recorded.wraps.at(-1)!.command;
+              return { id: proxyIdOf(command), command, env: launch.env };
+            }
+            const command = launch.args.join(" ");
+            proxyAt = /src=([^,]+),dst=\/run\/t3code-proxy\.sock/.exec(command)![1]!;
+            return {
+              id: /HTTPS_PROXY=http:\/\/([^@]+)@/.exec(command)![1]!,
+              command,
+              env: launch.env,
+            };
+          });
+        const connect = (id: string) =>
+          exchange(
+            proxyAt,
+            `CONNECT 127.0.0.1:${port} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nProxy-Authorization: ${basic(id)}\r\n\r\n`,
+            "hello",
+          );
+        const sharing = yield* launchOf("thread-1");
+        assert.match(yield* connect(sharing.id), /^HTTP\/1\.1 200[^]*adb says hello/);
+        // Inside, a listener on the same port carries adb's own connection through the proxy.
+        assert.include(
+          sharing.command,
+          `socat TCP-LISTEN:${port},bind=127.0.0.1,reuseaddr,fork PROXY:${backend === "srt" ? "localhost" : "127.0.0.1"}:127.0.0.1:${port},proxyport=3128,proxyauth=${sharing.id}:x &`,
+        );
+        assert.strictEqual(sharing.env[`T3CODE_SHARED_PORT_${port}`], String(port));
+        const other = yield* launchOf("thread-2");
+        assert.match(yield* connect(other.id), /^HTTP\/1\.1 200[^]*adb says hello/);
+        // A thread that may reach any host still reaches no port of this machine not shared.
+        const unshared = `127.0.0.1:${Number(port) === 65_535 ? port - 1 : port + 1}`;
+        assert.match(
+          yield* exchange(
+            proxyAt,
+            `CONNECT ${unshared} HTTP/1.1\r\nHost: ${unshared}\r\nProxy-Authorization: ${basic(other.id)}\r\n\r\n`,
+          ),
+          /^HTTP\/1\.1 403/,
+        );
+        // Sharing is no way to this server.
+        assert.match(
+          yield* exchange(
+            proxyAt,
+            `CONNECT ${mcp} HTTP/1.1\r\nHost: ${mcp}\r\nProxy-Authorization: ${basic(sharing.id)}\r\n\r\n`,
+          ),
+          /^HTTP\/1\.1 403/,
+        );
+      }),
+    ),
+);
+
+it.effect("refuses a shared port that is not a port number, or this server's own", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, settings, mcp } = yield* isolation({
+        enabled: true,
+        tools: [],
+        settings: { threadIsolationPolicy: { refuseUnisolated: true, sharedPorts: ["99999"] } },
+      });
+      assert.include((yield* Effect.flip(claude())).message, "not a port number");
+      yield* settings.updateSettings({
+        threadIsolationPolicy: { sharedPorts: [mcp!.split(":").at(-1)!] },
+      });
+      assert.include((yield* Effect.flip(claude())).message, "cannot be shared");
+    }),
+  ),
+);
+
+it.effect("shares no port on macOS, whose sandbox reaches only its proxy", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, recorded } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "darwin",
+      });
+      const launch = (yield* claude())!;
+      assert.notInclude(recorded.wraps.at(-1)!.command, "proxyauth=");
+      assert.isUndefined(launch.env.T3CODE_SHARED_PORT_5037);
+    }),
+  ),
+);
+
+it.effect("forwards a shared port on Windows from a port srt-win's fence opens, while held", () =>
+  live(
+    Effect.gen(function* () {
+      const program = NodeNet.createServer((socket) => socket.end("adb says hello"));
+      yield* Effect.promise(
+        () => new Promise<void>((resolve) => program.listen(0, "127.0.0.1", resolve)),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => program.close()));
+      const port = (program.address() as NodeNet.AddressInfo).port;
+      const { claude, service, home, fs, path } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+        settings: { threadIsolationPolicy: { sharedPorts: [String(port), "5037"] } },
+      });
+      const claudeExe = path.join(home, ".local", "bin", "claude.exe");
+      yield* fs.makeDirectory(path.dirname(claudeExe), { recursive: true });
+      yield* fs.writeFileString(claudeExe, "");
+      const launch = (yield* claude({ command: claudeExe }))!;
+      const spec = JSON.parse(yield* fs.readFileString(launch.args.at(-1)!)) as {
+        readonly env: Record<string, string>;
+      };
+      const inside = Number(spec.env[`T3CODE_SHARED_PORT_${port}`]);
+      assert.include(SRT_WIN_PROXY_PORTS, inside);
+      assert.strictEqual(spec.env.ANDROID_ADB_SERVER_PORT, spec.env.T3CODE_SHARED_PORT_5037);
+      assert.notStrictEqual(spec.env.T3CODE_SHARED_PORT_5037, String(inside));
+      assert.match(yield* exchange(inside, ""), /adb says hello/);
+      yield* service.release("session-1");
+      const refused = yield* Effect.promise(
+        () =>
+          new Promise<boolean>((resolve) =>
+            NodeNet.connect(inside, "127.0.0.1")
+              .on("connect", () => resolve(false))
+              .on("error", () => resolve(true)),
+          ),
+      );
+      assert.isTrue(refused);
+    }),
+  ),
+);
+
+it.effect("starts a Windows thread without a shared port no spare fence port can forward", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, service, home, fs, path } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+      });
+      const claudeExe = path.join(home, ".local", "bin", "claude.exe");
+      yield* fs.makeDirectory(path.dirname(claudeExe), { recursive: true });
+      yield* fs.writeFileString(claudeExe, "");
+      // The proxy takes its fence port at the first launch, and keeps it.
+      yield* claude({ command: claudeExe, key: "first" });
+      yield* service.release("first");
+      // Every other fence port is taken, as Hyper-V or WSL2 may reserve them.
+      const taken: Array<NodeNet.Server> = [];
+      for (const port of SRT_WIN_PROXY_PORTS) {
+        const server = NodeNet.createServer();
+        const bound = yield* Effect.promise(
+          () =>
+            new Promise<boolean>((resolve) =>
+              server
+                .once("error", () => resolve(false))
+                .listen(port, "127.0.0.1", () => resolve(true)),
+            ),
+        );
+        if (bound) taken.push(server);
+      }
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => taken.forEach((server) => server.close())),
+      );
+      assert.isNotEmpty(taken);
+      const launch = (yield* claude({ command: claudeExe }))!;
+      assert.strictEqual(launch.backend, "srt");
+      const spec = JSON.parse(yield* fs.readFileString(launch.args.at(-1)!)) as {
+        readonly env: Record<string, string>;
+      };
+      assert.isUndefined(spec.env.T3CODE_SHARED_PORT_5037);
+      assert.isUndefined(spec.env.ANDROID_ADB_SERVER_PORT);
+    }),
+  ),
+);
+
+it("names where a sandbox reaches each shared port, and adb's server by its own variable", () => {
+  assert.deepEqual(
+    sharedPortVariables(
+      new Map([
+        [9222, 9222],
+        [5037, 60081],
+      ]),
+    ),
+    {
+      T3CODE_SHARED_PORT_9222: "9222",
+      T3CODE_SHARED_PORT_5037: "60081",
+      ANDROID_ADB_SERVER_PORT: "60081",
+    },
+  );
+  assert.isFalse(refusesTunnel("127.0.0.1:5037", "any", "127.0.0.1:3773", ["127.0.0.1:5037"]));
+  assert.isTrue(refusesTunnel("127.0.0.1:3773", "any", "127.0.0.1:3773", ["127.0.0.1:3773"]));
+  assert.isTrue(refusesTunnel("127.0.0.1:5038", [], "127.0.0.1:3773", ["127.0.0.1:5037"]));
+});
+
+it("denies a blocked path over every grant, in srt and in a container", () => {
+  const blocked = { ...policy, denied: ["/home/ada/worktrees/feature/.env", "/home/ada/secrets"] };
+  const { filesystem } = srtSettings(blocked);
+  assert.deepEqual(paths(filesystem.denyRead), ["/", ...blocked.denied]);
+  assert.includeMembers(paths(filesystem.denyWrite), blocked.denied);
+  const { args } = dockerCommand({
+    docker: "/usr/bin/docker",
+    policy: blocked,
+    system: [],
+    home: "/srv/t3/isolation/abc/home",
+    tmp: "/srv/t3/isolation/abc/tmp",
+    proxySocket: "/srv/t3/isolation/server/proxy.sock",
+    server: "0123456789abcdef",
+    proxyId: "id1",
+    uid: 1000,
+    gid: 1000,
+    name: "t3code-isolation-x",
+    env: [],
+    command: "/opt/codex",
+    args: [],
+    deniedFiles: new Set([blocked.denied[0]!]),
+  });
+  const mounts = args.flatMap((arg, index) => (args[index - 1] === "--mount" ? [arg] : []));
+  // After the folders they lie in, so they cover them; only the proxy's socket follows.
+  assert.deepEqual(mounts.slice(-3, -1), [
+    "type=bind,src=/dev/null,dst=/home/ada/worktrees/feature/.env,readonly",
+    "type=tmpfs,dst=/home/ada/secrets,tmpfs-mode=0000",
+  ]);
+});
+
+it("drops every grant at or below a blocked path, which would show it again", () => {
+  const blocked = withoutDenied({
+    ...policy,
+    writable: ["/home/ada/secrets/out", "/srv/t3/isolation/abc/home"],
+    readable: ["/home/ada/Secrets", "/home/ada"],
+    protected: ["/home/ada/secrets"],
+    denied: ["/home/ada/secrets"],
+  });
+  assert.deepEqual(blocked.writable, ["/srv/t3/isolation/abc/home"]);
+  // A folder holding the blocked one keeps its grant; Linux names differ by case.
+  assert.deepEqual(blocked.readable, ["/home/ada/Secrets", "/home/ada"]);
+  assert.deepEqual(blocked.protected, []);
+  assert.deepEqual(
+    withoutDenied(
+      { ...policy, readable: ["C:\\Users\\ada\\Secrets\\x"], denied: ["c:\\users\\ada\\secrets"] },
+      "win32",
+    ).readable,
+    [],
+  );
+});
+
+it.effect(
+  "blocks Settings' paths in every thread, a relative one inside each thread's folder",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const { wrap, recorded, settings, home, fs, path, cwd } = yield* isolation({
+          enabled: true,
+          tools: [],
+        });
+        const secrets = path.join(home, "secrets");
+        yield* fs.makeDirectory(secrets, { recursive: true });
+        yield* fs.writeFileString(path.join(cwd, ".env"), "TOKEN=1");
+        yield* settings.updateSettings({
+          threadIsolationPolicy: { deniedPaths: [".env", secrets, "absent.txt"] },
+          // A thread's own list does not lift Settings' blocks.
+          threadIsolationOverrides: byThread({ "thread-1": { deniedPaths: [] } }),
+        });
+        yield* wrap({ thread: "thread-1" });
+        const { denyRead, denyWrite } = lastWrap(recorded);
+        const blocked = [path.join(cwd, ".env"), secrets];
+        assert.includeMembers(paths(denyRead), blocked);
+        assert.includeMembers(paths(denyWrite), blocked);
+        assert.notInclude(paths(denyRead), path.join(cwd, "absent.txt"));
+        // A shared folder inside a blocked one is not granted, and a link names what it points at.
+        const out = path.join(secrets, "out");
+        yield* fs.makeDirectory(out);
+        const link = path.join(home, "secrets-link");
+        yield* fs.symlink(secrets, link);
+        yield* settings.updateSettings({
+          threadIsolationPolicy: { deniedPaths: [link], writableFolders: [out] },
+        });
+        yield* wrap({ key: "linked" });
+        assert.include(paths(lastWrap(recorded).denyRead), secrets);
+        assert.notInclude(paths(lastWrap(recorded).allowWrite), out);
+        yield* settings.updateSettings({ threadIsolationPolicy: { deniedPaths: [home] } });
+        assert.include((yield* Effect.flip(wrap({ key: "held" }))).message, "Blocked paths");
+      }),
+    ),
+);
+
+it.effect("blocks on Windows a folder through srt-win and a file by its own deny", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, recorded, settings, home, fs, path, cwd } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+      });
+      const claudeExe = path.join(home, ".local", "bin", "claude.exe");
+      yield* fs.makeDirectory(path.dirname(claudeExe), { recursive: true });
+      yield* fs.writeFileString(claudeExe, "");
+      const secrets = path.join(cwd, "secrets");
+      yield* fs.makeDirectory(secrets);
+      yield* fs.writeFileString(path.join(cwd, ".env"), "TOKEN=1");
+      yield* settings.updateSettings({
+        threadIsolationPolicy: { deniedPaths: ["secrets", ".env"] },
+      });
+      yield* claude({ command: claudeExe });
+      const { denyRead, denyWrite } = lastWrap(recorded);
+      assert.deepEqual(paths(denyRead), [secrets]);
+      assert.include(paths(denyWrite), secrets);
+      assert.notInclude(paths(denyWrite), path.join(cwd, ".env"));
+      const icacls = recorded.commands.find(
+        (line) => line[0]!.endsWith("icacls.exe") && line[1] === path.join(cwd, ".env"),
+      );
+      assert.include(icacls?.at(-1), ":(F)");
+    }),
+  ),
+);
+
 it("decides network access: the list, the provider alone, or every host but this machine", () => {
   const signIn = ["gateway.example:443"];
   const codexHosts = ["api.openai.com:443", "chatgpt.com:443", "auth.openai.com:443"];
@@ -3320,6 +3664,8 @@ it("decides network access: the list, the provider alone, or every host but this
     network,
     hosts: ["extra.example:8443"],
     environment: [],
+    deniedPaths: [],
+    sharedPorts: [],
     writableFolders: [],
     readableFolders: [],
     keptFolders: [],

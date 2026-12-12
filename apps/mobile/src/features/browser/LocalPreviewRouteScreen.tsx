@@ -1,15 +1,12 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId } from "@t3tools/contracts";
-import { normalizePreviewUrl } from "@t3tools/shared/preview";
-import { msg, useGT } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AppText } from "../../components/ui/AppText";
-import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { m } from "../../i18n/messages";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -63,12 +60,8 @@ export function LocalPreviewScreen(props: {
   const current = (!failed && page?.url) || requested;
 
   const open = (value: string) => {
-    const normalized = normalizedOrNull(value);
-    const next = normalized === null ? null : forDevice(normalized);
-    if (next === null) {
-      Dialog.alert(m(msg("Could not open this address")), m(msg("Enter an http or https URL.")));
-      return;
-    }
+    const next = forDevice(value);
+    if (!next) return;
     setFailed(false);
     setRequested(next);
     void webView.current?.loadUrl(next);
@@ -95,8 +88,10 @@ export function LocalPreviewScreen(props: {
           url: current,
           editable: true,
           canGoBack,
+          canGoForward: page?.canGoForward ?? false,
           onClose: props.onClose,
           onBack: back,
+          onForward: () => void webView.current?.goForward(),
           onReload: retry,
           onSubmit: open,
           onMaximize: onMaximize ? () => onMaximize(current) : undefined,
@@ -219,12 +214,4 @@ function hostOf(value: string): string {
 // A route URL that is not a web address opens the preview empty, ready for one to be typed.
 function forDevice(url: string): string {
   return localPreviewUrlForDevice(url) ?? "";
-}
-
-function normalizedOrNull(value: string): string | null {
-  try {
-    return normalizePreviewUrl(value);
-  } catch {
-    return null;
-  }
 }

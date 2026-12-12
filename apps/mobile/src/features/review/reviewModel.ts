@@ -2,7 +2,8 @@ import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import type { ChangeTypes, FileDiffMetadata } from "@pierre/diffs/types";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { turnChanges, turnHasChanges } from "@t3tools/client-runtime/state/thread-repositories";
-import type { ReviewDiffPreviewSource } from "@t3tools/contracts";
+import { diffLines } from "diff";
+import type { ReviewDiffFileContentsResult, ReviewDiffPreviewSource } from "@t3tools/contracts";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import * as Arr from "effect/Array";
 import { pipe } from "effect/Function";
@@ -11,8 +12,8 @@ import { msg, plural, part } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
-export type ReviewSectionKind = "turn" | "working-tree" | "branch-range";
-export type ReviewGitSectionKind = Exclude<ReviewSectionKind, "turn">;
+export type ReviewSectionKind = "turn" | ReviewDiffPreviewSource["kind"];
+export type ReviewGitSectionKind = Exclude<ReviewSectionKind, "turn" | "commit">;
 type ReviewGitSource = ReviewDiffPreviewSource & { readonly kind: ReviewGitSectionKind };
 
 const CHANGES_SECTION_ID = "git:branch-range";
@@ -39,7 +40,7 @@ export interface ReviewSectionItem {
   readonly isLoading: boolean;
   readonly files?: ReviewDiffPreviewSource["files"];
   readonly truncated?: boolean;
-  readonly source?: ReviewGitSource;
+  readonly source?: ReviewDiffPreviewSource;
   /** Set when a turn's patch spans more than one folder. */
   readonly repositoryGroups?: ReadonlyArray<ReviewRepositoryGroup>;
   /** Repositories the turn changed that have nothing recorded before it to compare with. */
@@ -649,6 +650,84 @@ export function buildReviewSectionItems(input: {
   });
 
   return [...turnItems, ...gitItems];
+}
+
+export function reviewCommitSection(
+  sha: string,
+  sources: readonly ReviewDiffPreviewSource[],
+  pending: boolean,
+): ReviewSectionItem {
+  const source = sources.find(
+    (candidate) => candidate.kind === "commit" && candidate.headRef === sha,
+  );
+  const short = sha.slice(0, 7);
+  return {
+    id: `commit:${sha}`,
+    kind: "commit",
+    title: source?.commitSubject ? `${short} · ${source.commitSubject}` : short,
+    subtitle: null,
+    diff: source?.diff ?? null,
+    isLoading: pending,
+    ...(source ? { source, files: source.files, truncated: source.truncated } : {}),
+  };
+}
+
+export function wholeFileLines(
+  { oldContents, newContents }: ReviewDiffFileContentsResult,
+  patch: ReviewRenderableFile["rows"] = [],
+) {
+  const split = (text: string) => {
+    const lines = text.split(/\r?\n/);
+    if (lines.at(-1) === "") lines.pop();
+    return lines;
+  };
+  let old = 0;
+  let next = 0;
+  // Large previews load each patch lazily. If it is still missing, bound the edit search.
+  if (!patch.length) {
+    const changes = diffLines(oldContents, newContents, {
+      maxEditLength: 512,
+      stripTrailingCr: true,
+    });
+    if (!changes) return "large";
+    return changes.flatMap(({ value, added, removed }) =>
+      split(value).map((text) => ({
+        text,
+        old: added ? null : ++old,
+        next: removed ? null : ++next,
+      })),
+    );
+  }
+  const before = split(oldContents);
+  const after = split(newContents);
+  const lines: Array<{ text: string; old: number | null; next: number | null }> = [];
+  // Never insert changed worktree text into a patch from an earlier revision.
+  const fill = (end: number) => {
+    while (old < end) {
+      const text = before[old];
+      if (text === undefined || text !== after[next]) return false;
+      lines.push({ text, old: ++old, next: ++next });
+    }
+    return true;
+  };
+  for (const row of patch) {
+    if (row.kind === "hunk") continue;
+    const text = row.content.replace(/\r$/, "");
+    if (
+      !fill(row.oldPosition - 1) ||
+      row.oldPosition !== old + 1 ||
+      row.newPosition !== next + 1 ||
+      (row.oldLineNumber !== null && before[old] !== text) ||
+      (row.newLineNumber !== null && after[next] !== text)
+    )
+      return "stale";
+    lines.push({
+      text,
+      old: row.oldLineNumber === null ? null : ++old,
+      next: row.newLineNumber === null ? null : ++next,
+    });
+  }
+  return fill(before.length) && next === after.length ? lines : "stale";
 }
 
 export function getDefaultReviewSectionId(

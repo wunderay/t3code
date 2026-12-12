@@ -1,0 +1,46 @@
+import { CommandId, MessageId, ThreadId, type ModelSelection } from "@t3tools/contracts";
+import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
+import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
+import type { ModelOption } from "../../lib/modelOptions";
+
+export function parallelModels(
+  options: readonly ModelOption[],
+  primary: ModelSelection | null,
+  mode: QueuedThreadMessage["runtimeMode"],
+) {
+  return options.filter(
+    (option) =>
+      !option.isUnavailable &&
+      !option.isHidden &&
+      !option.providerUpdateRequired?.updateRequiredModels?.some(
+        (gated) => gated.slug === option.selection.model,
+      ) &&
+      (option.selection.instanceId !== primary?.instanceId ||
+        option.selection.model !== primary.model) &&
+      (!mode ||
+        !option.supportedRuntimeModes?.length ||
+        option.supportedRuntimeModes.includes(mode)),
+  );
+}
+
+export function parallelTask(
+  message: QueuedThreadMessage,
+  modelSelection: ModelSelection,
+): QueuedThreadMessage {
+  if (
+    message.creation?.workspaceMode !== "worktree" ||
+    message.creation.pullRequestReference ||
+    message.creation.worktreePath
+  )
+    throw new Error("Parallel tasks require a new worktree");
+  const metadata = makeTurnCommandMetadata();
+  return {
+    ...message,
+    commandId: CommandId.make(metadata.commandId),
+    threadId: ThreadId.make(metadata.threadId),
+    messageId: MessageId.make(metadata.messageId),
+    createdAt: metadata.createdAt,
+    modelSelection,
+    creation: { ...message.creation, balanceAccount: false },
+  };
+}

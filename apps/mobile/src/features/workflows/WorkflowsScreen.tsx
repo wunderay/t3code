@@ -16,7 +16,7 @@ import type { EnvironmentId, WorkflowRunsSnapshot } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -222,6 +222,7 @@ const needsYouSources = (snapshots: ReadonlyArray<WorkflowRunsSnapshot>) =>
 
 /** The Workflows tab: what waits on you first, in every environment this device is connected to. */
 export function WorkflowsScreen() {
+  const navigation = useNavigation();
   const { environments, isReady } = useEnvironments();
   const [tab, setTab] = useState<WorkflowListTab | null>(null);
   const insets = useSafeAreaInsets();
@@ -285,6 +286,28 @@ export function WorkflowsScreen() {
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
     >
+      <Text
+        accessibilityRole="header"
+        className="px-5 pb-2 text-xl font-t3-bold text-foreground"
+      >{gt({ context: "navigation tab, durable workflow runs" })`Workflows`}</Text>
+      <View className="px-5 py-2 flex-row flex-wrap gap-2">
+        {environments.map(({ environmentId, label }) => (
+          <Chip
+            key={environmentId}
+            label={[
+              gt({ context: "workflow definition files" })`Definitions`,
+              environments.length > 1 ? label : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            onPress={() =>
+              navigation.dispatch(
+                StackActions.push("WorkflowDefinitions", { environmentId, label }),
+              )
+            }
+          />
+        ))}
+      </View>
       {sections.flatMap(({ environment, snapshot, error }) =>
         snapshot === null && error !== null
           ? [
@@ -302,7 +325,7 @@ export function WorkflowsScreen() {
           <EmptyState
             variant="plain"
             title={gt`No workflow runs yet`}
-            detail={gt`A workflow ties agents, code, schedules and questions to you into one run that survives restarts. Write one on your computer, under Workflows, then Definitions.`}
+            detail={gt`A workflow ties agents, code, schedules and questions to you into one run that survives restarts.`}
           />
         ) : null
       ) : (

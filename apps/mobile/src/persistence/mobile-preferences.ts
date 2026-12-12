@@ -1,3 +1,4 @@
+import { NewThreadIsolation } from "../lib/newThreadIsolation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,6 +13,10 @@ import {
 } from "@t3tools/client-runtime/host-pressure-dismissals";
 import {
   EnvironmentId,
+  PreviewReportProfilesInput,
+  SpeechTranscriptionOptions,
+  RuntimeMode,
+  ThreadEnvMode,
   IssueInvolvement,
   IssueListSort,
   IssueListState,
@@ -22,7 +27,11 @@ import {
   PullRequestMergeMethod,
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
-import { ToolCallVisibility } from "@t3tools/contracts/settings";
+import {
+  BrowserCustomSearchUrl,
+  BrowserSearchEngine,
+  ToolCallVisibility,
+} from "@t3tools/contracts/settings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -69,6 +78,29 @@ export const IssueSavedView = Schema.Struct({
 });
 export type IssueSavedView = typeof IssueSavedView.Type;
 const isIssueSavedView = Schema.is(IssueSavedView);
+const LoadBalancing = Schema.Struct({
+  enabled: Schema.Boolean,
+  weights: Schema.Record(Schema.String, Schema.Literals([0, 25, 50, 100])),
+});
+export type LoadBalancing = typeof LoadBalancing.Type;
+const isTranscriptionOptions = Schema.is(SpeechTranscriptionOptions);
+const isNewThreadIsolation = Schema.is(NewThreadIsolation);
+const isRuntimeMode = Schema.is(RuntimeMode);
+const isThreadEnvMode = Schema.is(ThreadEnvMode);
+const isLoadBalancing = Schema.is(LoadBalancing);
+const isBrowserSearchEngine = Schema.is(BrowserSearchEngine);
+const isBrowserCustomSearchUrl = Schema.is(BrowserCustomSearchUrl);
+const BrowserRecents = Schema.Array(
+  Schema.Struct({
+    environmentId: EnvironmentId,
+    projectId: Schema.NonEmptyString,
+    urls: Schema.Array(Schema.String),
+  }),
+);
+const isBrowserRecents = Schema.is(BrowserRecents);
+const isBrowserProfilesByEnvironment = Schema.is(
+  Schema.Record(Schema.String, PreviewReportProfilesInput),
+);
 const isHostPressureDismissal = Schema.is(HostPressureDismissal);
 
 const ThreadListFilters = Schema.Struct({
@@ -174,6 +206,16 @@ export interface Preferences {
   readonly dismissedDatabaseStorageNotices?: readonly string[];
   /** Per host, when the newest T3 Connect device this phone has announced first signed in. */
   readonly connectDevicesSeenThrough?: Readonly<Record<string, number>>;
+  readonly speechOptions?: SpeechTranscriptionOptions;
+  readonly vocabularyGrantId?: string;
+  readonly newThreadIsolation?: NewThreadIsolation;
+  readonly lastNewThreadRuntimeMode?: RuntimeMode;
+  readonly lastNewThreadEnvMode?: ThreadEnvMode;
+  readonly loadBalancing?: LoadBalancing;
+  readonly browserSearchEngine?: BrowserSearchEngine;
+  readonly browserCustomSearchUrl?: string;
+  readonly browserRecents?: typeof BrowserRecents.Type;
+  readonly browserProfilesByEnvironment?: Readonly<Record<string, PreviewReportProfilesInput>>;
   readonly hostPressureDismissals?: HostPressureDismissals;
   /** Hardware-keyboard Return behavior in the composer. */
   readonly composerEnterBehavior?: ComposerEnterBehavior;
@@ -277,6 +319,16 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     collapsedProjectGroups?: readonly string[];
     dismissedDatabaseStorageNotices?: readonly string[];
     connectDevicesSeenThrough?: Readonly<Record<string, number>>;
+    speechOptions?: SpeechTranscriptionOptions;
+    vocabularyGrantId?: string;
+    newThreadIsolation?: NewThreadIsolation;
+    lastNewThreadRuntimeMode?: RuntimeMode;
+    lastNewThreadEnvMode?: ThreadEnvMode;
+    loadBalancing?: LoadBalancing;
+    browserSearchEngine?: BrowserSearchEngine;
+    browserCustomSearchUrl?: string;
+    browserRecents?: typeof BrowserRecents.Type;
+    browserProfilesByEnvironment?: Readonly<Record<string, PreviewReportProfilesInput>>;
     hostPressureDismissals?: HostPressureDismissals;
     composerEnterBehavior?: ComposerEnterBehavior;
     followUpBehavior?: FollowUpBehavior;
@@ -413,6 +465,25 @@ function sanitizePreferences(parsed: Preferences): Preferences {
         (entry): entry is [string, number] => typeof entry[1] === "number",
       ),
     );
+  }
+  if (isTranscriptionOptions(parsed.speechOptions))
+    preferences.speechOptions = parsed.speechOptions;
+  if (typeof parsed.vocabularyGrantId === "string")
+    preferences.vocabularyGrantId = parsed.vocabularyGrantId;
+  if (isNewThreadIsolation(parsed.newThreadIsolation))
+    preferences.newThreadIsolation = parsed.newThreadIsolation;
+  if (isRuntimeMode(parsed.lastNewThreadRuntimeMode))
+    preferences.lastNewThreadRuntimeMode = parsed.lastNewThreadRuntimeMode;
+  if (isThreadEnvMode(parsed.lastNewThreadEnvMode))
+    preferences.lastNewThreadEnvMode = parsed.lastNewThreadEnvMode;
+  if (isLoadBalancing(parsed.loadBalancing)) preferences.loadBalancing = parsed.loadBalancing;
+  if (isBrowserSearchEngine(parsed.browserSearchEngine))
+    preferences.browserSearchEngine = parsed.browserSearchEngine;
+  if (isBrowserCustomSearchUrl(parsed.browserCustomSearchUrl))
+    preferences.browserCustomSearchUrl = parsed.browserCustomSearchUrl;
+  if (isBrowserRecents(parsed.browserRecents)) preferences.browserRecents = parsed.browserRecents;
+  if (isBrowserProfilesByEnvironment(parsed.browserProfilesByEnvironment)) {
+    preferences.browserProfilesByEnvironment = parsed.browserProfilesByEnvironment;
   }
   if (Array.isArray(parsed.hostPressureDismissals)) {
     preferences.hostPressureDismissals =

@@ -3,13 +3,16 @@ import {
   sessionGrantsScope,
   type AuthSessionState,
   type ExecutionEnvironmentCapabilities,
+  type ServerConfig,
   type ServerProvider,
 } from "@t3tools/contracts";
 import {
   CLI_RELEASES_PAGE_URL,
   cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
+  desktopUpdateChannelOf,
   newestCliReleaseVersion,
+  resolveFleetTargetVersion,
 } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { msg } from "gt-react-native";
@@ -47,6 +50,36 @@ export function canUpdateEnvironmentProvider(provider: ServerProvider) {
     provider.updateState?.status !== "running" &&
     provider.updateState?.status !== "queued"
   );
+}
+
+/**
+ * The npm dist-tag to ask the server's registry for, or null to ask GitHub alone.
+ * As on web, preview builds have no registry track, and a managed fleet installs from a mirror
+ * that can trail the registry.
+ */
+export function npmReleaseSpec(
+  currentVersion: string,
+  config: Pick<ServerConfig, "managedPolicy"> & {
+    readonly environment: { readonly capabilities: ExecutionEnvironmentCapabilities };
+  },
+): string | null {
+  if (config.environment.capabilities.npmReleaseLookup !== true) return null;
+  if (config.managedPolicy !== undefined) return null;
+  if (cliReleaseChannelOf(currentVersion) === "preview") return null;
+  return desktopUpdateChannelOf(currentVersion);
+}
+
+/**
+ * The release to offer: GitHub's newest, raised to the registry's when that is newer on the same
+ * track, as web's fleet target; null when the server already runs it.
+ */
+export function newerEnvironmentRelease(
+  currentVersion: string,
+  github: string | null,
+  registry: string | null,
+): string | null {
+  const target = resolveFleetTargetVersion(github ?? currentVersion, registry);
+  return compareSemverVersions(target, currentVersion) > 0 ? target : null;
 }
 
 const Release = Schema.Struct({

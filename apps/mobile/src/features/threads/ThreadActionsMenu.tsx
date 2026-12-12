@@ -90,6 +90,28 @@ export function useThreadActionsMenu(props: {
         }),
     },
     {
+      id: "thread-browser",
+      title: gt({ context: "screen title" })`Browser`,
+      icon: "globe",
+      onPress: () =>
+        navigation.navigate("ThreadBrowserPreview", {
+          environmentId: props.environmentId,
+          threadId: props.threadId,
+          manage: true,
+        }),
+    },
+    {
+      id: "thread-devices",
+      title: gt({ context: "screen title" })`Devices`,
+      icon: "iphone",
+      onPress: () =>
+        navigation.navigate("ThreadDevicePreview", {
+          environmentId: props.environmentId,
+          threadId: props.threadId,
+          manage: true,
+        }),
+    },
+    {
       id: "thread-automations",
       title: gt`Automations`,
       icon: "calendar.badge.clock",

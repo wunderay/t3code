@@ -17833,6 +17833,17 @@
   ],
   "e913ae62f3907911": "Du loggas ut från dess webbplatser. Serverns webbläsarflikar som är öppna i profilen stängs nu.",
   "7a4464dfc6c856e5": "Rensa data",
+  "65db0c73da45ad3a": "Android-emulatorer",
+  "546bb488a3eca040": "Webbläsarens DevTools",
+  "a8f9dfe957ee4b16": "Delade program",
+  "426dc30c3ac23e19": "Andra portar",
+  "18d45b3919fc4007": "Varje tråd i sandlådan når de här programmen på den här datorn som sin egen localhost. Programmen stannar utanför sandlådan.",
+  "0e17dbc100b2e538": [
+    "Delas med varje tråd i sandlådan: ",
+    ["list"],
+    ". Ändra dem i Inställningar."
+  ],
+  "ae2467800b03e23c": "Inget delat. Lägg till i Inställningar.",
   "bb0d375121eacebc": "Ange för den här tråden",
   "ce68939d0981eb69": ["Ange ", ["name"], " för den här tråden"],
   "fcbe439797124da1": "Ärvd",
@@ -17853,6 +17864,14 @@
   "be052e93b7ea32c8": ["Behåll åtkomst till ", ["path"]],
   "5a11b782be5aff9c": "Behåll åtkomst",
   "cfcefad75ba27936": "Om åtkomsten behålls kan alla isolerade trådar skriva till mappen även efter att sessionen har avslutats.",
+  "2b6cfa7944ba6d6c": "Blockerade sökvägar",
+  "e12ed4ae92fe8b5f": [
+    "Blockerade för varje tråd i sandlådan: ",
+    ["list"],
+    ". Ändra dem i Inställningar."
+  ],
+  "714019aee5c5366e": "Inget blockerat. Lägg till i Inställningar.",
+  "0119c52932559629": "Ingen tråd i sandlådan kan läsa, ändra, ta bort eller lägga till något i dessa, inte ens i sitt projekt eller i delade mappar. Ange en fil, mapp eller enhet; en sökväg som .env eller secrets/ gäller i varje tråds projekt. En sökväg som inte finns när en tråd startar blockeras inte för den.",
   "caba0d2991f8a230": "Avancerat",
   "a92715a82732ae86": "Automatiskt läge provar först srt och sedan Docker.",
   "4684d41a42f29f8e": "Miljövariabler",

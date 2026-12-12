@@ -20,6 +20,35 @@ const secondId = "second" as EnvironmentId;
 const firstProject = "first-project" as ProjectId;
 const secondProject = "second-project" as ProjectId;
 
+it("preserves each project's writing instructions when changing the mode", () => {
+  const style = {
+    ...DEFAULT_SERVER_SETTINGS.sourceControlWritingStyle,
+    customInstructions: "Short titles",
+    followChangeRequestTemplates: false,
+  };
+  const targets = resolveMobileSettingsTargets(
+    [
+      environment(firstId, {
+        ...DEFAULT_SERVER_SETTINGS,
+        projectSettingsOverrides: { [firstProject]: { sourceControlWritingStyle: style } },
+      }),
+    ],
+    [{ environmentId: firstId, id: firstProject }],
+  );
+  expect(
+    planMobileScopedSettingsPatch(targets, true, { sourceControlWritingStyle: { mode: "custom" } }),
+  ).toEqual([
+    {
+      environmentId: firstId,
+      patch: {
+        projectSettingsOverrides: {
+          [firstProject]: { sourceControlWritingStyle: { ...style, mode: "custom" } },
+        },
+      },
+    },
+  ]);
+});
+
 describe("mobile usage-limit settings across environments", () => {
   it.each(["autoResumeLimitedThreads", "snoozeLimitedThreads"] as const)(
     "shows %s as mixed and can enable it everywhere without changing other settings",

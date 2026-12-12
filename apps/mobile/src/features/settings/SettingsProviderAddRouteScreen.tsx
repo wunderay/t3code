@@ -30,6 +30,7 @@ import { uuidv4 } from "../../lib/uuid";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { AcpArgumentFields, type AcpArgument } from "./ProviderRuntime";
 import { useProviderInstanceMutation } from "./ClaudeAccounts";
 import { SettingsSection } from "./components/SettingsSection";
 import {
@@ -59,9 +60,13 @@ export function SettingsProviderAddRouteScreen({
     reportFailure: false,
     reportDefect: false,
   });
-  const [choice, setChoice] = useState<ProviderDriverKind | "managedCodex" | null>(null);
+  const [choice, setChoice] = useState<
+    ProviderDriverKind | "managedCodex" | "localAcp" | "manualAcp" | null
+  >(null);
   const [name, setName] = useState("");
-  const [errorAt, setErrorAt] = useState<"builtIn" | "acp">("builtIn");
+  const [target, setTarget] = useState("");
+  const [args, setArgs] = useState<AcpArgument[]>([]);
+  const [errorAt, setErrorAt] = useState<"builtIn" | "acp" | "manual">("builtIn");
   if (!environment) return <ProviderSettingsPage title={gt`Add provider`} connected={false} />;
   const policy = environment.serverConfig.managedPolicy;
   const instances = environment.serverConfig.settings.providerInstances;
@@ -119,6 +124,35 @@ export function SettingsProviderAddRouteScreen({
     }
     open(instanceId);
   };
+  const acpAllowed = isManagedDriverAllowed(policy, ACP_REGISTRY_DRIVER);
+  const locks = policy?.limits?.providers?.lockedInstanceFields?.[ACP_REGISTRY_DRIVER] ?? [];
+  const local = choice === "localAcp";
+  const manual = local || choice === "manualAcp";
+  const canAddLocal = !locks.includes("config.source") && !locks.includes("config.commandPath");
+  const canAddById = !locks.includes("config.agentId");
+  const canSetArgs = !locks.includes("config.commandArgs");
+  const chooseAcp = (mode: "localAcp" | "manualAcp") => {
+    if (mode === choice) return;
+    setChoice(mode);
+    setName("");
+    setTarget("");
+    setArgs([]);
+  };
+  const createManualAcp = () => {
+    const value = target.trim();
+    if (!value) return;
+    const next = newAcpRegistryInstance(
+      local
+        ? {
+            name: name.trim() || gt`Local command`,
+            commandPath: value,
+            commandArgs: canSetArgs ? args.map((arg) => arg.value) : [],
+          }
+        : { id: value, name: name.trim() || value, icon: null },
+      instances,
+    );
+    void create("manual", next.instanceId, next.instance);
+  };
   const form = (onAdd: () => void) => (
     <View className="gap-2 border-t border-border-subtle px-4 py-3">
       <SettingsTextInput
@@ -129,6 +163,20 @@ export function SettingsProviderAddRouteScreen({
         value={name}
         onChangeText={setName}
       />
+      {manual && (
+        <>
+          <SettingsTextInput
+            accessibilityLabel={local ? gt`Executable` : gt`Registry agent ID`}
+            placeholder={local ? gt`Executable` : gt`Registry agent ID`}
+            value={target}
+            editable={!disabled}
+            onChangeText={setTarget}
+          />
+          {local && canSetArgs && (
+            <AcpArgumentFields args={args} disabled={disabled} onChange={setArgs} />
+          )}
+        </>
+      )}
       <View className="flex-row justify-end gap-2">
         <ControlPill
           variant="pill"
@@ -136,7 +184,12 @@ export function SettingsProviderAddRouteScreen({
           disabled={mutation.pending}
           onPress={() => setChoice(null)}
         />
-        <ControlPill variant="primary" label={gt`Add`} disabled={disabled} onPress={onAdd} />
+        <ControlPill
+          variant="primary"
+          label={gt`Add`}
+          disabled={disabled || (manual && !target.trim())}
+          onPress={onAdd}
+        />
       </View>
     </View>
   );
@@ -192,7 +245,33 @@ export function SettingsProviderAddRouteScreen({
         ))}
         <SettingsError message={errorAt === "builtIn" ? mutation.error : null} />
       </SettingsSection>
-      {isManagedDriverAllowed(policy, ACP_REGISTRY_DRIVER) ? (
+      {acpAllowed && (canAddLocal || canAddById) && (
+        <SettingsSection title={environment.label}>
+          {canAddLocal && (
+            <>
+              <ListActionRow
+                label={gt`Local command`}
+                description={gt`Executable name or path on this environment.`}
+                disabled={disabled}
+                onPress={() => chooseAcp("localAcp")}
+              />
+              {local && form(createManualAcp)}
+            </>
+          )}
+          {canAddById && (
+            <>
+              <ListActionRow
+                label={gt`Registry agent ID`}
+                disabled={disabled}
+                onPress={() => chooseAcp("manualAcp")}
+              />
+              {choice === "manualAcp" && form(createManualAcp)}
+            </>
+          )}
+          {manual && errorAt === "manual" && <SettingsError message={mutation.error} />}
+        </SettingsSection>
+      )}
+      {acpAllowed ? (
         <AcpRegistrySearch
           environmentId={environmentId}
           instances={instances}

@@ -150,7 +150,9 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
           ((taskFolder === null ? null : selectedThread?.branch) ??
           selectedThreadProject?.title ??
           gt`Repositories`)
-        : (gitStatus.data?.refName ?? selectedThread?.branch ?? gt`Detached HEAD`);
+        : !isRepo
+          ? gt`Git controls`
+          : (gitStatus.data?.refName ?? selectedThread?.branch ?? gt`Detached HEAD`);
   const currentStatusSummary =
     repository !== undefined
       ? gitStatus.data?.isRepo
@@ -462,6 +464,28 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
         <ListSection>
           {repository === undefined ? (
             <>
+              {gitStatus.data?.isRepo === false &&
+              selectedThreadCwd &&
+              trackedRepositoryCount === 0 &&
+              !selectedThreadWorktreePath &&
+              canWriteSourceControl ? (
+                <ListRow
+                  icon="plus"
+                  label={gt`Initialize repository`}
+                  description={selectedThreadCwd}
+                  disabled={busy}
+                  onPress={() =>
+                    Dialog.confirm({
+                      title: gt`Initialize repository?`,
+                      message: selectedThreadCwd,
+                      confirmText: gt`Initialize`,
+                      onConfirm: () => {
+                        void gitActions.initializeRepository();
+                      },
+                    })
+                  }
+                />
+              ) : null}
               <ListRow
                 icon="text.bubble"
                 label={gt`Review changes`}

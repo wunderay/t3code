@@ -300,6 +300,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
         draft: {
           environmentId: String(project.environmentId),
           projectId: String(project.id),
+          ...(!draftId && !incomingShare ? { allowLoadBalancing: true as const } : {}),
           draftId,
           incomingShareId: incomingShare?.id,
         },

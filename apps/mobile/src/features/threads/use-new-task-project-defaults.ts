@@ -6,6 +6,9 @@ import { DEFAULT_SERVER_SETTINGS, T3_PROJECT_FILE_NAME } from "@t3tools/contract
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+import { mobilePreferencesAtom } from "../../state/preferences";
 import { m } from "../../i18n/messages";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { useEnvironmentPresentation } from "../../state/presentation";
@@ -56,12 +59,29 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
     t3ProjectFileData === null || t3ProjectFileData.exists === false || t3ProjectFileData.truncated
       ? null
       : parseT3ProjectFile(t3ProjectFileData.contents);
-  const projectSettings = resolveProjectSettings(
+  const resolved = resolveProjectSettings(
     serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS,
     project?.id ?? null,
     project,
     t3ProjectFile,
   );
+  const preferences = useAtomValue(mobilePreferencesAtom, (result) =>
+    AsyncResult.isSuccess(result) ? result.value : null,
+  );
+  const projectSettings = {
+    ...resolved,
+    settings: {
+      ...resolved.settings,
+      defaultThreadEnvMode:
+        (resolved.sources.defaultThreadEnvMode === "environment"
+          ? preferences?.lastNewThreadEnvMode
+          : undefined) ?? resolved.settings.defaultThreadEnvMode,
+      defaultRuntimeMode:
+        (resolved.sources.defaultRuntimeMode === "environment"
+          ? preferences?.lastNewThreadRuntimeMode
+          : undefined) ?? resolved.settings.defaultRuntimeMode,
+    },
+  };
   const projectHasThreads = useProjectHasThreads(project);
   const defaultWorkspaceMode = isScratch
     ? "local"

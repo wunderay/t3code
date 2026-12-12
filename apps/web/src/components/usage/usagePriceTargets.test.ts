@@ -5,7 +5,7 @@ import {
   writeUsagePrices,
   type UsagePriceTarget,
   type UsagePriceWriteResult,
-} from "./usagePriceTargets";
+} from "@t3tools/client-runtime/state/usage-price-targets";
 
 const price = { inputCostPerMillionTokens: 2, outputCostPerMillionTokens: 8 };
 const target = (id: string, overrides: Partial<UsagePriceTarget> = {}): UsagePriceTarget => ({

@@ -7,7 +7,12 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
-import { findEnvironmentUpdate } from "./environment-maintenance";
+import { serverEnvironment } from "../../state/server";
+import {
+  findEnvironmentUpdate,
+  newerEnvironmentRelease,
+  npmReleaseSpec,
+} from "./environment-maintenance";
 
 export interface EnvironmentReleaseCheck {
   readonly fromVersion: string;
@@ -32,19 +37,18 @@ const asError = (cause: unknown) =>
   });
 
 /**
- * Looks up the newest T3 Code release for one environment. The atom is not
- * kept alive, so leaving the screen interrupts the lookup and aborts its fetch.
- * The argument reads the server version, which an outdated server only
- * reports through a separate description request.
+ * GitHub's newest release, raised to the server registry's when that is newer on the same track,
+ * as web's fleet target. GitHub must answer within 20 seconds; a registry that fails, hangs or
+ * trails it changes nothing.
  */
-export const environmentReleaseCheckAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.fn((readServerVersion: () => Promise<string>) =>
-    Effect.gen(function* () {
-      const fromVersion = yield* Effect.tryPromise({ try: readServerVersion, catch: asError });
-      const targetVersion = yield* Effect.tryPromise({
-        try: (signal) => findEnvironmentUpdate(fromVersion, signal),
-        catch: asError,
-      }).pipe(
+export function lookUpEnvironmentRelease<E>(
+  fromVersion: string,
+  github: Effect.Effect<string | null, EnvironmentUpdateCheckError>,
+  registry: Effect.Effect<{ readonly version: string } | null, E> | null,
+) {
+  return Effect.all(
+    [
+      github.pipe(
         Effect.timeoutOrElse({
           duration: "20 seconds",
           orElse: () =>
@@ -54,6 +58,41 @@ export const environmentReleaseCheckAtom = Atom.family((environmentId: Environme
               }),
             ),
         }),
+      ),
+      registry === null
+        ? Effect.succeed(null)
+        : registry.pipe(
+            Effect.map((release) => release?.version ?? null),
+            Effect.timeoutOrElse({ duration: "20 seconds", orElse: () => Effect.succeed(null) }),
+            Effect.orElseSucceed(() => null),
+          ),
+    ],
+    { concurrency: "unbounded" },
+  ).pipe(
+    Effect.map(([github, registry]) => newerEnvironmentRelease(fromVersion, github, registry)),
+  );
+}
+
+/**
+ * Looks up the newest T3 Code release for one environment. Not kept alive, so leaving the screen
+ * aborts the lookup. The argument reads the server version, which an outdated server reports
+ * only through a description request.
+ */
+export const environmentReleaseCheckAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.fn((readServerVersion: () => Promise<string>, get) =>
+    Effect.gen(function* () {
+      const fromVersion = yield* Effect.tryPromise({ try: readServerVersion, catch: asError });
+      const config = get(serverEnvironment.configValueAtom(environmentId));
+      const spec = config ? npmReleaseSpec(fromVersion, config) : null;
+      const targetVersion = yield* lookUpEnvironmentRelease(
+        fromVersion,
+        Effect.tryPromise({
+          try: (signal) => findEnvironmentUpdate(fromVersion, signal),
+          catch: asError,
+        }),
+        spec === null
+          ? null
+          : get.result(serverEnvironment.npmRelease({ environmentId, input: { spec } })),
       );
       return { fromVersion, targetVersion } satisfies EnvironmentReleaseCheck;
     }),

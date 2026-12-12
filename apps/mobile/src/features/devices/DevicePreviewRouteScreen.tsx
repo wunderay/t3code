@@ -45,6 +45,10 @@ import {
   threadDevicePreviews,
   type ThreadDevicePreview,
 } from "./threadDevicePreviews";
+import { useAtomValue } from "@effect/atom-react";
+import { DeviceLauncher } from "./DeviceLauncher";
+import { DeviceTools } from "./DeviceTools";
+import { previewSucceeded } from "../browser/PreviewControls";
 import { createShakeDetector } from "./shakeDetector";
 
 const OVERLAY_ENTERING = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
@@ -54,6 +58,7 @@ type DevicePreviewRouteScreenProps = StaticScreenProps<{
   readonly environmentId: string;
   readonly threadId: string;
   readonly deviceKey?: string;
+  readonly manage?: boolean;
 }>;
 
 export function DevicePreviewRouteScreen({ route }: DevicePreviewRouteScreenProps) {
@@ -68,9 +73,11 @@ export function DevicePreviewRouteScreen({ route }: DevicePreviewRouteScreenProp
   if (isBlankLink) return null;
   return (
     <DevicePreviewScreen
+      key={JSON.stringify([environmentId, threadId])}
       environmentId={EnvironmentId.make(environmentId)}
       threadId={ThreadId.make(threadId)}
       initialDeviceKey={route.params.deviceKey}
+      manage={route.params.manage === true}
       onClose={onClose}
     />
   );
@@ -82,12 +89,14 @@ export function DevicePreviewScreen({
   onClose,
   onMaximize,
   initialDeviceKey,
+  manage,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly onClose: () => void;
   readonly onMaximize?: (deviceKey: string | null) => void;
   readonly initialDeviceKey?: string;
+  readonly manage?: boolean;
 }) {
   const embedded = onMaximize !== undefined;
   const insets = useSafeAreaInsets();
@@ -104,23 +113,30 @@ export function DevicePreviewScreen({
   const [streamAttempt, setStreamAttempt] = useState(0);
   const [shuttingDown, setShuttingDown] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [panel, setPanel] = useState<"list" | "stream" | "tools" | "opening">(
+    manage ? "list" : "stream",
+  );
+  const picking = panel === "list" || panel === "opening";
+  const close = useAtomCommand(deviceEnvironment.close, { reportFailure: false });
+  const canOperate = useAtomValue(deviceEnvironment.close.permissionAtom(environmentId));
   const retryHost = useAtomCommand(deviceEnvironment.list);
   const shutdown = useAtomCommand(deviceEnvironment.shutdown, { reportFailure: false });
   const streamRef = useRef<DeviceStreamRef>(null);
   const state = useEnvironmentQuery(deviceEnvironment.state({ environmentId, input: {} }));
   const previews = threadDevicePreviews(state.data, threadId);
   const preview = selectedThreadDevicePreview(previews, selectedKey);
+  if (panel === "opening" && preview?.key === selectedKey) setPanel("stream");
   const onInputConnected = async (connected: boolean) => {
     setInputConnected(connected);
     if (!connected) setControlsVisible(true);
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the focused route through the navigator once the thread has no device previews
   useEffect(() => {
-    if (focused && state.data !== null && previews.length === 0) onClose();
-  }, [focused, state.data, previews.length, onClose]);
+    if (!picking && focused && state.data !== null && previews.length === 0) onClose();
+  }, [picking, focused, state.data, previews.length, onClose]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the Accelerometer while focused to toggle controls on a shake
   useEffect(() => {
-    if (!focused || !foreground || embedded) return;
+    if (panel !== "stream" || !focused || !foreground || embedded) return;
     const shaken = createShakeDetector();
     Accelerometer.setUpdateInterval(50);
     const subscription = Accelerometer.addListener((sample) => {
@@ -129,12 +145,39 @@ export function DevicePreviewScreen({
       setControlsVisible((visible) => !visible);
     });
     return () => subscription.remove();
-  }, [focused, foreground, embedded]);
+  }, [focused, foreground, embedded, panel]);
+  useHardwareBack(panel === "tools", () => {
+    setPanel("stream");
+    return true;
+  });
   useHardwareBack(!controlsVisible, () => {
     setControlsVisible(true);
     return true;
   });
 
+  if (picking)
+    return (
+      <DeviceLauncher
+        environmentId={environmentId}
+        threadId={threadId}
+        state={state}
+        onClose={onClose}
+        onSelect={(key) => {
+          setSelectedKey(key);
+          setInputConnected(false);
+          setPanel("opening");
+        }}
+      />
+    );
+  if (panel === "tools" && preview)
+    return (
+      <DeviceTools
+        key={preview.key}
+        environmentId={environmentId}
+        preview={preview}
+        onClose={() => setPanel("stream")}
+      />
+    );
   const shutDownDevice = async () => {
     if (!preview || shuttingDown) return;
     setShuttingDown(true);
@@ -151,7 +194,31 @@ export function DevicePreviewScreen({
     }
   };
 
+  const host = state.data?.hosts.find((item) => item.id === preview?.session.hostId);
   const controls: AppBarMenuItem[] = [
+    ...(!embedded
+      ? [
+          {
+            id: "manage",
+            title: gt({ context: "screen title" })`Devices`,
+            icon: "plus",
+            onPress: () => setPanel("list"),
+          },
+        ]
+      : []),
+    ...(!embedded && (host?.kind === "local" || host?.kind === "ssh")
+      ? [
+          {
+            id: "tools",
+            title: gt`Device tools`,
+            icon: "wrench",
+            onPress: () => {
+              setInputConnected(false);
+              setPanel("tools");
+            },
+          },
+        ]
+      : []),
     ...(state.data?.hosts
       .filter(
         (host) =>
@@ -186,18 +253,11 @@ export function DevicePreviewScreen({
           m(msg("Device tool versions")),
           m(deviceToolUpdateOwnership) +
             "\n\n" +
-            deviceToolUpdatePolicy(
-              state.data?.hosts.find((host) => host.id === preview?.session.hostId)?.tools,
-              m,
-            ) +
+            deviceToolUpdatePolicy(host?.tools, m) +
             "\n\n" +
-            deviceToolVersionLabels(
-              state.data?.hosts.find((host) => host.id === preview?.session.hostId)?.tools,
-              m,
-            ).join("\n") +
+            deviceToolVersionLabels(host?.tools, m).join("\n") +
             "\n" +
-            (state.data?.hosts.find((host) => host.id === preview?.session.hostId)
-              ?.toolInspectionError ??
+            (host?.toolInspectionError ??
               state.data?.hostStatuses[preview?.session.hostId ?? ""]?.detail ??
               ""),
         ),
@@ -242,11 +302,37 @@ export function DevicePreviewScreen({
         ]
       : []),
     {
+      id: "close",
+      title: gt`Close tab`,
+      disabled:
+        !preview || !canOperate || shuttingDown || host?.kind === "eas" || host?.kind === "simlock",
+      onPress: () => {
+        if (!preview) return;
+        const { hostId, deviceId } = preview.session;
+        setShuttingDown(true);
+        void close({ environmentId, input: { threadId, hostId, deviceId } })
+          .then(previewSucceeded)
+          .finally(() => setShuttingDown(false));
+      },
+    },
+    {
       id: "shutdown",
-      title: shuttingDown ? gt`Shutting down…` : gt`Shut down device`,
+      title: shuttingDown
+        ? gt`Shutting down…`
+        : preview?.serveSimOnly
+          ? gt`Return device to the pool`
+          : gt`Shut down device`,
       icon: "power",
-      disabled: !preview || shuttingDown,
-      onPress: () => void shutDownDevice(),
+      disabled:
+        !preview || !canOperate || shuttingDown || (!preview.serveSimOnly && preview.physical),
+      onPress: () =>
+        Dialog.confirm({
+          title: preview?.name ?? gt`Shut down device`,
+          message: preview?.description ?? "",
+          destructive: true,
+          confirmText: preview?.serveSimOnly ? gt`Return device to the pool` : gt`Shut down device`,
+          onConfirm: () => void shutDownDevice(),
+        }),
     },
   ];
   const pressHome = () => streamRef.current?.home();

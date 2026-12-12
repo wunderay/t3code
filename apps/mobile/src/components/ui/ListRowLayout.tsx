@@ -12,6 +12,8 @@ export interface ListRowContentProps {
   readonly label: string;
   readonly description?: string;
   readonly detail?: string;
+  /** Wraps a long detail onto a second line and cuts at its end, for words rather than paths. */
+  readonly wrapDetail?: boolean;
   /** Rich secondary content under the description, such as scores with emphasized values. */
   readonly meta?: ReactNode;
   readonly disabled?: boolean;
@@ -23,6 +25,7 @@ export function ListRowLayout({
   label,
   description,
   detail,
+  wrapDetail,
   meta,
   disabled,
   accessory,
@@ -74,8 +77,8 @@ export function ListRowLayout({
         <AppText
           textRole="footnote"
           className="max-w-[40%] shrink text-right text-foreground-muted"
-          numberOfLines={1}
-          ellipsizeMode="middle"
+          numberOfLines={wrapDetail ? 2 : 1}
+          ellipsizeMode={wrapDetail ? "tail" : "middle"}
         >
           {detail}
         </AppText>

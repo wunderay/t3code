@@ -16,7 +16,7 @@ import {
   coordinatorAvailabilityLine,
   coordinatorGuidanceSave,
   coordinatorPermissionOrigin,
-  coordinatorRefusal,
+  coordinatorFailure,
 } from "@t3tools/client-runtime/state/coordinator";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -29,6 +29,7 @@ import { msg, T, useGT, useMessages } from "gt-react-native";
 import { Fragment, useState } from "react";
 import { TextInput, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { useEnvironments } from "../../state/environments";
@@ -38,6 +39,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { uuidv4 } from "../../lib/uuid";
 import { SettingsSection } from "./components/SettingsSection";
+import { CoordinatorBoardSettings } from "./CoordinatorBoardSettings";
 import { CoordinatorDashboardSwitch } from "./CoordinatorDashboard";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
@@ -299,7 +301,7 @@ export function GuidanceEditor({
       </Text>
       <Button label={gt`Clear notes draft`} onPress={() => changeNotes("")} />
       <Text>
-        {gt`${{ notes: Array.from(notes).length }}/${{ notesMax: COORDINATOR_NOTES_MAX_CHARS }} notes characters. ${{ prompt: Array.from(prompt).length }}/${{ max: COORDINATOR_GUIDANCE_MAX_CHARS }} prompt characters; ${{ memory: Array.from(memory).length }}/{max} memory characters; serialized total ${{ total: serializedLength }}/{max}. Clear a draft and save to remove stored text.`}
+        {gt`${{ notes: Array.from(notes).length }}/${{ notesMax: COORDINATOR_NOTES_MAX_CHARS }} notes characters. ${{ prompt: Array.from(prompt).length }}/${{ max: COORDINATOR_GUIDANCE_MAX_CHARS }} prompt characters; ${{ memory: Array.from(memory).length }}/${{ max: COORDINATOR_GUIDANCE_MAX_CHARS }} memory characters; serialized total ${{ total: serializedLength }}/${{ max: COORDINATOR_GUIDANCE_MAX_CHARS }}. Clear a draft and save to remove stored text.`}
       </Text>
       {tooLong && (
         <Text>
@@ -446,8 +448,8 @@ export function CoordinatorSection({
   const [pending, setPending] = useState(false);
   const [purpose, setPurpose] = useState("");
   const [labels, setLabels] = useState<Partial<CoordinatorSnapshot["configuration"]["labels"]>>({});
-  const [provider, setProvider] = useState("");
-  const [model, setModel] = useState("");
+  const [providerDraft, setProvider] = useState<string | null>(null);
+  const [modelDraft, setModel] = useState<string | null>(null);
   const [effort, setEffort] = useState("");
   const [destination, setDestination] = useState("");
   const [checkIn, setCheckIn] = useState<string | null>(null);
@@ -486,23 +488,32 @@ export function CoordinatorSection({
   const [maxAccess, setMaxAccess] = useState("");
   const [allowIncrease, setAllowIncrease] = useState(false);
   const [policyExpiry, setPolicyExpiry] = useState("");
-  const [commandNotice, setCommandNotice] = useState<string | null>(null);
   const send = async (input: CoordinatorCommand) => {
     setPending(true);
     const result = await execute({ environmentId, input }).finally(() => {
       setPending(false);
     });
-    setCommandNotice(
-      result._tag === "Success"
-        ? input.type === "stop.all" || input.type === "assignment.cancel"
-          ? gt`Cancellation requested; check destination status.`
-          : null
-        : (coordinatorRefusal(
-            Cause.squash(result.cause),
-            data?.configuration.labels ?? DEFAULT_COORDINATOR_LABELS,
-          ) ?? gt`Could not complete the action.`),
-    );
-    return result._tag === "Success";
+    if (result._tag === "Failure") {
+      const problem = Cause.squash(result.cause);
+      Dialog.alert(
+        gt`Could not complete the action.`,
+        typeof problem === "object" &&
+          problem !== null &&
+          "operation" in problem &&
+          problem.operation === "coordinator-project"
+          ? gt`Choose a project in this environment.`
+          : coordinatorFailure(
+              problem,
+              data?.configuration.labels ?? DEFAULT_COORDINATOR_LABELS,
+              m,
+            ),
+      );
+      return false;
+    }
+    if (input.type === "stop.all" || input.type === "assignment.cancel") {
+      Dialog.alert(gt`Cancellation requested; check destination status.`);
+    }
+    return true;
   };
   if (compact) {
     if (!data?.configuration.enabled) return null;
@@ -553,6 +564,75 @@ export function CoordinatorSection({
   const disabled = !allowed || pending;
   const configure = (configuration: Partial<CoordinatorSnapshot["configuration"]>) =>
     send({ type: "configure", configuration });
+  const provider = providerDraft ?? config.coordinatorProvider ?? "";
+  const model = modelDraft ?? config.coordinatorModel ?? "";
+  const setup = (
+    <>
+      <Text>
+        {gt`${{ name: config.labels.coordinatorSingular }} project: ${{
+          project:
+            data.projects?.find((project) => project.id === config.coordinatorProjectId)?.title ??
+            gt`Not selected`,
+        }}`}
+      </Text>
+      {data.projects?.map((project) => (
+        <Button
+          key={project.id}
+          label={project.title}
+          disabled={disabled}
+          onPress={() => {
+            void configure({ coordinatorProjectId: project.id });
+          }}
+        />
+      ))}
+      <Text>{gt`Choose a provider`}</Text>
+      {serverConfig?.providers.map((item) => (
+        <Button
+          key={item.instanceId}
+          label={item.displayName ?? item.instanceId}
+          disabled={disabled}
+          onPress={() => {
+            setProvider(item.instanceId);
+            setModel("");
+          }}
+        />
+      ))}
+      <Field
+        label={gt`Provider instance`}
+        value={provider}
+        onChange={(value) => {
+          setProvider(value);
+          setModel("");
+        }}
+      />
+      {serverConfig?.providers
+        .find((item) => item.instanceId === provider)
+        ?.models.map((item) => (
+          <Button
+            key={item.slug}
+            label={
+              data.fleetPassed?.includes(item.slug)
+                ? gt`${{ model: item.name }} · passed the fleet eval`
+                : item.name
+            }
+            disabled={disabled}
+            onPress={() => setModel(item.slug)}
+          />
+        ))}
+      <Field
+        label={gt`${{ name: config.labels.coordinatorSingular }} model`}
+        value={model}
+        onChange={setModel}
+      />
+      <Button
+        label={gt`Set ${{ name: config.labels.coordinatorSingular }} model`}
+        disabled={disabled || !provider.trim() || !model.trim()}
+        onPress={() => {
+          void configure({ coordinatorProvider: provider.trim(), coordinatorModel: model.trim() });
+        }}
+      />
+    </>
+  );
   const availabilityLine = coordinatorAvailabilityLine(
     data.availability,
     gt`${{ coordinator: coordinatorInText(config.labels, true) }} is unavailable.`,
@@ -574,6 +654,7 @@ export function CoordinatorSection({
         </Text>
         {availabilityLine && <Text>{availabilityLine}</Text>}
         <CoordinatorDashboardSwitch labels={config.labels} />
+        {!config.enabled && setup}
         <Button
           label={
             config.enabled
@@ -616,6 +697,14 @@ export function CoordinatorSection({
             void configure({ coordinatorPaused: !config.coordinatorPaused });
           }}
         />
+        {config.enabled && (
+          <CoordinatorBoardSettings
+            key={environmentId}
+            environmentId={environmentId}
+            disabled={disabled}
+            send={send}
+          />
+        )}
         {config.enabled && <Text>{gt`Grants · ${{ count: data.grants?.length ?? 0 }}`}</Text>}
         {config.enabled &&
           data.grants?.map((grant) => (
@@ -683,62 +772,7 @@ export function CoordinatorSection({
             void configure({ labels: DEFAULT_COORDINATOR_LABELS });
           }}
         />
-        <Text>
-          {gt`${{ name: config.labels.coordinatorSingular }} project: ${{
-            project:
-              data.projects?.find((project) => project.id === config.coordinatorProjectId)?.title ??
-              gt`Not selected`,
-          }}`}
-        </Text>
-        {data.projects?.map((project) => (
-          <Button
-            key={project.id}
-            label={project.title}
-            disabled={disabled}
-            onPress={() => {
-              void configure({ coordinatorProjectId: project.id });
-            }}
-          />
-        ))}
-        <Text>{gt`Choose a provider`}</Text>
-        {serverConfig?.providers.map((item) => (
-          <Button
-            key={item.instanceId}
-            label={item.displayName ?? item.instanceId}
-            disabled={disabled}
-            onPress={() => {
-              setProvider(item.instanceId);
-              setModel("");
-            }}
-          />
-        ))}
-        <Field label={gt`Provider instance`} value={provider} onChange={setProvider} />
-        {serverConfig?.providers
-          .find((item) => item.instanceId === provider)
-          ?.models.map((item) => (
-            <Button
-              key={item.slug}
-              label={
-                data.fleetPassed?.includes(item.slug)
-                  ? gt`${{ model: item.name }} · passed the fleet eval`
-                  : item.name
-              }
-              disabled={disabled}
-              onPress={() => setModel(item.slug)}
-            />
-          ))}
-        <Field
-          label={gt`${{ name: config.labels.coordinatorSingular }} model`}
-          value={model}
-          onChange={setModel}
-        />
-        <Button
-          label={gt`Set ${{ name: config.labels.coordinatorSingular }} model`}
-          disabled={disabled || !provider || !model}
-          onPress={() => {
-            void configure({ coordinatorProvider: provider, coordinatorModel: model });
-          }}
-        />
+        {config.enabled && setup}
         <Text>
           {gt`${{ profiles: capitalizedLabel(config.labels.profilePlural) }} and Guild bindings`}
         </Text>
@@ -1413,7 +1447,6 @@ export function CoordinatorSection({
               />
             </View>
           ))}
-        {commandNotice && <Text>{commandNotice}</Text>}
         <Text>{gt`Model discovery and eligibility`}</Text>
         {(data.catalogSources ?? []).map((source) => (
           <View key={source.id} className="gap-1">

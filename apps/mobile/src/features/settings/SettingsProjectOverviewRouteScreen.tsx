@@ -5,7 +5,11 @@ import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import * as Dialog from "../../components/ui/Dialog";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@t3tools/contracts";
+import { getCloneDirectoryName } from "@t3tools/client-runtime/operations/projects";
+import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
+import { Menu } from "../../components/ui/Menu";
+import { ControlPill } from "../../components/ui/ControlPill";
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import {
   isAtomCommandInterrupted,
@@ -16,7 +20,7 @@ import {
   type ProjectGroup,
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -37,6 +41,8 @@ import {
 } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
+import { ProjectActionsSection } from "./ProjectActionsSection";
 import { SettingsSection } from "./components/SettingsSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -93,6 +99,7 @@ export function SettingsProjectOverviewRouteScreen() {
   return (
     <SettingsScreen title={gt`Projects`} menus={[environmentMenu]}>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
         className="flex-1"
@@ -100,9 +107,22 @@ export function SettingsProjectOverviewRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         {selectedProjectKey === null ? (
-          <Text className="px-2 text-base text-foreground-muted">
-            <T>Choose a project with the filter above to manage its name, checkouts and removal.</T>
-          </Text>
+          <>
+            <Text className="px-2 text-base text-foreground-muted">
+              <T>
+                Choose a project with the filter above to manage its name, checkouts and removal.
+              </T>
+            </Text>
+            {selectedTargets.map((target) => (
+              <ProjectActionsSection
+                key={JSON.stringify([
+                  target.environmentId,
+                  target.serverConfig.settings.defaultProjectScripts,
+                ])}
+                target={target}
+              />
+            ))}
+          </>
         ) : !group || members.length === 0 ? (
           <Text className="px-2 text-base text-foreground-muted">
             <T>
@@ -147,6 +167,15 @@ function ProjectOverviewContent(props: {
 }) {
   const gt = useGT();
   const { isRemoving, setIsRemoving, startRemoval, finishRemoval } = props;
+  const navigation = useNavigation();
+  const writers = useEnvironmentsWithScope(props.connectedTargets, AuthSourceControlWriteScope);
+  const creators = useEnvironmentsWithScope(props.connectedTargets, AuthOrchestrationOperateScope);
+  const cloneTargets = props.connectedTargets.filter(
+    (target) =>
+      writers.has(target.environmentId) &&
+      creators.has(target.environmentId) &&
+      !props.group.members.some(({ project }) => project.environmentId === target.environmentId),
+  );
   const representative = props.members[0]!;
   const displayName = deriveProjectGroupLabel({
     groupKey: props.group.key,
@@ -406,6 +435,12 @@ function ProjectOverviewContent(props: {
 
       <SettingsSection title={gt`Checkouts`}>
         {props.members.map((member, index) => {
+          const remoteUrl = withoutRemoteUrlCredentials(
+            member.repositoryIdentity?.origin?.remoteUrl ??
+              member.repositoryIdentity?.locator.remoteUrl ??
+              "",
+          );
+          const cloneLabel = gt`Add to another machine`;
           const environment = props.environments.find(
             (entry) => entry.environmentId === member.environmentId,
           );
@@ -431,6 +466,35 @@ function ProjectOverviewContent(props: {
               <Text className="text-sm leading-normal text-foreground-muted" selectable>
                 {member.workspaceRoot}
               </Text>
+              {remoteUrl && cloneTargets.length > 0 && !isRemoving ? (
+                <Menu
+                  accessible
+                  accessibilityRole="button"
+                  accessibilityLabel={cloneLabel}
+                  title={cloneLabel}
+                  actions={cloneTargets.map((target) => ({
+                    id: target.environmentId,
+                    title: target.label,
+                  }))}
+                  onPressAction={({ nativeEvent }) => {
+                    const target = cloneTargets.find(
+                      (item) => item.environmentId === nativeEvent.event,
+                    );
+                    if (target)
+                      navigation.dispatch(
+                        StackActions.push("AddProjectDestination", {
+                          environmentId: target.environmentId,
+                          remoteUrl,
+                          repositoryTitle: member.title,
+                          repositoryName: getCloneDirectoryName(remoteUrl),
+                          copyFrom: { environmentId: member.environmentId, projectId: member.id },
+                        }),
+                      );
+                  }}
+                >
+                  <ControlPill variant="pill" label={cloneLabel} />
+                </Menu>
+              ) : null}
               {props.members.length > 1 || props.hasOtherMembers ? (
                 <RemoveCheckoutAction
                   member={member}
@@ -476,6 +540,22 @@ function ProjectOverviewContent(props: {
             />
           );
         })}
+      {props.members.map((project) => {
+        const target = props.environments.find(
+          (entry) => entry.environmentId === project.environmentId,
+        );
+        return target && !project.isScratch ? (
+          <ProjectActionsSection
+            key={JSON.stringify([
+              target.environmentId,
+              project.id,
+              resolveProjectScripts(target.serverConfig.settings, project),
+            ])}
+            project={project}
+            target={target}
+          />
+        ) : null;
+      })}
       {providerEnvironmentIds.map((environmentId) => {
         const environment = props.environments.find(
           (entry) => entry.environmentId === environmentId,

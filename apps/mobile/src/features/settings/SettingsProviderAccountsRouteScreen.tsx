@@ -45,6 +45,7 @@ import {
   useProviderInstanceMutation,
 } from "./ClaudeAccounts";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
+import { ChatGptHandoff } from "./ChatGptHandoff";
 import { EnvironmentProviderSetup } from "./EnvironmentProviderSetup";
 
 export function SettingsProviderAccountsRouteScreen() {
@@ -516,6 +517,9 @@ function ProviderAccount({
           </Menu>
         ) : null}
       </View>
+      {provider.driver === "codex" && provider.setup?.canInstall && canSignIn && !managed ? (
+        <ChatGptHandoff environment={environment} instanceId={instanceId} methods={methods} />
+      ) : null}
       {editing ? (
         <AccountForm
           environment={environment}

@@ -1025,6 +1025,55 @@ jobs:
           Built from `${{ needs.preflight.outputs.ref }}`.
           EOF
 
+      - name: Put fork downloads first
+        if: github.repository == 'wunderay/t3code' && needs.preflight.outputs.release_channel == 'stable'
+        shell: bash
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${TAG#v}
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
+          for asset in "T3-Code-$version-x64.exe" T3-Code-x86_64.AppImage "T3-Code-$version-amd64.deb" T3-Code-arm64.AppImage "T3-Code-$version-arm64.deb"; do
+            test -f "release-assets/$asset" || { echo "::error::Missing $asset"; exit 1; }
+          done
+          cat > downloads.md <<EOF
+          ## Downloads
+
+          | Platform | Installers |
+          | --- | --- |
+          | Windows x64 | [Setup.exe]($url/T3-Code-$version-x64.exe) |
+          | Linux x64 | [AppImage]($url/T3-Code-x86_64.AppImage) · [Debian / Ubuntu]($url/T3-Code-$version-amd64.deb) |
+          | Android ARM64 | [Phone and tablet APK]($url/T3-Code-$version.apk) |
+          | Android x86_64 | [Emulator APK]($url/T3-Code-$version-x86_64.apk) |
+          | Linux ARM64 | [AppImage]($url/T3-Code-arm64.AppImage) · [Debian / Ubuntu]($url/T3-Code-$version-arm64.deb) |
+
+          <!-- fork-downloads -->
+          The Android build runs separately. APK links work once the files appear under Assets.
+
+          EOF
+          # Failed builds leave tags behind. Only a published release counts.
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 2 --json tagName --jq '.[].tagName' |
+            awk -v tag="$TAG" '$0 != tag {print; exit}')
+          if [[ -n "$previous" ]]; then
+            gh release view "$previous" --json body --jq '.body' > previous.md
+          fi
+          if [[ -z "$previous" ]] || ! grep -Fq '<!-- fork-downloads -->' previous.md; then
+            cat >> downloads.md <<'EOF'
+          > It is my pleasure to present an Android experience considerably closer to its desktop counterpart. From managing worktrees and reviewing changes to orchestrating your agents, much of what once required a seat at your desk is now elegantly within reach.
+          >
+          > After all, one should never have to compromise on capability simply for the convenience of mobility.
+
+          EOF
+          fi
+          if [[ -s release-notes.md ]]; then
+            cat release-notes.md >> downloads.md
+          else
+            echo "generate=true" >> "$GITHUB_OUTPUT"
+          fi
+          mv downloads.md release-notes.md
+        id: fork_downloads
+
       - name: Publish release
         if: needs.preflight.outputs.previous_tag != ''
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
@@ -1032,7 +1081,7 @@ jobs:
           tag_name: ${{ needs.preflight.outputs.tag }}
           target_commitish: ${{ needs.preflight.outputs.ref }}
           name: ${{ needs.preflight.outputs.release_name }}
-          generate_release_notes: ${{ hashFiles('release-notes.md') == '' }}
+          generate_release_notes: ${{ hashFiles('release-notes.md') == '' || steps.fork_downloads.outputs.generate == 'true' }}
           body_path: ${{ hashFiles('release-notes.md') != '' && 'release-notes.md' || '' }}
           previous_tag: ${{ needs.preflight.outputs.previous_tag }}
           prerelease: ${{ needs.preflight.outputs.is_prerelease }}
@@ -1050,7 +1099,7 @@ jobs:
           target_commitish: ${{ needs.preflight.outputs.ref }}
           name: ${{ needs.preflight.outputs.release_name }}
           generate_release_notes: ${{ needs.preflight.outputs.release_channel != 'preview' }}
-          body_path: ${{ needs.preflight.outputs.release_channel == 'preview' && 'release-notes.md' || '' }}
+          body_path: ${{ (needs.preflight.outputs.release_channel == 'preview' || steps.fork_downloads.outcome == 'success') && 'release-notes.md' || '' }}
           prerelease: ${{ needs.preflight.outputs.is_prerelease }}
           draft: ${{ needs.preflight.outputs.is_prerelease }}
           make_latest: ${{ needs.preflight.outputs.make_latest }}

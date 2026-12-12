@@ -14,6 +14,7 @@ import {
 import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
 import {
   announcedRun,
+  offeredPromptSuggestion,
   isDetailBehindShell,
 } from "@t3tools/client-runtime/state/thread-activity-announcement";
 import {
@@ -106,6 +107,8 @@ import {
   useComposerDraftSettings,
 } from "./use-composer-drafts";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
+import { orchestrationEnvironment } from "./orchestration";
+import { useEnvironmentQuery } from "./query";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
   compactionBlocksSteering,
@@ -383,6 +386,21 @@ export function useThreadComposerState(input: {
     selectedThreadShell?.latestRun ?? null,
   );
 
+  const suggestionQuery = useEnvironmentQuery(
+    serverConfig?.settings?.promptSuggestionsEnabled &&
+      selectedThreadShell?.latestRun &&
+      !selectedThreadCreation
+      ? orchestrationEnvironment.v2.promptSuggestion({
+          environmentId: selectedThreadShell.environmentId,
+          input: { threadId: selectedThreadShell.id },
+        })
+      : null,
+  );
+  const promptSuggestion = offeredPromptSuggestion(
+    suggestionQuery.data,
+    selectedThreadShell?.latestRun,
+    selectedThreadProjection?.projection.runs ?? [],
+  );
   const activeRunId =
     selectedThreadRuntime?.activeRunId && threadRuntimeIsActive(selectedThreadRuntime)
       ? selectedThreadRuntime.activeRunId
@@ -1043,6 +1061,7 @@ export function useThreadComposerState(input: {
     selectedThreadFeed,
     selectedThreadActivityRun,
     selectedThreadAnnouncedRun,
+    promptSuggestion,
     selectedThreadDetailBehindShell,
     selectedThreadQueueCount,
     selectedThreadQueuedMessages,

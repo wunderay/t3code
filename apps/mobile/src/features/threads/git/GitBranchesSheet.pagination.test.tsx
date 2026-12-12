@@ -30,6 +30,7 @@ function useMounted(mounted: Map<string, PressProps>, props: PressProps) {
   });
 }
 
+vi.mock("../../../lib/appState", () => ({ subscribeAppActive: vi.fn() }));
 vi.mock("@react-navigation/native", () => ({
   useFocusEffect: () => {},
   useNavigation: () => ({ goBack: () => {}, isFocused: () => true }),

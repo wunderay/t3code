@@ -2,17 +2,20 @@ import {
   STATIC_KEYBINDING_COMMANDS,
   type ClientSettings,
   type KeybindingCommand,
-  type KeybindingShortcut,
   type KeybindingWhenNode,
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
+  defaultBindingForBinding,
   parseKeybindingShortcut,
+  shortcutToKeybindingInput,
+  whenAstToExpression,
   parseKeybindingWhenExpression,
   US_SHIFTED_TO_UNSHIFTED_KEYS,
 } from "@t3tools/shared/keybindings";
+import { keybindingCommandLabel } from "@t3tools/client-runtime/contract-labels";
 import { msg, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -89,35 +92,11 @@ export const DEFAULT_WHEN_VARIABLE =
   ) ?? "terminalFocus";
 const KNOWN_WHEN_VARIABLES = new Set(DEFAULT_WHEN_VARIABLES);
 
-export function shortcutToKeybindingParts(shortcut: KeybindingShortcut): ReadonlyArray<string> {
-  const parts: string[] = [];
-  if (shortcut.modKey) parts.push("mod");
-  if (shortcut.metaKey) parts.push("meta");
-  if (shortcut.ctrlKey) parts.push("ctrl");
-  if (shortcut.altKey) parts.push("alt");
-  if (shortcut.shiftKey) parts.push("shift");
-  parts.push(shortcut.key === " " ? "space" : shortcut.key === "escape" ? "esc" : shortcut.key);
-  return parts;
-}
-
-export function shortcutToKeybindingInput(shortcut: KeybindingShortcut): string {
-  return shortcutToKeybindingParts(shortcut).join("+");
-}
-
-export function whenAstToExpression(node: KeybindingWhenNode | undefined): string {
-  if (!node) return "";
-  switch (node.type) {
-    case "identifier":
-      return node.name;
-    case "not":
-      return `!${wrapWhenExpression(node.node)}`;
-    case "and":
-      return `${wrapWhenExpression(node.left)} && ${wrapWhenExpression(node.right)}`;
-    case "or":
-      return `${wrapWhenExpression(node.left)} || ${wrapWhenExpression(node.right)}`;
-  }
-}
-
+export {
+  shortcutToKeybindingParts,
+  shortcutToKeybindingInput,
+  whenAstToExpression,
+} from "@t3tools/shared/keybindings";
 export function whenNodeRemoveLabel(
   node: KeybindingWhenNode,
   depth: number,
@@ -128,11 +107,6 @@ export function whenNodeRemoveLabel(
     return resolve(msg("Remove condition"));
   }
   return resolve(msg("Remove group and its conditions"));
-}
-
-function wrapWhenExpression(node: KeybindingWhenNode): string {
-  if (node.type === "identifier" || node.type === "not") return whenAstToExpression(node);
-  return `(${whenAstToExpression(node)})`;
 }
 
 export function parseWhenExpressionDraft(
@@ -175,47 +149,6 @@ function sourceForBinding(binding: ResolvedKeybindingRule): KeybindingSource {
 
   const source: KeybindingSource = isDefault ? "Default" : "Custom";
   return source;
-}
-
-function defaultBindingForBinding(
-  binding: ResolvedKeybindingRule,
-  keybindings: ResolvedKeybindingsConfig,
-): ResolvedKeybindingRule | undefined {
-  const bindingKey = shortcutToKeybindingInput(binding.shortcut);
-  const bindingWhen = whenAstToExpression(binding.whenAst);
-  const isBound = (entry: ResolvedKeybindingRule) =>
-    keybindings.some(
-      (other) =>
-        other.command === entry.command &&
-        shortcutToKeybindingInput(other.shortcut) === shortcutToKeybindingInput(entry.shortcut) &&
-        [whenAstToExpression(entry.whenAst), "false"].includes(whenAstToExpression(other.whenAst)),
-    );
-  // An edited row does not record which default it replaced; a default the command still has,
-  // or that is unassigned, cannot be it.
-  const findDefault = (matches: (entry: ResolvedKeybindingRule) => boolean) =>
-    DEFAULT_RESOLVED_KEYBINDINGS.find((entry) => matches(entry) && !isBound(entry)) ??
-    DEFAULT_RESOLVED_KEYBINDINGS.find(matches);
-
-  return (
-    DEFAULT_RESOLVED_KEYBINDINGS.find(
-      (entry) =>
-        entry.command === binding.command &&
-        shortcutToKeybindingInput(entry.shortcut) === bindingKey &&
-        whenAstToExpression(entry.whenAst) === bindingWhen,
-    ) ??
-    (bindingWhen === "false"
-      ? DEFAULT_RESOLVED_KEYBINDINGS.find(
-          (entry) =>
-            entry.command === binding.command &&
-            shortcutToKeybindingInput(entry.shortcut) === bindingKey,
-        )
-      : undefined) ??
-    findDefault(
-      (entry) =>
-        entry.command === binding.command && whenAstToExpression(entry.whenAst) === bindingWhen,
-    ) ??
-    findDefault((entry) => entry.command === binding.command)
-  );
 }
 
 function keybindingRowId(command: KeybindingCommand, key: string, when: string): string {
@@ -483,122 +416,8 @@ export function buildKeybindingCommandOptions(
   );
 }
 
-const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
-  "workspace.focusNext": msg("Focus Next Workspace Area"),
-  "workspace.focusPrevious": msg("Focus Previous Workspace Area"),
-  "composer.sendAlternate": msg("Composer: Opposite Queue or Steer Action"),
-  "composer.sendBackground": msg("Composer: Start in Background"),
-  "composer.sendAndNewThread": msg("Composer: Send and Start New Thread"),
-  "composer.dictation": msg("Composer: Start or Finish Dictation"),
-  "thread.steerQueuedMessage": msg("Queue: Send First Queued Message"),
-  "thread.editQueuedMessage": msg("Queue: Edit Last Queued Message"),
-  "thread.copyReference": msg("Pull Request: Copy Link or Thread"),
-  "sidebar.toggle": msg("Sidebar: Toggle"),
-  "navigation.back": msg("Navigation: Back"),
-  "navigation.forward": msg("Navigation: Forward"),
-  "terminal.toggle": msg("Terminal: Toggle"),
-  "terminal.split": msg("Terminal: Split"),
-  "terminal.splitVertical": msg("Terminal: Split Vertical"),
-  "terminal.new": msg("Terminal: New"),
-  "terminal.close": msg("Terminal: Close"),
-  "terminal.previous": msg("Terminal: Previous"),
-  "terminal.next": msg("Terminal: Next"),
-  "rightPanel.toggle": msg("Right Panel: Toggle"),
-  "rightPanel.new": msg("Right Panel: New"),
-  "threadPanel.toggle": msg("Thread Panel: Toggle"),
-  "rightPanel.toggleMaximized": msg("Right Panel: Toggle Maximized"),
-  "rightPanel.close": msg("Right Panel: Close"),
-  "pullRequest.copyNumber": msg("Pull Request: Copy Number"),
-  "diff.toggle": msg("Diff: Toggle"),
-  "preview.toggle": msg("Preview: Toggle"),
-  "preview.refresh": msg("Preview: Refresh"),
-  "preview.zoomIn": msg("Preview: Zoom In"),
-  "preview.zoomOut": msg("Preview: Zoom Out"),
-  "preview.resetZoom": msg("Preview: Reset Zoom"),
-  "commandPalette.toggle": msg("Command Palette: Toggle"),
-  "filePicker.toggle": msg("File Picker: Toggle"),
-  "projectSearch.toggle": msg("Project Search: Toggle"),
-  "usage.open": msg("Usage: Toggle"),
-  "theme.select": msg("Theme: Select"),
-  "appearance.cycle": msg("Appearance: Cycle"),
-  "themeEditor.toggle": msg("Theme Editor: Toggle"),
-  "composer.stash": msg("Composer: Stash"),
-  "composer.host": msg("Composer: Host"),
-  "composer.cycleHost": msg("Composer: Cycle Host"),
-  "composer.effort": msg("Composer: Effort"),
-  "composer.increaseEffort": msg("Composer: Increase Effort"),
-  "composer.decreaseEffort": msg("Composer: Decrease Effort"),
-  "composer.mode": msg("Composer: Mode"),
-  "composer.workspace": msg("Composer: Workspace"),
-  "composer.previousWorktree": msg("Composer: Previous Worktree"),
-  "composer.branch": msg("Composer: Branch"),
-  "chat.new": msg("Chat: New"),
-  "chat.newLocal": msg("Chat: New Local"),
-  "chat.newWithoutProject": msg("Chat: New Without Project"),
-  "chat.find": msg("Chat: Find"),
-  "editor.openFavorite": msg("Editor: Open Favorite"),
-  "modelPicker.toggle": msg("Model Picker: Toggle"),
-  "modelPicker.previousProvider": msg("Model Picker: Previous Provider"),
-  "modelPicker.nextProvider": msg("Model Picker: Next Provider"),
-  "thread.stop": msg("Thread: Stop"),
-  "thread.previous": msg("Thread: Previous"),
-  "thread.next": msg("Thread: Next"),
-  "thread.settle": msg("Thread: Settle"),
-  "thread.pin": msg("Thread: Pin"),
-  "thread.regenerateTitle": msg("Thread: Regenerate Title"),
-  "thread.undo": msg("Thread: Undo"),
-};
-
-// Whole labels: search titles keep the encoded message, which cannot nest another one.
-const USAGE_COMMAND_LABELS: Record<
-  (typeof METRIC_OPTIONS)[number]["command"] | (typeof WINDOW_OPTIONS)[number]["command"],
-  string
-> = {
-  "usage.cost": msg("Usage: Cost"),
-  "usage.tokens": msg("Usage: Tokens"),
-  "usage.limits": msg("Usage: Limits"),
-  "usage.period.day": msg("Usage: Period: Past 24h"),
-  "usage.period.week": msg("Usage: Period: 7 days"),
-  "usage.period.month": msg("Usage: Period: 30 days"),
-  "usage.period.quarter": msg("Usage: Period: 90 days"),
-};
-
-const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
-  "view.reopenClosed": msg("Reopen Closed Tab"),
-  "preview.focusUrl": msg("Preview: Focus URL"),
-  "preview.find": msg("Preview: Find on Page"),
-};
-
 export function commandLabel(command: KeybindingCommand, resolve: MessageResolver = m): string {
-  const label = COMMAND_LABELS[command];
-  if (label) return resolve(label);
-  const usageLabel = USAGE_COMMAND_LABELS[command as keyof typeof USAGE_COMMAND_LABELS];
-  if (usageLabel) return resolve(usageLabel);
-  const lateLabel = LATE_COMMAND_LABELS[command];
-  if (lateLabel) return resolve(lateLabel);
-  const raw = String(command);
-  if (raw.startsWith("thread.jump.")) {
-    return resolve(msg`Thread: Jump: ${{ n: raw.slice("thread.jump.".length) }}`);
-  }
-  if (raw.startsWith("modelPicker.jump.")) {
-    return resolve(msg`Model Picker: Jump: ${{ n: raw.slice("modelPicker.jump.".length) }}`);
-  }
-  if (raw.startsWith("script.") && raw.endsWith(".run")) {
-    return resolve(
-      msg`Run Script: ${{ name: titleCaseCommandSegment(raw.slice("script.".length, -".run".length)) }}`,
-    );
-  }
-  return raw.split(".").map(titleCaseCommandSegment).join(": ");
-}
-
-function titleCaseCommandSegment(segment: string): string {
-  const words: Array<string> = [];
-  for (const part of segment.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[-_\s]+/)) {
-    if (part.length > 0) {
-      words.push(part.slice(0, 1).toUpperCase() + part.slice(1));
-    }
-  }
-  return words.join(" ");
+  return keybindingCommandLabel(command, resolve);
 }
 
 function recordedLayoutShortcutKey(

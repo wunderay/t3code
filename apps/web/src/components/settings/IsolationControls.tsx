@@ -3,12 +3,14 @@ import type {
   ThreadIsolationOverride,
   ThreadIsolationPolicy,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import {
+  BanIcon,
   ChevronRightIcon,
   FolderIcon,
   GlobeIcon,
   LockKeyholeIcon,
+  MonitorSmartphoneIcon,
   ShieldIcon,
   SlidersHorizontalIcon,
   XIcon,
@@ -64,6 +66,94 @@ function moveFolder(
     }
   }
   return next;
+}
+
+const SHARED_PROGRAMS = [
+  { port: "5037", label: msg("Android emulators"), tool: "adb" },
+  { port: "9222", label: msg("Browser DevTools") },
+] as const;
+
+/** Programs on this machine every sandboxed thread reaches; set in Settings, shown in a thread. */
+function SharedPrograms({
+  ports,
+  editable,
+  disabled,
+  onChange,
+}: {
+  readonly ports: ReadonlyArray<string>;
+  readonly editable: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (
+    update: (ports: ReadonlyArray<string>) => ReadonlyArray<string>,
+    options?: { readonly onSaved?: () => void; readonly onFailed?: () => void },
+  ) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const label = gt`Shared programs`;
+  const known = new Set<string>(SHARED_PROGRAMS.map((program) => program.port));
+  const others = ports.filter((port) => !known.has(port));
+  const shared = [
+    ...SHARED_PROGRAMS.filter((program) => ports.includes(program.port)).map((program) =>
+      m(program.label),
+    ),
+    ...others,
+  ];
+  return (
+    <div className="space-y-2 py-3">
+      <div className="flex items-center gap-2 font-semibold">
+        <MonitorSmartphoneIcon aria-hidden className="size-4 text-muted-foreground" />
+        {label}
+      </div>
+      {editable ? (
+        <>
+          {SHARED_PROGRAMS.map((program) => (
+            <label key={program.port} className="flex items-center gap-2 text-xs">
+              <Switch
+                size="sm"
+                checked={ports.includes(program.port)}
+                aria-label={m(program.label)}
+                disabled={disabled}
+                onCheckedChange={(on) =>
+                  onChange((current) =>
+                    on
+                      ? [...current.filter((port) => port !== program.port), program.port]
+                      : current.filter((port) => port !== program.port),
+                  )
+                }
+              />
+              {m(program.label)}
+              <span className="font-mono text-muted-foreground">
+                {"tool" in program ? `${program.tool} · ${program.port}` : program.port}
+              </span>
+            </label>
+          ))}
+          <ListEditor
+            listKey="sharedPorts"
+            entries={others}
+            wide
+            showAdd
+            disabled={disabled}
+            label={gt`Other ports`}
+            placeholder="8081"
+            onChange={(update, options) =>
+              onChange((current) => {
+                const kept = current.filter((port) => known.has(port));
+                return [...kept, ...(update(current.filter((port) => !known.has(port))) ?? [])];
+              }, options)
+            }
+          />
+          <p className="text-xs text-muted-foreground">{gt`Every sandboxed thread reaches these programs on this machine as its own localhost. The programs stay outside the sandbox.`}</p>
+        </>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {shared.length > 0
+            ? gt`Shared with every sandboxed thread: ${{ list: shared.join(", ") }}. Change them in Settings.`
+            : gt`None shared. Add them in Settings.`}
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function IsolationControls({
@@ -227,6 +317,22 @@ export function IsolationControls({
             <p className="text-xs text-muted-foreground">{m(NETWORK_DESCRIPTIONS[network])}</p>
             {network === "listed" ? list("hosts", gt`Allowed hosts`, "api.example.com:443") : null}
           </div>
+          <SharedPrograms
+            ports={thread ? policy.sharedPorts : (value.sharedPorts ?? policy.sharedPorts)}
+            editable={!thread}
+            disabled={disabled}
+            onChange={(update, options) =>
+              edit(
+                (current) =>
+                  withOverride(
+                    current,
+                    "sharedPorts",
+                    update(current.sharedPorts ?? policy.sharedPorts),
+                  ),
+                options,
+              )
+            }
+          />
           <div className="space-y-2 py-3">
             <div className="flex flex-wrap items-center gap-2 font-semibold">
               <FolderIcon aria-hidden className="size-4 text-muted-foreground" />
@@ -323,6 +429,44 @@ export function IsolationControls({
                 );
               }}
             />
+          </div>
+          <div className="space-y-2 py-3">
+            <div className="flex items-center gap-2 font-semibold">
+              <BanIcon aria-hidden className="size-4 text-muted-foreground" />
+              {gt`Blocked paths`}
+            </div>
+            {thread ? (
+              <p className="text-xs text-muted-foreground">
+                {policy.deniedPaths.length > 0
+                  ? gt`Blocked for every sandboxed thread: ${{ list: policy.deniedPaths.join(", ") }}. Change them in Settings.`
+                  : gt`None blocked. Add them in Settings.`}
+              </p>
+            ) : (
+              <>
+                <ListEditor
+                  listKey="deniedPaths"
+                  entries={value.deniedPaths ?? policy.deniedPaths}
+                  label={gt`Blocked paths`}
+                  placeholder=".env"
+                  wide
+                  showAdd
+                  disabled={disabled}
+                  onBrowse={browse}
+                  onChange={(update, options) =>
+                    edit(
+                      (current) =>
+                        withOverride(
+                          current,
+                          "deniedPaths",
+                          update(current.deniedPaths ?? policy.deniedPaths) ?? [],
+                        ),
+                      options,
+                    )
+                  }
+                />
+                <p className="text-xs text-muted-foreground">{gt`No sandboxed thread can read, change, delete or add to these, even inside its project or shared folders. Enter a file, folder or drive; a path like .env or secrets/ is taken inside each thread's project. A path that does not exist when a thread starts is not blocked for it.`}</p>
+              </>
+            )}
           </div>
           <details className="group/advanced">
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md pt-3 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">

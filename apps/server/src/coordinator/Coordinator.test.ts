@@ -136,7 +136,10 @@ const fakeSupervisor = (store: Store, requests: Array<{ method: string; params: 
         requests.push({ method, params });
         if (store.refuse?.includes(method)) return REFUSED;
         switch (method) {
+          case "configure":
           case "snapshot":
+            if (method === "configure" && store.configuration)
+              Object.assign(store.configuration, params);
             return {
               protocolVersion: 1,
               revision: 1,
@@ -200,9 +203,6 @@ const fakeSupervisor = (store: Store, requests: Array<{ method: string; params: 
               throw new Error("Standing decisions require explicit applicability or an expiry");
             return { decision: params.decision };
           }
-          case "configure":
-            if (store.configuration) Object.assign(store.configuration, params);
-            return {};
           case "goals.upsert":
             return { goal: params.goal };
           case "guidance.save":
@@ -1670,11 +1670,12 @@ it.effect("an accepted review merges committed work and holds work left uncommit
       );
     };
     const committed = yield* finish(true);
+    const path = yield* Path.Path.pipe(Effect.provide(NodeServices.layer));
     assert.deepEqual(committed.resolved, [
       {
         head: "1".repeat(40),
         target: "main",
-        repository: "/repo",
+        repository: path.resolve("/repo"),
         projectId: "project",
         branch: "t3/author",
       },
@@ -3035,8 +3036,9 @@ it.effect("a person's own thread keeps its folder, mode and prompts, Coordinator
     const delegated = yield* run(true, { ...allowed, grantId: "grant" }, "work");
     assert.include(delegated.methods, "permissions.decide");
     // Its paths are read in its project's folder, so a sibling project is outside it.
+    const path = yield* Path.Path.pipe(Effect.provide(NodeServices.layer));
     assert.deepInclude(delegated.registered, {
-      resource: "/work/person/projects/other/a.ts",
+      resource: path.resolve("/work/person/projects/other/a.ts"),
       outsideWorkspace: true,
     });
   }),
@@ -4034,6 +4036,39 @@ it.effect("a change made while a client takes its first snapshot still reaches i
       assert.isTrue((yield* Queue.take(sent)).pause.active);
     }).pipe(Effect.scoped, Effect.provide(harness(store, [])));
   }),
+);
+
+it.effect(
+  "a settings save while off publishes the switch reply without asking the stopped store again",
+  () =>
+    Effect.gen(function* () {
+      const store: Store = {
+        seen: { enabled: false, coordinatorThreadId: null, paused: true },
+        cards: [],
+        assignments: [],
+        actions: [],
+        configuration: { enabled: false },
+      };
+      const requests: Array<{ method: string; params: unknown }> = [];
+      yield* Effect.gen(function* () {
+        const coordinator = yield* Coordinator.Coordinator;
+        const reply = yield* coordinator.command({
+          type: "configure",
+          configuration: {
+            coordinatorProjectId: "project",
+            coordinatorProvider: "replay",
+            coordinatorModel: "model",
+          },
+        });
+        assert.isFalse(reply.configuration.enabled);
+        assert.equal(reply.configuration.coordinatorProjectId, "project");
+        assert.equal((yield* coordinator.get).configuration.coordinatorModel, "model");
+        assert.deepEqual(
+          requests.map((item) => item.method),
+          ["snapshot", "configure"],
+        );
+      }).pipe(Effect.provide(harness(store, requests)));
+    }),
 );
 
 it.effect("switched on in Settings after start, it starts its work without a restart", () =>

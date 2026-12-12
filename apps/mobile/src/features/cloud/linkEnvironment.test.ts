@@ -358,6 +358,44 @@ describe("mobile cloud link environment client", () => {
     }),
   );
 
+  it.effect("requests a tunnel only on explicit linking and leaves activity publishing alone", () =>
+    Effect.gen(function* () {
+      const bodies: Array<unknown> = [];
+      vi.stubGlobal("fetch", (url: string | URL, init?: RequestInit) => {
+        if (init?.body) bodies.push(JSON.parse(requestBodyText(init.body)));
+        if (String(url).endsWith("/v1/client/environment-link-challenges"))
+          return Promise.resolve(Response.json(validLinkChallengeResponse()));
+        if (String(url).endsWith("/api/connect/link-proof"))
+          return Promise.resolve(Response.json(validLinkProof()));
+        if (String(url).endsWith("/v1/client/environment-links")) {
+          const link = validLinkResponse();
+          return Promise.resolve(
+            Response.json({
+              ...link,
+              endpoint: { ...link.endpoint, providerKind: "cloudflare_tunnel" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          Response.json({ ok: true, endpointRuntimeStatus: { status: "configured" } }),
+        );
+      });
+      yield* onPreparedEnvironment(
+        linkEnvironmentToCloudWithPreference({
+          clerkToken: "clerk-token",
+          liveActivitiesEnabled: false,
+          managedTunnelsEnabled: true,
+        }),
+      );
+      expect(bodies).toMatchObject([
+        { managedTunnelsEnabled: true, liveActivitiesEnabled: false },
+        { endpoint: { providerKind: "cloudflare_tunnel" } },
+        { managedTunnelsEnabled: true, liveActivitiesEnabled: false },
+        { cloudUserId: "user_123" },
+      ]);
+    }),
+  );
+
   it.effect("waits past a slow relay when reading or changing the T3 Connect link", () =>
     Effect.gen(function* () {
       const linked = { ...linkStateResponse(), linked: true, holdWebhooksWhileOffline: true };

@@ -271,6 +271,14 @@
       "types": "./src/queuedRunEdit.ts",
       "default": "./src/queuedRunEdit.ts"
     },
+    "./diagnostics": {
+      "types": "./src/diagnostics.ts",
+      "default": "./src/diagnostics.ts"
+    },
+    "./threadIsolation": {
+      "types": "./src/threadIsolation.ts",
+      "default": "./src/threadIsolation.ts"
+    },
     "./clock": {
       "types": "./src/clock.ts",
       "default": "./src/clock.ts"
@@ -398,6 +406,18 @@
     "./state/usage": {
       "types": "./src/state/usage.ts",
       "default": "./src/state/usage.ts"
+    },
+    "./state/usage-price-form": {
+      "types": "./src/state/usagePriceForm.ts",
+      "default": "./src/state/usagePriceForm.ts"
+    },
+    "./state/usage-price-table": {
+      "types": "./src/state/usagePriceTable.ts",
+      "default": "./src/state/usagePriceTable.ts"
+    },
+    "./state/usage-price-targets": {
+      "types": "./src/state/usagePriceTargets.ts",
+      "default": "./src/state/usagePriceTargets.ts"
     },
     "./state/usage-progress": {
       "types": "./src/state/usageProgress.ts",
@@ -694,6 +714,10 @@
     "./pull-request-selection": {
       "types": "./src/pullRequestSelection.ts",
       "default": "./src/pullRequestSelection.ts"
+    },
+    "./provider-settings-fields": {
+      "types": "./src/providerSettingsFields.ts",
+      "default": "./src/providerSettingsFields.ts"
     },
     "./provider-clients": {
       "types": "./src/providerClients.ts",

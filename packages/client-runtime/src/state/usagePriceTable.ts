@@ -1,13 +1,13 @@
-import { msg } from "gt-react";
+import { msg } from "gt-i18n";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import { mFallback as m, type M as MessageResolver } from "gt-i18n";
 import {
   parseUsagePriceForm,
   usagePriceForm,
   USAGE_PRICE_FIELDS,
   type UsagePriceForm,
-} from "./usagePriceForm";
-import type { UsagePriceChange, UsagePriceTarget } from "./usagePriceTargets";
+} from "./usagePriceForm.ts";
+import type { UsagePriceChange, UsagePriceTarget } from "./usagePriceTargets.ts";
 
 export type UsagePriceField = (typeof USAGE_PRICE_FIELDS)[number]["key"];
 

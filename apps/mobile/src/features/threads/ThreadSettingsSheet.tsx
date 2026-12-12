@@ -98,6 +98,7 @@ import { useSelectedThreadWorktree } from "../../state/use-selected-thread-workt
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
 import { threadAllowsProviderSwitch } from "../../state/thread-provider-switching";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { ThreadIsolationEditor } from "./ThreadIsolationEditor";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useNewTaskFlow } from "./new-task-flow-provider";
@@ -286,10 +287,12 @@ function SwitchRow(props: {
 }
 
 type ThreadSettingsSubmenuPage =
+  | { readonly kind: "isolation" }
   | { readonly kind: "descriptor"; readonly id: string }
   | { readonly kind: "runtime" };
 
 type ThreadSettingsSessionProps = {
+  readonly threadId?: ThreadId;
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
@@ -316,6 +319,7 @@ export type ExistingThreadSettingsRouteParams = {
 };
 
 type ThreadSettingsSessionValue = {
+  readonly threadId: ThreadId | null;
   readonly environmentId: EnvironmentId | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
@@ -654,6 +658,7 @@ function ThreadSettingsSessionProvider(
 
   const value = {
     environmentId,
+    threadId: props.threadId ?? null,
     providerInstanceId: props.providerInstanceId,
     providerGroups,
     manageHidden,
@@ -1112,6 +1117,13 @@ function ThreadSettingsOptionsItem(props: {
           );
         })}
         <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+          {session.environmentId && configs.get(session.environmentId)?.settings.threadIsolation ? (
+            <DisclosureRow
+              label={gt`Thread isolation`}
+              value={undefined}
+              onPress={() => props.onOpenSubmenu({ kind: "isolation" })}
+            />
+          ) : null}
           <DisclosureRow
             isLast
             label={gt({ context: "agent permission mode setting" })`Runtime`}
@@ -1356,6 +1368,14 @@ function ThreadSettingsChoiceContent(props: {
           }
         : null;
 
+  if (props.submenu.kind === "isolation" && session.environmentId)
+    return (
+      <ThreadIsolationEditor
+        key={JSON.stringify([session.environmentId, session.threadId])}
+        environmentId={session.environmentId}
+        threadId={session.threadId}
+      />
+    );
   if (!submenuContent) {
     return <View className="flex-1 bg-sheet" />;
   }
@@ -1504,11 +1524,13 @@ function ThreadSettingsModelsScreen() {
           bottomInset={searchToolbarInset}
           onOpenSubmenu={(submenu) => {
             const title =
-              submenu.kind === "runtime"
-                ? gt({ context: "agent permission mode setting" })`Runtime`
-                : (session.displayedDescriptors.find(
-                    (descriptor) => descriptor.type === "select" && descriptor.id === submenu.id,
-                  )?.label ?? gt`Option`);
+              submenu.kind === "isolation"
+                ? gt`Thread isolation`
+                : submenu.kind === "runtime"
+                  ? gt({ context: "agent permission mode setting" })`Runtime`
+                  : (session.displayedDescriptors.find(
+                      (descriptor) => descriptor.type === "select" && descriptor.id === submenu.id,
+                    )?.label ?? gt`Option`);
             navigation.navigate("ThreadSettingsChoice", { ...submenu, title });
           }}
         />
@@ -1623,6 +1645,7 @@ export function ExistingThreadSettingsRouteScreen({
 
   return (
     <ThreadSettingsPickerScreen
+      threadId={selectedThread.id}
       environmentId={selectedThread.environmentId}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}

@@ -32,6 +32,8 @@ import {
   voiceGrantAtom,
   hasEnvironmentVoiceCapture,
 } from "../voice-input/voiceDestination";
+import { VoicePreferences } from "./VoicePreferences";
+import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { LocalModelChoice } from "./VoiceModelSection";
 import { CloudVoiceChoice } from "./CloudVoiceSection";
 import type { VoiceGrant } from "../voice-input/voiceGrantStorage";
@@ -217,6 +219,7 @@ function EnvironmentMethodSection({
 }
 
 export function SettingsVoiceRouteScreen() {
+  const menu = useSettingsEnvironmentMenu();
   const gt = useGT();
   const m = useMessages();
   const transcriber = useAtomValue(localVoiceTranscriberAtom);
@@ -285,8 +288,9 @@ export function SettingsVoiceRouteScreen() {
   const dragTo = drag === null ? -1 : dragFrom + dropSteps(dragFrom, drag.translation);
 
   return (
-    <SettingsScreen title={gt`Voice`}>
+    <SettingsScreen title={gt`Voice`} menus={[menu]}>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
         className="flex-1"
@@ -340,6 +344,7 @@ export function SettingsVoiceRouteScreen() {
         {!grant && transcriber === null ? (
           <Text className="px-2 text-sm text-foreground-muted">{m(UNAVAILABLE_EXPLANATION)}</Text>
         ) : null}
+        <VoicePreferences grant={grant} />
         {permission === "ask" || permission === "denied" ? (
           <>
             <SettingsSection title={gt`Microphone access`}>

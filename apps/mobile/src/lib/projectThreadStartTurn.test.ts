@@ -88,7 +88,8 @@ describe("project thread title", () => {
       branch: null,
       worktreePath: null,
       startFromOrigin: false,
-      worktreeRepositories: ["/workspace/api"],
+      worktreeRepositories: ["/workspace/api", "/workspace/web"],
+      worktreeRepositoryFolders: { "/workspace/web": " packages/app ", "/other": "ignored" },
       worktreeBranchName: "t3/new",
     });
 
@@ -96,7 +97,10 @@ describe("project thread title", () => {
       projectCwd: "/workspace",
       baseBranch: "HEAD",
       branch: "t3/new",
-      repositories: [{ path: "/workspace/api" }],
+      repositories: [
+        { path: "/workspace/api" },
+        { path: "/workspace/web", folder: "packages/app" },
+      ],
     });
   });
 

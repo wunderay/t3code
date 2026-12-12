@@ -1,8 +1,107 @@
-import type { PreviewSessionSnapshot } from "@t3tools/contracts";
-import { isLoopbackHost } from "@t3tools/shared/preview";
+import {
+  type PreviewSessionSnapshot,
+  type ScopedProjectRef,
+  INCOGNITO_BROWSER_PROFILE_ID,
+  type ProjectScript,
+  type DiscoveredLocalServer,
+  type ThreadId,
+  CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
+  PREVIEW_URL_MAX_LENGTH,
+} from "@t3tools/contracts";
+import { DEFAULT_BROWSER_SEARCH_ENGINE } from "@t3tools/contracts/settings";
+import type { Preferences } from "../../persistence/mobile-preferences";
+import {
+  isLoopbackHost,
+  normalizeHistoryUrl,
+  BROWSER_HISTORY_MAX_ENTRIES_PER_PROJECT,
+  BROWSER_HISTORY_MAX_PROJECTS,
+  resolveAddressBarInput,
+  resolveSearchUrlTemplate,
+  normalizePreviewUrl,
+} from "@t3tools/shared/preview";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+
+type Recents = NonNullable<Preferences["browserRecents"]>;
+
+export function recentPreviewUrls(recents: Recents = [], project: ScopedProjectRef) {
+  return (
+    recents.find(
+      (item) =>
+        item.environmentId === project.environmentId && item.projectId === project.projectId,
+    )?.urls ?? []
+  );
+}
+
+export type PreviewHistoryChange =
+  | { remove: string }
+  | { visit: string; profileId: string | undefined };
+
+export function updatePreviewHistory(
+  recents: Recents = [],
+  project: ScopedProjectRef,
+  change: PreviewHistoryChange,
+): Recents {
+  if ("visit" in change && change.profileId === INCOGNITO_BROWSER_PROFILE_ID) return recents;
+  const url = normalizeHistoryUrl("visit" in change ? change.visit : change.remove);
+  if (!url) return recents;
+  const urls = recentPreviewUrls(recents, project).filter((item) => item !== url);
+  if ("visit" in change) urls.unshift(url);
+  const next = recents.filter(
+    (item) => item.environmentId !== project.environmentId || item.projectId !== project.projectId,
+  );
+  if (urls.length)
+    next.unshift({ ...project, urls: urls.slice(0, BROWSER_HISTORY_MAX_ENTRIES_PER_PROJECT) });
+  return next.slice(0, BROWSER_HISTORY_MAX_PROJECTS);
+}
+
+export function browserAddress(value: string, preferences: Preferences): string | null {
+  try {
+    return resolveAddressBarInput(
+      value,
+      resolveSearchUrlTemplate({
+        browserSearchEngine: preferences.browserSearchEngine ?? DEFAULT_BROWSER_SEARCH_ENGINE,
+        browserCustomSearchUrl: preferences.browserCustomSearchUrl ?? "",
+      }),
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function typedLoopbackUrl(value: string): string | null {
+  try {
+    return loopbackUrlForDevice(normalizePreviewUrl(value));
+  } catch {
+    return null;
+  }
+}
+
+export function configuredLoopbackUrls(scripts: readonly Pick<ProjectScript, "previewUrl">[]) {
+  const urls = new Map<string, string>();
+  for (const { previewUrl } of scripts) {
+    if (!previewUrl || previewUrl.length > PREVIEW_URL_MAX_LENGTH) continue;
+    const url = loopbackUrlForDevice(previewUrl);
+    if (!url || url.length > PREVIEW_URL_MAX_LENGTH) continue;
+    const resource = url.split("#")[0]!;
+    if (!urls.has(resource)) urls.set(resource, url);
+    if (urls.size >= CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS) break;
+  }
+  return [...urls.values()];
+}
+
+export function canStopThreadServer(
+  server: DiscoveredLocalServer,
+  threadId: ThreadId,
+  supportsStop: boolean | undefined,
+) {
+  return (
+    supportsStop === true &&
+    server.pid !== null &&
+    (server.terminal?.threadId === threadId || server.agent?.threadId === threadId)
+  );
+}
 
 export function latestBrowserTab(tabs: ReadonlyArray<PreviewSessionSnapshot>) {
   return tabs.reduce<PreviewSessionSnapshot | null>(

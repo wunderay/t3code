@@ -2,11 +2,16 @@ import {
   createAtomCommandScheduler,
   createEnvironmentCommand,
   createEnvironmentQueryAtomFamily,
+  createEnvironmentRpcCommand,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
+import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
+import { runStream } from "@t3tools/client-runtime/rpc";
+import * as Stream from "effect/Stream";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
 import {
+  linkEnvironmentToCloudWithPreference,
   readEnvironmentCloudLinkState,
   unlinkEnvironmentFromCloud,
   updateEnvironmentCloudPreferences,
@@ -23,6 +28,38 @@ const cloudLinkConcurrency = {
   mode: "serial" as const,
   key: (target: { readonly environmentId: EnvironmentId }) => target.environmentId,
 };
+
+export const checkTunnelReachability = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "mobile:cloud:check-reachability",
+  execute: (_input: null) =>
+    executeConnectedEnvironmentHttpRequest({
+      group: "connect",
+      method: "POST",
+      url: (urls) => urls.checkReachability(),
+      timeoutMs: 60_000,
+      request: ({ client, headers }) => client.checkReachability({ headers }),
+    }),
+});
+
+export const checkRelayClient = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "mobile:cloud:check-relay-client",
+  tag: WS_METHODS.cloudGetRelayClientStatus,
+});
+
+export const installRelayClient = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "mobile:cloud:install-relay-client",
+  scheduler: cloudLinkScheduler,
+  concurrency: cloudLinkConcurrency,
+  execute: (_input: null) => Stream.runLast(runStream(WS_METHODS.cloudInstallRelayClient, {})),
+});
+
+export const linkManagedTunnel = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "mobile:cloud:link-tunnel",
+  scheduler: cloudLinkScheduler,
+  concurrency: cloudLinkConcurrency,
+  execute: (input: { readonly clerkToken: string; readonly liveActivitiesEnabled: boolean }) =>
+    linkEnvironmentToCloudWithPreference({ ...input, managedTunnelsEnabled: true }),
+});
 
 export const updateEnvironmentCloudPreferencesCommand = createEnvironmentCommand(
   connectionAtomRuntime,

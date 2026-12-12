@@ -131,6 +131,36 @@ describe("runLinkBatch", () => {
     });
   });
 
+  it("keeps routed codes on the issuing machine's returned addresses and refuses a different issuer", async () => {
+    const requests: unknown[] = [];
+    const outcomes = await runLinkBatch({
+      machines: [machine("a"), machine("b")],
+      access: "approval-required",
+      mint: async () =>
+        Result.succeed({
+          environmentId: id("a"),
+          label: "A",
+          urls: ["https://actual.example"],
+          credential: "one-use",
+        }),
+      link: async (input) => {
+        requests.push(input);
+        return Result.succeed(null);
+      },
+      refreshLinks: () => {},
+    });
+    expect(requests).toEqual([
+      {
+        url: "https://actual.example",
+        expectedEnvironmentId: id("a"),
+        expectedLabel: "A",
+        pairingCode: "one-use",
+        access: "approval-required",
+      },
+    ]);
+    expect(outcomes.get(id("b"))).toMatchObject({ kind: "failed", failure: "wrong_environment" });
+  });
+
   it("never shows a failure that may carry the request and its pairing code", async () => {
     const outcomes = await runLinkBatch({
       machines: [machine("a")],

@@ -4,6 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { buildHomeProjectScopes, type HomeProjectScope } from "../home/homeThreadList";
 import {
+  canRouteBlankDraft,
+  matchingLoadTargets,
   getProjectScopeSelectionTarget,
   isSameRepository,
   newTaskDestination,
@@ -390,6 +392,31 @@ describe("newTaskDestination", () => {
     });
   });
 
+  it("balances an inferred last project while preserving a machine filter and current thread", () => {
+    const chosen = makeProject("last", "north", { repositoryKey: "example/team" });
+    const lastProject = { environmentId: chosen.environmentId, projectId: chosen.id };
+    const options = {
+      projects: [chosen],
+      requestId: "next",
+      currentProject: undefined,
+      filteredProject: undefined,
+      lastProject,
+      useLastProject: true,
+      environmentFilter: null,
+    };
+    expect(newTaskDestination(options).draft).toMatchObject({
+      ...lastProject,
+      allowLoadBalancing: true,
+    });
+    expect(
+      newTaskDestination({ ...options, environmentFilter: chosen.environmentId }).draft
+        .allowLoadBalancing,
+    ).toBeUndefined();
+    expect(
+      newTaskDestination({ ...options, currentProject: lastProject }).draft.allowLoadBalancing,
+    ).toBeUndefined();
+  });
+
   it("ignores a remembered project id from another environment", () => {
     expect(
       destination({
@@ -496,5 +523,50 @@ describe("resolveNewTaskScratchOption", () => {
         selectedEnvironmentId: environmentId,
       }),
     ).toEqual({ environmentId, ready: true });
+  });
+});
+
+describe("new thread load balancing", () => {
+  const repo = { repositoryKey: "github.com/example/team" };
+  const a = makeProject("a", "one", repo);
+  const b = makeProject("b", "two", repo);
+  it("never routes to a namesake, absent model, archived copy, manual-only machine or duplicate", () => {
+    const group = makeScope([
+      a,
+      b,
+      makeProject("b2", "two", repo),
+      makeProject("a", "three", { repositoryKey: "github.com/other/team" }),
+      makeProject("b", "four", repo),
+      { ...makeProject("b", "five", repo), archivedAt: "2026-07-02T00:00:00.000Z" },
+    ]);
+    expect(
+      matchingLoadTargets([group], a, { one: 0, two: 100 }, (p) => p.environmentId !== "four"),
+    ).toEqual([{ project: b, weight: 100 }]);
+    expect(matchingLoadTargets([makeScope([b])], a, {}, () => true)).toEqual([]);
+  });
+  it("rechecks a blank draft after sampling so late responses cannot move user content or a checkout", () => {
+    const draft = {
+      project: { environmentId: a.environmentId, projectId: a.id, createdAt: a.createdAt },
+      text: "",
+      attachments: [],
+    };
+    expect(canRouteBlankDraft(draft, a)).toBe(true);
+    expect(canRouteBlankDraft(draft, b)).toBe(false);
+    expect(canRouteBlankDraft({ ...draft, text: "typed while waiting" }, a)).toBe(false);
+    expect(canRouteBlankDraft({ ...draft, importedShareIds: ["file"] }, a)).toBe(false);
+    expect(
+      canRouteBlankDraft(
+        {
+          ...draft,
+          workspaceSelection: {
+            mode: "local",
+            worktreePath: null,
+            branch: "main",
+            startFromOrigin: false,
+          },
+        },
+        a,
+      ),
+    ).toBe(false);
   });
 });

@@ -9,10 +9,12 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  acpProviderHeaders,
   addCustomModel,
   enabledChangePatch,
   instanceCustomModels,
   modelMenuActions,
+  modelMenuLabel,
   MAX_CUSTOM_MODEL_LENGTH,
   modelMenuSelection,
   newAcpRegistryInstance,
@@ -29,6 +31,14 @@ import {
 const opencode = ProviderDriverKind.make("opencode");
 const codex = ProviderDriverKind.make("codex");
 const id = ProviderInstanceId.make;
+
+it("distinguishes omitted ACP headers from an explicit clear and rejects malformed secrets", () => {
+  expect(acpProviderHeaders(" ")).toBeUndefined();
+  expect(acpProviderHeaders("{}")).toEqual({});
+  expect(acpProviderHeaders('{"X-Test":"example"}')).toEqual({ "X-Test": "example" });
+  for (const invalid of ["{", "null", "[]", '{"x":42}', '{" ":"bad"}'])
+    expect(acpProviderHeaders(invalid)).toBeNull();
+});
 
 describe("providerInstanceRows", () => {
   const reported = [
@@ -174,6 +184,10 @@ describe("model menus", () => {
     expect(actions[1]?.subactions?.[0]?.state).toBe("off");
     expect(modelMenuSelection(groups, gemma?.id ?? "")).toEqual(groups[1]!.models[1]!.selection);
     expect(modelMenuSelection(groups, actions[0]?.id ?? "")).toBeUndefined();
+    expect(modelMenuLabel(groups, { instanceId: id("opencode"), model: "gemma" })).toBe(
+      "OpenCode · Gemma",
+    );
+    expect(modelMenuLabel(groups, { instanceId: id("codex"), model: "gone" })).toBe("gone");
   });
 });
 
@@ -229,6 +243,21 @@ describe("new instances", () => {
         config: { agentId: "gemini", distribution: "auto" },
       },
     });
+  });
+
+  it("preserves local ACP arguments literally and keeps registry setup out of the config", () => {
+    const commandArgs = ["a path with spaces", "", "--mode=demo"];
+    const agent = { name: "Palette", commandPath: "  node  ", commandArgs };
+    const first = newAcpRegistryInstance(agent, {});
+    expect(first.instance).toEqual({
+      driver: "acpRegistry",
+      displayName: "Palette",
+      enabled: true,
+      config: { source: "local", commandPath: "node", commandArgs },
+    });
+    expect(registryAgentId(first.instance)).toBeNull();
+    const next = newAcpRegistryInstance(agent, { [first.instanceId]: first.instance });
+    expect(next.instanceId).not.toBe(first.instanceId);
   });
 
   it("names the installed registry agent, never a local ACP command's", () => {

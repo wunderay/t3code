@@ -918,6 +918,7 @@ export function formatItemFullDetail(
   row: OrchestrationV2ProjectedTurnItem,
   item: OrchestrationV2TurnItem,
 ): string {
+  if (item.type === "system_notice") return item.message;
   return JSON.stringify(
     {
       visibility: row.visibility,

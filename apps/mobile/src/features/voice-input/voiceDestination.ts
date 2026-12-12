@@ -7,6 +7,7 @@ import {
   type CloudSpeechProvider,
   type EnvironmentId,
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+  type SpeechTranscriptionOptions,
   type VoiceTranscriptionDestination,
 } from "@t3tools/contracts";
 import {
@@ -21,7 +22,14 @@ import {
 } from "@t3tools/client-runtime/voice-input";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
-import { effectiveSpeechLanguage } from "@t3tools/shared/speech";
+import type { VoiceInputTarget } from "./voiceInputSession";
+import type { Preferences } from "../../persistence/mobile-preferences";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import {
+  effectiveSpeechLanguage,
+  resolveSpeechVocabulary,
+  cloudSpeechLanguages,
+} from "@t3tools/shared/speech";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
@@ -142,6 +150,7 @@ function environmentTranscriber(
   prepared: PreparedConnection,
   canSend: () => boolean,
   cloud?: CloudDestination,
+  options: SpeechTranscriptionOptions = DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
 ) {
   const provider = cloud?.provider;
   const model = cloud?.provider === "openrouter" ? cloud.model : undefined;
@@ -150,7 +159,7 @@ function environmentTranscriber(
     prepare: async (signal) => {
       if (provider) {
         await runSpeech(requireCloudSpeechKey(prepared, provider), signal, canSend);
-        return "auto";
+        return effectiveSpeechLanguage(cloudSpeechLanguages, options.speechLanguage);
       }
       const status = await runSpeech(getEnvironmentSpeechStatus(prepared), signal, canSend);
       if (!status.supported)
@@ -170,7 +179,7 @@ function environmentTranscriber(
               languages: status.languages,
               supportsLanguageDetection: status.supportsLanguageDetection ?? false,
             },
-            "auto",
+            options.speechLanguage,
           )
         : "auto";
     },
@@ -186,20 +195,8 @@ function environmentTranscriber(
       (
         await runSpeech(
           provider
-            ? transcribeCloudPcm(
-                prepared,
-                provider,
-                pcm,
-                DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-                canSend,
-                model,
-              )
-            : transcribeEnvironmentPcm(
-                prepared,
-                pcm,
-                DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-                canSend,
-              ),
+            ? transcribeCloudPcm(prepared, provider, pcm, options, canSend, model)
+            : transcribeEnvironmentPcm(prepared, pcm, options, canSend),
           signal,
           canSend,
         )
@@ -255,13 +252,44 @@ export const voiceRouteAtom = Atom.make((get) => {
   );
   const connection = get(connectionAtom);
   const registry = get.registry;
+  if (!connection) return { transcriber: null };
+  const canSend = () =>
+    registry.get(voiceGrantAtom) === grant && registry.get(connectionAtom) === connection;
   return {
-    transcriber:
-      connection &&
-      environmentTranscriber(
+    transcriber: environmentTranscriber(connection, canSend, cloud),
+    forRecording: (project: VoiceInputTarget["speechProject"], read: () => Preferences) => {
+      const prefs = read();
+      const saved = prefs.speechOptions ?? DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS;
+      const sendWords = prefs.vocabularyGrantId === grant.id;
+      const matched =
+        sendWords && project?.environmentId === grant.destination.environmentId
+          ? project
+          : undefined;
+      const settings = matched
+        ? registry.get(environmentPresentations.presentationAtom(matched.environmentId))
+            ?.serverConfig?.settings
+        : undefined;
+      const vocabulary = resolveSpeechVocabulary({
+        personal: sendWords ? saved.speechCustomWords : [],
+        project:
+          settings && matched
+            ? resolveProjectSettings(settings, matched.projectId).settings.speechProjectCustomWords
+            : [],
+        hints: matched?.name ? [matched.name] : [],
+      });
+      return environmentTranscriber(
         connection,
-        () => registry.get(voiceGrantAtom) === grant && registry.get(connectionAtom) === connection,
+        () => canSend() && (!sendWords || read().vocabularyGrantId === grant.id),
         cloud,
-      ),
+        {
+          speechLanguage: saved.speechLanguage,
+          speechTranslateToEnglish: !cloud && saved.speechTranslateToEnglish,
+          speechSilenceFiltering: saved.speechSilenceFiltering,
+          speechRemoveFillerWords: saved.speechRemoveFillerWords,
+          speechCustomWords: vocabulary.speechCustomWords,
+          ...(vocabulary.speechHints.length ? { speechHints: vocabulary.speechHints } : {}),
+        },
+      );
+    },
   };
 });

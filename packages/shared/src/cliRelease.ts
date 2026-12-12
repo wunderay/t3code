@@ -111,6 +111,19 @@ export function crossesReleaseTrack(fromVersion: string, toVersion: string): boo
   return from !== to && from !== "preview" && to !== "preview";
 }
 
+/** The registry can know a release this app's own check has not found yet. Only a newer release on
+ * the app's track raises the version servers move to. */
+export function resolveFleetTargetVersion(
+  appTarget: string,
+  registryVersion: string | null,
+): string {
+  return registryVersion !== null &&
+    cliReleaseChannelOf(registryVersion) === cliReleaseChannelOf(appTarget) &&
+    compareSemverVersions(registryVersion, appTarget) > 0
+    ? registryVersion
+    : appTarget;
+}
+
 /** The desktop update track a build belongs to. Preview builds have no feed and read as Stable. */
 export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
   return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";

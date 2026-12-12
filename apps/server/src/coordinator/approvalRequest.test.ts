@@ -177,7 +177,7 @@ it.effect("an approval's paths and access are read from the operation its provid
     ])
       assert.deepEqual(bounds(operation), unknown, operation);
     assert.deepEqual(approvalBounds(path, `Bash {"command":"ls"}`, undefined), unknown);
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(Path.layer)),
 );
 
 it.effect("a path through a link out of the checkout counts as outside it", () =>

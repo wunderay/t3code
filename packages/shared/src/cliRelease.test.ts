@@ -5,6 +5,7 @@ import {
   cliReleaseRepository,
   newestCliReleaseVersion,
   parseChecksums,
+  resolveFleetTargetVersion,
 } from "./cliRelease.ts";
 
 describe("cliRelease", () => {
@@ -53,5 +54,17 @@ describe("cliRelease", () => {
     expect(newestCliReleaseVersion(releases, "nightly")).toBe("1.2.4-nightly.20260912.7");
     expect(newestCliReleaseVersion(releases, "stable")).toBe("1.2.3");
     expect(newestCliReleaseVersion([{ tag_name: "v1.2.3" }], "preview")).toBeUndefined();
+  });
+});
+
+describe("resolveFleetTargetVersion", () => {
+  it("moves servers to a newer release on this app's track only", () => {
+    const offered = "0.1.14-nightly.20261201.5550";
+    expect(resolveFleetTargetVersion(offered, "0.1.14-nightly.20261201.5564")).toBe(
+      "0.1.14-nightly.20261201.5564",
+    );
+    expect(resolveFleetTargetVersion(offered, "0.1.14-nightly.20261201.5530")).toBe(offered);
+    expect(resolveFleetTargetVersion(offered, "0.1.15")).toBe(offered);
+    expect(resolveFleetTargetVersion(offered, null)).toBe(offered);
   });
 });

@@ -95,7 +95,10 @@ export function planMobileScopedSettingsPatch(
       ) {
         delete next[key];
       } else {
-        next[key] = value;
+        next[key] =
+          key === "sourceControlWritingStyle" && patch.sourceControlWritingStyle
+            ? { ...target.settings.sourceControlWritingStyle, ...patch.sourceControlWritingStyle }
+            : value;
       }
     }
     const overrides = writes.get(target.environment.environmentId) ?? {};

@@ -151,8 +151,10 @@ it("moves one folder between read, write and persistent access without duplicate
     <ThreadIsolationSection environmentId={EnvironmentId.make("environment")} />,
   );
   const path = "/srv/project assets";
-  await screen.getByRole("textbox", { name: "Add to shared folders" }).fill(path);
-  await screen.getByRole("button", { name: "Add", exact: true }).last().click();
+  const folderField = screen.getByRole("textbox", { name: "Add to shared folders" });
+  await folderField.fill(path);
+  // Leaving the field adds what was typed.
+  (folderField.element() as HTMLInputElement).blur();
   expect(updateSettings).toHaveBeenLastCalledWith(
     { threadIsolationPolicy: { readableFolders: [path] } },
     expect.anything(),
@@ -181,6 +183,42 @@ it("moves one folder between read, write and persistent access without duplicate
   await screen.getByRole("button", { name: "Remove " + path }).click();
   expect(updateSettings).toHaveBeenLastCalledWith(
     { threadIsolationPolicy: { readableFolders: [] } },
+    expect.anything(),
+  );
+});
+
+it("shares adb and DevTools with every thread by default, switched off or on in one write", async () => {
+  sandboxDisabled.value = false;
+  updateSettings.mockClear();
+  await using screen = await render(
+    <ThreadIsolationSection environmentId={EnvironmentId.make("environment")} />,
+  );
+  await expect.element(screen.getByRole("switch", { name: "Android emulators" })).toBeChecked();
+  await screen.getByRole("switch", { name: "Browser DevTools" }).click();
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    { threadIsolationPolicy: { sharedPorts: ["5037"] } },
+    expect.anything(),
+  );
+  await screen.getByRole("textbox", { name: "Add to other ports" }).fill("8081");
+  // Leaving the field adds what was typed.
+  await screen.getByText("Shared programs").click();
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    { threadIsolationPolicy: { sharedPorts: ["5037", "8081"] } },
+    expect.anything(),
+  );
+});
+
+it("blocks a path for every sandboxed thread from Settings", async () => {
+  sandboxDisabled.value = false;
+  updateSettings.mockClear();
+  await using screen = await render(
+    <ThreadIsolationSection environmentId={EnvironmentId.make("environment")} />,
+  );
+  const blockedField = screen.getByRole("textbox", { name: "Add to blocked paths" });
+  await blockedField.fill(".env");
+  (blockedField.element() as HTMLInputElement).blur();
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    { threadIsolationPolicy: { deniedPaths: [".env"] } },
     expect.anything(),
   );
 });

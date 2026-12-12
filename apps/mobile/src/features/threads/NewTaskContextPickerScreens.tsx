@@ -8,6 +8,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { shouldCheckoutNewTaskBranch } from "./new-task-context-presentation";
 import type { VcsRef } from "@t3tools/client-runtime/state/vcs";
 import {
+  AuthOrchestrationReadScope,
   AuthSourceControlWriteScope,
   resolveEnvironmentMachineKind,
   type EnvironmentId,
@@ -29,10 +30,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppBar } from "../../components/ui/AppBar";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { AppText as Text } from "../../components/ui/AppText";
+import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
+import { formatBytes } from "../../lib/formatBytes";
+import { useMachineRanking } from "./use-machine-ranking";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vcsEnvironment } from "../../state/vcs";
@@ -71,6 +76,13 @@ function EnvironmentPickerRow(props: {
   const { diagnosis, state } = useConnectionDiagnosis(props.environmentId, presentation);
   const { onReconnectEnvironment } = useRemoteConnections();
   const connection = presentation?.connection;
+  const canRead = useEnvironmentScope(props.environmentId, AuthOrchestrationReadScope);
+  const resources = useEnvironmentQuery(
+    canRead && connection?.phase === "connected"
+      ? serverEnvironment.liveHostResources({ environmentId: props.environmentId, input: {} })
+      : null,
+  );
+  const sample = resources.successResult?.value;
   const status =
     diagnosis?.headline ??
     (connection ? environmentStatusText({ ...connection, error: null }, messages) : gt`Offline`);
@@ -100,6 +112,11 @@ function EnvironmentPickerRow(props: {
                 {status}
               </Text>
             </View>
+            {sample ? (
+              <Text className="text-xs text-foreground-muted">
+                {gt`CPU ${{ cpu: sample.cpuUtilization === null ? gt`Unavailable` : Math.round(100 * sample.cpuUtilization) + "%" }} · ${{ memory: formatBytes(sample.availableMemoryBytes) }} free`}
+              </Text>
+            ) : null}
           </View>
           {props.selected ? (
             <SymbolView name="checkmark" size={16} tintColorClassName="accent-icon" />
@@ -188,6 +205,38 @@ function PickerSurface(props: { readonly children: ReactNode }) {
   );
 }
 
+function BalanceEnvironments() {
+  const gt = useGT();
+  const flow = useNewTaskFlow();
+  const { eligible, rank } = useMachineRanking(true);
+  const [busy, setBusy] = useState(false);
+  if (
+    !eligible.length ||
+    (eligible.length === 1 && eligible[0]?.project.environmentId === flow.selectedEnvironmentId)
+  )
+    return null;
+  const compare = async () => {
+    setBusy(true);
+    const best = await rank();
+    setBusy(false);
+    const name = flow.environments.find((e) => e.environmentId === best)?.environmentLabel;
+    Dialog.alert(
+      gt`Compare machines`,
+      name
+        ? gt`Recommended for this model: ${{ name }}`
+        : gt`No machine has enough free resources right now.`,
+    );
+  };
+  return (
+    <Button
+      label={gt`Compare machines`}
+      loading={busy}
+      disabled={busy}
+      onPress={() => void compare()}
+    />
+  );
+}
+
 export function NewTaskEnvironmentPickerRouteScreen() {
   const gt = useGT();
   const flow = useNewTaskFlow();
@@ -224,6 +273,7 @@ export function NewTaskEnvironmentPickerRouteScreen() {
               />
             ))}
           </PickerSurface>
+          <BalanceEnvironments />
         </ScrollView>
       </ScreenContent>
     </View>
@@ -372,6 +422,10 @@ export function NewTaskRepositoriesPickerRouteScreen() {
             ? gt`Choose the repositories this thread works on.`
             : gt`Each gets its own worktree on the thread's branch.`}
         </Text>
+        <Text
+          textRole="footnote"
+          className="px-1 text-foreground-muted"
+        >{gt`Work in one folder of a repository, without its sibling folders`}</Text>
         <View className="flex-row gap-2">
           <Button
             label={gt`Select all`}
@@ -416,24 +470,38 @@ export function NewTaskRepositoriesPickerRouteScreen() {
               paddingTop: 16,
             }}
             data={choices}
-            extraData={selection.selected}
+            extraData={{ selected: selection.selected, folders: flow.repositoryFolders }}
+            keyboardShouldPersistTaps="handled"
             keyExtractor={(choice) => choice.repositoryPath}
             ListHeaderComponent={header}
             renderItem={({ item, index }) => (
-              <SelectionRow
-                icon="folder"
-                role="checkbox"
-                isFirst={index === 0}
-                isLast={index === choices.length - 1}
-                onPress={() => toggle(item.repositoryPath)}
-                selected={selected.has(item.repositoryPath)}
-                subtitle={
-                  item.relativePath !== undefined && item.relativePath !== item.name
-                    ? item.relativePath
-                    : undefined
-                }
-                title={item.name}
-              />
+              <View>
+                <SelectionRow
+                  icon="folder"
+                  role="checkbox"
+                  isFirst={index === 0}
+                  isLast={index === choices.length - 1}
+                  onPress={() => toggle(item.repositoryPath)}
+                  selected={selected.has(item.repositoryPath)}
+                  subtitle={
+                    item.relativePath !== undefined && item.relativePath !== item.name
+                      ? item.relativePath
+                      : undefined
+                  }
+                  title={item.name}
+                />
+                {selected.has(item.repositoryPath) ? (
+                  <AppTextInput
+                    accessibilityLabel={gt`Folder of ${{ repository: item.name }} to work in`}
+                    placeholder={gt`${{ repository: item.name }}: whole repository`}
+                    className="mx-3 mb-3 rounded-xl bg-subtle px-3 py-2 text-base text-foreground"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={flow.repositoryFolders?.[item.repositoryPath] ?? ""}
+                    onChangeText={(folder) => flow.setRepositoryFolder(item.repositoryPath, folder)}
+                  />
+                ) : null}
+              </View>
             )}
             showsVerticalScrollIndicator={false}
           />

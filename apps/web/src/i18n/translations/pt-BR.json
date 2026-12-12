@@ -17955,6 +17955,17 @@
   ],
   "e913ae62f3907911": "Você será desconectado dos sites dele. As abas do navegador do servidor abertas neste perfil fecham agora.",
   "7a4464dfc6c856e5": "Limpar dados",
+  "65db0c73da45ad3a": "Emuladores Android",
+  "546bb488a3eca040": "DevTools do navegador",
+  "a8f9dfe957ee4b16": "Programas compartilhados",
+  "426dc30c3ac23e19": "Outras portas",
+  "18d45b3919fc4007": "Cada thread no sandbox acessa estes programas desta máquina como o próprio localhost. Os programas ficam fora do sandbox.",
+  "0e17dbc100b2e538": [
+    "Compartilhados com cada thread no sandbox: ",
+    ["list"],
+    ". Altere em Configurações."
+  ],
+  "ae2467800b03e23c": "Nada compartilhado. Adicione em Configurações.",
   "bb0d375121eacebc": "Definir para esta thread",
   "ce68939d0981eb69": ["Definir ", ["name"], " para esta conversa"],
   "fcbe439797124da1": "Herdado",
@@ -17975,6 +17986,14 @@
   "be052e93b7ea32c8": ["Manter acesso a ", ["path"]],
   "5a11b782be5aff9c": "Manter acesso",
   "cfcefad75ba27936": "Manter o acesso permite que todas as conversas isoladas gravem nessa pasta mesmo após o fim desta sessão.",
+  "2b6cfa7944ba6d6c": "Caminhos bloqueados",
+  "e12ed4ae92fe8b5f": [
+    "Bloqueados para cada thread no sandbox: ",
+    ["list"],
+    ". Altere em Configurações."
+  ],
+  "714019aee5c5366e": "Nada bloqueado. Adicione em Configurações.",
+  "0119c52932559629": "Nenhuma thread no sandbox pode ler, alterar, excluir ou adicionar algo a estes caminhos, nem dentro do projeto ou de pastas compartilhadas. Informe um arquivo, pasta ou unidade; um caminho como .env ou secrets/ vale dentro do projeto de cada thread. Um caminho que não existe quando uma thread começa não fica bloqueado para ela.",
   "caba0d2991f8a230": "Avançado",
   "a92715a82732ae86": "O modo automático tenta primeiro srt e depois Docker.",
   "4684d41a42f29f8e": "Variáveis de ambiente",

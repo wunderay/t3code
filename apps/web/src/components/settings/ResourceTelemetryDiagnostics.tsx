@@ -58,12 +58,14 @@ import {
   formatCpuTime,
   formatHistoryWindowLabel,
   formatSamplingStatus,
-  processIdentityKey,
   resourceHistoryBarHeight,
   resourceHistoryCpuScaleMax,
-  shouldShowResourceMonitorRetry,
   visibleResourceTelemetryProcesses,
 } from "./ResourceTelemetryDiagnostics.logic";
+import {
+  processIdentityKey,
+  shouldShowResourceMonitorRetry,
+} from "@t3tools/client-runtime/diagnostics";
 import { SettingsSection } from "./settingsLayout";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 

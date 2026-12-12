@@ -14,7 +14,13 @@ import { scopedProjectKey } from "../../lib/scopedEntities";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
 import { AppBar } from "../../components/ui/AppBar";
-import { ThreadId } from "@t3tools/contracts";
+import { parallelModels, parallelTask } from "./parallelModels";
+import { Sheet } from "../../components/ui/Sheet";
+import { ListToggleRow } from "../../components/ui/ListToggleRow";
+import { threadEnvironment } from "../../state/threads";
+import { gitEnvironment } from "../../state/git";
+import { useEnvironmentQuery } from "../../state/query";
+import { AuthOrchestrationReadScope, ThreadId } from "@t3tools/contracts";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
@@ -30,7 +36,7 @@ import {
   usePreventRemove,
   useRoute,
 } from "@react-navigation/native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { KeyboardController, KeyboardStickyView } from "react-native-keyboard-controller";
@@ -82,6 +88,7 @@ import {
   useRemoteConnections,
   useRemoteEnvironmentRuntime,
 } from "../../state/use-remote-environment-registry";
+import { useBalanceBlankDraft } from "./use-machine-ranking";
 import { useNewTaskFlow } from "./new-task-flow-provider";
 import {
   nextEnvironmentId,
@@ -104,7 +111,8 @@ import { newTaskFlowKey } from "./new-task-flow-state";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { mobilePreferencesAtom } from "../../state/preferences";
+import { draftIsolation, rememberNewThreads } from "../../lib/newThreadIsolation";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 
@@ -159,6 +167,7 @@ function NewTaskWorkspaceIcon(props: {
 }
 
 export function NewTaskDraftScreen(props: {
+  readonly allowLoadBalancing: boolean;
   readonly initialProjectRef?: {
     readonly environmentId?: string;
     readonly projectId?: string;
@@ -206,6 +215,14 @@ export function NewTaskDraftScreen(props: {
     selectedProject?.environmentId ?? null,
   );
   const environmentConnected = connectionState === "connected";
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
+  const isolation =
+    selectedProject &&
+    selectedEnvironmentServerConfig?.settings.threadIsolation !== false &&
+    AsyncResult.isSuccess(preferencesResult)
+      ? draftIsolation(preferencesResult.value.newThreadIsolation, selectedProject.environmentId)
+      : undefined;
   const canOperate = useEnvironmentScope(
     selectedProject?.environmentId ?? null,
     AuthOrchestrationOperateScope,
@@ -609,6 +626,109 @@ export function NewTaskDraftScreen(props: {
     locked: isComposerInteractionLocked,
   });
 
+  const [choosingModels, setChoosingModels] = useState(false);
+  const [additional, setAdditional] = useState<{ scope: string; keys: string[] }>({
+    scope: "",
+    keys: [],
+  });
+  const modelScope = JSON.stringify([
+    flow.draftKey,
+    selectedProjectKey,
+    flow.selectedModelKey,
+    flow.workspaceMode,
+    flow.pullRequestReference,
+    flow.runtimeMode,
+  ]);
+  if (additional.scope !== modelScope) setAdditional({ scope: modelScope, keys: [] });
+  const parallel =
+    flow.workspaceMode === "worktree" && !flow.pullRequestReference && flow.canChooseWorkspace;
+  const choices = parallel
+    ? parallelModels(flow.modelOptions, flow.selectedModel, flow.runtimeMode)
+    : [];
+  const extras = choices.filter(
+    (option) => additional.scope === modelScope && additional.keys.includes(option.key),
+  );
+  useBalanceBlankDraft(
+    isFocused &&
+      !props.draftId &&
+      !props.incomingShareId &&
+      props.allowLoadBalancing &&
+      !props.initialProjectRef?.branch &&
+      !props.initialProjectRef?.worktreePath &&
+      !props.initialProjectRef?.cloning &&
+      !cloneBlocksStart &&
+      !isComposerInteractionLocked &&
+      !choosingModels &&
+      extras.length === 0,
+  );
+  const canReadGit = useEnvironmentScope(
+    selectedProject?.environmentId ?? null,
+    AuthOrchestrationReadScope,
+  );
+  const checkout = useEnvironmentQuery(
+    isFocused &&
+      environmentConnected &&
+      canReadGit &&
+      selectedProject &&
+      flow.workspaceMode === "worktree" &&
+      flow.pullRequestReference
+      ? gitEnvironment.pullRequestResolution({
+          environmentId: selectedProject.environmentId,
+          input: { cwd: selectedProject.workspaceRoot, reference: flow.pullRequestReference },
+        })
+      : null,
+  );
+  const pr = checkout.data?.pullRequest;
+  const prepare = useAtomCommand(threadEnvironment.prepareDraft, { reportFailure: false });
+  const canPrepare = useAtomValue(
+    threadEnvironment.prepareDraft.permissionAtom(selectedProject?.environmentId ?? null),
+  );
+  const prepareTarget =
+    isFocused &&
+    environmentConnected &&
+    canPrepare &&
+    !isComposerInteractionLocked &&
+    !cloneBlocksStart &&
+    flow.draftKey &&
+    selectedEnvironmentServerConfig?.settings.threadIsolation &&
+    AsyncResult.isSuccess(preferencesResult) &&
+    !isolation &&
+    flow.selectedModelOption?.providerDriver === "codex" &&
+    !flow.selectedModelOption.isUnavailable &&
+    !flow.isScratchDraft &&
+    flow.workspaceMode === "local" &&
+    !flow.selectedWorktreePath &&
+    !flow.pullRequestReference &&
+    flow.selectedModel &&
+    selectedProject &&
+    !isModelSelectionUnavailable(
+      selectedEnvironmentServerConfig,
+      flow.selectedModel,
+      selectedProject.id,
+    )
+      ? {
+          environmentId: selectedProject.environmentId,
+          input: {
+            threadId: ThreadId.make(creationMetadata.threadId),
+            projectId: selectedProject.id,
+            modelSelection: flow.selectedModel,
+            runtimeMode: flow.runtimeMode,
+            interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          },
+        }
+      : null;
+  // Editing the prompt rebuilds the selection object without changing the preparation request.
+  const preparationKey = prepareTarget && JSON.stringify(prepareTarget);
+  const prepareCurrent = useEffectEvent(() => {
+    if (prepareTarget) void prepare(prepareTarget);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- warm the server session only after the draft selection settles
+  useEffect(() => {
+    if (!preparationKey) return;
+    const timer = setTimeout(() => prepareCurrent(), 120);
+    return () => clearTimeout(timer);
+  }, [preparationKey]);
+
   async function handleStart(): Promise<import("@t3tools/contracts").MessageId | null> {
     const selectedProject = flow.selectedProject;
     const draftKey = flow.draftKey;
@@ -713,17 +833,18 @@ export function NewTaskDraftScreen(props: {
       }
     }
 
-    const message = flow.buildPendingTaskMessage(creationMetadata, {
+    const initialMessage = flow.buildPendingTaskMessage(creationMetadata, {
       currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
     });
-    if (!message) {
-      return null;
-    }
+    if (!initialMessage?.creation) return null;
+    const message = isolation
+      ? { ...initialMessage, creation: { ...initialMessage.creation, isolation } }
+      : initialMessage;
     // Persist locally before clearing or leaving the draft; server setup runs on the thread.
     flow.setSubmitting(true);
     const queued = await settlePromise(() => enqueueThreadOutboxMessage(message));
-    flow.setSubmitting(false);
     if (AsyncResult.isFailure(queued)) {
+      flow.setSubmitting(false);
       const error = squashAtomCommandFailure(queued);
       Dialog.alert(
         gt`Could not queue task`,
@@ -731,6 +852,27 @@ export function NewTaskDraftScreen(props: {
       );
       return null;
     }
+    const recent = [message.threadId];
+    const failed = await Promise.all(
+      extras.map(async (option) => {
+        const extra = parallelTask(message, option.selection);
+        const result = await settlePromise(() => enqueueThreadOutboxMessage(extra));
+        if (AsyncResult.isSuccess(result)) recent.push(extra.threadId);
+        return AsyncResult.isFailure(result) ? option.label : null;
+      }),
+    );
+    flow.setSubmitting(false);
+    void savePreferences({
+      transform: (current) => ({
+        newThreadIsolation: rememberNewThreads(
+          current.newThreadIsolation,
+          message.environmentId,
+          recent,
+        ),
+      }),
+    });
+    const failures = failed.filter((label) => label !== null);
+    if (failures.length) Dialog.alert(gt`Could not queue task`, failures.join("\n"));
     promptInputRef.current?.blur();
     navigation.dispatch(
       CommonActions.setParams(
@@ -946,6 +1088,12 @@ export function NewTaskDraftScreen(props: {
   );
 
   const startsNewWorktree = flow.workspaceMode === "worktree";
+  const repositoryLabel = [
+    flow.worktreeRepositorySelection.label,
+    ...flow.worktreeRepositorySelection.selected.flatMap(
+      (path) => flow.repositoryFolders?.[path]?.trim() || [],
+    ),
+  ].join(" · ");
   const offersRepositoryChoice =
     startsNewWorktree && (flow.worktreeRepositoryChoices?.length ?? 0) > 0;
   const workspaceControls = (
@@ -975,11 +1123,11 @@ export function NewTaskDraftScreen(props: {
         <View className="min-w-0 shrink">
           <ComposerInlineControl
             accessibilityHint={gt`Chooses the repositories the new worktree holds`}
-            accessibilityLabel={gt`Repositories in the new worktree: ${{ selection: flow.worktreeRepositorySelection.label }}`}
+            accessibilityLabel={gt`Repositories in the new worktree: ${{ selection: repositoryLabel }}`}
             chevronDirection="right"
             disabled={isComposerInteractionLocked}
             icon="folder.badge.plus"
-            label={flow.worktreeRepositorySelection.label}
+            label={repositoryLabel}
             maxWidth="100%"
             onPress={() => {
               flow.refreshWorktreeRepositoryChoices();
@@ -988,6 +1136,18 @@ export function NewTaskDraftScreen(props: {
             {...(flow.worktreeRepositorySelection.needsChoice ? { tone: "warning" as const } : {})}
           />
         </View>
+      ) : null}
+      {choices.length > 0 ? (
+        <ComposerInlineControl
+          label={
+            extras.length ? gt`Send to ${{ count: extras.length + 1 }} models` : gt`More models`
+          }
+          accessibilityLabel={gt`Send to several models`}
+          disabled={isComposerInteractionLocked}
+          onPress={() => setChoosingModels(true)}
+          maxWidth="100%"
+          icon="plus"
+        />
       ) : null}
       {startsNewWorktree && !flow.isGitRepo ? (
         <View className="min-h-8 min-w-0 shrink justify-center px-2">
@@ -1042,6 +1202,26 @@ export function NewTaskDraftScreen(props: {
         </View>
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
+      {pr ? (
+        <Text numberOfLines={2} className="px-3 text-sm text-foreground">
+          {pr.title} · {pr.headBranch} → {pr.baseBranch}
+        </Text>
+      ) : checkout.error ? (
+        <Text className="px-3 text-xs text-danger-foreground" numberOfLines={2}>
+          {checkout.error}
+        </Text>
+      ) : null}
+      {isolation ? (
+        <Text
+          className={
+            isolation.disabled
+              ? "px-3 text-xs text-danger-foreground"
+              : "px-3 text-xs text-foreground-muted"
+          }
+        >
+          {isolation.disabled ? gt`No sandbox` : gt`Sandbox options for this thread`}
+        </Text>
+      ) : null}
       {flow.canChooseWorkspace ? workspaceControls : null}
     </View>
   );
@@ -1094,6 +1274,35 @@ export function NewTaskDraftScreen(props: {
   );
   return (
     <>
+      {choosingModels && parallel ? (
+        <Sheet title={gt`Send to several models`} onClose={() => setChoosingModels(false)}>
+          <ScrollView contentContainerClassName="p-4 pb-12">
+            <Text className="mb-3 text-sm text-foreground-muted">{gt`Each model starts a separate thread in its own worktree.`}</Text>
+            <ListToggleRow
+              label={flow.selectedModelOption?.label ?? flow.selectedModel.model}
+              value
+              disabled
+              onValueChange={() => {}}
+            />
+            {choices.map((option) => (
+              <ListToggleRow
+                key={option.key}
+                label={option.label}
+                description={option.providerLabel}
+                value={additional.keys.includes(option.key)}
+                onValueChange={(enabled) =>
+                  setAdditional((current) => ({
+                    scope: modelScope,
+                    keys: !enabled
+                      ? current.keys.filter((key) => key !== option.key)
+                      : [...current.keys, option.key],
+                  }))
+                }
+              />
+            ))}
+          </ScrollView>
+        </Sheet>
+      ) : null}
       <ThreadScreenBinding
         environmentId={selectedProject.environmentId}
         header={

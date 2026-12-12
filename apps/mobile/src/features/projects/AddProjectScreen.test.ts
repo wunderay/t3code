@@ -8,6 +8,9 @@ import { workspaceDetailRouter } from "../layout/workspace/workspace-detail-sele
 import type { NavigationState } from "@react-navigation/native";
 import {
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  EnvironmentId,
+  ProjectId,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
 } from "@t3tools/contracts";
@@ -63,6 +66,11 @@ vi.mock("../layout/workspace/useSelectWorkspaceDetail", async () => {
 vi.mock("../../native/StackHeader", () => ({
   nativeHeaderScrollEdgeEffects: () => undefined,
 }));
+vi.mock("../../components/ui/ListActionRow", () => ({ ListActionRow: "ListActionRow" }));
+vi.mock("../settings/ProviderSettingsPage", () => ({
+  SettingsError: "SettingsError",
+  SettingsTextInput: "SettingsTextInput",
+}));
 vi.mock("../../components/ui/NavigationRow", () => ({ NavigationRow: "NavigationRow" }));
 vi.mock("../../components/ui/Button", () => ({ Button: "Button" }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: "ScrollView" }));
@@ -114,13 +122,23 @@ vi.mock("../../state/session", () => ({
 }));
 vi.mock("../../state/entities", () => ({
   useProjects: () => state.existingProjects,
+  useProject: (ref: { environmentId: string; projectId: string } | null) =>
+    state.existingProjects.find(
+      (item) => item.environmentId === ref?.environmentId && item.id === ref.projectId,
+    ) ?? null,
+  useEnvironmentServerConfig: () => ({
+    environment: { capabilities: { ignoredFileListing: true } },
+  }),
   waitForProject: state.waitForProject,
   useServerConfigs: () =>
     new Map([
       [
         "environment",
         {
-          environment: { platform: { os: "linux" }, capabilities: {} },
+          environment: {
+            platform: { os: /^[A-Z]:[\\/]/i.test(state.baseDirectory) ? "windows" : "linux" },
+            capabilities: {},
+          },
           newProjectsRoot: state.newProjectsRoot,
           settings: { addProjectBaseDirectory: state.baseDirectory },
         },
@@ -158,7 +176,11 @@ vi.mock("../../state/use-atom-query-runner", () => ({
               : undefined,
           ),
 }));
-vi.mock("../../state/query", () => ({ useEnvironmentQuery: () => ({ data: null }) }));
+vi.mock("../../state/query", () => ({
+  useEnvironmentQuery: (query: unknown) => ({
+    data: query === "ignored" ? { files: [{ path: ".env", byteLength: 18 }] } : null,
+  }),
+}));
 vi.mock("../../state/presentation", () => ({
   useEnvironmentPresentation: () => ({ isReady: true, presentation: null }),
 }));
@@ -176,6 +198,7 @@ vi.mock("../../state/sourceControl", () => ({
 }));
 vi.mock("../../state/projects", () => ({
   projectEnvironment: {
+    listIgnoredFiles: () => "ignored",
     createNew: () => state.createNewResult,
     create: ({ input }: { input: { workspaceRoot: string } }) => {
       if (!state.scopes.has(AuthOrchestrationOperateScope)) {
@@ -203,6 +226,7 @@ import {
   AddProjectSourceScreen,
 } from "./AddProjectScreen";
 import { AddProjectSourceRoute } from "./AddProjectSourceRoute";
+import { useIgnoredFileCopy } from "./useIgnoredFileCopy";
 
 function findAction(
   node: ReactNode,
@@ -221,6 +245,7 @@ function findAction(
       label?: string;
       title?: string;
       onPress?: () => unknown;
+      onValueChange?: (value: boolean) => void;
       disabled?: boolean;
       children?: ReactNode;
     }>(node)
@@ -228,7 +253,9 @@ function findAction(
     return null;
   }
   if ((node.props.label ?? node.props.title) === label) {
-    return node.props.disabled && !includeDisabled ? null : (node.props.onPress ?? null);
+    if (node.props.disabled && !includeDisabled) return null;
+    const toggle = node.props.onValueChange;
+    return node.props.onPress ?? (toggle ? () => toggle(true) : null);
   }
   return findAction(node.props.children, label, includeDisabled);
 }
@@ -433,7 +460,10 @@ describe("clone project permissions", () => {
       },
     ];
     try {
-      await cloneAction()();
+      const submit = cloneAction();
+      await act(async () => {
+        await submit();
+      });
 
       expect(state.cloneDestinations.length > 0).toBe(clones);
     } finally {
@@ -441,6 +471,45 @@ describe("clone project permissions", () => {
       state.startCloneResult = null;
     }
   });
+});
+
+it("does not transfer ignored-file picks when switching clone destinations", async () => {
+  const source = {
+    environmentId: EnvironmentId.make("source"),
+    projectId: ProjectId.make("project"),
+  };
+  state.existingProjects = [
+    {
+      environmentId: source.environmentId,
+      id: source.projectId,
+      title: "one",
+      workspaceRoot: "/one",
+    },
+  ];
+  state.scopes = new Set([AuthFilesystemReadScope, AuthFilesystemWriteScope]);
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(document.createElement("div"));
+  mountedRoots.push(root);
+  let picker: ReactNode;
+  function Observer({ target }: { target: string }) {
+    picker = useIgnoredFileCopy(source, EnvironmentId.make(target), false).picker;
+    return null;
+  }
+  try {
+    await act(() => root.render(createElement(Observer, { target: "first" })));
+    await act(() => {
+      findAction(picker, "Copy ignored files")?.();
+    });
+    await act(() => {
+      findAction(picker, ".env")?.();
+    });
+    expect(findAction(picker, "Select none")).not.toBeNull();
+    await act(() => root.render(createElement(Observer, { target: "second" })));
+    expect(findAction(picker, "Select none")).toBeNull();
+  } finally {
+    state.existingProjects = [];
+    state.scopes.clear();
+  }
 });
 
 function mountProjectFlow(

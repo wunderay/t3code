@@ -11,10 +11,13 @@ import {
 import {
   AuthAccessWriteScope,
   AuthRelayReadScope,
+  AuthRelayConfigureScope,
   AuthRelayWriteScope,
   type EnvironmentId,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { mobilePreferencesAtom } from "../../state/preferences";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 
@@ -28,9 +31,13 @@ import { relayEnvironmentDiscovery } from "../../state/relay";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { cloudLinkStatus } from "../cloud/cloudLinkStatus";
+import { canRetryTunnel, cloudLinkStatus } from "../cloud/cloudLinkStatus";
 import {
   environmentCloudLinkState,
+  checkRelayClient,
+  checkTunnelReachability,
+  installRelayClient,
+  linkManagedTunnel,
   unlinkEnvironmentFromCloudCommand,
   updateEnvironmentCloudPreferencesCommand,
 } from "../cloud/environmentCloudLink";
@@ -58,6 +65,12 @@ function ConfiguredT3ConnectSection(props: {
   const gt = useGT();
   const messages = useMessages();
   const { getToken, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const canConfigure = useEnvironmentScope(environmentId, AuthRelayConfigureScope);
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const check = useAtomCommand(checkRelayClient, { reportFailure: false });
+  const install = useAtomCommand(installRelayClient, { reportFailure: false });
+  const checkTunnel = useAtomCommand(checkTunnelReachability, { reportFailure: false });
+  const connect = useAtomCommand(linkManagedTunnel, { reportFailure: false });
   const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
@@ -76,9 +89,12 @@ function ConfiguredT3ConnectSection(props: {
   const pendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [failedCheck, setFailedCheck] = useState<string | null | undefined>(null);
   const state = link.data;
   const status = state ? cloudLinkStatus(state, relayProviderKind) : null;
   const linked = status === "tunnel" || status === "publishing";
+  const activationFailed = failedCheck === state?.reachability?.checkedAt;
+  const retryTunnel = status === "tunnel" && state && canRetryTunnel(state, activationFailed);
   // The server refuses preference changes under such a policy; unlinking stays possible.
   const denial = managedCapabilityDenial(config?.managedPolicy, "connect", messages);
   const busy = pending !== null;
@@ -114,6 +130,64 @@ function ConfiguredT3ConnectSection(props: {
       if (!readEnvironmentScope(environmentId, AuthRelayWriteScope)) return null;
       const result = await updatePreferences({ environmentId, input: preferences });
       return result._tag === "Success" ? null : failureText(result);
+    });
+  }
+
+  function requestTunnel() {
+    void run("check", async () => {
+      const result = await check({ environmentId, input: {} });
+      if (result._tag !== "Success") return failureText(result);
+      const client = result.value;
+      if (client.status === "unsupported")
+        return gt`T3 Code cannot install the relay client automatically on ${{ platform: client.platform }}-${{ arch: client.arch }}.`;
+      const needsInstall = client.status === "missing";
+      Dialog.alert(
+        gt`Link ${{ environment: props.environmentLabel }} to T3 Connect?`,
+        [
+          ...(needsInstall
+            ? [
+                gt`Install relay client ${{ version: client.version }} on ${{ environment: props.environmentLabel }}.`,
+              ]
+            : []),
+          gt`Your other devices reach this environment through ${{ product: "T3 Connect" }}.`,
+        ].join(" "),
+        [
+          { text: gt`Cancel`, style: "cancel" },
+          {
+            text: gt`Continue`,
+            onPress: () =>
+              void run("connect", async () => {
+                if (
+                  !readEnvironmentScope(environmentId, AuthRelayConfigureScope) ||
+                  !readEnvironmentScope(environmentId, AuthRelayWriteScope)
+                )
+                  return null;
+                if (needsInstall) {
+                  const installed = await install({ environmentId, input: null });
+                  if (installed._tag !== "Success") return failureText(installed);
+                  const last = Option.getOrNull(installed.value);
+                  if (last?.type !== "complete" || last.status.status !== "available")
+                    return gt`Could not install the relay client.`;
+                }
+                const token = await settlePromise(() => getToken(resolveRelayClerkTokenOptions()));
+                if (token._tag !== "Success" || !token.value) return gt`Sign in to T3 Connect`;
+                const linked = await connect({
+                  environmentId,
+                  input: {
+                    clerkToken: token.value,
+                    liveActivitiesEnabled:
+                      preferences._tag === "Success" &&
+                      preferences.value.liveActivitiesEnabled !== false,
+                  },
+                });
+                setFailedCheck(linked._tag === "Success" ? null : state?.reachability?.checkedAt);
+                refreshManagedRelayEnvironments();
+                return failureText(linked);
+              }),
+          },
+        ],
+      );
+      return null;
     });
   }
 
@@ -157,17 +231,52 @@ function ConfiguredT3ConnectSection(props: {
     link.error ??
     (status === null
       ? gt`Checking…`
-      : status === "tunnel"
-        ? gt`Your other devices reach this environment through ${{ product: "T3 Connect" }}.`
-        : status === "publishing"
-          ? gt`Linked only to send agent activity to notifications and Live Activities. Other devices cannot connect through it.`
-          : status === "revoked"
-            ? gt`This environment was removed from ${{ product: "T3 Connect" }}. Turn on agent activity in Notifications to link it again.`
-            : gt`Not linked. Turn on agent activity in Notifications to link it.`);
+      : status === "tunnel" && (activationFailed || state?.reachability?.status !== "reachable")
+        ? state?.reachability?.status === "unreachable"
+          ? [state.reachability.reason, state.reachability.fix].join(" ")
+          : activationFailed
+            ? gt`Connection failed`
+            : gt`Unknown`
+        : status === "tunnel"
+          ? gt`Your other devices reach this environment through ${{ product: "T3 Connect" }}.`
+          : status === "publishing"
+            ? gt`Linked only to send agent activity to notifications and Live Activities. Other devices cannot connect through it.`
+            : status === "revoked"
+              ? gt`This environment was removed from ${{ product: "T3 Connect" }}. Turn on agent activity in Notifications to link it again.`
+              : gt`Not linked. Turn on agent activity in Notifications to link it.`);
 
   return (
     <SettingsSection title="T3 Connect" footer={denial}>
       <ListRowLayout icon="cloud" label={gt`Status`} description={description} />
+      {state &&
+      (status !== "tunnel" || retryTunnel) &&
+      state.linkableHere !== false &&
+      canConfigure &&
+      canWriteRelay &&
+      isSignedIn ? (
+        <ListActionRow
+          icon="cloud"
+          label={retryTunnel ? gt`Retry` : gt`Link to T3 Connect`}
+          disabled={preferencesDisabled}
+          loading={pending === "check" || pending === "connect"}
+          onPress={requestTunnel}
+        />
+      ) : null}
+      {status === "tunnel" ? (
+        <ListActionRow
+          label={gt`Refresh`}
+          disabled={busy}
+          loading={link.isPending || pending === "reachability"}
+          onPress={() =>
+            void run("reachability", async () => {
+              const result = await checkTunnel({ environmentId, input: null });
+              if (result._tag === "Success" && result.value.status === "reachable")
+                setFailedCheck(null);
+              return failureText(result);
+            })
+          }
+        />
+      ) : null}
       {state && linked ? (
         <SettingsSwitchRow
           icon="bell.badge"

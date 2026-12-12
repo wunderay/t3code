@@ -27,6 +27,7 @@ export function resolveNewTaskWorkspaceSelection(input: {
     mode,
     branch: null,
     worktreePath: null,
+    ...(selection.repositoryFolders ? { repositoryFolders: selection.repositoryFolders } : {}),
     ...(selection.repositories !== undefined ? { repositories: selection.repositories } : {}),
   };
 }

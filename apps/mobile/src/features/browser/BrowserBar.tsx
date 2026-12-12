@@ -1,3 +1,8 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+import * as Dialog from "../../components/ui/Dialog";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import { browserAddress } from "./browserTabs";
 import { BlurView } from "expo-blur";
 import { GlassView, isGlassEffectAPIAvailable } from "expo-glass-effect";
 import { useNavigation } from "@react-navigation/native";
@@ -28,8 +33,10 @@ type BrowserBarProps = {
   readonly url: string;
   readonly editable: boolean;
   readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
   readonly onClose: () => void;
   readonly onBack: () => void;
+  readonly onForward: () => void;
   readonly onReload: () => void;
   readonly onSubmit: (value: string) => void;
   /** In the inspector pane, opens the page full screen. */
@@ -115,6 +122,7 @@ function BrowserBar(
   },
 ) {
   const gt = useGT();
+  const preferences = useAtomValue(mobilePreferencesAtom);
   const [draft, setDraft] = useState<string | null>(null);
   const layout = useBrowserBarLayout(props.inPane);
   const reduceMotion = useReducedMotion();
@@ -189,12 +197,20 @@ function BrowserBar(
               onPress={props.onBack}
             />
           ) : null}
+          {props.canGoForward ? (
+            <RoundButton
+              icon="chevron.right"
+              label={gt({ context: "browser history" })`Forward`}
+              ink={ink}
+              onPress={props.onForward}
+            />
+          ) : null}
           {/* On a tablet the address stays a readable width, centered between the buttons. */}
           <View className="min-w-0 flex-1 items-center">
             <Glass ink={ink} className="h-11 w-full max-w-2xl flex-row items-center rounded-full">
               <TextInput
                 accessibilityLabel={gt({ context: "browser address bar" })`Address`}
-                editable={props.editable}
+                editable={props.editable && AsyncResult.isSuccess(preferences)}
                 // Unfocused, the field shows only the host, like Safari; editing starts from the URL.
                 value={draft ?? hostOf(props.url)}
                 onFocus={() => setDraft(props.url)}
@@ -203,9 +219,13 @@ function BrowserBar(
                 onSubmitEditing={() => {
                   const value = draft ?? props.url;
                   setDraft(null);
-                  props.onSubmit(value);
+                  if (!AsyncResult.isSuccess(preferences)) return;
+                  const url = browserAddress(value, preferences.value);
+                  if (url === null)
+                    Dialog.alert(gt`Could not open this address`, gt`Enter an http or https URL.`);
+                  else props.onSubmit(url);
                 }}
-                placeholder={gt`Enter a URL`}
+                placeholder={gt`Search or enter URL`}
                 placeholderTextColor={themeColorWithAlpha(inkColor, 0.45)}
                 selectionColor={themeVariables["--color-primary"]}
                 autoCapitalize="none"

@@ -23,83 +23,9 @@ const HOST_ONLY: Readonly<Record<string, string>> = {};
 
 // Units web uses and mobile does not yet, each with what mobile lacks. Only shrinks: a new web
 // call is called from mobile or listed in HOST_ONLY, and KNOWN_GAPS_COUNT only lowers.
-const KNOWN_GAPS_COUNT = 74;
+const KNOWN_GAPS_COUNT = 1;
 const KNOWN_GAPS: Readonly<Record<string, string>> = {
-  "agentSessions.import": "importing other agents' past sessions at onboarding",
-  "agentSessions.scan": "importing other agents' past sessions at onboarding",
-  "cloud.getRelayClientStatus": "linking an environment to T3 Connect (relay client)",
-  "cloud.installRelayClient": "linking an environment to T3 Connect (relay client)",
-  "command:board.limits": "the Coordinator board's limits",
-  "command:cloud.ended": "marking a Coordinator cloud run to check as ended",
-  "command:danger.reset": "editing the Coordinator danger list",
-  "command:danger.set": "editing the Coordinator danger list",
-  "command:goal.revert": "opening revert pull requests for a merged Coordinator goal",
-  "command:router.weights.set": "the Coordinator router's weights",
-  "command:worktree.remove": "removing a worktree the Coordinator kept after settling",
-  "createThreadEnvironmentAtoms.prepareDraft":
-    "warming a Codex session while a new thread is drafted",
-  "device.action": "driving a device: taps, keys and toolbar actions",
-  "device.close": "closing a device stream",
-  "device.configure": "device settings",
-  "device.detail": "device details",
-  "device.easAccount": "the Expo EAS account check for device hosts",
-  "device.open": "starting or attaching to a device",
-  "device.simlockIdentity": "the Simlock host identity check",
-  "device.testHost": "testing an SSH or Simlock device host",
-  "git.resolvePullRequest": "previewing a pull request before checking it out into a thread",
-  "orchestration.getWorktreeThreadIds": "offering to remove a thread's worktree when deleting it",
-  "orchestration.searchThreadStream": "streamed find-in-thread results; it waits for all of them",
-  "peerLinks.pairLink": "pairing a linked environment",
-  "preview.clearProfile": "clearing a server browser profile",
-  "preview.open": "opening a link, file or server in a preview",
-  "preview.reportProfiles": "browser profile settings for server browsers",
   "preview.reportStatus": "hosting a preview browser",
-  "preview.stopLocalServer": "the thread servers panel",
-  "projects.listIgnoredFiles": "copying a project to another machine",
-  "projects.searchContents": "searching file contents",
-  "provider.chatgpt.handoff.subscribe": "ChatGPT profile import and reconnect for Codex",
-  "provider.chatgpt.import-profile": "ChatGPT profile import and reconnect for Codex",
-  "provider.chatgpt.reconnect-profile": "ChatGPT profile import and reconnect for Codex",
-  "provider.install.remove": "removing an installed provider",
-  "review.getBranchCommits": "branch commits in the diff view",
-  "review.getDiffFileContents": "whole-file contents in the diff view",
-  "scheduledTasks.getWebhookDelivery": "the scheduled-task webhook delivery log",
-  "scheduledTasks.listWebhookDeliveries": "the scheduled-task webhook delivery log",
-  "server.acceptAcpRegistryUrlAuth": "ACP agent sign-in by URL",
-  "server.checkOtlpEndpoint": "telemetry export settings",
-  "server.checkSecretSource": "checking a secret source",
-  "server.deleteAcpRegistrySession": "ACP session and provider management",
-  "server.disableAcpRegistryProvider": "ACP session and provider management",
-  "server.getHostResources": "load balancing across environments",
-  "server.getNpmRelease": "the update notice of a server installed from npm",
-  "server.getProcessDiagnostics": "diagnostics settings",
-  "server.getProcessResourceHistory": "diagnostics settings",
-  "server.getResourceTelemetryHistory": "host resource telemetry",
-  "server.getStorageCleanupReport": "storage cleanup",
-  "server.getTraceDiagnostics": "diagnostics settings",
-  "server.importAcpRegistrySession": "ACP session and provider management",
-  "server.listAcpRegistryProviders": "ACP session and provider management",
-  "server.listAcpRegistrySessions": "ACP session and provider management",
-  "server.logoutAcpRegistry": "ACP session and provider management",
-  "server.reclaimDatabaseSpace": "reclaiming database space",
-  "server.removeKeybinding": "editing keybindings, which hardware keyboards use",
-  "server.removeThreadIsolation": "setting up and removing thread isolation",
-  "server.retryResourceTelemetry": "host resource telemetry",
-  "server.runStorageCleanup": "storage cleanup",
-  "server.setAcpRegistryProvider": "ACP session and provider management",
-  "server.setUpThreadIsolation": "setting up and removing thread isolation",
-  "server.signalProcess": "diagnostics settings: stopping a process",
-  "server.upsertKeybinding": "editing keybindings, which hardware keyboards use",
-  "sourceControl.star": "the GitHub star prompt",
-  "sourceControl.starred": "the GitHub star prompt",
-  subscribeDiscoveredLocalServers: "the thread servers panel",
-  subscribeResourceTelemetry: "host resource telemetry",
-  "vcs.init": "initializing a git repository",
-  "vcs.refreshBranch": "the branch refresh; it refreshes with vcs.refreshStatus",
-  "vcs.removeWorktree": "offering to remove a thread's worktree when deleting it",
-  "workflows.deleteDefinition": "the workflow definition editor",
-  "workflows.getDefinition": "the workflow definition editor",
-  "workflows.saveDefinition": "the workflow definition editor",
 };
 
 const ROOT = NodePath.resolve(import.meta.dirname, "..");
@@ -533,6 +459,14 @@ function appUnits(dir: string) {
   return { units, problems };
 }
 const reachesShared = new Map<string, boolean>();
+
+// The editor offered writes against an empty list when Android opted out of both snapshots and changes.
+it.each(["connection/runtime.ts", "state/server.ts"])(
+  "loads desktop keybindings through mobile %s",
+  (file) => {
+    expect(read("apps/mobile/src/" + file)).not.toMatch(/\bomitKeybindings\s*:\s*true\b/);
+  },
+);
 
 it("mobile uses every unit web uses, or the unit is listed with a reason", () => {
   const { units: web, problems } = appUnits("apps/web/src");

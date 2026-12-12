@@ -5,8 +5,8 @@ import {
   usagePriceTableChanges,
   usagePriceTableErrors,
   type UsagePriceDraft,
-} from "./usagePriceTable";
-import type { UsagePriceTarget } from "./usagePriceTargets";
+} from "@t3tools/client-runtime/state/usage-price-table";
+import type { UsagePriceTarget } from "@t3tools/client-runtime/state/usage-price-targets";
 
 const price = { inputCostPerMillionTokens: 2, outputCostPerMillionTokens: 8 };
 const target = (

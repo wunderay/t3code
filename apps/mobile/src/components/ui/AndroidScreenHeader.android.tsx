@@ -51,11 +51,12 @@ export function AndroidScreenHeader(props: {
 }) {
   const gt = useGT();
   const { colors } = useControlTheme();
-  const titleTypography = useScaledTextRole("title");
-  const subtitleTypography = useScaledTextRole("label");
   const inFormSheet = use(RoutedFormSheetContext);
   const { paddingTop, paddingBottom } = useToolbarLayout(props.embedded || inFormSheet);
   const [headerWidth, setHeaderWidth] = useState(0);
+  const crowded = props.subtitle && props.trailing && headerWidth < 480;
+  const titleTypography = useScaledTextRole(crowded ? "headline" : "title");
+  const subtitleTypography = useScaledTextRole(crowded ? "caption" : "label");
   const { visibleActions, overflowActions } = splitAndroidHeaderActions(
     props.actions ?? [],
     headerWidth >= 600,
@@ -121,7 +122,7 @@ export function AndroidScreenHeader(props: {
               {props.subtitle ? (
                 <NativeText
                   color={colors["--color-foreground-muted"]}
-                  maxLines={1}
+                  maxLines={crowded ? 2 : 1}
                   overflow="ellipsis"
                   style={subtitleTypography}
                 >

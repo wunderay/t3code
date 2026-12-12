@@ -1,3 +1,4 @@
+import { promptSuggestionToAccept } from "@t3tools/client-runtime/state/thread-activity-announcement";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -30,7 +31,7 @@ import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/n
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
-import { Keyboard, Platform, View } from "react-native";
+import { Keyboard, Platform, Pressable, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -141,6 +142,7 @@ export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
 const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 
 export interface ThreadComposerProps {
+  readonly promptSuggestion?: { readonly runId: string; readonly text: string } | null | undefined;
   readonly isDraft?: boolean;
   readonly canOperateThread: boolean;
   readonly placeholder: string;
@@ -317,6 +319,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     text: draftMessage,
     attachments: draftAttachments,
     context: draftContext,
+    freshContext,
   } = useComposerDraft(composerDraftKey);
   const queuedEdit = props.queuedEdit ?? null;
   const queuedEditAttachments =
@@ -473,6 +476,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   });
   const voiceInput = useVoiceInputController({
     ownerKey: composerDraftKey,
+    speechProject: {
+      environmentId: props.environmentId,
+      projectId: props.selectedThread.projectId,
+      name: project?.title,
+    },
     label: props.selectedThread.title || gt`Untitled thread`,
     readDraftMessage: () => getComposerDraftSnapshot(composerDraftKey).text,
     selection: composerMenu.selection,
@@ -488,6 +496,27 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     messages,
   );
   const isVoiceInputPresented = voicePresentation.statusKind === "active";
+  const contextImports = useAtomValue(composerContextImportsAtom);
+  const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
+  const suggestionKey = JSON.stringify([composerOwnerKey, props.promptSuggestion?.runId]);
+  const suggestion =
+    props.promptSuggestion &&
+    props.canOperateThread &&
+    !props.isDraft &&
+    !props.hidden &&
+    !props.activeThreadBusy &&
+    !isSubmissionLocked &&
+    !queuedEdit &&
+    !draftContext &&
+    !freshContext &&
+    !isVoiceInputPresented &&
+    !hasContent &&
+    !pendingNativeImageCount &&
+    !pendingPastedTextAttachmentCount &&
+    !contextImports[composerDraftKey] &&
+    dismissedSuggestion !== suggestionKey
+      ? promptSuggestionToAccept(props.promptSuggestion.text, draftMessage)
+      : null;
   const isExpanded = isFocused || settingsSheetPresentation.keepsComposerExpanded;
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
   const [compactRowWidth, setCompactRowWidth] = useState(0);
@@ -518,7 +547,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     },
     messages,
   );
-  const contextImports = useAtomValue(composerContextImportsAtom);
+
   const sendBlockedReason =
     (queuedEdit?.saving === true ? gt`Saving…` : null) ??
     props.sendBlockedReason ??
@@ -789,6 +818,35 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         style={{ maxWidth: props.contentMaxWidth }}
       >
         {props.draftControls}
+        {suggestion ? (
+          <View className="mb-2 flex-row items-center gap-2 rounded-xl bg-subtle px-3">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={suggestion}
+              className="min-h-11 flex-1 justify-center py-2"
+              onPress={async () => {
+                await inputRef.current?.flushPendingInput();
+                const draft = getComposerDraftSnapshot(composerDraftKey);
+                const accepted = promptSuggestionToAccept(suggestion, draft.text);
+                if (!accepted || draft.attachments.length || draft.context || draft.freshContext)
+                  return;
+                setDismissedSuggestion(suggestionKey);
+                props.onChangeDraftMessage(accepted);
+                inputRef.current?.focus();
+              }}
+            >
+              <Text className="text-sm text-foreground" numberOfLines={3}>
+                {suggestion}
+              </Text>
+            </Pressable>
+            <Button
+              label={gt`Dismiss`}
+              tone="text"
+              size="compact"
+              onPress={() => setDismissedSuggestion(suggestionKey)}
+            />
+          </View>
+        ) : null}
         {!isSubmissionLocked &&
         composerMenu.trigger &&
         (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (

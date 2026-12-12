@@ -7,11 +7,12 @@ import {
 
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { useGlobalVoiceInput } from "./VoiceInputProvider";
-import { createVoiceInputTarget } from "./voiceInputSession";
+import { createVoiceInputTarget, type VoiceInputTarget } from "./voiceInputSession";
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 
 export function useVoiceInputController(input: {
+  readonly speechProject?: VoiceInputTarget["speechProject"];
   readonly ownerKey: string | null;
   readonly label: string;
   readonly readDraftMessage: () => string | null;
@@ -60,6 +61,7 @@ export function useVoiceInputController(input: {
         captured.selection,
       ),
       label: captured.label,
+      speechProject: captured.speechProject,
     });
   }, [session]);
   const state = global.ownerKey === input.ownerKey ? global.state : IDLE_STATE;

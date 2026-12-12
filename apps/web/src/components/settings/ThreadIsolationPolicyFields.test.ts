@@ -27,6 +27,7 @@ describe("thread isolation lists", () => {
       "b.example:443",
       "c.example:443",
     ]);
+    expect(typedEntries("5037, 9222", "sharedPorts")).toEqual(["5037", "9222"]);
   });
 
   it("starts a thread's own list from the one in Settings, so nothing is dropped", () => {

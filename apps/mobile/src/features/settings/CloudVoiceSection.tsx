@@ -33,6 +33,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { Chip } from "../../components/ui/Chip";
 import { ListSection } from "../../components/ui/ListSection";
+import { SecretReferenceCheck } from "./components/SecretReferenceCheck";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
 import {
@@ -468,6 +469,9 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
                 onChangeText={setDraft}
                 className="rounded-lg bg-background px-3 py-2 text-foreground"
               />
+              {isSecretReference(credential) ? (
+                <SecretReferenceCheck environmentId={id} secret={credential} disabled={saving} />
+              ) : null}
             </View>
           </ListSection>
         ) : null}

@@ -52,9 +52,6 @@ const isEnvironmentCloudApiError = Schema.is(
   ]),
 );
 
-// Live Activities need only agent activity, so a phone never starts a tunnel on the host.
-const PUBLISH_ONLY_PROVIDER_KIND = "manual" satisfies RelayManagedEndpointProviderKind;
-
 function cloudEnvironmentLinkError(
   message: string,
   withDetail: (detail: string) => string,
@@ -218,7 +215,13 @@ const CLOUD_LINK_REQUEST_TIMEOUT_MS = 60_000;
 /** Links the supervised environment, signing its requests with this device's own credential. */
 export const linkEnvironmentToCloudWithPreference = Effect.fn(
   "linkEnvironment.linkEnvironmentToCloudWithPreference",
-)(function* (input: { readonly clerkToken: string; readonly liveActivitiesEnabled: boolean }) {
+)(function* (input: {
+  readonly clerkToken: string;
+  readonly liveActivitiesEnabled: boolean;
+  readonly managedTunnelsEnabled?: boolean;
+}) {
+  const managedTunnelsEnabled = input.managedTunnelsEnabled === true;
+  const providerKind = managedTunnelsEnabled ? "cloudflare_tunnel" : "manual";
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const prepared = yield* SubscriptionRef.get(supervisor.prepared);
   if (Option.isNone(prepared)) {
@@ -232,21 +235,23 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
       ? target.wsBaseUrl
       : httpBaseUrl.replace(/^http/, "ws");
   const relayUrl = yield* requireRelayUrl();
-  // Publishing is a host-local setting, so enable it before committing a link a retry would skip.
-  yield* executeConnectedEnvironmentHttpRequest({
-    group: "connect",
-    method: "POST",
-    url: (urls) => urls.preferences(),
-    timeoutMs: CLOUD_LINK_REQUEST_TIMEOUT_MS,
-    request: ({ client, headers }) =>
-      client.preferences({ headers, payload: { publishAgentActivity: true } }),
-  }).pipe(
-    Effect.mapError(
-      cloudEnvironmentLinkError(m(msg("Could not turn on agent activity publishing.")), (detail) =>
-        m(msg`Could not turn on agent activity publishing: ${{ detail }}`),
+  // Only the notification flow opts into publishing. A tunnel keeps the existing preference.
+  if (!managedTunnelsEnabled)
+    yield* executeConnectedEnvironmentHttpRequest({
+      group: "connect",
+      method: "POST",
+      url: (urls) => urls.preferences(),
+      timeoutMs: CLOUD_LINK_REQUEST_TIMEOUT_MS,
+      request: ({ client, headers }) =>
+        client.preferences({ headers, payload: { publishAgentActivity: true } }),
+    }).pipe(
+      Effect.mapError(
+        cloudEnvironmentLinkError(
+          m(msg("Could not turn on agent activity publishing.")),
+          (detail) => m(msg`Could not turn on agent activity publishing: ${{ detail }}`),
+        ),
       ),
-    ),
-  );
+    );
   const relayClient = yield* ManagedRelay.ManagedRelayClient;
   const storage = yield* MobileStorage.MobileStorage;
   const deviceId = yield* storage.loadOrCreateAgentAwarenessDeviceId.pipe(
@@ -263,7 +268,7 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
       payload: {
         notificationsEnabled: true,
         liveActivitiesEnabled,
-        managedTunnelsEnabled: false,
+        managedTunnelsEnabled,
       },
     })
     .pipe(
@@ -282,7 +287,7 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
         payload: {
           challenge: challenge.challenge,
           relayIssuer: relayUrl,
-          endpoint: { httpBaseUrl, wsBaseUrl, providerKind: PUBLISH_ONLY_PROVIDER_KIND },
+          endpoint: { httpBaseUrl, wsBaseUrl, providerKind },
           origin: endpointOrigin(httpBaseUrl),
         },
       }),
@@ -301,7 +306,7 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
         proof,
         notificationsEnabled: true,
         liveActivitiesEnabled,
-        managedTunnelsEnabled: false,
+        managedTunnelsEnabled,
       },
     })
     .pipe(
@@ -309,7 +314,7 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
     );
   yield* ensureLinkedEnvironmentMatches({
     expectedEnvironmentId: environmentId,
-    expectedProviderKind: PUBLISH_ONLY_PROVIDER_KIND,
+    expectedProviderKind: providerKind,
     link,
   });
 

@@ -25,6 +25,7 @@ import {
   buildReviewSectionItems,
   getReadyReviewCheckpoints,
   getReviewSectionIdForCheckpoint,
+  reviewCommitSection,
   resolveReviewSelectedSectionId,
   reviewTurnDiffsBySectionId,
   type ReviewGitSectionKind,
@@ -42,12 +43,13 @@ const NO_TURN_DIFFS_ATOM = Atom.make<Readonly<Record<number, string>>>({}).pipe(
 );
 
 export function useReviewSections(input: {
+  readonly ignoreWhitespace: boolean;
   readonly enabled?: boolean;
   readonly environmentId?: EnvironmentId;
   readonly threadId?: ThreadId;
   readonly reviewCache: ReviewCacheForThread;
 }) {
-  const { environmentId, reviewCache, threadId } = input;
+  const { environmentId, reviewCache, threadId, ignoreWhitespace } = input;
   const messages = useMessages();
   const enabled = input.enabled ?? true;
   const fileAccessSession = useEnvironmentQuery(
@@ -71,7 +73,7 @@ export function useReviewSections(input: {
     canReadFiles && enabled && environmentId !== undefined && selectedThreadCwd !== null
       ? reviewEnvironment.diffPreview({
           environmentId,
-          input: { cwd: selectedThreadCwd, sourceKind },
+          input: { cwd: selectedThreadCwd, sourceKind, ignoreWhitespace },
         })
       : null;
   const gitStatus = useEnvironmentQuery(
@@ -90,9 +92,21 @@ export function useReviewSections(input: {
       ),
   );
   const branchPreview = useEnvironmentQuery(diffPreviewQuery("branch-range"));
+  const commitSha =
+    canReadFiles && reviewCache.selectedSectionId?.startsWith("commit:")
+      ? reviewCache.selectedSectionId.slice(7)
+      : null;
+  const commitPreview = useEnvironmentQuery(
+    enabled && environmentId && selectedThreadCwd && commitSha
+      ? reviewEnvironment.diffPreview({
+          environmentId,
+          input: { cwd: selectedThreadCwd, commitSha, ignoreWhitespace },
+        })
+      : null,
+  );
   const lastGitSections = useAtomValue(
     environmentId !== undefined && selectedThreadCwd !== null
-      ? lastReviewGitSectionsAtom(environmentId, selectedThreadCwd)
+      ? lastReviewGitSectionsAtom(environmentId, selectedThreadCwd, ignoreWhitespace)
       : NO_GIT_SECTIONS_ATOM,
   );
 
@@ -108,8 +122,9 @@ export function useReviewSections(input: {
     ).filter((source) => source.kind === kind),
   );
 
+  // The turn cache stores unfiltered answers only.
   const lastTurnDiffs = useAtomValue(
-    environmentId !== undefined && threadId !== undefined
+    !ignoreWhitespace && environmentId !== undefined && threadId !== undefined
       ? lastReviewTurnDiffsAtom(environmentId, threadId)
       : NO_TURN_DIFFS_ATOM,
   );
@@ -133,10 +148,13 @@ export function useReviewSections(input: {
     ...(selectedThreadProject ? { rootName: selectedThreadProject.title } : {}),
     resolve: messages,
   });
-  const selectedSectionId = resolveReviewSelectedSectionId(
-    cachedSections,
-    reviewCache.selectedSectionId,
-  );
+  const sections = commitSha
+    ? [
+        ...cachedSections,
+        reviewCommitSection(commitSha, commitPreview.data?.sources ?? [], commitPreview.isPending),
+      ]
+    : cachedSections;
+  const selectedSectionId = resolveReviewSelectedSectionId(sections, reviewCache.selectedSectionId);
 
   const selectedCheckpoint =
     selectedSectionId === null ? undefined : checkpointBySectionId.get(selectedSectionId);
@@ -150,7 +168,7 @@ export function useReviewSections(input: {
     fromTurnCount:
       enabled && activeCheckpoint ? Math.max(0, activeCheckpoint.checkpointTurnCount - 1) : null,
     toTurnCount: enabled ? (activeCheckpoint?.checkpointTurnCount ?? null) : null,
-    ignoreWhitespace: false,
+    ignoreWhitespace,
   });
   const activeTurnDiffData = activeTurnDiff.data;
   const activeTurnDiffText = useMemo(
@@ -158,7 +176,7 @@ export function useReviewSections(input: {
     [activeTurnDiffData],
   );
 
-  const reviewSections = cachedSections.map((section): ReviewSectionItem => {
+  const reviewSections = sections.map((section): ReviewSectionItem => {
     if (section.kind === "turn") {
       return section.id === activeSectionId
         ? {
@@ -179,7 +197,9 @@ export function useReviewSections(input: {
       ? workingTreePreview
       : selectedSection?.kind === "branch-range"
         ? branchPreview
-        : null;
+        : selectedSection?.kind === "commit"
+          ? commitPreview
+          : null;
 
   const refreshSelectedSection = async () => {
     if (!enabled) {
@@ -215,6 +235,7 @@ export function useReviewSections(input: {
       selectedSection?.kind === "turn"
         ? activeTurnDiff.isPending
         : (selectedGitPreview?.isPending ?? false),
+    canReadFiles,
     reviewSections,
     selectedSection,
     refreshSelectedSection,

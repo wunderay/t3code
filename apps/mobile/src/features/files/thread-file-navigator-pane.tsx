@@ -19,7 +19,7 @@ export function ThreadFileNavigatorPane(props: {
   readonly environmentId: EnvironmentId;
   readonly projectName: string;
   readonly selectedPath: string | null;
-  readonly onSelectFile: (path: string) => void;
+  readonly onSelectFile: (path: string, line?: number) => void;
 }) {
   const gt = useGT();
   const workspaceKey = JSON.stringify([props.environmentId, props.cwd]);
@@ -58,6 +58,7 @@ export function ThreadFileNavigatorPane(props: {
   };
   const fileTree = (
     <FileTreeBrowser
+      workspace={canReadFiles ? { environmentId: props.environmentId, cwd: props.cwd } : null}
       key={workspaceKey}
       revealSelection={entriesQuery.revealSelection}
       expandedPaths={entriesQuery.expandedPaths}
@@ -80,9 +81,9 @@ export function ThreadFileNavigatorPane(props: {
       selectedPath={props.selectedPath ?? entriesQuery.selectedPath}
       onPreviewFile={handlePreviewFile}
       onRefresh={entriesQuery.refresh}
-      onSelectFile={(path) => {
+      onSelectFile={(path, line) => {
         entriesQuery.selectPath(path);
-        props.onSelectFile(path);
+        props.onSelectFile(path, line);
       }}
     />
   );

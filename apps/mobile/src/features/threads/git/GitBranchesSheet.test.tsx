@@ -1,4 +1,4 @@
-import { act, type ReactNode } from "react";
+import { act, useEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -15,12 +15,25 @@ const state = vi.hoisted(() => ({
   actions: new Map<string, ActionProps>(),
   worktrees: [] as Array<{ baseBranch: string; newBranch: string }>,
   focused: true,
+  run: vi.fn(),
+  wake: null as (() => void) | null,
   goBackCalls: 0,
   gitResult: Promise.resolve<object | null>(null),
 }));
 
+vi.mock("../../../lib/appState", () => ({
+  subscribeAppActive: (wake: () => void) => {
+    state.wake = wake;
+    return () => {
+      state.wake = null;
+    };
+  },
+}));
+vi.mock("@t3tools/client-runtime/state/runtime", () => ({ runAtomCommand: state.run }));
 vi.mock("@react-navigation/native", () => ({
-  useFocusEffect: () => {},
+  useFocusEffect(effect: () => () => void) {
+    useEffect(effect, [effect]);
+  },
   useNavigation: () => ({
     goBack: () => state.goBackCalls++,
     isFocused: () => state.focused,
@@ -83,7 +96,13 @@ vi.mock("../../../state/use-selected-thread-git-actions", () => ({
     },
   }),
 }));
-vi.mock("../../../state/vcs", () => ({ vcsEnvironment: { branch: () => null } }));
+vi.mock("../../../state/vcs", () => ({
+  vcsEnvironment: {
+    branch: () => null,
+    refreshLocalStatusForPicker: "refs",
+    refreshBranch: "head",
+  },
+}));
 vi.mock("./gitSheetComponents", () => ({
   SheetActionButton: (props: ActionProps) => {
     state.actions.set(props.label, props);
@@ -126,6 +145,29 @@ function setup(branch: string | null = null) {
     },
   };
 }
+
+it("refreshes local refs on open and rechecks HEAD when a focused picker wakes", () => {
+  state.run.mockClear();
+  {
+    using screen = setup();
+    expect(state.run).toHaveBeenCalledWith(
+      expect.anything(),
+      "refs",
+      { environmentId: "environment", input: { cwd: "/repo" } },
+      expect.anything(),
+    );
+    state.wake?.();
+    expect(state.run).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "head",
+      { environmentId: "environment", input: { cwd: "/repo" } },
+      expect.anything(),
+    );
+    screen.render();
+    expect(state.run).toHaveBeenCalledTimes(2);
+  }
+  expect(state.wake).toBeNull();
+});
 
 it.each([null, "stale-branch"])(
   "uses the loaded checkout branch when thread metadata is %s",

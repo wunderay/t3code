@@ -31,6 +31,8 @@ import { serverEnvironment } from "../../state/server";
 import { environmentSession, useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
+import { LinkedEnvironmentsSection } from "../connection/LinkedEnvironmentsSection";
+import { LinkSeveralEnvironmentsAction } from "../connection/LinkSeveralEnvironments";
 import { ConnectionEnvironmentRow } from "../connection/ConnectionEnvironmentRow";
 import { EnvironmentAccessSections } from "./EnvironmentAccessSections";
 import { EnvironmentIconRow } from "./EnvironmentIconRow";
@@ -244,6 +246,18 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 navigation.navigate("SettingsEnvironmentNew", { routeFor: environmentId })
               }
             />
+            {connected && !outdated ? (
+              <>
+                <LinkedEnvironmentsSection
+                  environmentId={environmentId}
+                  environmentLabel={environment.environmentLabel}
+                />
+                <LinkSeveralEnvironmentsAction
+                  environmentId={environmentId}
+                  environmentLabel={environment.environmentLabel}
+                />
+              </>
+            ) : null}
             {outdated ? (
               <OutdatedServerUpdateSection
                 environmentId={environmentId}

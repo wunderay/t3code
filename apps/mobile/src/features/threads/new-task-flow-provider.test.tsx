@@ -20,6 +20,8 @@ import { expect, it, vi } from "vite-plus/test";
 import type { ComposerDraft } from "../../state/use-composer-drafts";
 
 const mocks = vi.hoisted(() => ({
+  sticky: vi.fn(),
+  savePreferences: vi.fn(),
   restoreModelOptions: vi.fn((value: unknown) => value),
   projects: vi.fn(),
   status: vi.fn(),
@@ -75,7 +77,19 @@ vi.mock("../../state/project-grouping", () => ({
   useMobileProjectGroupingSettings: () => ({ sidebarProjectGroupingMode: "none" }),
 }));
 vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => mocks.openScratch }));
+vi.mock("../../state/preferences", () => ({
+  mobilePreferencesAtom: Atom.make(
+    AsyncResult.success({
+      lastNewThreadRuntimeMode: "approval-required",
+      lastNewThreadEnvMode: "local",
+    }),
+  ),
+  saveMobilePreferences: mocks.savePreferences,
+}));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (command: unknown) =>
+    command === mocks.savePreferences ? mocks.savePreferences : mocks.openScratch,
+}));
 vi.mock("../triage/usePrepareTriage", () => ({ usePrepareTriage: () => mocks.prepareTriage }));
 vi.mock("../../state/use-remote-environment-registry", () => ({
   useSavedRemoteConnections: () => ({ savedConnectionsById: {} }),
@@ -94,7 +108,7 @@ vi.mock("../../state/use-composer-drafts", () => ({
   retargetNewTaskDraft: mocks.retargetDraft,
   updateComposerDraftSettings: mocks.writeSettings,
   setComposerDraftText: mocks.writeText,
-  useStickyComposerModelSelection: () => null,
+  useStickyComposerModelSelection: () => mocks.sticky() ?? null,
   isNewTaskDraftKey: (key: string) => key.startsWith("new-task:"),
   clearComposerDraft: vi.fn(),
   appendComposerDraftAttachments: vi.fn(),
@@ -146,6 +160,7 @@ function setup() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   vi.clearAllMocks();
+  mocks.sticky.mockReset();
   mocks.appActive.clear();
   mocks.repositoryChoices.mockReturnValue({
     choices: [],
@@ -308,6 +323,20 @@ it("keeps the draft on a project the screen picks as it mounts", async () => {
   });
 });
 
+it("keeps the latest local base choice when a previously rendered branch is picked", async () => {
+  using screen = setup();
+  await screen.render(true, screen.projects[2]);
+  act(() => screen.current.setWorkspaceMode("worktree"));
+  act(() => screen.current.setStartFromOrigin(true));
+  const pick = screen.current.selectBranch;
+  act(() => screen.current.setStartFromOrigin(false));
+  act(() => pick({ name: "feature", current: false, isDefault: false, worktreePath: null }));
+  expect(screen.snapshot(screen.current.draftKey).workspaceSelection).toMatchObject({
+    branch: "feature",
+    startFromOrigin: false,
+  });
+});
+
 it("owns a status stream only while the draft is active, retaining draft choices on reopen", async () => {
   using screen = setup();
   await screen.render(false);
@@ -447,6 +476,7 @@ it("takes a triage draft's session along when its machine changes", async () => 
     await screen.current.switchEnvironment(EnvironmentId.make("two"));
   });
 
+  expect(screen.current.hasManualEnvironment()).toBe(true);
   expect(screen.current.prompt).toBe(`${playbookPrompt("two")}It is slow.`);
   expect(screen.current.selectedProject).toEqual(screen.projects[2]);
 });
@@ -495,6 +525,53 @@ it.each([
   },
 );
 
+it.each([false, true])(
+  "keeps the last new-thread picks below project overrides (project override %s)",
+  async (override) => {
+    using screen = setup();
+    screen.projects[0] = { ...screen.projects[0]!, defaultThreadEnvMode: null };
+    const last = { instanceId: "codex", model: "last" };
+    const configured = { instanceId: "codex", model: "configured" };
+    mocks.sticky.mockReturnValue(last);
+    const defaults = {
+      defaultThreadEnvMode: "worktree",
+      defaultRuntimeMode: "full-access",
+      defaultModelSelection: configured,
+    };
+    mocks.serverConfig.mockReturnValue({
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        ...defaults,
+        projectSettingsOverrides: override ? { a: defaults } : {},
+      },
+      providers: [
+        {
+          instanceId: "codex",
+          driver: "codex",
+          displayName: "Codex",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          models: [last, configured].map((s) => ({
+            slug: s.model,
+            name: s.model,
+            isCustom: false,
+            capabilities: null,
+          })),
+        },
+      ],
+    });
+    await screen.render(true);
+    expect(screen.current.workspaceMode).toBe(override ? "worktree" : "local");
+    expect(screen.current.runtimeMode).toBe(override ? "full-access" : "approval-required");
+    expect(screen.current.selectedModel?.model).toBe(override ? "configured" : "last");
+    expect(mocks.savePreferences).not.toHaveBeenCalled();
+    act(() => screen.current.setWorkspaceMode("worktree"));
+    act(() => screen.current.setRuntimeMode("auto"));
+    expect(mocks.savePreferences).toHaveBeenCalledWith({ lastNewThreadEnvMode: "worktree" });
+    expect(mocks.savePreferences).toHaveBeenCalledWith({ lastNewThreadRuntimeMode: "auto" });
+  },
+);
 it("saves the effort chosen in the picker over the previously remembered effort", async () => {
   using screen = setup();
   mocks.serverConfig.mockReturnValue({

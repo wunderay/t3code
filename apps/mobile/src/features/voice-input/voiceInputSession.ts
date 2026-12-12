@@ -8,6 +8,7 @@ import {
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
 
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { m } from "../../i18n/messages";
 import { normalizeVoiceInputDecibels, VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 
@@ -16,6 +17,13 @@ const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: n
 const SILENT_LEVELS: ReadonlyArray<number> = Array<number>(VOICE_WAVEFORM_SAMPLE_COUNT).fill(0);
 
 export type VoiceInputTarget = {
+  readonly speechProject?:
+    | {
+        readonly environmentId: EnvironmentId;
+        readonly projectId: ProjectId | null;
+        readonly name?: string | undefined;
+      }
+    | undefined;
   readonly ownerKey: string;
   readonly label?: string;
   readonly readDraft: () => VoiceDraftSnapshot | null;
@@ -97,6 +105,10 @@ export class VoiceInputSession {
       },
       commitDraft: (text, selection) => this.target?.commitDraft(text, selection),
     });
+  }
+
+  get speechProject() {
+    return this.target?.speechProject;
   }
 
   get ownerKey(): string | null {

@@ -11,9 +11,8 @@ import { providerClients } from "./providerDriverMeta";
 import {
   deriveProviderSettingsFields,
   nextProviderConfigWithFieldValue,
-  reconcileRowsDraft,
-  seedRowsDraft,
-} from "./ProviderSettingsForm";
+} from "@t3tools/client-runtime/provider-settings-fields";
+import { reconcileRowsDraft, seedRowsDraft } from "./ProviderSettingsForm";
 
 describe("ProviderSettingsForm helpers", () => {
   it("keeps every masked field as a stored secret and offers a reference only where typed so", () => {

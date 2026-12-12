@@ -71,6 +71,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
   const switchRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });
   const createRef = useAtomCommand(vcsEnvironment.createRef, { reportFailure: false });
   const createWorktree = useAtomCommand(vcsEnvironment.createWorktree, { reportFailure: false });
+  const init = useAtomCommand(vcsEnvironment.init, { reportFailure: false });
   const pull = useAtomCommand(vcsEnvironment.pull, { reportFailure: false });
   const { selectedThread, selectedThreadProject } = useThreadSelection();
   const threadRef = selectedThread
@@ -453,6 +454,14 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
   };
 
   return {
+    initializeRepository: async () => {
+      const result = await runSelectedThreadGitMutation(
+        "init",
+        m(msg("Initializing repository")),
+        ({ thread, cwd }) => init({ environmentId: thread.environmentId, input: { cwd } }),
+      );
+      if (result !== null) await refreshSelectedThreadGitStatus({ quiet: true });
+    },
     canWriteSourceControl,
     canChangeThreadBranch,
     canCreateFeatureBranch,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { amountOrNone } from "./CoordinatorBoardSettings";
+import { amountOrNone } from "@t3tools/client-runtime/state/coordinator";
 
 describe("amountOrNone", () => {
   it("keeps a cap of 0, leaves blank as no cap and refuses what is not an amount", () => {

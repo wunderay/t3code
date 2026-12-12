@@ -320,7 +320,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
       FORCE_COLOR: "0",
     }).filter(
       ([name]) =>
-        !/^AGENT_DEVICE_(DAEMON_BASE_URL|DAEMON_AUTH_TOKEN|CONFIG|STATE_DIR|SESSION)$/.test(name),
+        !/^AGENT_DEVICE_(DAEMON_BASE_URL|DAEMON_AUTH_TOKEN|CONFIG|STATE_DIR|SESSION)$/i.test(name),
     ),
   );
 
@@ -344,6 +344,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
           "--json",
         ],
         env: agentEnvironment,
+        extendEnv: false,
         ...(options.cwd ? { cwd: options.cwd } : {}),
         timeout: options.timeout ?? COMMAND_TIMEOUT,
       })

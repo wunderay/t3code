@@ -123,6 +123,10 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`usage limits`,
     msg({ context: "settings search keyword" })`auto-resume`,
     msg({ context: "settings search keyword" })`thread behavior`,
+    msg({ context: "settings search keyword" })`thread isolation`,
+    msg({ context: "settings search keyword" })`sandbox`,
+    "srt",
+    "Docker",
   ],
   SettingsFollowUp: [
     msg({ context: "settings search keyword" })`follow-ups`,
@@ -169,6 +173,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`start from remote`,
   ],
   SettingsLabs: [
+    msg({ context: "navigation tab, durable workflow runs" })`Workflows`,
     msg({ context: "settings search keyword" })`beta`,
     msg({ context: "settings search keyword" })`linked environments`,
     msg({ context: "settings search keyword" })`link machine`,
@@ -181,6 +186,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`provider updates`,
     msg({ context: "settings search keyword" })`restart`,
     msg({ context: "settings search keyword" })`manage environments`,
+    msg({ context: "settings search keyword" })`storage cleanup`,
+    msg({ context: "settings search keyword" })`reclaim database space`,
+    msg({ context: "settings search keyword" })`diagnostics`,
+    msg({ context: "settings search keyword" })`processes`,
+    msg({ context: "settings search keyword" })`resource monitor`,
+    "opentelemetry",
   ],
   SettingsCoordinator: ["coordinator", "goals", "pause all", "resume all", "grants", "permissions"],
   SettingsAbout: [

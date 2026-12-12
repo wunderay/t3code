@@ -1,0 +1,41 @@
+import { ThreadIsolationOverride, type ThreadId, type EnvironmentId } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+export const NewThreadIsolation = Schema.Record(
+  Schema.String,
+  Schema.Struct({
+    recent: Schema.Array(Schema.String),
+    choices: ThreadIsolationOverride,
+  }),
+);
+export type NewThreadIsolation = typeof NewThreadIsolation.Type;
+export function rememberNewThreads(
+  stored: NewThreadIsolation | undefined,
+  environmentId: EnvironmentId,
+  ids: readonly ThreadId[],
+): NewThreadIsolation {
+  const previous = stored?.[environmentId];
+  return {
+    ...stored,
+    [environmentId]: {
+      choices: previous?.choices ?? {},
+      recent: [...new Set([...ids, ...(previous?.recent ?? [])])].slice(0, 10),
+    },
+  };
+}
+export function rememberIsolation(
+  stored: NewThreadIsolation | undefined,
+  environmentId: EnvironmentId,
+  threadId: ThreadId | null,
+  choices: ThreadIsolationOverride,
+): NewThreadIsolation {
+  const recent = stored?.[environmentId]?.recent ?? [];
+  if (threadId !== null && !recent.includes(threadId)) return stored ?? {};
+  return { ...stored, [environmentId]: { recent, choices } };
+}
+export function draftIsolation(
+  stored: NewThreadIsolation | undefined,
+  environmentId: EnvironmentId,
+) {
+  const choices = stored?.[environmentId]?.choices;
+  return choices && Object.keys(choices).length > 0 ? choices : undefined;
+}

@@ -1,5 +1,7 @@
 export type NewTaskDraftRouteParams = {
   readonly requestId?: string;
+  /** The project supplied an initial environment that automatic routing may change. */
+  readonly allowLoadBalancing?: true;
   readonly environmentId?: string | string[];
   readonly projectId?: string | string[];
   readonly branch?: string | null;
@@ -31,6 +33,7 @@ export function draftRouteIdentity(draft: NewTaskDraftRouteParams): string {
   const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
   return JSON.stringify([
     draft.requestId,
+    draft.allowLoadBalancing,
     first(draft.draftId),
     first(draft.environmentId),
     first(draft.projectId),

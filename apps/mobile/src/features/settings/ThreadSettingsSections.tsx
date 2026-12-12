@@ -1,6 +1,8 @@
 import { T, useGT, msg, useMessages } from "gt-react-native";
+import { SettingField } from "./components/SettingField";
 import { Button } from "../../components/ui/Button";
 import {
+  MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
   type AgentFeedbackMode,
   AuthSettingsWriteScope,
   isManagedSettingPath,
@@ -41,6 +43,7 @@ export function SettingsLabsRouteScreen() {
   return (
     <SettingsScreen title={gt`Labs`}>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
         className="flex-1"
@@ -60,6 +63,18 @@ export function SettingsLabsRouteScreen() {
           capability="fastWorktreeCheckout"
           setting="fastWorktreeCheckout"
           description={gt`On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
+        />
+        <MachineBetaSection
+          title={gt({ context: "navigation tab, durable workflow runs" })`Workflows`}
+          icon="point.3.connected.trianglepath.dotted"
+          setting="workflowsEnabled"
+          description={gt`Run workflows from this server’s workflows folder. Turning this off pauses runs until you turn it back on.`}
+        />
+        <MachineBetaSection
+          title={gt`Suggest next prompt`}
+          icon="bolt.circle"
+          setting="promptSuggestionsEnabled"
+          description={gt`Tap a suggestion after a Claude or Codex turn to fill the composer. Each suggestion uses an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.`}
         />
         <AgentFeedbackSection />
       </ScrollView>
@@ -196,6 +211,18 @@ export function AutoSettleSettingsRows(props: {
           }
         />
         {afterDays !== null ? (
+          <SettingsSwitchRow
+            icon="arrow.triangle.branch"
+            label={gt`Keep threads with a PR`}
+            subtitle={gt`Inactivity does not settle threads with a pull request. Merge and close still do.`}
+            value={uniformMobileSetting(displayTargets, "sidebarAutoSettleKeepPullRequests")}
+            disabled={disabledFor("sidebarAutoSettleKeepPullRequests")}
+            onValueChange={(sidebarAutoSettleKeepPullRequests) =>
+              props.write({ sidebarAutoSettleKeepPullRequests })
+            }
+          />
+        ) : null}
+        {afterDays !== null ? (
           <View className="flex-row items-center gap-4 px-4 py-4 android:min-h-14 android:py-3">
             <View className="w-[22px] android:w-6" />
             <Text className="flex-1 text-foreground text-lg android:text-base">
@@ -283,7 +310,11 @@ export function NewThreadSettingsSection() {
   );
 }
 
-type MachineBetaSetting = "linkedEnvironmentsEnabled" | "fastWorktreeCheckout";
+type MachineBetaSetting =
+  | "promptSuggestionsEnabled"
+  | "linkedEnvironmentsEnabled"
+  | "fastWorktreeCheckout"
+  | "workflowsEnabled";
 
 const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   readonly mode: AgentFeedbackMode;
@@ -377,7 +408,7 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability: "peerLinks" | "fastWorktreeCheckout";
+  readonly capability?: "peerLinks" | "fastWorktreeCheckout";
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {
@@ -386,7 +417,8 @@ function MachineBetaSection({
   const supported = environments.filter(
     (environment) =>
       environment.connection.phase === "connected" &&
-      environment.serverConfig?.environment.capabilities[capability] === true,
+      environment.serverConfig != null &&
+      (!capability || environment.serverConfig.environment.capabilities[capability] === true),
   );
   const writable = useEnvironmentsWithScope(supported, AuthSettingsWriteScope);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
@@ -401,29 +433,46 @@ function MachineBetaSection({
           const policy = environment.serverConfig?.managedPolicy;
           const managed = isManagedSettingPath(policy, setting);
           return (
-            <SettingsSwitchRow
-              key={environment.environmentId}
-              icon={icon}
-              label={environment.label}
-              {...(managed
-                ? {
-                    subtitle: gt`Managed by ${{ organization: policy?.organization }}.`,
+            <View key={environment.environmentId}>
+              <SettingsSwitchRow
+                icon={icon}
+                label={environment.label}
+                {...(managed
+                  ? {
+                      subtitle: gt`Managed by ${{ organization: policy?.organization }}.`,
+                    }
+                  : {})}
+                value={environment.serverConfig?.settings[setting] === true}
+                disabled={managed || !writable.has(environment.environmentId)}
+                onValueChange={(value) =>
+                  void updateSettings({
+                    environmentId: environment.environmentId,
+                    input: {
+                      patch: { [setting]: value },
+                    },
+                  })
+                }
+              />
+              {setting === "workflowsEnabled" &&
+              environment.serverConfig?.settings.workflowsEnabled ? (
+                <SettingField
+                  label={gt`Skipped runs kept`}
+                  description={gt`How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.`}
+                  value={String(environment.serverConfig.settings.workflowSkippedRunsKept)}
+                  range={[0, MAX_WORKFLOW_SKIPPED_RUNS_KEPT]}
+                  disabled={
+                    !writable.has(environment.environmentId) ||
+                    isManagedSettingPath(policy, "workflowSkippedRunsKept")
                   }
-                : {})}
-              value={environment.serverConfig?.settings[setting] === true}
-              disabled={managed || !writable.has(environment.environmentId)}
-              onValueChange={(value) =>
-                void updateSettings({
-                  environmentId: environment.environmentId,
-                  input: {
-                    patch:
-                      setting === "linkedEnvironmentsEnabled"
-                        ? { linkedEnvironmentsEnabled: value }
-                        : { fastWorktreeCheckout: value },
-                  },
-                })
-              }
-            />
+                  onSave={(value) =>
+                    void updateSettings({
+                      environmentId: environment.environmentId,
+                      input: { patch: { workflowSkippedRunsKept: Number(value) } },
+                    })
+                  }
+                />
+              ) : null}
+            </View>
           );
         })}
       </SettingsSection>

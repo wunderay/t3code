@@ -13,6 +13,9 @@ import {
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
+import { ServerKeybindings } from "./ServerKeybindings";
+import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
+import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 
@@ -39,6 +42,8 @@ export function SettingsKeyboardRouteScreen() {
   const gt = useGT();
   const m = useMessages();
   const insets = useSafeAreaInsets();
+  const menu = useSettingsEnvironmentMenu();
+  const { selectedTargets } = useSettingsEnvironmentFilter();
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
@@ -47,8 +52,9 @@ export function SettingsKeyboardRouteScreen() {
     : null;
 
   return (
-    <SettingsScreen title={gt`Keyboard`}>
+    <SettingsScreen title={gt`Keyboard`} menus={[menu]}>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
         className="flex-1"
@@ -73,6 +79,14 @@ export function SettingsKeyboardRouteScreen() {
         <Text className="px-2 text-sm text-foreground-muted">
           <T>Applies to the composer when a hardware keyboard is connected.</T>
         </Text>
+        <Text className="px-2 pt-3 text-lg font-t3-medium text-foreground">{gt`Keybindings`}</Text>
+        <Text className="px-2 text-sm text-foreground-muted">{gt`These shortcuts apply to desktop and web clients connected to this server. Android shortcuts stay fixed.`}</Text>
+        {!selectedTargets.length ? (
+          <Text className="px-2 text-sm text-foreground-muted">{gt`Connect an environment to change keybindings.`}</Text>
+        ) : null}
+        {selectedTargets.map((target) => (
+          <ServerKeybindings key={target.environmentId} target={target} />
+        ))}
       </ScrollView>
     </SettingsScreen>
   );

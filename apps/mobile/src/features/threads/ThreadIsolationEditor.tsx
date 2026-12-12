@@ -1,0 +1,217 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  BACKEND_CHOICES,
+  NETWORK_CHOICES,
+  NETWORK_DESCRIPTIONS,
+  FALLBACK_DESCRIPTION,
+  threadIsolationStatusText,
+  unisolatedChoice,
+} from "@t3tools/client-runtime/threadIsolation";
+import {
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+  type ThreadId,
+  type ThreadIsolationOverride,
+  isManagedSettingPath,
+  isThreadIsolationRequired,
+} from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
+import { useGT, useMessages } from "gt-react-native";
+import { ScrollView } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
+import { rememberIsolation } from "../../lib/newThreadIsolation";
+import { useEnvironmentServerConfig } from "../../state/entities";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { IsolationAccessFields } from "../settings/components/IsolationAccessFields";
+import { SettingsSection } from "../settings/components/SettingsSection";
+import { SettingsError, useEnvironmentSettingsWrite } from "../settings/ProviderSettingsPage";
+import { isolationMode } from "../settings/thread-isolation-settings";
+
+export function ThreadIsolationEditor({
+  environmentId,
+  threadId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId | null;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const insets = useSafeAreaInsets();
+  const config = useEnvironmentServerConfig(environmentId);
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const remember = useAtomCommand(saveMobilePreferences);
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const { write, pending, error } = useEnvironmentSettingsWrite(environmentId);
+  if (!config || !config.settings.threadIsolation)
+    return <Text className="p-4 text-foreground">{gt`New sessions run without isolation.`}</Text>;
+  const status = config.threadIsolation;
+  const policy = config.settings.threadIsolationPolicy;
+  const stored = AsyncResult.isSuccess(preferences)
+    ? preferences.value.newThreadIsolation?.[environmentId]
+    : undefined;
+  const value: ThreadIsolationOverride =
+    (threadId === null ? stored?.choices : config.settings.threadIsolationOverrides[threadId]) ??
+    {};
+  const recent = threadId === null || stored?.recent.includes(threadId);
+  const disabled =
+    pending ||
+    !canWrite ||
+    !canManage ||
+    !AsyncResult.isSuccess(preferences) ||
+    isManagedSettingPath(config.managedPolicy, "threadIsolationOverrides");
+  const canOptOut =
+    status?.supportsOptOut === true && !isThreadIsolationRequired(config.managedPolicy);
+  const enabled = !(canOptOut && value.disabled);
+  const rules = { ...policy, ...value };
+  const mode = isolationMode(enabled, rules.refuseUnisolated);
+  const save = async (next: ThreadIsolationOverride) => {
+    if (disabled) return;
+    if (
+      threadId !== null &&
+      !(await write({
+        threadIsolationOverrides: { [threadId]: Object.keys(next).length ? next : null },
+      }))
+    )
+      return;
+    if (recent)
+      await remember({
+        transform: (current) => ({
+          newThreadIsolation: rememberIsolation(
+            current.newThreadIsolation,
+            environmentId,
+            threadId,
+            next,
+          ),
+        }),
+      });
+  };
+  const reset = (...keys: (keyof ThreadIsolationOverride)[]) => {
+    const next = { ...value };
+    for (const key of keys) delete next[key];
+    void save(next);
+  };
+  const resetButton = (...keys: (keyof ThreadIsolationOverride)[]) =>
+    keys.some((key) => value[key] !== undefined) ? (
+      <Button
+        tone="text"
+        disabled={disabled}
+        label={gt`Use settings defaults`}
+        onPress={() => reset(...keys)}
+      />
+    ) : null;
+  const reason = threadId ? status?.threads?.[threadId] : undefined;
+  return (
+    <ScrollView
+      className="flex-1 bg-sheet"
+      keyboardShouldPersistTaps="handled"
+      contentContainerClassName="px-4 pt-3 gap-4"
+      contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+    >
+      <Text className="text-sm text-foreground-muted">
+        {gt`Changes apply to the next session. Unchanged options follow Settings.`}
+        {recent ? " " + gt`New threads on this machine will use these choices.` : ""}
+      </Text>
+      {reason ? (
+        <Text className="text-sm text-danger-foreground">{gt`This thread's last session started without isolation: ${{ reason }}.`}</Text>
+      ) : null}
+      <SettingsError message={error} />
+      <SettingsSection
+        title={gt`Isolation`}
+        footer={
+          enabled
+            ? messages(FALLBACK_DESCRIPTION[unisolatedChoice(rules.refuseUnisolated)])
+            : gt`New sessions run without isolation.`
+        }
+      >
+        {(
+          [
+            ["off", gt`Off`],
+            ["prefer", gt`Prefer`],
+            ["require", gt`Require`],
+          ] as const
+        ).map(([id, label], i) => (
+          <ListChoiceRow
+            key={id}
+            separated={i > 0}
+            selected={mode === id}
+            label={label}
+            disabled={disabled || (!canOptOut && id === "off")}
+            onPress={() => {
+              if (id === "off") {
+                void save({ ...value, disabled: true });
+                return;
+              }
+              const next = { ...value, refuseUnisolated: id === "require" };
+              delete next.disabled;
+              void save(next);
+            }}
+          />
+        ))}
+        {resetButton("disabled", "refuseUnisolated")}
+      </SettingsSection>
+      {enabled ? (
+        <>
+          <SettingsSection
+            title={gt`Network access`}
+            footer={messages(NETWORK_DESCRIPTIONS[rules.network])}
+          >
+            {NETWORK_CHOICES.map((choice, i) => (
+              <ListChoiceRow
+                key={choice.value}
+                label={messages(choice.label)}
+                separated={i > 0}
+                selected={rules.network === choice.value}
+                disabled={
+                  disabled ||
+                  isManagedSettingPath(config.managedPolicy, "threadIsolationPolicy.network")
+                }
+                onPress={() => void save({ ...value, network: choice.value })}
+              />
+            ))}
+            {resetButton("network")}
+          </SettingsSection>
+          <IsolationAccessFields
+            policy={policy}
+            override={value}
+            disabled={(key) =>
+              disabled || isManagedSettingPath(config.managedPolicy, "threadIsolationPolicy." + key)
+            }
+            onChange={(patch) => void save({ ...value, ...patch })}
+            reset={reset}
+          />
+          <SettingsSection
+            title={gt`Sandbox runtime`}
+            footer={status ? threadIsolationStatusText(status, messages) : undefined}
+          >
+            {BACKEND_CHOICES.map((choice, i) => (
+              <ListChoiceRow
+                key={choice.value}
+                label={messages(choice.label)}
+                separated={i > 0}
+                selected={rules.backend === choice.value}
+                disabled={
+                  disabled ||
+                  isManagedSettingPath(config.managedPolicy, "threadIsolationPolicy.backend")
+                }
+                onPress={() => void save({ ...value, backend: choice.value })}
+              />
+            ))}
+            {resetButton("backend")}
+          </SettingsSection>
+        </>
+      ) : null}
+      <Button
+        label={gt`Use settings defaults`}
+        disabled={disabled || !Object.keys(value).length}
+        onPress={() => void save({})}
+      />
+    </ScrollView>
+  );
+}

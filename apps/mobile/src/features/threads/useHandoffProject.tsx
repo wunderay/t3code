@@ -72,6 +72,9 @@ export function useHandoffProject(
                 remoteUrl,
                 repositoryTitle: source?.title,
                 repositoryName: getCloneDirectoryName(remoteUrl),
+                ...(source
+                  ? { copyFrom: { environmentId: source.environmentId, projectId: source.id } }
+                  : {}),
                 handoff: { ...threadRef, turnItemId },
               }),
             )

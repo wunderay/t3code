@@ -8,6 +8,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -198,6 +199,9 @@ const make = Effect.gen(function* () {
     path.isAbsolute(database) &&
     normalize(database) !== normalize(config.dbPath);
   let child: NodeChildProcess.ChildProcessWithoutNullStreams | undefined;
+  // A switched-off store can still hold its working directory until the process exits on Windows.
+  const drained = yield* Deferred.make<void>();
+  let live = 0;
   let closed = false;
   // Children lost in a row; the next one starts no sooner than 1 s doubling to 1 min after the last.
   let losses = 0;
@@ -218,9 +222,12 @@ const make = Effect.gen(function* () {
   };
   yield* Scope.addFinalizer(
     serviceScope,
-    Effect.sync(() => {
+    Effect.suspend(() => {
       closed = true;
       end();
+      return live === 0
+        ? Effect.void
+        : Deferred.await(drained).pipe(Effect.timeoutOption("2 seconds"), Effect.asVoid);
     }),
   );
   const request = Effect.fn("Coordinator.Supervisor.request")(function* (
@@ -255,7 +262,13 @@ const make = Effect.gen(function* () {
         },
       });
       child = spawned;
-      spawned.once("exit", () => lose(spawned));
+      const started = spawned.pid !== undefined;
+      if (started) live++;
+      spawned.once("exit", () => {
+        if (started) live--;
+        if (closed && live === 0) Deferred.doneUnsafe(drained, Effect.void);
+        lose(spawned);
+      });
       // Diagnostics never reach clients or accumulate in memory. No inherited FDs or global process signals.
       spawned.stderr.resume();
       spawned.on("error", () => lose(spawned));

@@ -18000,6 +18000,17 @@
   ],
   "e913ae62f3907911": "Du wirst von den zugehörigen Websites abgemeldet. Server-Browser-Tabs in diesem Profil werden sofort geschlossen.",
   "7a4464dfc6c856e5": "Daten löschen",
+  "65db0c73da45ad3a": "Android-Emulatoren",
+  "546bb488a3eca040": "Browser-DevTools",
+  "a8f9dfe957ee4b16": "Freigegebene Programme",
+  "426dc30c3ac23e19": "Weitere Ports",
+  "18d45b3919fc4007": "Jeder Thread in der Sandbox erreicht diese Programme auf diesem Rechner als sein eigenes localhost. Die Programme bleiben außerhalb der Sandbox.",
+  "0e17dbc100b2e538": [
+    "Für jeden Thread in der Sandbox freigegeben: ",
+    ["list"],
+    ". Ändern in den Einstellungen."
+  ],
+  "ae2467800b03e23c": "Nichts freigegeben. In den Einstellungen hinzufügen.",
   "bb0d375121eacebc": "Für diesen Thread festgelegt",
   "ce68939d0981eb69": [["name"], " für diesen Thread festlegen"],
   "fcbe439797124da1": "Geerbt",
@@ -18020,6 +18031,14 @@
   "be052e93b7ea32c8": ["Zugriff auf ", ["path"], " behalten"],
   "5a11b782be5aff9c": "Zugriff behalten",
   "cfcefad75ba27936": "Bei dauerhaftem Zugriff können alle isolierten Threads auch nach dieser Sitzung in den Ordner schreiben.",
+  "2b6cfa7944ba6d6c": "Gesperrte Pfade",
+  "e12ed4ae92fe8b5f": [
+    "Für jeden Thread in der Sandbox gesperrt: ",
+    ["list"],
+    ". Ändern in den Einstellungen."
+  ],
+  "714019aee5c5366e": "Nichts gesperrt. In den Einstellungen hinzufügen.",
+  "0119c52932559629": "Kein Thread in der Sandbox kann diese lesen, ändern, löschen oder etwas hinzufügen, auch nicht in seinem Projekt oder in freigegebenen Ordnern. Gib eine Datei, einen Ordner oder ein Laufwerk an; ein Pfad wie .env oder secrets/ gilt im Projekt jedes Threads. Ein Pfad, der beim Start eines Threads nicht existiert, ist für ihn nicht gesperrt.",
   "caba0d2991f8a230": "Erweitert",
   "a92715a82732ae86": "Automatisch wird zuerst srt und dann Docker versucht.",
   "4684d41a42f29f8e": "Umgebungsvariablen",

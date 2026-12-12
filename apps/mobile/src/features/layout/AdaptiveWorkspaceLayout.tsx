@@ -646,6 +646,7 @@ function AdaptiveWorkspaceLayoutContent(
     const destination = newTaskDestination({
       projects,
       requestId: uuidv4(),
+      environmentFilter: listEnvironmentId,
       useLastProject: saved?.useLastProjectForNewThreads,
       currentProject: environmentId && projectId ? { environmentId, projectId } : undefined,
       filteredProject: filteredScope

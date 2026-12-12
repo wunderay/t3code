@@ -71,6 +71,7 @@ describe("workspace root navigation", () => {
       "pullRequests",
       "issues",
       "usage",
+      "workflows",
     ]);
     expect(resolveWorkspaceTabOrder(["home", "usage", "issues", "threads"])).toEqual(
       resolveWorkspaceTabOrder(undefined),

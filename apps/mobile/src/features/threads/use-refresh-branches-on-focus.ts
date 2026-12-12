@@ -4,6 +4,7 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useCallback, useContext } from "react";
 
+import { subscribeAppActive } from "../../lib/appState";
 import { vcsEnvironment } from "../../state/vcs";
 
 export function useRefreshBranchesOnFocus(
@@ -14,12 +15,16 @@ export function useRefreshBranchesOnFocus(
   useFocusEffect(
     useCallback(() => {
       if (environmentId === undefined || !cwd) return;
-      void runAtomCommand(
-        registry,
-        vcsEnvironment.refreshLocalStatusForPicker,
-        { environmentId, input: { cwd } },
-        { reportFailure: false },
-      );
+      const target = { environmentId, input: { cwd } };
+      // HEAD alone does not change when a branch is created in another client.
+      void runAtomCommand(registry, vcsEnvironment.refreshLocalStatusForPicker, target, {
+        reportFailure: false,
+      });
+      return subscribeAppActive(() => {
+        void runAtomCommand(registry, vcsEnvironment.refreshBranch, target, {
+          reportFailure: false,
+        });
+      });
     }, [cwd, environmentId, registry]),
   );
 }

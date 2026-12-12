@@ -213,6 +213,7 @@ export function NewTaskDraftRouteScreen({ route }: StaticScreenProps<NewTaskDraf
       ) : (
         <NewTaskDraftScreen
           initialProjectRef={preparedProjectRef}
+          allowLoadBalancing={params.allowLoadBalancing === true || !environmentId}
           incomingShareId={
             Array.isArray(params.incomingShareId)
               ? params.incomingShareId[0]

@@ -42,11 +42,8 @@ import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
-import {
-  formatDiagnosticsDuration,
-  formatProcessName,
-  formatShortProcessName,
-} from "./DiagnosticsSettings.logic";
+import { formatDiagnosticsDuration, formatProcessName } from "@t3tools/client-runtime/diagnostics";
+import { formatShortProcessName } from "./DiagnosticsSettings.logic";
 import { ExpandableText } from "./ExpandableText";
 import { ResourceTelemetryDiagnostics } from "./ResourceTelemetryDiagnostics";
 import { formatCpuTime, formatHistoryWindowLabel } from "./ResourceTelemetryDiagnostics.logic";

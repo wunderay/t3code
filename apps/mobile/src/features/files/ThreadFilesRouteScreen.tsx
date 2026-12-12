@@ -542,7 +542,7 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
     }
   };
 
-  const handleSelectFile = (path: string) => {
+  const handleSelectFile = (path: string, line?: number) => {
     if (environmentId === null || cwd === null) {
       return;
     }
@@ -550,6 +550,7 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
       environmentId: String(environmentId),
       ...(threadId === null ? { cwd, projectName } : { threadId: String(threadId) }),
       path: path.split("/").filter((segment) => segment.length > 0),
+      ...(line === undefined ? {} : { line: String(line) }),
     };
     if (threadId === null) {
       navigation.navigate("NewTaskFile", params);
@@ -633,6 +634,7 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
       />
       <ScreenContent>
         <FileTreeBrowser
+          workspace={{ environmentId, cwd }}
           key={JSON.stringify([environmentId, cwd])}
           revealSelection={entriesQuery.revealSelection}
           expandedPaths={entriesQuery.expandedPaths}
@@ -649,9 +651,9 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
           selectedPath={entriesQuery.selectedPath}
           onPreviewFile={handlePreviewFile}
           onRefresh={entriesQuery.refresh}
-          onSelectFile={(path) => {
+          onSelectFile={(path, line) => {
             entriesQuery.selectPath(path);
-            handleSelectFile(path);
+            handleSelectFile(path, line);
           }}
         />
         <FilesToolbarBottomFade />
@@ -864,7 +866,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     fileContents.length <= 1024 * 1024;
   const selectingText = canSelectText && textSelectionPath === relativePath;
 
-  const handleSelectFile = (path: string) => {
+  const handleSelectFile = (path: string, line?: number) => {
     const targetPath =
       directoryPath === null ? path : resolveWorkspaceFilePath(directoryPath, path);
     const segments = fileRoutePathSegments(
@@ -879,6 +881,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           ...(cwd === null ? {} : { cwd }),
           projectName,
           path: segments,
+          ...(line === undefined ? {} : { line: String(line) }),
         }),
       );
       return;
@@ -887,6 +890,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       environmentId: String(environmentId),
       threadId: String(threadId),
       path: segments,
+      ...(line === undefined ? {} : { line: String(line) }),
     };
     if (directoryPath !== null) navigation.dispatch(StackActions.push("ThreadFile", destination));
     else navigation.navigate("ThreadFile", destination);
@@ -898,9 +902,9 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         environmentId={environmentId}
         projectName={directoryPath ?? projectName}
         selectedPath={directoryPath === null ? relativePath : null}
-        onSelectFile={(path) => {
+        onSelectFile={(path, line) => {
           if (directoryPath !== null) entriesQuery.selectPath(path);
-          handleSelectFile(path);
+          handleSelectFile(path, line);
         }}
       />
     ) : undefined;
@@ -1119,6 +1123,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         />
         <ScreenContent>
           <FileTreeBrowser
+            workspace={{ environmentId, cwd: directoryPath }}
             key={JSON.stringify([environmentId, directoryPath])}
             revealSelection={entriesQuery.revealSelection}
             expandedPaths={entriesQuery.expandedPaths}
@@ -1134,9 +1139,9 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             searchTruncated={entriesQuery.searchTruncated}
             selectedPath={entriesQuery.selectedPath}
             onRefresh={entriesQuery.refresh}
-            onSelectFile={(path) => {
+            onSelectFile={(path, line) => {
               entriesQuery.selectPath(path);
-              handleSelectFile(path);
+              handleSelectFile(path, line);
             }}
           />
           <FilesToolbarBottomFade />

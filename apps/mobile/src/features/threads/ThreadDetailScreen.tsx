@@ -256,6 +256,7 @@ export interface ThreadDetailScreenProps {
   readonly canOperateThread: boolean;
   readonly selectedThread: EnvironmentThreadShell;
   /** Use this for detail reads; it stays null until queued creation reaches the server. */
+  readonly promptSuggestion?: ThreadComposerProps["promptSuggestion"];
   readonly selectedThreadDetailRef: ScopedThreadRef | null;
   readonly contentPresentation: ThreadContentPresentation;
   readonly screenTone: StatusTone;
@@ -1815,6 +1816,7 @@ function ThreadDetailBody(
                         style={{ maxWidth: contentMaxWidth }}
                       >
                         <ThreadFindBar
+                          feed={selectedThreadFeed}
                           environmentId={props.environmentId}
                           threadId={props.selectedThread.id}
                           threadKey={selectedThreadKey}
@@ -2040,6 +2042,11 @@ function ThreadDetailBody(
                   ) : (
                     <>
                       <ThreadComposer
+                        promptSuggestion={
+                          props.activePendingApproval || props.activePendingUserInput
+                            ? null
+                            : props.promptSuggestion
+                        }
                         isDraft={Boolean(props.draftMode)}
                         canOperateThread={props.canOperateThread}
                         reportedModelSelection={reportedModelSelection}

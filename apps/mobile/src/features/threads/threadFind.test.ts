@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { INITIAL_THREAD_FIND_CURSOR, stepThreadFindCursor } from "./threadFind";
+import { INITIAL_THREAD_FIND_CURSOR, stepThreadFindCursor, matchExcerpt } from "./threadFind";
+
+it("highlights the requested literal occurrence and skips text that does not match", () => {
+  expect(matchExcerpt(["a.b and ", "a.b and A.B again"], "a.b", 2)).toEqual([
+    "a.b and ",
+    "A.B",
+    " again",
+  ]);
+  expect(matchExcerpt(["aab"], "a.b", 0)).toBeNull();
+  expect(matchExcerpt(["one"], "one", 1)).toBeNull();
+});
 
 describe("stepThreadFindCursor", () => {
   const shown = { entryId: "message-2", occurrence: 1 };

@@ -12,6 +12,7 @@ import { Platform } from "react-native";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { serverEnvironment } from "../../state/server";
+import { AgentSessionImport } from "./AgentSessionImport";
 import { useProviderInstanceMutation } from "./ClaudeAccounts";
 import { SettingsProviderRow } from "./components/SettingsProviderRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -128,6 +129,7 @@ export function EnvironmentProviderSetup({
           onPress={() => navigation.navigate("SettingsProviderUsage", { environmentId })}
         />
       </SettingsSection>
+      <AgentSessionImport environment={environment} />
     </>
   );
 }

@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
     readonly dispose: () => void;
   } | null,
   start: vi.fn(),
+  saveIsolation: vi.fn(),
   metadata: vi.fn(),
   runtime: vi.fn(),
   interaction: vi.fn(),
@@ -57,6 +58,7 @@ const state = vi.hoisted(() => ({
     session: null,
   },
   config: {
+    settings: { threadIsolation: true, threadIsolationOverrides: {} },
     shellThreadFamilies: false,
     providers: [{ instanceId: "codex", driver: "codex", models: [] }],
     environment: { capabilities: {} },
@@ -92,7 +94,10 @@ vi.mock("./workspace", async () => {
 vi.mock("./server", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
-    serverEnvironment: { configValueAtom: Atom.family((_id: string) => Atom.make(state.config)) },
+    serverEnvironment: {
+      updateSettings: state.command(await import("effect/Effect"), state.saveIsolation),
+      configValueAtom: Atom.family((_id: string) => Atom.make(state.config)),
+    },
     environmentServerConfigsAtom: Atom.make(new Map([["secondary", state.config]])),
   };
 });
@@ -242,6 +247,7 @@ beforeEach(() => {
   appAtomRegistry.set(editingQueuedMessageIdsAtom, {});
   for (const command of [
     state.start,
+    state.saveIsolation,
     state.metadata,
     state.runtime,
     state.interaction,
@@ -547,6 +553,41 @@ describe("queued task whose launch reply is lost", () => {
       },
     });
 
+  it("waits for the thread isolation override before starting the first session", async () => {
+    setOperateGrant("secondary", true);
+    const isolation = { network: "provider", refuseUnisolated: true } as const;
+    const queued = queuedTask({ isolation });
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    state.saveIsolation.mockImplementationOnce(async () => {
+      entered.resolve();
+      await gate.promise;
+      return AsyncResult.success(undefined);
+    });
+    await state.manager.enqueue(queued);
+    const drained = runDrain();
+    await entered.promise;
+    expect(state.saveIsolation).toHaveBeenCalledWith({
+      environmentId: "secondary",
+      input: { patch: { threadIsolationOverrides: { "new-thread": isolation } } },
+    });
+    expect(state.start).not.toHaveBeenCalled();
+    gate.resolve();
+    await drained;
+    expect(state.start).toHaveBeenCalledOnce();
+  });
+  it("keeps the task queued when isolation cannot be saved", async () => {
+    setOperateGrant("secondary", true);
+    const queued = queuedTask({ isolation: { refuseUnisolated: true } });
+    state.saveIsolation.mockResolvedValueOnce(
+      AsyncResult.failure(Cause.fail(new Error("Socket is not connected"))),
+    );
+    await state.manager.enqueue(queued);
+    await runDrain();
+    expect(state.saveIsolation).toHaveBeenCalledOnce();
+    expect(state.start).not.toHaveBeenCalled();
+    expect(remaining()).toEqual([queued]);
+  });
   /** The server creates the thread, but the launch reply is lost; the thread then shows up. */
   async function loseLaunchReply(queued: QueuedThreadMessage, edit?: string): Promise<void> {
     setOperateGrant("secondary", true);

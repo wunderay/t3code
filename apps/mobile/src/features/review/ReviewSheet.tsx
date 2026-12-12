@@ -56,6 +56,7 @@ import { useNativeReviewDiffBridge } from "./useNativeReviewDiffBridge";
 import { useReviewCommentSelectionController } from "./useReviewCommentSelectionController";
 import { resolveReviewAvailability } from "./reviewAvailability";
 import { resolveSelectedReviewFileId } from "./reviewPaneSelection";
+import { ReviewDetails } from "./ReviewDetails";
 import { buildReviewSectionMenu } from "./review-section-menu";
 import { reportShowcaseSceneRendered } from "../showcase/showcaseRenderSignal";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -64,11 +65,15 @@ import type { useHideTestFilesPreference } from "../pull-requests/usePullRequest
 function ReviewHeader(
   props: Parameters<typeof useReviewHeaderPresentation>[0] & {
     readonly sectionMenu: ReturnType<typeof buildReviewSectionMenu>;
+    readonly ignoreWhitespace: boolean;
+    readonly toggleWhitespace: () => void;
     readonly showSectionToolbar: boolean;
     readonly showChangedFilesToggle: boolean;
     readonly selectedRepositoryKey: string | null;
     readonly onSelectRepository: (key: string | null) => void;
     readonly fileFilter: ReturnType<typeof useHideTestFilesPreference>;
+    readonly onShowCommits: (() => void) | null;
+    readonly onShowFile: (() => void) | null;
     readonly onSelectSection: (sectionId: string) => void;
     readonly onReturnToThread: () => void;
   },
@@ -128,12 +133,31 @@ function ReviewHeader(
                         gt({ context: "diff section: working tree" })`Uncommitted`,
                       ),
                       sectionAction(props.sectionMenu.latestTurn, gt`Latest turn`),
+                      ...(props.onShowCommits
+                        ? [{ id: "commits", title: gt`Commits`, onPress: props.onShowCommits }]
+                        : []),
                     ],
                   },
                   {
                     id: "files",
                     inline: true,
                     items: [
+                      ...(props.onShowFile
+                        ? [
+                            {
+                              id: "whole-file",
+                              title: gt`Show full file`,
+                              onPress: props.onShowFile,
+                            },
+                          ]
+                        : []),
+                      {
+                        id: "whitespace",
+                        title: props.ignoreWhitespace
+                          ? gt`Show whitespace changes`
+                          : gt`Hide whitespace changes`,
+                        onPress: props.toggleWhitespace,
+                      },
                       {
                         id: "hide-tests",
                         title: gt`Hide test files`,
@@ -419,6 +443,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const retryEnvironment = useRetryEnvironment();
   const isEnvironmentReady = environment.presentation?.connection.phase === "connected";
   const { draftMessage, draftContext } = useThreadDraftForThread({ environmentId, threadId });
+  const [ignoreWhitespace, setIgnoreWhitespace] = useState(false);
   const reviewCache = useReviewCacheForThread({ environmentId, threadId });
   const { selectedThreadCwd } = useSelectedThreadWorktree();
   const topContentInset = useContentTopInset();
@@ -426,12 +451,14 @@ export function ReviewSheet(props: ReviewSheetProps) {
 
   const {
     error,
+    canReadFiles,
     reviewSections,
     selectedSection,
     refreshSelectedSection,
     selectSection,
     isSelectedSectionPending,
   } = useReviewSections({
+    ignoreWhitespace,
     enabled: isEnvironmentReady,
     environmentId,
     threadId,
@@ -462,6 +489,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
     loadVisibleFile,
     isPending: areFilePatchesPending,
   } = useReviewDiffData({
+    ignoreWhitespace,
     threadKey: reviewCache.threadKey,
     environmentId,
     cwd: selectedThreadCwd,
@@ -714,6 +742,31 @@ export function ReviewSheet(props: ReviewSheetProps) {
     .filter(Boolean)
     .join(" · ");
   const headerTitleText = selectedSection?.title ?? gt`Review changes`;
+  const [details, setDetails] = useState<"commits" | "files" | null>(null);
+  const allowRead = canReadFiles && isEnvironmentReady && selectedThreadCwd !== null;
+  const fileSource = selectedSection?.source;
+  if (allowRead && details && (details === "commits" || fileSource)) {
+    return (
+      <ReviewDetails
+        key={JSON.stringify([
+          environmentId,
+          threadId,
+          selectedThreadCwd,
+          details,
+          details === "files" ? fileSource?.diffHash : null,
+        ])}
+        environmentId={environmentId}
+        cwd={selectedThreadCwd}
+        files={reviewFiles}
+        source={details === "commits" ? null : (fileSource ?? null)}
+        onClose={() => setDetails(null)}
+        onCommit={(sha) => {
+          selectSection("commit:" + sha);
+          setDetails(null);
+        }}
+      />
+    );
+  }
 
   return (
     <>
@@ -730,6 +783,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
         subtitle={headerSubtitle}
         androidSubtitle={androidHeaderSubtitle}
         selectedThreadCwd={selectedThreadCwd}
+        ignoreWhitespace={ignoreWhitespace}
+        toggleWhitespace={() => setIgnoreWhitespace((hidden) => !hidden)}
         sectionMenu={sectionMenu}
         selectedSection={selectedSection}
         showSectionToolbar={showSectionToolbar}
@@ -738,6 +793,10 @@ export function ReviewSheet(props: ReviewSheetProps) {
         onSelectRepository={handleSelectRepository}
         fileFilter={fileFilter}
         onRefresh={handlePullToRefresh}
+        onShowCommits={allowRead ? () => setDetails("commits") : null}
+        onShowFile={
+          allowRead && fileSource && reviewFiles.length ? () => setDetails("files") : null
+        }
         onSelectSection={selectSection}
         onReturnToThread={handleReturnToThread}
       />

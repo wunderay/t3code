@@ -39,7 +39,6 @@ const layerProvidedClientConnection = layerSnapshotLoader.pipe(
   Layer.provideMerge(
     Connection.layerWithOptions({
       routeOrder: Platform.OS === "android" ? "saved" : "responsive",
-      omitKeybindings: true,
       usageLimitSources: true,
       hostPressure: true,
       usageLimitsCommand: true,

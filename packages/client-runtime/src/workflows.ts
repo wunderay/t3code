@@ -20,6 +20,17 @@ import { markdownLinkDestinationScanner } from "@t3tools/shared/markdownLinks";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { parseUrl } from "@t3tools/shared/url";
 
+export const NEW_WORKFLOW_FILE = `const { workflow, step, agent, ask, stop } = T3;
+
+workflow(
+  "my-workflow",
+  { version: 1, payload: Schema.Struct({}) },
+  Effect.fn(function* () {
+    // yield* agent("first", { project: "/path/to/project", brief: "What to do." });
+  }),
+);
+`;
+
 export interface WorkflowQuestionChoice {
   readonly value: string;
   /** What picking it does. */

@@ -13,7 +13,11 @@ import {
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
-import { normalizePreviewUrl } from "@t3tools/shared/preview";
+import {
+  normalizeHistoryUrl,
+  BROWSER_HISTORY_MAX_ENTRIES_PER_PROJECT,
+  BROWSER_HISTORY_MAX_PROJECTS,
+} from "@t3tools/shared/preview";
 import {
   previewStateAtom,
   previewThreadRefsAtom,
@@ -48,11 +52,14 @@ import {
 import { buildPhysicalToLogicalProjectKeyMap } from "./sidebarProjectGrouping";
 import type { Project } from "./types";
 
+export {
+  normalizeHistoryUrl,
+  BROWSER_HISTORY_MAX_ENTRIES_PER_PROJECT,
+  BROWSER_HISTORY_MAX_PROJECTS,
+};
+
 export type BrowserHistoryEntry = { url: string; lastVisitedAt: number; title?: string };
 
-export const BROWSER_HISTORY_MAX_ENTRIES_PER_PROJECT = 50;
-export const BROWSER_HISTORY_MAX_PROJECTS = 20;
-const BROWSER_HISTORY_MAX_URL_LENGTH = 2048;
 const BROWSER_HISTORY_MAX_TITLE_LENGTH = 512;
 const MAX_VALID_DATE_MS = 8_640_000_000_000_000;
 
@@ -60,17 +67,6 @@ export function isValidHistoryTimestamp(value: unknown): value is number {
   return (
     typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= MAX_VALID_DATE_MS
   );
-}
-
-export function normalizeHistoryUrl(raw: string): string | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(normalizePreviewUrl(raw));
-  } catch {
-    return null;
-  }
-  parsed.username = parsed.password = "";
-  return parsed.href.length > BROWSER_HISTORY_MAX_URL_LENGTH ? null : parsed.href;
 }
 
 function titleLookupKey(normalized: string, environmentHostname?: string | null): string {

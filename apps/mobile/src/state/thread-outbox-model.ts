@@ -19,6 +19,7 @@ import {
   ProviderInteractionMode,
   RuntimeMode,
   ThreadId,
+  ThreadIsolationOverride,
   type ModelSelection as ModelSelectionType,
   type ProjectId as ProjectIdType,
   type ProviderInteractionMode as ProviderInteractionModeType,
@@ -49,6 +50,8 @@ const QueuedThreadCreationSchema = Schema.Struct({
   pullRequestReference: Schema.optional(Schema.String),
   balanceAccount: Schema.optional(Schema.Boolean),
   repositories: Schema.optional(Schema.Array(Schema.String)),
+  isolation: Schema.optional(ThreadIsolationOverride),
+  repositoryFolders: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   startsFromRepositoryDefaults: Schema.optional(Schema.Boolean),
 });
 
@@ -88,6 +91,8 @@ export interface QueuedThreadCreation {
   readonly balanceAccount?: boolean;
   /** Tracked repositories the new worktree takes, by path; absent leaves the choice to the server. */
   readonly repositories?: ReadonlyArray<string>;
+  readonly isolation?: ThreadIsolationOverride;
+  readonly repositoryFolders?: Readonly<Record<string, string>>;
   /** The project folder is no Git repository, so a new worktree needs no base branch. */
   readonly startsFromRepositoryDefaults?: boolean;
 }

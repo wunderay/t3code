@@ -1496,6 +1496,8 @@ export type ThreadIsolationNetwork = typeof ThreadIsolationNetwork.Type;
 export const ThreadIsolationBackendChoice = Schema.Literals(["automatic", "srt", "docker"]);
 export type ThreadIsolationBackendChoice = typeof ThreadIsolationBackendChoice.Type;
 const ThreadIsolationNames = Schema.Array(TrimmedNonEmptyString);
+/** Shared with every sandboxed thread unless removed: adb's server (emulators) and DevTools. */
+export const DEFAULT_SHARED_PORTS = ["5037", "9222"] as const;
 export const ThreadIsolationPolicy = Schema.Struct({
   backend: ThreadIsolationBackendChoice.pipe(
     Schema.withDecodingDefault(Effect.succeed("automatic" as const)),
@@ -1510,6 +1512,18 @@ export const ThreadIsolationPolicy = Schema.Struct({
   hosts: ThreadIsolationNames.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** Variables of the server's environment a thread receives besides its provider's sign-in. */
   environment: ThreadIsolationNames.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /**
+   * Files, folders or drives no sandboxed thread may create, read, change or delete, over
+   * anything else it is given; a relative path is taken inside each thread's folder. Settings only.
+   */
+  deniedPaths: ThreadIsolationNames.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /**
+   * Ports of programs on this machine every sandboxed thread reaches as its own localhost,
+   * whatever its network access; the programs stay outside. Settings only, like keptFolders.
+   */
+  sharedPorts: ThreadIsolationNames.pipe(
+    Schema.withDecodingDefault(Effect.succeed([...DEFAULT_SHARED_PORTS])),
+  ),
   /** Host folders a thread may write besides its own. */
   writableFolders: ThreadIsolationNames.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** Host folders a thread may read besides its own. */
@@ -1528,6 +1542,8 @@ const ThreadIsolationPolicyPatch = Schema.Struct({
   network: Schema.optionalKey(ThreadIsolationNetwork),
   hosts: Schema.optionalKey(ThreadIsolationNames),
   environment: Schema.optionalKey(ThreadIsolationNames),
+  deniedPaths: Schema.optionalKey(ThreadIsolationNames),
+  sharedPorts: Schema.optionalKey(ThreadIsolationNames),
   writableFolders: Schema.optionalKey(ThreadIsolationNames),
   readableFolders: Schema.optionalKey(ThreadIsolationNames),
   keptFolders: Schema.optionalKey(ThreadIsolationNames),

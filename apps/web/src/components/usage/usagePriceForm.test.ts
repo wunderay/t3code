@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isUsagePriceEdit, parseUsagePriceForm, usagePriceForm } from "./usagePriceForm.ts";
+import {
+  isUsagePriceEdit,
+  parseUsagePriceForm,
+  usagePriceForm,
+} from "@t3tools/client-runtime/state/usage-price-form";
 
 describe("model price entry", () => {
   it("keeps free cache tokens distinct from blank cache prices", () => {

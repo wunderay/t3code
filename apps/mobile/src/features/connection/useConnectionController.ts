@@ -20,6 +20,7 @@ import {
 } from "../../connection/onboarding";
 import { useWorkspaceEnvironments } from "../../state/workspace";
 import { relayEnvironmentDiscovery } from "../../state/relay";
+import { saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { relayManagedEnvironmentIds } from "./environmentSections";
 
@@ -40,6 +41,7 @@ export function useConnectionController() {
   });
   const updateBearer = useAtomCommand(updateBearerConnection, { reportFailure: false });
   const registerEnvironment = useAtomCommand(environmentCatalog.register, "environment register");
+  const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
   const removeEnvironmentMutation = useAtomCommand(environmentCatalog.remove, "environment remove");
   const setEnvironmentEnabledMutation = useAtomCommand(
     environmentCatalog.setEnabled,
@@ -84,8 +86,21 @@ export function useConnectionController() {
         }),
       }),
     );
-  const removeEnvironment = (environmentId: EnvironmentId) =>
-    removeEnvironmentMutation(environmentId);
+  const removeEnvironment = async (environmentId: EnvironmentId) => {
+    const result = await removeEnvironmentMutation(environmentId);
+    if (result._tag === "Success")
+      await savePreferences({
+        transform: (current) =>
+          current.browserRecents
+            ? {
+                browserRecents: current.browserRecents.filter(
+                  (entry) => entry.environmentId !== environmentId,
+                ),
+              }
+            : {},
+      });
+    return result;
+  };
   const setEnvironmentEnabled = (environmentId: EnvironmentId, enabled: boolean) =>
     setEnvironmentEnabledMutation({ environmentId, enabled });
   const updateEnvironment = (

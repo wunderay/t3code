@@ -30,11 +30,17 @@ export function deviceStreamBaseUrl(
   httpBase: string,
 ) {
   if (viewerPlatform !== "android") return "file:///";
-  // Android targets stream through WebCodecs, which needs a secure context. iOS targets
-  // stream an MJPEG image from the environment, which a synthetic https document blocks as
-  // mixed content on plain-http environments even with mixedContentMode="always".
-  if (devicePlatform === "android") return "https://localhost/";
-  return `${new URL(httpBase).origin}/`;
+  const { origin, protocol, hostname } = new URL(httpBase);
+  // Keep fetches same-origin on development servers. WebCodecs needs a secure
+  // context, which Android WebView also provides on loopback HTTP.
+  if (
+    devicePlatform === "android" &&
+    protocol !== "https:" &&
+    !["127.0.0.1", "localhost", "[::1]"].includes(hostname)
+  ) {
+    return "https://localhost/";
+  }
+  return origin + "/";
 }
 
 export function deviceStreamDocument(

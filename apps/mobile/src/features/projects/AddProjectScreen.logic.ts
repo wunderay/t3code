@@ -6,6 +6,32 @@ import * as Schema from "effect/Schema";
 import { newTaskFlowKey } from "../threads/new-task-flow-state";
 import { isDraftThreadRoute, type NewTaskDraftRouteParams } from "../threads/thread-route-state";
 
+// Server reads one MiB per file. Limit picks across searches to one full server listing.
+export const COPY_FILE_LIMIT = 200;
+export const COPY_BYTE_LIMIT = 1024 * 1024;
+
+export function cloneFilePath(
+  repositoryRoot: string | undefined,
+  workspaceRoot: string,
+  path: string,
+) {
+  const root = repositoryRoot?.replace(/[\\/]+$/, "");
+  const suffix = root && workspaceRoot.startsWith(root) ? workspaceRoot.slice(root.length) : "";
+  const prefix = /^[\\/]/.test(suffix)
+    ? suffix.slice(1).replaceAll("\\", "/").replace(/\/+$/, "")
+    : "";
+  const relative = prefix ? prefix + "/" + path : path;
+  if (
+    relative.includes("\\") ||
+    relative.includes(":") ||
+    relative
+      .split("/")
+      .some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git")
+  )
+    return null;
+  return relative;
+}
+
 const isFilesystemBrowseError = Schema.is(FilesystemBrowseError);
 
 /** Clone destinations may name folders that do not exist yet; cloning creates them. */

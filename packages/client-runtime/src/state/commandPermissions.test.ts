@@ -156,6 +156,10 @@ describe("command permissions", () => {
   );
 
   it.effect.each([
+    { method: WS_METHODS.deviceConfigure, scope: AuthSettingsWriteScope },
+    { method: WS_METHODS.deviceTestHost, scope: AuthSettingsWriteScope },
+    { method: WS_METHODS.deviceEasAccount, scope: AuthSettingsWriteScope },
+    { method: WS_METHODS.deviceSimlockIdentity, scope: AuthSettingsWriteScope },
     { method: WS_METHODS.serverRunStorageCleanup, scope: AuthSettingsWriteScope },
     { method: WS_METHODS.serverReclaimDatabaseSpace, scope: AuthEnvironmentMaintainScope },
     { method: WS_METHODS.workspaceAddTaskFolderRepository, scope: AuthSourceControlWriteScope },

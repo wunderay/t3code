@@ -1,0 +1,181 @@
+import { useAtomValue } from "@effect/atom-react";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { part, plural, useGT, useMessages } from "gt-react-native";
+import { useState } from "react";
+import { View } from "react-native";
+
+import * as Dialog from "../../../components/ui/Dialog";
+import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { ListRowLayout } from "../../../components/ui/ListRowLayout";
+import { m } from "../../../i18n/messages";
+import { useNowMinuteMs } from "../../../lib/clock";
+import { formatBytes } from "../../../lib/formatBytes";
+import { relativeTime } from "../../../lib/time";
+import { useEnvironmentQuery } from "../../../state/query";
+import { serverEnvironment } from "../../../state/server";
+import { useAtomCommand } from "../../../state/use-atom-command";
+import { SettingsError } from "../ProviderSettingsPage";
+import type { SettingsTarget } from "../settings-environment-filter";
+import { hasStorageCleanupRules, storageCleanupEntryName } from "../storage-cleanup";
+import { SettingsSection } from "./SettingsSection";
+
+/** Runs each machine's cleanup rules now and shows what the last run removed or kept. */
+export function StorageCleanupSection(props: { readonly targets: readonly SettingsTarget[] }) {
+  const gt = useGT();
+  const supported = props.targets.filter(
+    (target) => target.serverConfig.environment.capabilities.storageCleanupRun === true,
+  );
+  if (supported.length === 0) return null;
+  return (
+    <SettingsSection
+      title={gt`Storage cleanup`}
+      footer={gt`Deletes what each machine's cleanup rules allow: old worktrees, browser captures and rotated logs. The rules are set in Settings on desktop or web.`}
+    >
+      {supported.map((target, index) => (
+        <View
+          key={target.environmentId}
+          className={index > 0 ? "border-t border-border-subtle" : ""}
+        >
+          <CleanupEnvironmentRows target={target} named={supported.length > 1} />
+        </View>
+      ))}
+    </SettingsSection>
+  );
+}
+
+function CleanupEnvironmentRows(props: {
+  readonly target: SettingsTarget;
+  readonly named: boolean;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const now = useNowMinuteMs();
+  const { environmentId, label } = props.target;
+  const query = useEnvironmentQuery(
+    serverEnvironment.storageCleanupReport({ environmentId, input: {} }),
+  );
+  const allowed = useAtomValue(serverEnvironment.runStorageCleanup.permissionAtom(environmentId));
+  const run = useAtomCommand(serverEnvironment.runStorageCleanup, { reportFailure: false });
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const rules = hasStorageCleanupRules(props.target.serverConfig.settings);
+  const report = query.data;
+  const when = report ? relativeTime(report.finishedAt, now, messages) : "";
+  const bytes = report ? formatBytes(report.bytesFreed) : "";
+  const summary = !rules
+    ? gt`Turn on a cleanup rule to use this.`
+    : report
+      ? report.counts.failed > 0
+        ? gt`${plural(
+            { count: report.counts.failed },
+            {
+              one: part`Last run ${{ when }} ago. ${{ bytes }} recovered. ${{ count: report.counts.failed }} item couldn't be removed.`,
+              other: part`Last run ${{ when }} ago. ${{ bytes }} recovered. ${{ count: report.counts.failed }} items couldn't be removed.`,
+            },
+          )}`
+        : gt`Last run ${{ when }} ago. ${{ bytes }} recovered.`
+      : query.error
+        ? gt`Could not load the last run.`
+        : query.isPending
+          ? gt`Loading last run…`
+          : gt`Cleanup hasn't run yet.`;
+
+  const start = async () => {
+    setPending(true);
+    setError(null);
+    const result = await run({ environmentId, input: {} });
+    setPending(false);
+    if (result._tag === "Success") {
+      const failed = result.value.entries.find((entry) => entry.outcome === "failed");
+      if (failed) setError(gt`Cleanup failed on ${{ label }}: ${{ reason: failed.reason }}`);
+      return;
+    }
+    if (isAtomCommandInterrupted(result)) return;
+    const failure = squashAtomCommandFailure(result);
+    setError(
+      failure instanceof Error
+        ? (errorDisplayMessage(failure, m) ?? failure.message)
+        : gt`Could not run cleanup on ${{ label }}`,
+    );
+  };
+
+  return (
+    <>
+      <ListActionRow
+        icon="trash"
+        tone="danger"
+        label={props.named ? gt`Delete now on ${{ label }}` : gt`Delete now`}
+        description={summary}
+        loading={pending}
+        disabled={!rules || !allowed}
+        onPress={() =>
+          Dialog.confirm({
+            title: gt`Delete now on ${{ label }}?`,
+            message: gt`Removes what the cleanup rules allow right away. Deleted worktrees, captures and logs cannot be restored.`,
+            confirmText: gt`Delete now`,
+            destructive: true,
+            onConfirm: () => void start(),
+          })
+        }
+      />
+      {report ? (
+        <View className="border-t border-border-subtle">
+          <ListActionRow
+            icon={expanded ? "chevron.up" : "chevron.down"}
+            label={expanded ? gt`Hide last run` : gt`Show last run`}
+            detail={
+              report.counts.failed > 0
+                ? gt`${{ removed: report.counts.removed }} removed, ${{ kept: report.counts.kept }} kept, ${{ failed: report.counts.failed }} failed`
+                : gt`${{ removed: report.counts.removed }} removed, ${{ kept: report.counts.kept }} kept`
+            }
+            onPress={() => setExpanded((open) => !open)}
+          />
+        </View>
+      ) : null}
+      {expanded && report ? (
+        <>
+          {report.entries.map((entry, index) => (
+            <View
+              key={`${entry.path ?? entry.kind}:${entry.threadId ?? index}`}
+              className="border-t border-border-subtle"
+            >
+              <ListRowLayout
+                label={storageCleanupEntryName(entry, messages)}
+                description={[entry.reason, entry.threadTitle, entry.projectPath]
+                  .filter(Boolean)
+                  .join(" · ")}
+                {...(entry.bytes !== null && entry.outcome !== "failed"
+                  ? { detail: formatBytes(entry.bytes) }
+                  : {})}
+              />
+            </View>
+          ))}
+          {report.entries.length === 0 ? (
+            <View className="border-t border-border-subtle">
+              <ListRowLayout label={gt`Nothing needed cleanup.`} />
+            </View>
+          ) : null}
+          {report.omittedCount > 0 ? (
+            <View className="border-t border-border-subtle">
+              <ListRowLayout
+                label={gt`${plural(
+                  { count: report.omittedCount },
+                  {
+                    one: part`${{ count: report.omittedCount }} more result.`,
+                    other: part`${{ count: report.omittedCount }} more results.`,
+                  },
+                )}`}
+              />
+            </View>
+          ) : null}
+        </>
+      ) : null}
+      <SettingsError message={error} />
+    </>
+  );
+}

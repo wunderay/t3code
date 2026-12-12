@@ -42,7 +42,7 @@ const state: DeviceServiceState = {
       name: "Pixel 8",
       version: "Android 15",
       booted: true,
-      physical: false,
+      physical: true,
     },
   ],
   sessions: [
@@ -79,6 +79,7 @@ describe("thread device previews", () => {
     const previews = threadDevicePreviews(state, threadId);
     expect(previews.map((preview) => preview.name)).toEqual(["Pixel 9", "Pixel 8"]);
     expect(new Set(previews.map((preview) => preview.key)).size).toBe(2);
+    expect(previews.map((preview) => preview.physical)).toEqual([false, true]);
     expect(selectedThreadDevicePreview(previews, previews[1]!.key)?.description).toBe(
       "Android 15 · Mac mini",
     );

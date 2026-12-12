@@ -28,6 +28,24 @@ import {
   type CustomModelDefinition,
 } from "@t3tools/shared/model";
 
+export function acpProviderHeaders(text: string) {
+  if (!text.trim()) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed) ||
+    !Object.entries(parsed).every(([key, value]) => key.trim() && typeof value === "string")
+  )
+    return null;
+  return parsed as Record<string, string>;
+}
+
 export interface ProviderInstanceRow {
   readonly instanceId: ProviderInstanceId;
   readonly instance: ProviderInstanceConfig;
@@ -197,6 +215,22 @@ export function modelMenuActions(
   }));
 }
 
+/** The row's value: the provider before the model, since two providers can offer one name. */
+export function modelMenuLabel(
+  groups: ReadonlyArray<ModelMenuGroup>,
+  selected: ModelSelection,
+): string {
+  for (const group of groups) {
+    const model = group.models.find(
+      (entry) =>
+        entry.selection.instanceId === selected.instanceId &&
+        entry.selection.model === selected.model,
+    );
+    if (model) return `${group.label} · ${model.label}`;
+  }
+  return selected.model;
+}
+
 export function modelMenuSelection(
   groups: ReadonlyArray<ModelMenuGroup>,
   actionId: string,
@@ -242,11 +276,18 @@ export function newProviderInstance(input: {
 }
 
 export function newAcpRegistryInstance(
-  agent: Pick<AcpRegistrySearchAgent, "id" | "name" | "icon">,
+  agent:
+    | Pick<AcpRegistrySearchAgent, "id" | "name" | "icon">
+    | {
+        readonly name: string;
+        readonly commandPath: string;
+        readonly commandArgs: readonly string[];
+      },
   instances: Readonly<Record<string, ProviderInstanceConfig>>,
 ): { readonly instanceId: ProviderInstanceId; readonly instance: ProviderInstanceConfig } {
   const driver = ProviderDriverKind.make("acpRegistry");
-  const iconUrl = resolveOfficialAcpRegistryIconUrl(agent.icon);
+  const local = "commandPath" in agent;
+  const iconUrl = local ? undefined : resolveOfficialAcpRegistryIconUrl(agent.icon);
   return {
     instanceId: ProviderInstanceId.make(
       deriveAvailableInstanceId(
@@ -259,11 +300,13 @@ export function newAcpRegistryInstance(
       driver,
       enabled: true,
       displayName: agent.name,
-      config: {
-        agentId: agent.id,
-        distribution: "auto",
-        ...(iconUrl ? { registryIconUrl: iconUrl } : {}),
-      },
+      config: local
+        ? { source: "local", commandPath: agent.commandPath.trim(), commandArgs: agent.commandArgs }
+        : {
+            agentId: agent.id,
+            distribution: "auto",
+            ...(iconUrl ? { registryIconUrl: iconUrl } : {}),
+          },
     },
   };
 }

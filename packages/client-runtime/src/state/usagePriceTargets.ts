@@ -3,9 +3,9 @@ import type {
   ServerSettingsPatch,
   UsageModelPriceOverride,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg } from "gt-i18n";
 
-import { m } from "~/i18n/messages";
+import { mFallback, type M } from "gt-i18n";
 
 export interface UsagePriceTarget {
   readonly environmentId: EnvironmentId;
@@ -26,6 +26,7 @@ export type UsagePriceWriteResult =
 
 /** Destinations settle independently; retries pass only failures. */
 export async function writeUsagePrices(input: {
+  readonly resolve?: M;
   readonly targets: readonly UsagePriceTarget[];
   readonly changes: ReadonlyMap<EnvironmentId, readonly UsagePriceChange[]>;
   readonly write: (input: {
@@ -34,6 +35,7 @@ export async function writeUsagePrices(input: {
   }) => Promise<{ readonly _tag: "Success" | "Failure" }>;
   readonly onResult: (environmentId: EnvironmentId, result: UsagePriceWriteResult) => void;
 }) {
+  const m = input.resolve ?? mFallback;
   await Promise.all(
     input.targets.map(async (target) => {
       let result: UsagePriceWriteResult;

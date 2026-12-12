@@ -1,6 +1,16 @@
 import type { EnvironmentCloudLinkStateResult } from "@t3tools/contracts";
 import type { RelayManagedEndpointProviderKind } from "@t3tools/contracts/relay";
 
+// The server persists tunnel configuration before starting the connector. A failed start
+// can leave the previous check in the link state.
+export function canRetryTunnel(state: EnvironmentCloudLinkStateResult, activationFailed: boolean) {
+  return (
+    activationFailed ||
+    (state.reachability?.status === "unreachable" &&
+      state.reachability.cause === "connector_not_running")
+  );
+}
+
 export type CloudLinkStatus = "unlinked" | "revoked" | "tunnel" | "publishing";
 
 /**

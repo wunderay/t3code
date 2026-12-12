@@ -957,7 +957,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (method === "initialize") {
     send({
       id,
-      result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [], agentInfo: { name: "fake", version: "1.5.9" } },
+      result: { protocolVersion: 1, agentCapabilities: { providers: {} }, authMethods: [], agentInfo: { name: "fake", version: "1.5.9" } },
     });
   } else if (method === "session/new") {
     const modelIds = JSON.parse(readFileSync(process.argv[2], "utf8"));
@@ -1119,6 +1119,8 @@ it.layer(driverLayer, { excludeTestServices: true })("AcpRegistryDriver", (it) =
         Effect.forkScoped({ startImmediately: true }),
       );
       yield* instance.snapshot.refresh;
+      // Saving a provider is immediately followed by listing its effective settings.
+      expect((yield* instance.snapshot.getSnapshot).configurableProviders).toBe(true);
       yield* Fiber.join(probed);
       yield* coordinator.publishLiveConfiguration(
         identity.instanceId,
@@ -1685,7 +1687,7 @@ it.layer(driverLayer, { excludeTestServices: true })("AcpRegistryDriver", (it) =
           release: yield* Deferred.make<void>(),
         };
         yield* instance.invalidateCaches ?? Effect.void;
-        yield* instance.snapshot.refresh;
+        const refreshing = yield* instance.snapshot.refresh.pipe(Effect.forkScoped);
         yield* Deferred.await(resolveGate.entered);
 
         const optionsOnlyLive = normalizeAcpRegistryLiveConfiguration(
@@ -1704,6 +1706,7 @@ it.layer(driverLayer, { excludeTestServices: true })("AcpRegistryDriver", (it) =
 
         const reconciled = yield* waitForModels(["old-a", "probed-c"]);
         yield* Deferred.succeed(resolveGate.release, undefined);
+        yield* Fiber.join(refreshing);
         expect(Option.isSome(yield* Fiber.join(reconciled))).toBe(true);
         // The live update that arrived mid-probe was not cleared by the older probe.
         expect(Option.isSome(yield* coordinator.getLiveConfiguration(instanceId))).toBe(true);

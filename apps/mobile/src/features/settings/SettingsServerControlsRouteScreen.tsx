@@ -1,7 +1,13 @@
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
-import { AuthSettingsWriteScope, coordinatorInText } from "@t3tools/contracts";
+import { BackgroundActivitySection } from "./components/BackgroundActivitySection";
+import { SettingField } from "./components/SettingField";
+import {
+  SourceControlWritingStyleMode,
+  AuthSettingsWriteScope,
+  coordinatorInText,
+} from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -26,6 +32,8 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
+import { StorageCleanupSection } from "./components/StorageCleanupSection";
+import { ThreadIsolationSection } from "./components/ThreadIsolationSection";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -63,10 +71,17 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
+    "threadTitleInstructions",
+    "sidebarAutoSettleKeepPullRequests",
     "sidebarAutoSettleOnMerge",
     "sidebarAutoSettleAfterDays",
   ],
-  "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
+  "source-control": [
+    "sourceControlWritingStyle",
+    "reviewGuideInstructions",
+    "defaultAutoPull",
+    "removeAgentCreditsOnMerge",
+  ],
   worktrees: [
     "newWorktreesStartFromOrigin",
     "worktreeSubmodules",
@@ -77,6 +92,26 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
   maintenance: ["continueThreadsAfterServerUpdate"],
 };
 
+const WRITING_MODES = {
+  repo_conventions: {
+    label: msg("Repository conventions"),
+    description: msg(
+      "Commit messages and pull request titles and descriptions match each project's history.",
+    ),
+  },
+  conventional_commits: {
+    label: msg("Conventional Commits"),
+    description: msg(
+      "Conventional Commit prefixes, with short pull request titles and descriptions.",
+    ),
+  },
+  custom: {
+    label: msg("Custom instructions"),
+    description: msg(
+      "Your instructions shape commit messages and pull request titles and descriptions.",
+    ),
+  },
+} as const;
 const SUBMODULE_CHOICES: ReadonlyArray<{
   readonly mode: WorktreeSubmodules | null;
   readonly label: string | Msg;
@@ -145,6 +180,7 @@ const STREAMING_CHOICES: ReadonlyArray<{
 
 // Only servers with thread auto-settlement store these, so other targets get the rest of a patch.
 const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
+  "sidebarAutoSettleKeepPullRequests",
   "sidebarAutoSettleOnMerge",
   "sidebarAutoSettleAfterDays",
   "autoResumeLimitedThreads",
@@ -190,7 +226,10 @@ export function SettingsCoordinatorRouteScreen() {
   const environmentMenu = useSettingsEnvironmentMenu();
   const insets = useSafeAreaInsets();
   const { selectedTargets, selectedProjectKey } = useSettingsEnvironmentFilter();
-  const environmentId = selectedTargets[0]?.environmentId ?? null;
+  // A disconnect must never redirect a command to the next connected machine.
+  const [picked, setPicked] = useState(selectedTargets[0]?.environmentId);
+  const target = selectedTargets.find((item) => item.environmentId === picked);
+  const environmentId = target?.environmentId ?? null;
   const labels = useCoordinatorLabels(environmentId);
   // Its settings are the environment's, as they were before it had a page of its own.
   const projectSelected = selectedProjectKey !== null;
@@ -207,8 +246,26 @@ export function SettingsCoordinatorRouteScreen() {
           <Text className="px-2 text-base text-foreground-muted">
             {gt`${{ coordinator: coordinatorInText(labels, true) }}'s settings apply to the whole environment. Clear the project filter above to change them.`}
           </Text>
-        ) : environmentId ? (
-          <CoordinatorSection environmentId={environmentId} />
+        ) : selectedTargets.length > 0 ? (
+          <>
+            {selectedTargets.length > 1 || !target ? (
+              <SettingsSection title={gt`Environment`}>
+                {selectedTargets.map((item) => (
+                  <SettingsChoiceRow
+                    key={item.environmentId}
+                    label={item.label}
+                    selected={environmentId === item.environmentId}
+                    onPress={() => setPicked(item.environmentId)}
+                  />
+                ))}
+              </SettingsSection>
+            ) : (
+              <Text className="px-2 text-sm text-foreground-muted">{target.label}</Text>
+            )}
+            {environmentId && (
+              <CoordinatorSection key={environmentId} environmentId={environmentId} />
+            )}
+          </>
         ) : (
           <Text className="px-2 text-base text-foreground-muted">
             <T>Use the filter above to select a connected environment.</T>
@@ -321,6 +378,12 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     targets.map((target) => target.environment.serverConfig.managedPolicy),
     m,
   );
+  const writingValue = <K extends keyof ServerSettings["sourceControlWritingStyle"]>(key: K) => {
+    const first = reference?.settings.sourceControlWritingStyle[key];
+    return displayTargets.every((t) => t.settings.sourceControlWritingStyle[key] === first)
+      ? (first ?? null)
+      : null;
+  };
   const disabledFor = (key: string) =>
     disabled ||
     managed(key) !== undefined ||
@@ -332,6 +395,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   return (
     <SettingsScreen title={m(PAGE_TITLES[props.page])} menus={[environmentMenu]}>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
         className="flex-1"
@@ -456,7 +520,26 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ delegateToCloud: value })}
                   />
                 </SettingsSection>
+                <SettingsSection>
+                  <SettingField
+                    key={targetsKey}
+                    label={gt`Thread title instructions`}
+                    value={uniform("threadTitleInstructions")}
+                    description={managed("threadTitleInstructions")}
+                    disabled={disabledFor("threadTitleInstructions")}
+                    onSave={(threadTitleInstructions) => write({ threadTitleInstructions })}
+                  />
+                </SettingsSection>
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
+                {projectSelected
+                  ? null
+                  : selectedTargets.map((target) => (
+                      <ThreadIsolationSection
+                        key={target.environmentId}
+                        target={target}
+                        showLabel={selectedTargets.length > 1}
+                      />
+                    ))}
               </>
             ) : null}
 
@@ -469,6 +552,70 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 )}
                 {projectSelected ? null : <IssueTrackerSection environments={selectedTargets} />}
+                <SettingsSection title={gt`Commits & pull requests`}>
+                  {SourceControlWritingStyleMode.literals.map((mode, index) => (
+                    <SettingsChoiceRow
+                      key={mode}
+                      label={m(WRITING_MODES[mode].label)}
+                      description={m(WRITING_MODES[mode].description)}
+                      selected={writingValue("mode") === mode}
+                      separated={index > 0}
+                      disabled={disabledFor("sourceControlWritingStyle")}
+                      onPress={() => write({ sourceControlWritingStyle: { mode } })}
+                    />
+                  ))}
+                  {writingValue("mode") === "custom" ? (
+                    <SettingField
+                      key={targetsKey}
+                      label={gt`Custom commit and pull request instructions`}
+                      value={writingValue("customInstructions")}
+                      disabled={disabledFor("sourceControlWritingStyle")}
+                      onSave={(customInstructions) =>
+                        write({ sourceControlWritingStyle: { customInstructions } })
+                      }
+                    />
+                  ) : null}
+                  <SettingsSwitchRow
+                    icon="arrow.triangle.branch"
+                    label={gt`Follow pull request templates`}
+                    subtitle={managedSubtitle(
+                      "sourceControlWritingStyle",
+                      gt`Use the repository's pull request template when it has one.`,
+                    )}
+                    value={writingValue("followChangeRequestTemplates")}
+                    disabled={disabledFor("sourceControlWritingStyle")}
+                    onValueChange={(followChangeRequestTemplates) =>
+                      write({ sourceControlWritingStyle: { followChangeRequestTemplates } })
+                    }
+                  />
+                </SettingsSection>
+                {!projectSelected || uniform("reviewGuidesEnabled") ? (
+                  <SettingsSection>
+                    {!projectSelected ? (
+                      <SettingsSwitchRow
+                        icon="eye"
+                        label={gt`Review guides`}
+                        subtitle={managedSubtitle(
+                          "reviewGuidesEnabled",
+                          gt`Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.`,
+                        )}
+                        value={uniform("reviewGuidesEnabled")}
+                        disabled={disabledFor("reviewGuidesEnabled")}
+                        onValueChange={(reviewGuidesEnabled) => write({ reviewGuidesEnabled })}
+                      />
+                    ) : null}
+                    {uniform("reviewGuidesEnabled") ? (
+                      <SettingField
+                        key={targetsKey}
+                        label={gt`Review guide instructions`}
+                        description={managed("reviewGuideInstructions")}
+                        value={uniform("reviewGuideInstructions")}
+                        disabled={disabledFor("reviewGuideInstructions")}
+                        onSave={(reviewGuideInstructions) => write({ reviewGuideInstructions })}
+                      />
+                    ) : null}
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection title={gt`Pull requests`}>
                   <SettingsSwitchRow
                     icon={PullRequestGlyph.merged}
@@ -549,6 +696,25 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ))}
                 </SettingsSection>
+                {!projectSelected &&
+                displayTargets.every(
+                  ({ environment }) =>
+                    environment.serverConfig.environment.capabilities.worktreesDirectory === true,
+                ) ? (
+                  <SettingsSection>
+                    <SettingField
+                      key={targetsKey}
+                      label={gt`Worktree location`}
+                      value={uniform("worktreesDirectory")}
+                      description={managedSubtitle(
+                        "worktreesDirectory",
+                        gt`Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.`,
+                      )}
+                      disabled={disabledFor("worktreesDirectory")}
+                      onSave={(worktreesDirectory) => write({ worktreesDirectory })}
+                    />
+                  </SettingsSection>
+                ) : null}
                 <BranchNamingSettings
                   key={targetsKey}
                   mode={uniform("branchNamingMode")}
@@ -649,6 +815,35 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   </View>
                 </SettingsSection>
+                {!projectSelected ? (
+                  <BackgroundActivitySection
+                    key={targetsKey}
+                    settings={displayTargets.map((t) => t.settings)}
+                    disabled={disabledFor("backgroundActivity")}
+                    write={write}
+                  />
+                ) : null}
+                {!projectSelected ? <StorageCleanupSection targets={selectedTargets} /> : null}
+                {!projectSelected ? (
+                  <SettingsSection
+                    title={gt`Diagnostics`}
+                    footer={gt`Processes, resource use, traces and telemetry export, one environment at a time.`}
+                  >
+                    {selectedTargets.map((target) => (
+                      <SettingsRow
+                        key={target.environmentId}
+                        icon="stethoscope"
+                        label={target.label}
+                        value={gt`View diagnostics`}
+                        onPress={() =>
+                          navigation.navigate("SettingsServerDiagnostics", {
+                            environmentId: target.environmentId,
+                          })
+                        }
+                      />
+                    ))}
+                  </SettingsSection>
+                ) : null}
               </>
             ) : null}
           </>

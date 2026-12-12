@@ -1,9 +1,22 @@
 import * as NodeVM from "node:vm";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { deviceStreamDocument, deviceStreamMessage } from "./device-stream-document";
+import {
+  deviceStreamBaseUrl,
+  deviceStreamDocument,
+  deviceStreamMessage,
+} from "./device-stream-document";
 
 describe("native device stream document", () => {
+  it.each([
+    ["https://lab.test/api/device", "https://lab.test/"],
+    ["http://127.0.0.1:17256/api/device", "http://127.0.0.1:17256/"],
+    ["http://localhost:3000/api/device", "http://localhost:3000/"],
+    ["http://lab.test/api/device", "https://localhost/"],
+  ])("uses a secure device viewer origin for %s", (url, expected) => {
+    expect(deviceStreamBaseUrl("android", "android", url)).toBe(expected);
+  });
+
   it("keeps ticket and device values from terminating the embedded script", () => {
     const deviceId = '</script><script>alert("device")</script>';
     const configuration = JSON.stringify({ deviceId, ticket: "<ticket>" });

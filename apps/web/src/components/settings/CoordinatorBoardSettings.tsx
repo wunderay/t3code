@@ -1,3 +1,8 @@
+import {
+  amountOrNone,
+  coordinatorAmountText as shown,
+  wholeOrNone,
+} from "@t3tools/client-runtime/state/coordinator";
 import { useAtomValue } from "@effect/atom-react";
 import {
   COORDINATOR_PERMISSION_CATEGORIES,
@@ -34,20 +39,6 @@ const LIMITS: ReadonlyArray<readonly [keyof Limits, string]> = [
   ["perLogin", msg("Work per login at once")],
   ["localSlots", msg("Threads on this machine at once")],
 ];
-
-/** Blank is "none"; anything else must be a whole number of at least one. */
-const wholeOrNone = (text: string): number | null | undefined => {
-  if (!text.trim()) return null;
-  const value = Number(text);
-  return Number.isInteger(value) && value >= 1 ? value : undefined;
-};
-/** Blank is no cap; 0 is a cap of nothing, so no new work; a negative or non-number is refused. */
-export const amountOrNone = (text: string, unit: number): number | null | undefined => {
-  if (!text.trim()) return null;
-  const value = Number(text);
-  return Number.isFinite(value) && value >= 0 ? Math.round(value * unit) : undefined;
-};
-const shown = (value: number | null, unit: number) => (value === null ? "" : String(value / unit));
 
 /** The dashboard switch, which is this device's alone. */
 export function CoordinatorDashboardSwitch({

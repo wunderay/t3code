@@ -16,6 +16,7 @@ import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import {
   AuthOrchestrationOperateScope,
+  isThreadIsolationRequired,
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
@@ -546,6 +547,9 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
                 pullRequestReference: queuedMessage.creation.pullRequestReference,
                 ...(queuedMessage.creation.startFromOrigin !== undefined
                   ? { startFromOrigin: queuedMessage.creation.startFromOrigin }
+                  : {}),
+                ...(queuedMessage.creation.repositoryFolders
+                  ? { repositoryFolders: queuedMessage.creation.repositoryFolders }
                   : {}),
                 ...(queuedMessage.creation.repositories !== undefined
                   ? { repositories: queuedMessage.creation.repositories }
@@ -1182,6 +1186,37 @@ export function createThreadOutboxDelivery(): {
         startFromOrigin: false,
       };
     }
+    // The first session reads these settings. A failed save must never launch with wider access.
+    if (creation.isolation && launched?.revision !== deliveryRevision) {
+      const environmentId = queuedMessage.environmentId;
+      const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+      if (!config) return yield* retryDelivery;
+      const threadId = queuedMessage.threadId;
+      const override = {
+        ...creation.isolation,
+        ...config.settings.threadIsolationOverrides[threadId],
+      };
+      if (
+        !config.settings.threadIsolation ||
+        (override.disabled &&
+          (isThreadIsolationRequired(config.managedPolicy) ||
+            !config.threadIsolation?.supportsOptOut))
+      ) {
+        return yield* restoreQueuedMessage(
+          persistedMessage,
+          m(msg("Thread isolation settings changed. Review them before sending.")),
+        );
+      }
+      const saved = yield* deliveryCommand(serverEnvironment.updateSettings, {
+        environmentId,
+        input: { patch: { threadIsolationOverrides: { [threadId]: override } } },
+      });
+      const failure = reportCommandFailure(queuedMessage, saved, "settings-sync");
+      if (failure?.action === "retry") return yield* retryDelivery;
+      if (failure) return yield* restoreQueuedMessage(persistedMessage, failure.message);
+      if (!hasAccess() || !isQueuedMessagePayloadCurrent(persistedMessage, deliveryRevision))
+        return;
+    }
     launchedCreations.set(persistedMessage.messageId, { revision: deliveryRevision, workspace });
     const deliveryResult = yield* deliveryCommand(threadEnvironment.startTurn, {
       environmentId: queuedMessage.environmentId,
@@ -1210,6 +1245,9 @@ export function createThreadOutboxDelivery(): {
         branch: workspace.branch,
         worktreePath: workspace.worktreePath,
         startFromOrigin: workspace.startFromOrigin ?? false,
+        ...(workspace.repositoryFolders
+          ? { worktreeRepositoryFolders: workspace.repositoryFolders }
+          : {}),
         ...(workspace.repositories === undefined
           ? {}
           : { worktreeRepositories: workspace.repositories }),

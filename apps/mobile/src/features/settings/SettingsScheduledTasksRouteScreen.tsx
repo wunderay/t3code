@@ -44,7 +44,12 @@ import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import type { MessageResolver } from "../../i18n/messages";
 import { useRef, useState, type ReactNode } from "react";
-import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
+import {
+  StackActions,
+  useFocusEffect,
+  useNavigation,
+  usePreventRemove,
+} from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AppState, Platform, Pressable, TextInput as RNTextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -582,6 +587,9 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
     );
   const voiceInput = useVoiceInputController({
     ownerKey,
+    speechProject: editor
+      ? { environmentId: editor.environmentId, projectId: editor.draft.projectId ?? null }
+      : undefined,
     label: editor?.draft.title.trim() || title,
     selection,
     readDraftMessage: () => {
@@ -1582,6 +1590,7 @@ function EnvironmentTasks({
   const tasks = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
   );
+  const navigation = useNavigation();
   const visibleTasks = tasks.data?.tasks.filter(
     (task) => projectIds === null || projectIds.includes(task.projectId),
   );
@@ -1701,7 +1710,7 @@ function EnvironmentTasks({
                   attributes: { disabled: !canOperate },
                 },
                 ...(task.schedule.type === "webhook"
-                  ? []
+                  ? [{ id: "deliveries", title: gt`Deliveries` }]
                   : [{ id: "run", title: gt`Run now`, attributes: { disabled: !canOperate } }]),
                 {
                   id: "delete",
@@ -1713,6 +1722,14 @@ function EnvironmentTasks({
                 const action = nativeEvent.event;
                 if (action === "edit") {
                   onEdit(task);
+                } else if (action === "deliveries") {
+                  navigation.dispatch(
+                    StackActions.push("WebhookDeliveries", {
+                      environmentId,
+                      taskId: task.id,
+                      title: task.title,
+                    }),
+                  );
                 } else if (action === "thread" && task.threadId !== null) {
                   selectDetail({
                     name: "Thread",

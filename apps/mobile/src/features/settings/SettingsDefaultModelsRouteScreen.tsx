@@ -58,6 +58,7 @@ import {
 } from "./ProviderSettingsPage";
 import {
   modelMenuActions,
+  modelMenuLabel,
   modelMenuSelection,
   supportsTextGeneration,
   type ModelMenuGroup,
@@ -83,6 +84,7 @@ export function SettingsDefaultModelsRouteScreen({
   const lockedBy = (path: string) => isManagedSettingPath(policy, path);
   const defaultLocked = lockedBy("defaultModelSelection");
   const fallbackLocked = lockedBy("fallbackModelSelection");
+  const guideLocked = lockedBy("reviewGuideModelSelection");
   const generatorsLocked = lockedBy("textGenerators");
   const write = (patch: ServerSettingsPatch) => void writeSettings(patch);
   const groupsFor = (selected: ModelSelection | null, textOnly: boolean): ModelMenuGroup[] =>
@@ -164,6 +166,39 @@ export function SettingsDefaultModelsRouteScreen({
           onChange={(fallbackModelSelection) => write({ fallbackModelSelection })}
         />
       </SettingsSection>
+      {settings.reviewGuidesEnabled ? (
+        <SettingsSection>
+          <ModelMenuRow
+            label={gt`Review guide model`}
+            description={
+              guideLocked
+                ? managedNote
+                : gt`Must be a coding agent: it reads the pull request over many steps. Off uses the writer model, or Codex or Claude if that model is a text generator.`
+            }
+            selected={settings.reviewGuideModelSelection}
+            emptyLabel={gt`Off`}
+            groups={groupsFor(settings.reviewGuideModelSelection, false)}
+            disabled={!canWrite || pending || guideLocked}
+            onSelect={(selection) =>
+              write({
+                reviewGuideModelSelection: selection
+                  ? pickModelSelection(
+                      settings.reviewGuideModelSelection,
+                      selection.instanceId,
+                      selection.model,
+                    )
+                  : null,
+              })
+            }
+          />
+          <ModelOptionRows
+            selection={settings.reviewGuideModelSelection}
+            providers={providers}
+            disabled={!canWrite || pending || guideLocked}
+            onChange={(reviewGuideModelSelection) => write({ reviewGuideModelSelection })}
+          />
+        </SettingsSection>
+      ) : null}
       <TextGenerationModels
         environment={environment}
         generators={generators}
@@ -200,13 +235,7 @@ function ModelMenuRow(props: {
   readonly onSelect: (selection: ModelSelection | null) => void;
 }) {
   const current = props.selected
-    ? (props.groups
-        .flatMap((group) => group.models)
-        .find(
-          (model) =>
-            model.selection.instanceId === props.selected?.instanceId &&
-            model.selection.model === props.selected.model,
-        )?.label ?? props.selected.model)
+    ? modelMenuLabel(props.groups, props.selected)
     : (props.emptyLabel ?? "");
   return (
     <Menu
@@ -244,6 +273,7 @@ function ModelMenuRow(props: {
         label={props.label}
         {...(props.description ? { description: props.description } : {})}
         detail={current}
+        wrapDetail
         disabled={props.disabled}
         accessory={<MenuChevron />}
       />

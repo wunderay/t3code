@@ -43,6 +43,21 @@ export function createCoordinatorEnvironmentAtoms<R, E>(
   };
 }
 
+/** Blank is "none"; anything else must be a whole number of at least one. */
+export const wholeOrNone = (text: string): number | null | undefined => {
+  if (!text.trim()) return null;
+  const value = Number(text);
+  return Number.isInteger(value) && value >= 1 ? value : undefined;
+};
+/** Blank is no cap; 0 is a cap of nothing, so no new work; a negative or non-number is refused. */
+export const amountOrNone = (text: string, unit: number): number | null | undefined => {
+  if (!text.trim()) return null;
+  const value = Number(text);
+  return Number.isFinite(value) && value >= 0 ? Math.round(value * unit) : undefined;
+};
+export const coordinatorAmountText = (value: number | null, unit: number) =>
+  value === null ? "" : String(value / unit);
+
 const TERMINAL_ASSIGNMENT = new Set(["completed", "verified", "cancelled", "failed"]);
 
 /**

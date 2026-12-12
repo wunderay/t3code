@@ -589,6 +589,8 @@ describe("thread isolation policy", () => {
       network: "listed",
       hosts: [],
       environment: [],
+      deniedPaths: [],
+      sharedPorts: ["5037", "9222"],
       writableFolders: [],
       readableFolders: [],
       keptFolders: [],

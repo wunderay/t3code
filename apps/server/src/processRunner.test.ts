@@ -25,13 +25,7 @@ import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as ProcessRunner from "./processRunner.ts";
 
-type ChildProcessCommand = {
-  readonly command: string;
-  readonly args: ReadonlyArray<string>;
-  readonly options: {
-    readonly shell?: boolean | string;
-  };
-};
+type ChildProcessCommand = ChildProcess.StandardCommand;
 
 function asChildProcessCommand(command: unknown): ChildProcessCommand {
   return command as ChildProcessCommand;
@@ -130,6 +124,20 @@ describe("runProcess", () => {
       Effect.map((result) => {
         expect(result.stdout).toBe("[]");
       }),
+    );
+  });
+
+  it.effect("spawns with only the supplied environment when inheritance is disabled", () => {
+    const env = { KEEP: "value" };
+    const spawner = makeSpawner((command) =>
+      Effect.sync(() => {
+        expect(command.options.env).toEqual(env);
+        expect(command.options.extendEnv).toBe(false);
+        return makeHandle({ stdout: "" });
+      }),
+    );
+    return runWith(spawner)({ command: "node", args: [], env, extendEnv: false }).pipe(
+      Effect.asVoid,
     );
   });
 

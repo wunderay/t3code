@@ -661,19 +661,10 @@ const make = Effect.gen(function* () {
       ),
       Effect.mapError(mapError(operation)),
     );
-  const load = Effect.fn("Coordinator.load")(function* () {
-    const projectRows = (yield* projects
-      .listShells()
-      .pipe(Effect.mapError(mapError("projects")))).map((project) => ({
-      id: project.id,
-      title: project.title,
-    }));
-    if (!supervisor.available) {
-      const value = { ...unavailable, projects: projectRows };
-      yield* Ref.set(snapshotRef, value);
-      return value;
-    }
-    const raw = yield* supervisor.request("snapshot", { limit: 100 });
+  const publishSnapshot = Effect.fn("Coordinator.publishSnapshot")(function* (
+    raw: unknown,
+    projectRows: NonNullable<CoordinatorSnapshot["projects"]>,
+  ) {
     const snapshot = yield* decodeSnapshot(raw).pipe(
       Effect.mapError(
         (cause) => new CoordinatorError({ operation: "snapshot", reason: "invalid", cause }),
@@ -693,6 +684,21 @@ const make = Effect.gen(function* () {
     // Last, so a waiter it ends never cuts this read short.
     if (value.configuration.enabled) yield* Deferred.succeed(switchedOn, undefined);
     return value;
+  });
+  const load = Effect.fn("Coordinator.load")(function* () {
+    const projectRows = (yield* projects
+      .listShells()
+      .pipe(Effect.mapError(mapError("projects")))).map((project) => ({
+      id: project.id,
+      title: project.title,
+    }));
+    if (!supervisor.available) {
+      const value = { ...unavailable, projects: projectRows };
+      yield* Ref.set(snapshotRef, value);
+      return value;
+    }
+    const raw = yield* supervisor.request("snapshot", { limit: 100 });
+    return yield* publishSnapshot(raw, projectRows);
   });
   const syncCards = Effect.fn("Coordinator.syncCards")(function* () {
     const environmentId = yield* environment.getEnvironmentId;
@@ -4512,16 +4518,16 @@ const make = Effect.gen(function* () {
               })
               .pipe(Effect.mapError(mapError("coordinator-title")));
         }
-        yield* supervisor.request("configure", {
+        const saved = yield* supervisor.request("configure", {
           ...input.configuration,
           coordinatorProjectId,
           coordinatorThreadId,
           actor: "user",
         });
-        if (configuration.enabled) {
-          yield* syncCards();
-          yield* refreshCatalog(false);
-        }
+        // An off switch stops the store before the usual drain and snapshot can run.
+        if (!configuration.enabled) return yield* publishSnapshot(saved, current.projects ?? []);
+        yield* syncCards();
+        yield* refreshCatalog(false);
         break;
       }
       case "pause.all":

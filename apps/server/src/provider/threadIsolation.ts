@@ -7,11 +7,13 @@ import * as NodeHttp from "node:http";
 import * as NodeModule from "node:module";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeSea from "node:sea";
 import * as NodeURL from "node:url";
 
 import type { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import {
+  DEFAULT_SHARED_PORTS,
   type ProviderDriverKind,
   isThreadIsolationRequired,
   type ThreadIsolationBackendChoice,
@@ -31,6 +33,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
@@ -105,6 +108,8 @@ const DEFAULT_POLICY: ThreadIsolationPolicy = {
   network: "listed",
   hosts: [],
   environment: [],
+  deniedPaths: [],
+  sharedPorts: [...DEFAULT_SHARED_PORTS],
   writableFolders: [],
   readableFolders: [],
   keptFolders: [],
@@ -126,8 +131,11 @@ function effectivePolicy(
   if (settings === undefined) return { policy: DEFAULT_POLICY, own: undefined };
   const owner = threads.find((thread) => settings.threadIsolationOverrides[thread] !== undefined);
   const own = owner === undefined ? undefined : settings.threadIsolationOverrides[owner];
-  const { keptFolders } = settings.threadIsolationPolicy;
-  return { policy: { ...settings.threadIsolationPolicy, ...own, keptFolders }, own };
+  const { keptFolders, deniedPaths, sharedPorts } = settings.threadIsolationPolicy;
+  return {
+    policy: { ...settings.threadIsolationPolicy, ...own, keptFolders, deniedPaths, sharedPorts },
+    own,
+  };
 }
 
 /** The dimensions of a policy that differ from thread isolation's defaults. */
@@ -139,6 +147,7 @@ function changedDimensions(policy: ThreadIsolationPolicy): ReadonlyArray<string>
     ...(policy.writableFolders.length > 0 ? ["writable folders"] : []),
     ...(policy.readableFolders.length > 0 ? ["readable folders"] : []),
     ...(policy.keptFolders.length > 0 ? ["kept folders"] : []),
+    ...(policy.deniedPaths.length > 0 ? ["blocked paths"] : []),
   ];
 }
 
@@ -172,6 +181,10 @@ function policyProblem(
   if (host !== undefined) {
     return { field: "hosts", detail: `the allowed host "${host}" is not written as host:port` };
   }
+  const port = policy.sharedPorts.find((entry) => sharedPort(entry) === undefined);
+  if (port !== undefined) {
+    return { field: "sharedPorts", detail: `the shared port "${port}" is not a port number` };
+  }
   const name = policy.environment.find((entry) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry));
   if (name !== undefined) {
     return { field: "environment", detail: `"${name}" is not an environment variable name` };
@@ -182,6 +195,28 @@ function policyProblem(
   }
   return undefined;
 }
+
+const sharedPort = (entry: string) => {
+  const port = /^\d{1,5}$/.test(entry) ? Number(entry) : 0;
+  return port >= 1 && port <= 65_535 ? port : undefined;
+};
+
+/** Where a sandbox reaches a shared port of this machine: through the proxy, at this address. */
+const sharedTarget = (port: number) => `127.0.0.1:${port}`;
+
+/**
+ * The variables naming where a sandbox reaches each shared port, which on Windows is another
+ * port: srt-win's fence opens only its own range. adb takes its server's port from its own.
+ */
+export function sharedPortVariables(ports: ReadonlyMap<number, number>): Record<string, string> {
+  return Object.fromEntries(
+    [...ports].flatMap(([port, inside]) => [
+      [`T3CODE_SHARED_PORT_${port}`, String(inside)],
+      ...(port === ADB_SERVER_PORT ? [["ANDROID_ADB_SERVER_PORT", String(inside)]] : []),
+    ]),
+  );
+}
+const ADB_SERVER_PORT = 5037;
 
 /** Host folders holding the toolchain agents run; no user data. */
 const SYSTEM_FOLDERS = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"];
@@ -841,6 +876,8 @@ export interface IsolationPolicy {
   readonly readable: ReadonlyArray<string>;
   /** Inside writable folders, kept read-only: everything git reads as configuration. */
   readonly protected: ReadonlyArray<string>;
+  /** Neither readable nor writable, over every other entry: the owner's denied paths. */
+  readonly denied?: ReadonlyArray<string>;
   /**
    * srt-win: folders the provider resolves from the drive down besides cwd (OpenCode does its
    * home and the folders linked there), so the account may examine those above them.
@@ -937,10 +974,41 @@ export function folderRefusalReason(input: {
   return undefined;
 }
 
-export function srtSettings(policy: IsolationPolicy, platform: NodeJS.Platform = "linux") {
+/** Whether a path is a denied one or lies in it; Windows and macOS compare names in any case. */
+function deniedHolds(denied: string, file: string, platform: NodeJS.Platform = "linux"): boolean {
+  const paths = platform === "win32" ? NodePath.win32 : NodePath.posix;
+  const fold = (name: string) => (platform === "linux" ? name : name.toLowerCase());
+  const relative = paths.relative(fold(denied), fold(file));
+  return relative === "" || (!relative.startsWith("..") && !paths.isAbsolute(relative));
+}
+
+/**
+ * A policy whose grants stop short of its denied paths. srt, macOS's sandbox and srt-win let an
+ * allow at or below a denied folder show it again, and Docker refuses a folder mounted twice.
+ */
+export function withoutDenied(
+  policy: IsolationPolicy,
+  platform: NodeJS.Platform = "linux",
+): IsolationPolicy {
+  const denied = policy.denied ?? [];
+  if (denied.length === 0) return policy;
+  const allowed = (file: string) => !denied.some((entry) => deniedHolds(entry, file, platform));
+  return {
+    ...policy,
+    writable: policy.writable.filter(allowed),
+    readable: policy.readable.filter(allowed),
+    protected: policy.protected.filter(allowed),
+    ...(policy.examine === undefined ? {} : { examine: policy.examine.filter(allowed) }),
+    ...(policy.kept === undefined ? {} : { kept: policy.kept.filter(allowed) }),
+  };
+}
+
+export function srtSettings(given: IsolationPolicy, platform: NodeJS.Platform = "linux") {
+  const policy = withoutDenied(given, platform);
+  const denied = policy.denied ?? [];
   return {
     filesystem: {
-      denyRead: [literal("/")],
+      denyRead: ["/", ...denied].map(literal),
       allowRead: [
         ...(platform === "darwin" ? MACOS_SYSTEM : [...SYSTEM_FOLDERS, ...SYSTEM_FILES]),
         policy.cwd,
@@ -948,7 +1016,7 @@ export function srtSettings(policy: IsolationPolicy, platform: NodeJS.Platform =
         ...policy.readable,
       ].map(literal),
       allowWrite: [policy.cwd, ...policy.writable].map(literal),
-      denyWrite: policy.protected.map(literal),
+      denyWrite: [...policy.protected, ...denied].map(literal),
       // The server runs git in this folder, so a written hook or config would run on the host.
       allowGitConfig: false,
     },
@@ -968,10 +1036,14 @@ export function srtCommandLine(input: {
   readonly tmp: string;
   /** Sent as the proxy user name: it selects this launch's allowed hosts. */
   readonly proxyId: string;
+  /** Ports of this machine the sandbox reaches at the same port of its own loopback. */
+  readonly sharedPorts?: ReadonlyArray<number>;
 }): string {
   // srt runs this through `bash -c`, so arguments appended to its command line never reach it.
   return [
     `eval "set -- \${${ISOLATED_ARGS_VARIABLE}-}"; unset ${ISOLATED_ARGS_VARIABLE};`,
+    // srt's own relay serves its proxy at localhost:3128 inside.
+    ...sharedForwarders(input.sharedPorts ?? [], "localhost", input.proxyId),
     `proxy="http://${input.proxyId}@\${HTTP_PROXY#http://}";`,
     "exec",
     // srt exempts loopback from its proxy, but the sandbox's loopback is empty: only through
@@ -996,6 +1068,22 @@ const CONTAINER_PROXY_SOCKET = "/run/t3code-proxy.sock";
 // socat bridges the container's own loopback to the host proxy's Unix socket: the container
 // has no network, so nothing on the host but that socket is reachable.
 const CONTAINER_ENTRY = `/usr/bin/socat TCP-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:${CONTAINER_PROXY_SOCKET} & exec "$@"`;
+
+/**
+ * socat listeners on the sandbox's own loopback, one per shared port, each tunnelling through the
+ * proxy (as this launch's proxy user) to the same port of this machine: adb, a browser's DevTools
+ * and the like connect directly, never through a proxy. They end with the sandbox.
+ */
+function sharedForwarders(
+  ports: ReadonlyArray<number>,
+  proxyHost: string,
+  proxyId: string,
+): ReadonlyArray<string> {
+  return ports.map(
+    (port) =>
+      `socat TCP-LISTEN:${port},bind=127.0.0.1,reuseaddr,fork PROXY:${proxyHost}:127.0.0.1:${port},proxyport=3128,proxyauth=${proxyId}:x &`,
+  );
+}
 
 // Docker reads --mount as one CSV record.
 const csvField = (field: string) =>
@@ -1054,8 +1142,12 @@ export function dockerCommand(input: {
   readonly env: ReadonlyArray<string>;
   readonly command: string;
   readonly args: ReadonlyArray<string>;
+  /** Which of the policy's denied paths are files; the rest are folders. */
+  readonly deniedFiles?: ReadonlySet<string>;
+  /** Ports of this machine the container reaches at the same port of its own loopback. */
+  readonly sharedPorts?: ReadonlyArray<number>;
 }) {
-  const { policy } = input;
+  const policy = withoutDenied(input.policy);
   const proxy = `http://${input.proxyId}@127.0.0.1:3128`;
   return {
     command: input.docker,
@@ -1094,6 +1186,12 @@ export function dockerCommand(input: {
       ...bindMount(input.tmp, false, "/tmp"),
       ...policy.readable.flatMap((path) => bindMount(path, true)),
       ...policy.protected.flatMap((path) => bindMount(path, true)),
+      // Over every mount above: an empty file, or a folder no one in the container may open.
+      ...(policy.denied ?? []).flatMap((path) =>
+        input.deniedFiles?.has(path)
+          ? bindMount("/dev/null", true, path)
+          : ["--mount", ["type=tmpfs", `dst=${path}`, "tmpfs-mode=0000"].map(csvField).join(",")],
+      ),
       ...bindMount(input.proxySocket, true, CONTAINER_PROXY_SOCKET),
       "--env",
       `HOME=${input.home}`,
@@ -1106,7 +1204,10 @@ export function dockerCommand(input: {
       DOCKER_IMAGE,
       "/bin/sh",
       "-c",
-      CONTAINER_ENTRY,
+      [
+        ...sharedForwarders(input.sharedPorts ?? [], "127.0.0.1", input.proxyId),
+        CONTAINER_ENTRY,
+      ].join(" "),
       "t3code-isolation",
       input.command,
       ...input.args,
@@ -1122,8 +1223,10 @@ export function refusesTunnel(
   target: string,
   reachable: ReadonlyArray<string> | "any",
   mcp: string | undefined,
+  shared: ReadonlyArray<string> = [],
 ): boolean {
   if (isThisServer(target, mcp)) return true;
+  if (allowsTarget(target, shared)) return false;
   if (reachable !== "any") return !allowsTarget(target, reachable);
   const split = splitTarget(target);
   return split === undefined || isThisMachine(split.host);
@@ -1285,6 +1388,7 @@ const startProxy = (
   socketPath: string | undefined,
   ports: ReadonlyArray<number>,
   allowedFor: (proxyId: string) => ReadonlyArray<string> | "any" | undefined,
+  sharedFor: (proxyId: string) => ReadonlyArray<string> | undefined,
   mcp: string | undefined,
   parent: ParentProxy | undefined,
 ) =>
@@ -1300,6 +1404,7 @@ const startProxy = (
       const onRequest = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => {
         const url = URL.parse(request.url ?? "");
         const reachable = allowed(request);
+        const shared = sharedFor(proxyUser(request.headers["proxy-authorization"])) ?? [];
         const target =
           url === null
             ? ""
@@ -1312,6 +1417,7 @@ const startProxy = (
           url.protocol !== "http:" ||
           !(
             (mcp !== undefined && allowsTarget(target, [mcp]) && isMcpPath(url.pathname)) ||
+            (allowsTarget(target, shared) && !isThisServer(target, mcp)) ||
             (reachable !== "any" && allowsTarget(target, reachable) && !isThisServer(target, mcp))
           )
         ) {
@@ -1338,14 +1444,16 @@ const startProxy = (
       ) => {
         client.on("error", () => client.destroy());
         const reachable = allowed(request);
+        const shared = sharedFor(proxyUser(request.headers["proxy-authorization"])) ?? [];
         const target = namedTarget(request.url ?? "", reachable === "any" ? [] : reachable);
         const split = splitTarget(target);
-        if (split === undefined || refusesTunnel(target, reachable, mcp)) {
+        if (split === undefined || refusesTunnel(target, reachable, mcp, shared)) {
           client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
           return;
         }
         const { host, port } = split;
-        (parent?.open(host, port) ?? connectDirectly(host, port, reachable === "any")).then(
+        const elsewhere = reachable === "any" && !allowsTarget(target, shared);
+        (parent?.open(host, port) ?? connectDirectly(host, port, elsewhere)).then(
           (upstream) => {
             if (client.destroyed) {
               upstream.destroy();
@@ -1971,6 +2079,62 @@ const make = Effect.gen(function* () {
     );
   const server = keyOf(root);
   const proxyHosts = new Map<string, ReadonlyArray<string> | "any">();
+  const proxyShared = new Map<string, ReadonlyArray<string>>();
+  // On Windows a sandbox shares this machine's loopback, but srt-win's fence opens only its own
+  // ports: a shared port is forwarded from a free one of those, while some launch holds it. Any
+  // sandboxed thread running then reaches it, as they all run as one account.
+  const sharedForwards = new Map<
+    number,
+    { readonly server: NodeNet.Server; readonly ready: Promise<number>; users: number }
+  >();
+  yield* Scope.addFinalizer(
+    layerScope,
+    Effect.sync(() => {
+      for (const { server } of sharedForwards.values()) server.close();
+      sharedForwards.clear();
+    }),
+  );
+  const releaseSharedPort = (port: number) => {
+    const held = sharedForwards.get(port);
+    if (held === undefined || --held.users > 0) return;
+    sharedForwards.delete(port);
+    held.server.close();
+  };
+  const holdSharedPort = (port: number) =>
+    Effect.suspend(() => {
+      let held = sharedForwards.get(port);
+      if (held === undefined) {
+        const server = NodeNet.createServer((client) => {
+          const upstream = NodeNet.connect({ host: "127.0.0.1", port });
+          const end = () => {
+            client.destroy();
+            upstream.destroy();
+          };
+          for (const socket of [client, upstream]) socket.on("error", end).on("close", end);
+          client.pipe(upstream);
+          upstream.pipe(client);
+        });
+        const ready = new Promise<number>((resolve, reject) =>
+          listenOnFirst(server, SRT_WIN_PROXY_PORTS, reject, () => {
+            const address = server.address();
+            resolve(typeof address === "object" && address !== null ? address.port : 0);
+          }),
+        );
+        held = { server, ready, users: 0 };
+        sharedForwards.set(port, held);
+      }
+      held.users += 1;
+      const { ready } = held;
+      return attemptSaying(
+        `Thread isolation could not share port ${port} with the sandbox`,
+        () => ready,
+      ).pipe(
+        // Interrupted too: a hold that never reached its launch would keep a fence port to the end.
+        Effect.onExit((exit) =>
+          Exit.isSuccess(exit) ? Effect.void : Effect.sync(() => releaseSharedPort(port)),
+        ),
+      );
+    });
   const proxyLock = yield* Semaphore.make(1);
   let proxy: { readonly socket: string | undefined; readonly port: number } | undefined;
   // A Unix socket path holds at most 107 bytes; a long state folder gets one in /tmp instead.
@@ -2003,6 +2167,7 @@ const make = Effect.gen(function* () {
         socket,
         platform === "win32" ? SRT_WIN_PROXY_PORTS : [0],
         (id) => proxyHosts.get(id),
+        (id) => proxyShared.get(id),
         mcp,
         yield* loadParentProxy,
       ).pipe(Effect.provideService(Scope.Scope, layerScope));
@@ -2750,6 +2915,8 @@ const make = Effect.gen(function* () {
   // What each key's launches left to undo; a key with no entry was never wrapped.
   interface Launched {
     readonly proxyIds: Array<string>;
+    /** On Windows: the shared ports whose forwarders this key holds open. */
+    readonly sharedPorts: Array<number>;
     readonly containers: Array<string>;
     srtWraps: number;
     /** Sent files' copies: the server's, read-only to the sandbox, at the same path inside. */
@@ -3324,7 +3491,12 @@ const make = Effect.gen(function* () {
   ) {
     launches.delete(stateKey);
     for (const guard of launched.guards?.values() ?? []) guard.close();
-    for (const id of launched.proxyIds) proxyHosts.delete(id);
+    for (const id of launched.proxyIds) {
+      proxyHosts.delete(id);
+      proxyShared.delete(id);
+    }
+    for (const port of launched.sharedPorts) releaseSharedPort(port);
+    launched.sharedPorts.length = 0;
     // srt removes the placeholders it made for absent protected paths once no sandbox runs.
     for (; launched.srtWraps > 0; launched.srtWraps -= 1) sandbox?.manager.cleanupAfterCommand();
     const { holder } = launched;
@@ -3735,6 +3907,7 @@ const make = Effect.gen(function* () {
     const fresh = !launches.has(stateKey);
     const launched: Launched = launches.get(stateKey) ?? {
       proxyIds: [],
+      sharedPorts: [],
       containers: [],
       srtWraps: 0,
       thread: input.thread,
@@ -3958,6 +4131,7 @@ const make = Effect.gen(function* () {
       policy,
       env,
       hosts: reachableHosts(chosen, known.hosts, signIn),
+      deniedPaths: chosen.deniedPaths,
       executable,
       start,
       args: input.args,
@@ -3965,6 +4139,7 @@ const make = Effect.gen(function* () {
       privateHome,
       stateKey,
       launched,
+      sharedPorts: chosen.sharedPorts,
     });
     return detection.backend === "srt" ? { ...launch, thisMachine: THIS_MACHINE } : launch;
   });
@@ -4099,6 +4274,7 @@ const make = Effect.gen(function* () {
       policy,
       env,
       hosts: reachableHosts(chosen, PROVIDER_HOSTS[input.provider], access.hosts),
+      deniedPaths: chosen.deniedPaths,
       executable,
       start,
       args: input.args,
@@ -4106,6 +4282,7 @@ const make = Effect.gen(function* () {
       privateHome: prepared.privateHome,
       stateKey,
       launched,
+      sharedPorts: chosen.sharedPorts,
     });
   });
 
@@ -4167,18 +4344,29 @@ const make = Effect.gen(function* () {
     // the files are denied below, by their own entry, and only folders are left to srt-win.
     const protectedFiles: Array<string> = [];
     const protectedFolders: Array<string> = [];
-    for (const entry of policy.protected) {
-      const stat = yield* fs.stat(entry).pipe(Effect.option);
-      (stat._tag === "Some" && stat.value.type === "File" ? protectedFiles : protectedFolders).push(
-        entry,
-      );
+    const deniedFiles: Array<string> = [];
+    const deniedFolders: Array<string> = [];
+    for (const [entries, files, folders] of [
+      [policy.protected, protectedFiles, protectedFolders],
+      [policy.denied ?? [], deniedFiles, deniedFolders],
+    ] as const) {
+      for (const entry of entries) {
+        const stat = yield* fs.stat(entry).pipe(Effect.option);
+        (stat._tag === "Some" && stat.value.type === "File" ? files : folders).push(entry);
+      }
     }
     // Per-exec denies are what srt-win can hold for one command; grants are made below.
     const wrapped = yield* attempt("Thread isolation could not build the sandbox command.", () =>
       manager.wrapWithSandboxArgv(
         "",
         undefined,
-        { filesystem: { denyRead: [], allowWrite: [], denyWrite: protectedFolders.map(literal) } },
+        {
+          filesystem: {
+            denyRead: deniedFolders.map(literal),
+            allowWrite: [],
+            denyWrite: [...protectedFolders, ...deniedFolders].map(literal),
+          },
+        },
         undefined,
         policy.workdir ?? policy.cwd,
       ),
@@ -4296,14 +4484,16 @@ const make = Effect.gen(function* () {
     const icacls = icaclsProgram;
     const runFork = Effect.runForkWith(yield* Effect.context<never>());
     // Its earlier entry is removed in the same command: icacls adds a second one otherwise.
+    // A blocked file is denied reading as well: generic all, over any grant.
+    const blockedFiles = new Set(deniedFiles);
     const deny = (file: string) => [
       file,
       "/remove:d",
       `*${windows.account}`,
       "/deny",
-      `*${windows.account}:(WD,AD,WEA,WA,DE,WDAC,WO)`,
+      `*${windows.account}:${blockedFiles.has(file) ? "(F)" : "(WD,AD,WEA,WA,DE,WDAC,WO)"}`,
     ];
-    for (const file of protectedFiles) {
+    for (const file of [...protectedFiles, ...deniedFiles]) {
       const denied = yield* runner
         .run({
           command: icacls,
@@ -4314,7 +4504,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.option);
       if (denied._tag === "None" || denied.value.code !== 0 || denied.value.timedOut) {
         return yield* fail(
-          `Thread isolation could not keep the sandbox from writing ${file}. Try again, ${TURN_OFF}.`,
+          `Thread isolation could not keep the sandbox from ${blockedFiles.has(file) ? "reaching" : "writing"} ${file}. Try again, ${TURN_OFF}.`,
         );
       }
       // A replaced file, as git's configuration is on every write, inherits its folder's access:
@@ -4394,8 +4584,9 @@ const make = Effect.gen(function* () {
   /** The sandboxed command for a launch whose folders, variables and hosts are decided. */
   const launchWith = Effect.fn("ThreadIsolation.launchWith")(function* ({
     detection,
-    policy,
-    env,
+    policy: givenPolicy,
+    deniedPaths,
+    env: givenEnv,
     hosts,
     executable,
     start,
@@ -4404,9 +4595,12 @@ const make = Effect.gen(function* () {
     privateHome,
     stateKey,
     launched,
+    sharedPorts,
   }: {
     readonly detection: Extract<Detection, { readonly backend: "srt" | "docker" }>;
     readonly policy: IsolationPolicy;
+    /** The owner's denied paths as written: absolute, or inside the thread's folder. */
+    readonly deniedPaths: ReadonlyArray<string>;
     readonly env: Record<string, string>;
     readonly hosts: ReadonlyArray<string> | "any";
     readonly executable: string;
@@ -4417,10 +4611,74 @@ const make = Effect.gen(function* () {
     readonly privateHome: string;
     readonly stateKey: string;
     readonly launched: Launched;
+    readonly sharedPorts: ReadonlyArray<string>;
   }) {
+    // Only what is there: srt would hold an absent path with an empty file of that name. By the
+    // file each names, as grants are, so a link or another spelling is the same path.
+    const denied = [
+      ...new Set(
+        yield* Effect.forEach(
+          yield* existing(deniedPaths.map((entry) => path.resolve(givenPolicy.cwd, entry))),
+          realPath,
+        ),
+      ),
+    ];
+    const folder = yield* realPath(givenPolicy.workdir ?? givenPolicy.cwd);
+    const holding = denied.find((entry) => deniedHolds(entry, folder, platform));
+    if (holding !== undefined) {
+      return yield* fail(
+        `This thread's folder lies in ${holding}, which Settings denies to every sandboxed thread. Remove it from Blocked paths, ${TURN_OFF}.`,
+      );
+    }
+    const policy = withoutDenied({ ...givenPolicy, denied }, platform);
+    const deniedFiles = new Set<string>();
+    for (const entry of denied) {
+      const stat = yield* fs.stat(entry).pipe(Effect.option);
+      if (stat._tag === "Some" && stat.value.type === "File") deniedFiles.add(entry);
+    }
     const proxyId = unguessable();
     launched.proxyIds.push(proxyId);
     proxyHosts.set(proxyId, hosts);
+    // macOS's sandbox reaches no loopback port but its proxy's, and shares the host's: none is shared.
+    const ports = [
+      ...new Set(
+        (platform === "darwin" ? [] : sharedPorts).flatMap((entry) => {
+          const port = sharedPort(entry);
+          return port === undefined ? [] : [port];
+        }),
+      ),
+    ];
+    const own = mcp === undefined ? undefined : splitTarget(mcp)?.port;
+    if (own !== undefined && ports.includes(own)) {
+      return yield* fail(`Port ${own} is T3 Code's own and cannot be shared with a sandbox.`);
+    }
+    const inside = new Map(ports.map((port) => [port, port]));
+    if (platform === "win32" && detection.backend === "srt") {
+      for (const port of ports) {
+        // A port that cannot be forwarded is left out: the thread starts without it, as before.
+        const held = yield* holdSharedPort(port).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("Thread isolation leaves a shared port out", {
+              port,
+              detail: error.detail,
+            }),
+          ),
+          Effect.option,
+        );
+        if (Option.isNone(held)) {
+          inside.delete(port);
+          continue;
+        }
+        inside.set(port, held.value);
+        launched.sharedPorts.push(port);
+      }
+    }
+    // A client that honours the proxy variables asks the proxy for the port it was told.
+    proxyShared.set(
+      proxyId,
+      [...new Set([...inside.keys(), ...inside.values()])].map(sharedTarget),
+    );
+    const env = { ...givenEnv, ...sharedPortVariables(inside) };
     if (detection.backend === "srt") {
       const wrapped = yield* sandboxLock
         .withPermits(1)(
@@ -4460,6 +4718,7 @@ const make = Effect.gen(function* () {
                     args,
                     tmp,
                     proxyId,
+                    sharedPorts: ports,
                   }),
                   undefined,
                   { filesystem },
@@ -4508,6 +4767,8 @@ const make = Effect.gen(function* () {
       env: Object.keys(env),
       command: executable,
       args,
+      deniedFiles,
+      sharedPorts: ports,
     });
     // The Docker client itself keeps the host's settings for reaching its daemon.
     const client = Object.fromEntries(

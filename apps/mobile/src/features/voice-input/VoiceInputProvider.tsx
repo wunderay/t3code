@@ -122,7 +122,12 @@ export const voiceInputAtom = Atom.make((get) => {
     recorder,
     getTranscriber: () => {
       const route = registry.get(voiceRouteAtom);
-      if (route) return route.transcriber;
+      if (route)
+        return (
+          route.forRecording?.(session.speechProject, () =>
+            AsyncResult.getOrElse(registry.get(mobilePreferencesAtom), () => ({})),
+          ) ?? null
+        );
       const transcriber = registry.get(localVoiceTranscriberAtom);
       return transcriber === "checking" ? null : transcriber;
     },

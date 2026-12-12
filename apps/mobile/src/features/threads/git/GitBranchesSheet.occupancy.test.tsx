@@ -8,6 +8,7 @@ const checkout = vi.hoisted(() => ({
   branches: [] as Array<{ name: string; worktreePath: string | null; current?: boolean }>,
 }));
 
+vi.mock("../../../lib/appState", () => ({ subscribeAppActive: vi.fn() }));
 vi.mock("@react-navigation/native", () => ({
   useFocusEffect: () => {},
   useNavigation: () => ({}),

@@ -214,10 +214,11 @@ const linkFailure = (failure: unknown): LinkAttemptOutcome & { readonly kind: "f
 
 type BatchMachine = Pick<LinkableMachine, "environmentId" | "label" | "urls">;
 
+type RoutedCode = BatchMachine & { readonly credential: string };
 type MintPairingCode = (
   environmentId: EnvironmentId,
   access: AuthMcpClientAccess,
-) => Promise<Result.Result<string, unknown>>;
+) => Promise<Result.Result<string | RoutedCode, unknown>>;
 
 /**
  * One link to `machine`: a one-use code minted there with the client's session, handed to
@@ -230,17 +231,23 @@ export async function linkWithMintedCode(input: {
   readonly link: (input: PeerLinkCreateInput) => Promise<Result.Result<unknown, unknown>>;
 }): Promise<LinkAttemptOutcome> {
   const { machine } = input;
-  const [url, ...alternateUrls] = machine.urls;
-  if (url === undefined) return { kind: "failed", failure: "unreachable", detail: null };
+  if (!machine.urls.length) return { kind: "failed", failure: "unreachable", detail: null };
   try {
     const minted = await input.mint(machine.environmentId, input.access);
     if (Result.isFailure(minted)) return { kind: "failed", failure: "no_code", detail: null };
+    // A linked environment supplies its own addresses with the credential. Never send it to
+    // a different target or a stale address from the picker.
+    const via = typeof minted.success === "string" ? null : minted.success;
+    if (via && via.environmentId !== machine.environmentId)
+      return { kind: "failed", failure: "wrong_environment", detail: null };
+    const [url, ...alternateUrls] = (via ?? machine).urls;
+    if (url === undefined) return { kind: "failed", failure: "unreachable", detail: null };
     const linked = await input.link({
       url,
       ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
       expectedEnvironmentId: machine.environmentId,
-      expectedLabel: machine.label,
-      pairingCode: minted.success,
+      expectedLabel: (via ?? machine).label,
+      pairingCode: typeof minted.success === "string" ? minted.success : minted.success.credential,
       access: input.access,
     });
     return Result.isSuccess(linked) ? { kind: "linked" } : linkFailure(linked.failure);

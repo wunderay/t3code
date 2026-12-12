@@ -1,11 +1,8 @@
-import type { ResourceTelemetryProcess, ResourceTelemetrySourceStatus } from "@t3tools/contracts";
+import { processIdentityKey } from "@t3tools/client-runtime/diagnostics";
+import type { ResourceTelemetryProcess } from "@t3tools/contracts";
 import { msg, plural, part } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
-
-export function processIdentityKey(process: Pick<ResourceTelemetryProcess, "identity">): string {
-  return `${process.identity.pid}:${process.identity.startTimeMs}`;
-}
 
 export function visibleResourceTelemetryProcesses(
   processes: ReadonlyArray<ResourceTelemetryProcess>,
@@ -35,18 +32,6 @@ export function visibleResourceTelemetryProcesses(
     }
   }
   return processes.filter((process) => !hidden.has(processIdentityKey(process)));
-}
-
-export function shouldShowResourceMonitorRetry(input: {
-  readonly nativeStatus: ResourceTelemetrySourceStatus | null;
-  readonly error: string | null;
-}): boolean {
-  return (
-    (input.nativeStatus === null && input.error !== null) ||
-    input.nativeStatus === "degraded" ||
-    input.nativeStatus === "unavailable" ||
-    input.nativeStatus === "stopped"
-  );
 }
 
 export function resourceHistoryBarHeight(input: {

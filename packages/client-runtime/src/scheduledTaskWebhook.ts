@@ -7,7 +7,34 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import type { M, Msg } from "gt-i18n";
+
+const WEBHOOK_DELIVERY_LABELS: Record<string, string | Msg> = {
+  dispatch_failed: msg("Run failed"),
+  duplicate: msg({ context: "webhook delivery outcome" })`Duplicate`,
+  coalesced: msg("Coalesced"),
+  filtered: msg({ context: "webhook delivery outcome" })`Filtered`,
+  rejected_signature: msg("Bad signature"),
+  disabled: msg("Task paused"),
+  rate_limited: msg("Rate limited"),
+  expired: msg("Too old"),
+};
+
+export function webhookDeliveryLabel(
+  delivery: {
+    readonly outcome: string;
+    readonly pendingWindow?: boolean | undefined;
+  },
+  resolve: M = mFallback,
+) {
+  if (delivery.outcome === "accepted") {
+    return delivery.pendingWindow
+      ? resolve(msg("Opened window"))
+      : resolve(msg({ context: "webhook delivery outcome" })`Ran`);
+  }
+  const label = WEBHOOK_DELIVERY_LABELS[delivery.outcome];
+  return label ? resolve(label) : delivery.outcome.replaceAll("_", " ");
+}
 
 export const DEFAULT_WEBHOOK_PROMPT = "Handle this webhook:\n{{body}}";
 

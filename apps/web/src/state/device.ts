@@ -4,13 +4,11 @@ import {
   type DeviceHubAccess,
   resolveDeviceHubAccess,
 } from "@t3tools/client-runtime/state/deviceHubAccess";
-import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
 import {
-  type DeviceDetail,
-  type DeviceServiceState,
-  type EnvironmentId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+  type AtomCommand,
+  createEnvironmentQueryAtomFamily,
+} from "@t3tools/client-runtime/state/runtime";
+import { type DeviceDetail, type DeviceServiceState, type EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { useMessages } from "gt-react";
 import * as Option from "effect/Option";
@@ -159,24 +157,19 @@ export const NO_DEVICE_PROBE_ATOM = Atom.make(AsyncResult.initial<void, never>()
   Atom.withLabel("device-host-probe:none"),
 );
 
-/**
- * The Expo account an Expo host editor shows as it opens, for the saved
- * credential. Each open checks again; edits and manual checks use the command.
- */
-export const deviceEasAccountCheck = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
-  label: "environment-data:device:eas-account-check",
-  tag: WS_METHODS.deviceEasAccount,
-  staleTimeMs: 0,
-  idleTtlMs: 0,
-});
-
-/** Who a Simlock token is, checked as the host editor's URL and token fields change. */
-export const deviceSimlockIdentityCheck = createEnvironmentRpcQueryAtomFamily(
-  connectionAtomRuntime,
-  {
-    label: "environment-data:device:simlock-identity-check",
-    tag: WS_METHODS.deviceSimlockIdentity,
+// Credential probes need the command's permission check on every editor open and token change.
+function deviceCheck<Input, A, E>(
+  command: AtomCommand<{ readonly environmentId: EnvironmentId; readonly input: Input }, A, E>,
+) {
+  const check = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
+    label: command.label + "-check",
+    execute: (target: { readonly environmentId: EnvironmentId; readonly input: Input }) =>
+      command.run(appAtomRegistry, target),
     staleTimeMs: 0,
     idleTtlMs: 0,
-  },
-);
+  });
+  return (target: { readonly environmentId: EnvironmentId; readonly input: Input }) =>
+    check({ environmentId: target.environmentId, input: target });
+}
+export const deviceEasAccountCheck = deviceCheck(deviceEnvironment.easAccount);
+export const deviceSimlockIdentityCheck = deviceCheck(deviceEnvironment.simlockIdentity);

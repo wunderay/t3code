@@ -1,7 +1,12 @@
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { canMaintainEnvironment, findEnvironmentUpdate } from "./environment-maintenance";
+import {
+  canMaintainEnvironment,
+  findEnvironmentUpdate,
+  newerEnvironmentRelease,
+  npmReleaseSpec,
+} from "./environment-maintenance";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -127,5 +132,31 @@ describe("environment release checks", () => {
     );
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: "invalid" })));
     await expect(findEnvironmentUpdate("1.0.0", signal)).rejects.toThrow();
+  });
+});
+
+describe("npm registry release lookup", () => {
+  const config = (npmReleaseLookup: boolean, managed = false) => ({
+    environment: { capabilities: { repositoryIdentity: true, npmReleaseLookup } },
+    ...(managed ? { managedPolicy: { organization: "Acme" } as never } : {}),
+  });
+
+  it("asks the registry only where web would: lookup supported, not preview, not managed", () => {
+    expect(npmReleaseSpec("1.2.0", config(true))).toBe("latest");
+    expect(npmReleaseSpec("1.3.0-nightly.20261201.1", config(true))).toBe("nightly");
+    expect(npmReleaseSpec("1.2.0", config(false))).toBeNull();
+    expect(npmReleaseSpec("1.2.0", config(true, true))).toBeNull();
+    expect(npmReleaseSpec("1.3.0-preview.20261201.1", config(true))).toBeNull();
+  });
+
+  it("offers GitHub's release, raised only by a newer registry release on the same track", () => {
+    // A registry that trails GitHub (upstream's package on a fork) keeps GitHub's update.
+    expect(newerEnvironmentRelease("0.1.1312", "0.1.1313", "0.1.10")).toBe("0.1.1313");
+    expect(newerEnvironmentRelease("1.2.0", "1.2.1", "1.2.2")).toBe("1.2.2");
+    expect(newerEnvironmentRelease("1.2.0", null, "1.2.1")).toBe("1.2.1");
+    expect(newerEnvironmentRelease("1.2.0", "1.2.1", null)).toBe("1.2.1");
+    expect(newerEnvironmentRelease("1.2.0", null, "1.3.0-nightly.20261201.1")).toBeNull();
+    expect(newerEnvironmentRelease("1.2.0", null, "1.2.0")).toBeNull();
+    expect(newerEnvironmentRelease("1.2.0", null, null)).toBeNull();
   });
 });

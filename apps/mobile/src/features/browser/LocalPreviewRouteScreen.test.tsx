@@ -3,9 +3,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const { Children, loaded } = vi.hoisted(() => ({
+const { Children, loaded, forward } = vi.hoisted(() => ({
   Children: ({ children }: { children?: ReactNode }) => <>{children}</>,
   loaded: [] as string[],
+  forward: vi.fn(),
 }));
 
 vi.mock("react-native", () => ({ View: Children }));
@@ -23,13 +24,28 @@ vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
 }));
 vi.mock("./BrowserBar", () => ({
   BrowserChrome: (props: {
+    bar: { canGoForward: boolean; onForward: () => void };
     children: (page: { topInset: number; onScrollDirection: () => void }) => ReactNode;
-  }) => <>{props.children({ topInset: 0, onScrollDirection: () => {} })}</>,
+  }) => (
+    <>
+      {props.bar.canGoForward ? <button onClick={props.bar.onForward}>Forward</button> : null}
+      {props.children({ topInset: 0, onScrollDirection: () => {} })}
+    </>
+  ),
 }));
 vi.mock("./TunnelWebView", () => ({
-  TunnelWebView: ({ url }: { url: string }) => {
+  TunnelWebView: ({
+    url,
+    ref,
+    onNavigationChange,
+  }: {
+    url: string;
+    ref: { current: { goForward: () => void } };
+    onNavigationChange: (next: { url: string; canGoForward: boolean }) => void;
+  }) => {
     loaded.push(url);
-    return null;
+    ref.current = { goForward: forward };
+    return <button onClick={() => onNavigationChange({ url, canGoForward: true })}>History</button>;
   },
 }));
 
@@ -52,6 +68,28 @@ it("gives the webview only web addresses from the route, on open and on a later 
     expect(show("https://example.com/docs")).toBe("https://example.com/docs");
     expect(show("file:///data/local/tmp/a.html")).toBe("");
     expect(show("intent://example.com#Intent;scheme=http;end")).toBe("");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("offers Forward when the webview reports history ahead and delegates to the native view", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    act(() =>
+      root.render(
+        <LocalPreviewRouteScreen
+          route={{ params: { environmentId: "env-1", url: "http://localhost:3000/" } }}
+        />,
+      ),
+    );
+    expect(container.textContent).not.toContain("Forward");
+    act(() => container.querySelector("button")!.click());
+    expect(container.textContent).toContain("Forward");
+    act(() => container.querySelector("button")!.click());
+    expect(forward).toHaveBeenCalledTimes(1);
   } finally {
     act(() => root.unmount());
   }

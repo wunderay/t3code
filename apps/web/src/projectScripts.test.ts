@@ -32,6 +32,10 @@ describe("projectScripts helpers", () => {
     expect(nextProjectScriptId("!!!", [])).toBe("script");
   });
 
+  it("keeps a unique suffix after 9999 collisions", () => {
+    const ids = Array.from({ length: 9999 }, (_, i) => (i === 0 ? "test" : "test-" + (i + 1)));
+    expect(nextProjectScriptId("test", ids)).toBe("test-10000");
+  });
   it("avoids script ids another project in the environment uses", () => {
     const script = (id: string) => ({
       id,

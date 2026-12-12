@@ -1,3 +1,4 @@
+import { findThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 import { useSyncExternalStore } from "react";
 
 export interface ThreadFindMatch {
@@ -26,6 +27,23 @@ export function stepThreadFindCursor(
   if (!answered) return { start: cursor.start, offset: cursor.offset + delta };
   if (shown === null) return cursor;
   return { start: { entryId: shown.entryId, occurrence: shown.occurrence }, offset: delta };
+}
+
+export function matchExcerpt(segments: readonly string[], query: string, occurrence: number) {
+  for (const segment of segments) {
+    const offsets = findThreadSearchOccurrences(segment, query);
+    const start = offsets[occurrence];
+    if (start !== undefined) {
+      const end = start + query.length;
+      return [
+        segment.slice(Math.max(0, start - 36), start),
+        segment.slice(start, end),
+        segment.slice(end, end + 60),
+      ] as const;
+    }
+    occurrence -= offsets.length;
+  }
+  return null;
 }
 
 let openThreadKey: string | null = null;

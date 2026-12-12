@@ -4,8 +4,19 @@ import {
   linkedEnvironmentNames,
   offersLinkedEnvironments,
 } from "@t3tools/client-runtime/link-request";
-import { createPeerLinkEnvironmentAtoms } from "@t3tools/client-runtime/state/peerLinks";
-import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  createPeerLinkEnvironmentAtoms,
+  linkThroughRoutes,
+} from "@t3tools/client-runtime/state/peerLinks";
+import {
+  AuthAccessWriteScope,
+  type EnvironmentId,
+  type AuthMcpClientAccess,
+} from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+import * as DateTime from "effect/DateTime";
+import { useNowMinuteMs } from "../lib/clock";
+import { useEnvironmentsWithScope } from "./session";
 import { useContext, useEffect, useEffectEvent, useMemo } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -15,6 +26,51 @@ import { useEnvironmentQuery } from "./query";
 import { useAtomCommand } from "./use-atom-command";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
+
+const throughHosts = Atom.family((key: string) => {
+  const [sourceEnvironmentId, access, now, ids] = JSON.parse(key) as [
+    EnvironmentId,
+    AuthMcpClientAccess,
+    number,
+    EnvironmentId[],
+  ];
+  return Atom.make((get) => {
+    const hosts = ids.map((environmentId) => {
+      const list = get(peerLinkEnvironment.list({ environmentId, input: {} }));
+      return {
+        environmentId,
+        links:
+          list._tag === "Success"
+            ? list.value.links.filter((link) =>
+                get(
+                  peerLinkEnvironment.pairLink.permissionAtom(environmentId, {
+                    environmentId: link.environmentId,
+                    access,
+                  }),
+                ),
+              )
+            : [],
+      };
+    });
+    return linkThroughRoutes({ sourceEnvironmentId, hosts, now: DateTime.makeUnsafe(now) });
+  });
+});
+
+export function useLinkThroughRoutes(sourceId: EnvironmentId, access: AuthMcpClientAccess) {
+  const { environments } = useEnvironments();
+  const writable = useEnvironmentsWithScope(environments, AuthAccessWriteScope);
+  const ids = environments
+    .filter(
+      (env) =>
+        env.environmentId !== sourceId &&
+        env.connection.phase === "connected" &&
+        writable.has(env.environmentId) &&
+        offersLinkedEnvironments(env.serverConfig),
+    )
+    .map((env) => env.environmentId);
+  const now = useNowMinuteMs();
+  return useAtomValue(throughHosts(JSON.stringify([sourceId, access, now, ids])));
+}
 
 /**
  * The machines `environmentId` links to, by name, while it offers links, and none otherwise.

@@ -60,18 +60,31 @@ export function waitForHandoffClone(environmentId: EnvironmentId, projectId: Pro
     const read = () => appAtomRegistry.get(atom);
     // The start reply follows server registration, but the cached stream value can predate it.
     const cached = read();
-    appAtomRegistry.refresh(atom);
     const check = (result: ReturnType<typeof read>) => {
-      if (settled || result === cached || result.waiting || result._tag === "Initial") return;
+      if (settled || result._tag === "Initial") return;
       const clone =
         result._tag === "Success"
           ? result.value.find((candidate) => candidate.projectId === projectId)
           : undefined;
+      // Live stream values stay "waiting" until the subscription ends. A matching
+      // project id is unique to this clone, even if it finished before the start reply.
       if (clone?.phase === "running") return;
+      if (
+        !clone &&
+        (result === cached ||
+          (result.waiting &&
+            result._tag === "Success" &&
+            cached._tag === "Success" &&
+            cached.value === result.value))
+      )
+        return;
       settled = true;
       unsubscribe?.();
       resolve(clone ?? null);
     };
+    check(cached);
+    if (settled) return;
+    appAtomRegistry.refresh(atom);
     unsubscribe = appAtomRegistry.subscribe(atom, check);
     if (settled) unsubscribe();
     else check(read());

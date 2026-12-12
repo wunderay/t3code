@@ -25,6 +25,7 @@ export function newTaskFlowKey(route: {
 }
 
 export interface NewTaskFlowState {
+  readonly manualEnvironment?: boolean;
   readonly environmentId: EnvironmentId | null;
   readonly projectKey: string | null;
   readonly draftKey: string | null;

@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { AsyncResult } from "effect/reactivity";
-import { part, plural, useGT } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -239,13 +239,7 @@ export function CoordinatorDashboard({
               ))}
               {dashboard.unresolved.length > 0 && (
                 <Text className="text-xs">
-                  {gt`${plural(
-                    { count: dashboard.unresolved.length },
-                    {
-                      one: part`${{ count: dashboard.unresolved.length }} cloud run`,
-                      other: part`${{ count: dashboard.unresolved.length }} cloud runs`,
-                    },
-                  )} may still be running. Check them in ${{ coordinator: coordinatorInText(data.configuration.labels) }}'s settings on web or desktop.`}
+                  {gt`Cloud runs to check · ${{ count: dashboard.unresolved.length }}`}
                 </Text>
               )}
               {dashboard.projects.map((project) => (

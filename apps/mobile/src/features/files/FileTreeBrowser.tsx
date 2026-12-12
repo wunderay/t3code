@@ -1,7 +1,8 @@
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { Button } from "../../components/ui/Button";
 import { LegendList } from "@legendapp/list/react-native";
-import type { ProjectEntry } from "@t3tools/contracts";
+import { FileContentResults } from "./FileContentResults";
+import type { EnvironmentId, ProjectEntry } from "@t3tools/contracts";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { T, useGT } from "gt-react-native";
@@ -103,6 +104,7 @@ const FileTreeRow = function FileTreeRow(props: {
 };
 
 export function FileTreeBrowser(props: {
+  readonly workspace?: { readonly environmentId: EnvironmentId; readonly cwd: string } | null;
   readonly revealSelection: (path: string | null) => void;
   readonly expandedPaths: ReadonlySet<string>;
   readonly setExpandedPaths: (
@@ -120,7 +122,7 @@ export function FileTreeBrowser(props: {
   readonly onLoadDirectory: (path: string, retry?: boolean) => void;
   readonly onPreviewFile?: (path: string) => void;
   readonly onRefresh: () => void;
-  readonly onSelectFile: (path: string) => void;
+  readonly onSelectFile: (path: string, line?: number) => void;
 }) {
   const { expandedPaths, setExpandedPaths } = props;
   const gt = useGT();
@@ -128,6 +130,7 @@ export function FileTreeBrowser(props: {
     readonly path: string;
     readonly selectedPathAtPress: string | null;
   } | null>(null);
+  const [contents, setContents] = useState(false);
   const headerInset = useContentTopInset();
   const bottomInset = useContentBottomInset();
   const {
@@ -190,7 +193,7 @@ export function FileTreeBrowser(props: {
       return next;
     });
   };
-  const handleSelectFile = (path: string) => {
+  const handleSelectFile = (path: string, line?: number) => {
     if (pendingSelectionTimeoutRef.current !== null) {
       clearTimeout(pendingSelectionTimeoutRef.current);
     }
@@ -202,7 +205,7 @@ export function FileTreeBrowser(props: {
       pendingSelectionTimeoutRef.current = null;
       setPendingSelection((current) => (current?.path === path ? null : current));
     }, OPTIMISTIC_SELECTION_TIMEOUT_MS);
-    onSelectFile(path);
+    onSelectFile(path, line);
   };
   const renderItem = ({ item }: { readonly item: VisibleFileTreeNode }) => (
     <FileTreeRow
@@ -217,6 +220,33 @@ export function FileTreeBrowser(props: {
   );
 
   const extraData = { expandedPaths, loadingDirectories, selectedPath };
+
+  const mode =
+    props.workspace && props.searchQuery.length > 0 ? (
+      <View className="mx-4 my-2 flex-row gap-2">
+        <Button
+          label={gt`File names`}
+          tone={contents ? "secondary" : "primary"}
+          size="compact"
+          onPress={() => setContents(false)}
+        />
+        <Button
+          label={gt`Contents`}
+          tone={contents ? "primary" : "secondary"}
+          size="compact"
+          onPress={() => setContents(true)}
+        />
+      </View>
+    ) : null;
+  if (contents && props.workspace && props.searchQuery.length > 0)
+    return (
+      <FileContentResults
+        {...props.workspace}
+        query={props.searchQuery}
+        header={mode}
+        onSelect={handleSelectFile}
+      />
+    );
 
   // Keep the list as direct screen content so UIKit can apply header insets.
   return (
@@ -243,6 +273,7 @@ export function FileTreeBrowser(props: {
       renderItem={renderItem}
       ListHeaderComponent={
         <>
+          {mode}
           {props.error && props.entries.length > 0 ? (
             <Text accessibilityRole="alert" className="mx-4 my-2 text-xs text-foreground-muted">
               {props.error}

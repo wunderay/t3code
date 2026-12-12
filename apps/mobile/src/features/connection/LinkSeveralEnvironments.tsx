@@ -29,7 +29,11 @@ import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { Sheet } from "../../components/ui/Sheet";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
-import { peerLinkEnvironment, useLinkableMachines } from "../../state/peerLinks";
+import {
+  peerLinkEnvironment,
+  useLinkableMachines,
+  useLinkThroughRoutes,
+} from "../../state/peerLinks";
 import { mintPairingCodeOn } from "../../state/peerPairingCode";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -114,7 +118,31 @@ function LinkSeveralSheet(props: {
     reportFailure: false,
     reportDefect: false,
   });
-  const candidates = linkBatchCandidates(machines, writable, linksState);
+  const { environments } = useEnvironments();
+  const routes = useLinkThroughRoutes(props.environmentId, access);
+  const pair = useAtomCommand(peerLinkEnvironment.pairLink, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const direct = linkBatchCandidates(machines, writable, linksState);
+  const through = new Map(
+    [...routes].filter(
+      ([id, route]) =>
+        linksState === "loaded" &&
+        route.urls.length > 0 &&
+        !direct.some(
+          (candidate) => candidate.machine.environmentId === id && candidate.blocked === null,
+        ) &&
+        !links.data?.links.some((link) => link.environmentId === id && link.status !== "expired"),
+    ),
+  );
+  const candidates = [
+    ...direct.filter((candidate) => !through.has(candidate.machine.environmentId)),
+    ...[...through.values()].map((route) => ({
+      machine: { ...route, machine: "server" as const },
+      blocked: null,
+    })),
+  ];
   const selectable = candidates.flatMap(({ machine, blocked }) =>
     blocked === null && outcomes.get(machine.environmentId)?.kind !== "linked" ? [machine] : [],
   );
@@ -136,7 +164,17 @@ function LinkSeveralSheet(props: {
     const results = await runLinkBatch({
       machines: chosen,
       access,
-      mint: mintPairingCodeOn,
+      mint: async (id, level) => {
+        const route = through.get(id);
+        if (!route) return mintPairingCodeOn(id, level);
+        const result = await pair({
+          environmentId: route.viaEnvironmentId,
+          input: { environmentId: id, access: level },
+        });
+        return result._tag === "Success" && result.value.type === "credential"
+          ? Result.succeed(result.value)
+          : Result.fail(null);
+      },
       link: async (input) => {
         const result = await link({ environmentId: props.environmentId, input });
         return result._tag === "Success"
@@ -215,6 +253,9 @@ function LinkSeveralSheet(props: {
                 const outcome = outcomes.get(id);
                 const available = blocked === null && outcome?.kind !== "linked";
                 const checked = available && selected.has(id);
+                const via = environments.find(
+                  (env) => env.environmentId === through.get(id)?.viaEnvironmentId,
+                );
                 const status = linking.has(id)
                   ? gt`Linking…`
                   : outcome?.kind === "linked"
@@ -222,7 +263,9 @@ function LinkSeveralSheet(props: {
                     : outcome?.kind === "failed"
                       ? `${linkBatchFailureLabel(outcome.failure, m)}${outcome.detail === null ? "" : `: ${outcome.detail}`}`
                       : blocked === null
-                        ? null
+                        ? via
+                          ? gt`${{ via: via.label }} links to ${{ target: machine.label }} at full access, so it gets the pairing code. No code to paste.`
+                          : null
                         : linkBatchBlockLabel(blocked, m);
                 return (
                   <Pressable

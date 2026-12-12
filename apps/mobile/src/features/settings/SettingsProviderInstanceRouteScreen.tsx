@@ -4,7 +4,6 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-  type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { usageAccessReadsLabel } from "@t3tools/client-runtime/state/usage-access";
@@ -34,6 +33,9 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { usageProviderKind } from "../usage/usageProviders";
+import { useSettingsAction } from "./useSettingsAction";
+import { ProviderRuntime } from "./ProviderRuntime";
+import { AcpRegistrySettings } from "./AcpRegistrySettings";
 import { useProviderInstanceMutation } from "./ClaudeAccounts";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -101,7 +103,7 @@ export function SettingsProviderInstanceRouteScreen({
     reportFailure: false,
     reportDefect: false,
   });
-  const [errorAt, setErrorAt] = useState<"provider" | "models" | "remove">("provider");
+  const [errorAt, setErrorAt] = useState<"provider" | "models" | "remove" | "runtime">("provider");
   const name = row
     ? resolveProviderInstanceDisplayName(
         row.provider ?? {
@@ -234,14 +236,33 @@ export function SettingsProviderInstanceRouteScreen({
           />
         </SettingsSection>
       ) : null}
-      {row.instance.driver === "codex" && managedSetup(row.instance) ? (
+      {row.instance.driver === "acpRegistry" ? (
+        <AcpRegistrySettings
+          key={JSON.stringify(["acp", environmentId, instanceId])}
+          environmentId={environmentId}
+          provider={row.provider}
+          disabled={disabled}
+        />
+      ) : null}
+      {row.provider?.setup?.canInstall ||
+      (row.instance.driver === "codex" && managedSetup(row.instance)) ? (
         <ManagedInstall
+          name={name}
+          environmentLabel={environment.label}
           environmentId={environmentId}
           instanceId={instanceId}
           disabled={disabled}
           initialError={route.params.installError ?? null}
         />
       ) : null}
+      <ProviderRuntime
+        key={JSON.stringify([environmentId, instanceId])}
+        environment={environment}
+        instance={row.instance}
+        disabled={disabled}
+        error={errorFor("runtime")}
+        save={(instance) => run("runtime", { operation: "upsert", instanceId, instance })}
+      />
       <ProviderModels
         instance={row.instance}
         reportedModels={row.provider?.models ?? []}
@@ -513,7 +534,7 @@ function ProviderModels(props: {
             <ControlPill
               variant="primary"
               label={gt`Add`}
-              disabled={props.disabled}
+              disabled={props.disabled || input.trim().length === 0}
               onPress={add}
             />
           </View>
@@ -621,6 +642,8 @@ function LocalModels(props: {
 }
 
 function ManagedInstall(props: {
+  readonly name: string;
+  readonly environmentLabel: string;
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
   readonly disabled: boolean;
@@ -632,7 +655,11 @@ function ManagedInstall(props: {
   const options = { reportFailure: false, reportDefect: false };
   const start = useAtomCommand(serverEnvironment.startProviderInstall, options);
   const cancel = useAtomCommand(serverEnvironment.cancelProviderInstall, options);
-  const [error, setError] = useState(props.initialError);
+  const remove = useAtomCommand(serverEnvironment.removeProviderInstallation, options);
+  const canRemove = useAtomValue(
+    serverEnvironment.removeProviderInstallation.permissionAtom(props.environmentId),
+  );
+  const { pending, error, run } = useSettingsAction(props.initialError);
   const state = install.data;
   const active =
     state?.phase === "downloading" || state?.phase === "extracting" || state?.phase === "verifying";
@@ -642,18 +669,6 @@ function ManagedInstall(props: {
     state?.source !== "local" &&
     state?.version != null &&
     state.version !== state.installedVersion;
-  const run = async <A, E>(command: () => Promise<AtomCommandResult<A, E>>) => {
-    setError(null);
-    const result = await command();
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      setError(
-        failure instanceof Error
-          ? (errorDisplayMessage(failure, m) ?? failure.message)
-          : gt`Codex setup failed. Try again.`,
-      );
-    }
-  };
   const progress =
     state?.totalBytes && state.totalBytes > 0
       ? ` ${Math.round((state.downloadedBytes / state.totalBytes) * 100)}%`
@@ -666,19 +681,20 @@ function ManagedInstall(props: {
       ? gt`Installed ${{ version: state?.installedVersion ?? "" }}`
       : (state?.message ?? gt`Not installed`);
   return (
-    <SettingsSection
-      title={gt`Installation`}
-      footer={gt`T3 Code keeps this Codex up to date. Sign in from its row in Providers.`}
-    >
+    <SettingsSection title={gt`Installation`} footer={state?.executablePath ?? undefined}>
       <ListRowLayout
-        label={gt`${{ provider: "Codex" }} managed by T3 Code`}
+        label={
+          state?.source === "local"
+            ? props.name
+            : gt`${{ provider: props.name }} managed by T3 Code`
+        }
         description={status}
         accessory={
           active && state?.operationId ? (
             <ControlPill
               variant="pill"
               label={gt`Cancel`}
-              disabled={props.disabled}
+              disabled={props.disabled || pending}
               onPress={() =>
                 void run(() =>
                   cancel({
@@ -692,12 +708,34 @@ function ManagedInstall(props: {
             <ControlPill
               variant="primary"
               label={installed ? gt`Update` : gt`Install`}
-              disabled={props.disabled || !state || install.error !== null}
+              disabled={props.disabled || pending || !state || install.error !== null}
               onPress={() => void run(() => start(target))}
             />
           ) : null
         }
       />
+      {state?.canRemove && canRemove && !active ? (
+        <ListActionRow
+          icon="trash"
+          label={gt`Remove installation`}
+          tone="danger"
+          disabled={pending || props.disabled}
+          onPress={() =>
+            Dialog.alert(
+              gt`Remove ${{ name: props.name }}?`,
+              gt`Remove the downloaded runtime from ${{ environment: props.environmentLabel }}?`,
+              [
+                { text: gt`Cancel`, style: "cancel" },
+                {
+                  text: gt`Remove`,
+                  style: "destructive",
+                  onPress: () => void run(() => remove(target)),
+                },
+              ],
+            )
+          }
+        />
+      ) : null}
       <SettingsError message={error ?? install.error} />
     </SettingsSection>
   );

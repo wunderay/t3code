@@ -1,4 +1,4 @@
-import type { BrowserSearchEngine } from "@t3tools/contracts";
+import type { BrowserSearchEngine, DiscoveredLocalServer } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { isLocalLoopbackHost, isWildcardHost, normalizeHostname } from "./hostClassification.ts";
@@ -241,4 +241,85 @@ export function normalizePreviewUrl(rawUrl: string): string {
     return new URL(`http://${trimmed}`).href;
   }
   return parsed.href;
+}
+
+export interface PreviewableServer extends DiscoveredLocalServer {
+  source: "scanner" | "configured";
+  /** Pre-resolution loopback URL used as the history key; remote navigation URLs are volatile. */
+  requestedUrl: string;
+}
+
+export function mergeServers(input: {
+  scanner: ReadonlyArray<DiscoveredLocalServer & { requestedUrl: string }>;
+  configuredUrls: ReadonlyArray<string>;
+  configuredUrlProbing?: boolean;
+}): ReadonlyArray<PreviewableServer> {
+  const configuredByServer = new Map<string, { host: string; port: number; url: string }>();
+
+  for (const url of input.configuredUrls) {
+    const parsed = parseLocalUrl(url);
+    if (!parsed) continue;
+    const key = canonicalKey(parsed.host, parsed.port);
+    if (!configuredByServer.has(key)) configuredByServer.set(key, parsed);
+  }
+
+  const live: PreviewableServer[] = [];
+  for (const server of input.scanner) {
+    const key = canonicalKey(server.host, server.port);
+    const configured = configuredByServer.get(key);
+    live.push({
+      ...server,
+      requestedUrl:
+        configured && input.configuredUrlProbing === false ? configured.url : server.requestedUrl,
+      source: configured ? "configured" : "scanner",
+    });
+  }
+
+  return live.sort((a, b) => {
+    const sourceOrder: Record<PreviewableServer["source"], number> = {
+      configured: 0,
+      scanner: 1,
+    };
+    if (sourceOrder[a.source] !== sourceOrder[b.source]) {
+      return sourceOrder[a.source] - sourceOrder[b.source];
+    }
+    return a.port - b.port;
+  });
+}
+
+function canonicalKey(host: string, port: number): string {
+  const normalizedHost = host.toLowerCase();
+  return `${isLoopbackHost(normalizedHost) ? "loopback" : normalizedHost}:${port}`;
+}
+
+function parseLocalUrl(raw: string): { host: string; port: number; url: string } | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (!isLoopbackHost(parsed.hostname)) return null;
+    const port = parsed.port
+      ? Number.parseInt(parsed.port, 10)
+      : parsed.protocol === "http:"
+        ? 80
+        : 443;
+    if (!Number.isFinite(port) || port <= 0) return null;
+    return { host: parsed.hostname, port, url: parsed.href };
+  } catch {
+    return null;
+  }
+}
+
+export const BROWSER_HISTORY_MAX_ENTRIES_PER_PROJECT = 50;
+export const BROWSER_HISTORY_MAX_PROJECTS = 20;
+const BROWSER_HISTORY_MAX_URL_LENGTH = 2048;
+
+export function normalizeHistoryUrl(raw: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(normalizePreviewUrl(raw));
+  } catch {
+    return null;
+  }
+  parsed.username = parsed.password = "";
+  return parsed.href.length > BROWSER_HISTORY_MAX_URL_LENGTH ? null : parsed.href;
 }

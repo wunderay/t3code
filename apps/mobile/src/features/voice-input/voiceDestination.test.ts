@@ -1,4 +1,10 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { decodeSpeechPcmRequest } from "@t3tools/shared/speech";
+import {
+  EnvironmentId,
+  ProjectId,
+  DEFAULT_SERVER_SETTINGS,
+  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -52,6 +58,12 @@ vi.mock("../../state/presentation", () => ({
       return Atom.make({
         connection: { phase: id === "offline" ? "offline" : "connected" },
         serverConfig: {
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            projectSettingsOverrides: {
+              app: { speechProjectCustomWords: [{ term: "Avalon", aliases: ["a valley"] }] },
+            },
+          },
           environment: {
             capabilities: { voiceTranscription: true, cloudVoiceTranscription: true },
           },
@@ -256,6 +268,67 @@ it("a late cloud key save cannot override a newer destination choice", () => {
     expect(appAtomRegistry.get(voiceGrantAtom)).toBe(grant);
     expect(grant?.destination).toEqual({ kind: "cloud", environmentId: host, provider: "xai" });
   } finally {
+    appAtomRegistry.reset();
+  }
+});
+
+it("sends vocabulary only with the matching grant and never sends another environment's project hints", async () => {
+  const unmount = appAtomRegistry.mount(voiceRouteAtom);
+  try {
+    const host = EnvironmentId.make("my-server");
+    chooseVoiceDestination(host, "openai");
+    const route = appAtomRegistry.get(voiceRouteAtom)!;
+    const grant = appAtomRegistry.get(voiceGrantAtom)!;
+    const signal = new AbortController().signal;
+    const personal = { term: "Sol", aliases: ["sole"] };
+    const preferences = {
+      speechOptions: {
+        ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        speechLanguage: "fr",
+        speechRemoveFillerWords: false,
+        speechCustomWords: [personal],
+      },
+      vocabularyGrantId: "",
+    };
+    const recording = async (environmentId = host) => {
+      mocks.fetch.mockResolvedValueOnce(
+        Response.json({ openai: true, xai: true, openrouter: true }),
+      );
+      const transcriber = route.forRecording!(
+        { environmentId, projectId: ProjectId.make("app"), name: "Studio" },
+        () => preferences,
+      );
+      return transcriber.prepare({ signal });
+    };
+    const request = async (environmentId = host) => {
+      const ready = await recording(environmentId);
+      mocks.fetch.mockResolvedValueOnce(Response.json({ text: "ok" }));
+      await ready.transcribe("file:///voice.m4a", { signal });
+      const body = mocks.fetch.mock.lastCall![1]!.body!;
+      return decodeSpeechPcmRequest(new Uint8Array(await new Response(body).arrayBuffer())).options;
+    };
+    const initial = await request();
+    expect(initial.speechCustomWords).toEqual([]);
+    expect(initial.speechHints).toBeUndefined();
+    preferences.vocabularyGrantId = grant.id;
+    expect(await request()).toMatchObject({
+      speechLanguage: "fr",
+      speechRemoveFillerWords: false,
+      speechCustomWords: [{ term: "Avalon", aliases: ["a valley"] }, personal],
+      speechHints: ["Studio"],
+    });
+    const other = await request(EnvironmentId.make("other"));
+    expect(other.speechCustomWords).toEqual([personal]);
+    expect(other.speechHints).toBeUndefined();
+    const prepared = await recording();
+    const before = mocks.fetch.mock.calls.length;
+    preferences.vocabularyGrantId = "";
+    await expect(prepared.transcribe("file:///voice.m4a", { signal })).rejects.toThrow(
+      "Your transcription choice changed.",
+    );
+    expect(mocks.fetch).toHaveBeenCalledTimes(before);
+  } finally {
+    unmount();
     appAtomRegistry.reset();
   }
 });
