@@ -74,10 +74,12 @@ it("the header and hero project pickers preserve draft input and follow sidebar 
     // AppRoot brings its own router.
     router: false,
   });
-  // The shell snapshot has arrived once the sidebar lists the project.
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
-  const trigger = document.querySelector<HTMLElement>('[data-draft-project-trigger="header"]');
-  if (!trigger) throw new Error("The draft project picker did not render.");
+  const trigger = await vi.waitFor(() => {
+    const header = document.querySelector<HTMLElement>('[data-draft-project-trigger="header"]');
+    if (!header) throw new Error("The draft project picker did not render.");
+    expect(header.textContent).toContain("render");
+    return header;
+  });
   await userEvent.click(page.elementLocator(trigger));
   await expect.element(page.getByRole("option", { name: /^beta/ })).toBeVisible();
 

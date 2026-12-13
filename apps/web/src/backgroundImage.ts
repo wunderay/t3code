@@ -284,7 +284,12 @@ function isBackgroundImage(value: unknown): value is BackgroundImage {
   );
 }
 
-let cached: { value: BackgroundImage | null; blob: Blob | null; url: string | null } | null = null;
+let cached: {
+  raw: string | null;
+  value: BackgroundImage | null;
+  blob: Blob | null;
+  url: string | null;
+} | null = null;
 const listeners = new Set<() => void>();
 
 function readRaw(): string | null {
@@ -315,7 +320,7 @@ export function getBackgroundImage(): BackgroundImage | null {
       };
     }
   } catch {}
-  cached = { value, blob, url: null };
+  cached = { raw, value, blob, url: null };
   return value;
 }
 
@@ -403,9 +408,17 @@ export async function readBackgroundImage(file: File): Promise<BackgroundImage |
   }
 }
 
-export async function saveBackgroundImage(source: File | BackgroundImage): Promise<void> {
+export async function saveBackgroundImage(
+  source: File | BackgroundImage,
+  expected?: BackgroundImage | null,
+): Promise<void> {
   const image = "palette" in source ? source : await readBackgroundImage(source);
   if (!image) return;
+  // A different tab may have written after React rendered but before its storage event arrives.
+  if (expected !== undefined && (cached?.value !== expected || cached.raw !== readRaw())) {
+    backgroundImageChangedElsewhere();
+    return;
+  }
   importGeneration += 1;
   window.localStorage.setItem(BACKGROUND_IMAGE_STORAGE_KEY, JSON.stringify(image));
   saveBootColors(image);

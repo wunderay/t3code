@@ -4,6 +4,7 @@ import { userEvent, commands } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import {
   applyBackgroundImageLayer,
+  BACKGROUND_IMAGE_STORAGE_KEY,
   getBackgroundImage,
   invalidateBackgroundImage,
   saveBackgroundImage,
@@ -63,6 +64,14 @@ it("previews a local picture, saves its framing and discards further edits", asy
   await click("Reset all");
   await click("Cancel");
   expect(getBackgroundImage()?.options?.blur).toBe(12);
+  await click("Customize");
+  await click("Reset all");
+  // Another tab wrote before its storage event reached this editor.
+  const newer = JSON.stringify({ ...getBackgroundImage(), options: { blur: 7 } });
+  localStorage.setItem(BACKGROUND_IMAGE_STORAGE_KEY, newer);
+  await click("Apply");
+  expect(localStorage.getItem(BACKGROUND_IMAGE_STORAGE_KEY)).toBe(newer);
+  expect(getBackgroundImage()?.options?.blur).toBe(7);
   await click("Remove");
   applyBackgroundImageLayer(document.documentElement);
   expect(getBackgroundImage()).toBeNull();

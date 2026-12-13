@@ -487,7 +487,7 @@ export function BackgroundImageRow({ appearance }: { appearance: ThemeAppearance
           appearance={appearance}
           onCancel={() => setDraft(null)}
           onApply={(image) => {
-            saveBackgroundImage(image)
+            saveBackgroundImage(image, draft.source)
               .then(() => setDraft(null))
               .catch(notifyFailure);
           }}
