@@ -628,6 +628,7 @@ const isolation = (options: {
     ready: boolean;
     install?: "ok" | "cancel" | "fail";
     fence?: false;
+    grantErrors?: readonly string[];
     uninstall?: "ok" | "cancel" | "fail";
   };
   /** The first srt-win holder says it is starting, then waits for `answer`. */
@@ -837,6 +838,8 @@ const isolation = (options: {
               }
               if (input.command === srtWinProgram && input.args[1] === "grant") {
                 recorded.grants.push(JSON.parse(input.stdin ?? "{}"));
+                const stderr = srtWin.grantErrors?.[recorded.grants.length - 1];
+                if (stderr) return { ...ok("", 1), stderr };
               }
               if (input.command === "git" && input.args.includes("--git-path")) {
                 return options.hooksUnknown ? ok("", 128) : ok(options.hooks ?? defaultHooks);
@@ -2614,6 +2617,11 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       assert.notInclude(recorded.grants.at(-1)!.read, ownerLocks);
       assert.isFalse(yield* fs.exists(path.join(codexHome, guardName)));
       assert.notInclude(recorded.grants.at(-1)!.read, hostGuard);
+      assert.notInclude(recorded.grants.at(-1)!.read, path.join(home, ".codex", "config.toml"));
+      assert.strictEqual(
+        yield* fs.readFileString(path.join(codexHome, "config.toml")),
+        'model = "x"\n',
+      );
       for (const name of ["auth.json", "config.toml"]) {
         assert.isTrue(
           (yield* Effect.exit(fs.readLink(path.join(codexHome, name))))._tag === "Failure",
@@ -2829,6 +2837,94 @@ it.effect("says why srt-win's proxy could not start, where a port is reserved", 
   ),
 );
 
+it.effect("does not reuse srt-win grants for recreated server files or account shares", () =>
+  live(
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem;
+      const baseDir = yield* files.realPath(yield* files.makeTempDirectoryScoped());
+      const start = Effect.gen(function* () {
+        const { wrap, service, recorded, home, fs, path } = yield* isolation({
+          enabled: true,
+          tools: [],
+          platform: "win32",
+          srtWin: { ready: true },
+          baseDir,
+        });
+        const command = path.join(home, "bin", "codex.exe");
+        yield* fs.makeDirectory(path.dirname(command), { recursive: true });
+        yield* fs.writeFileString(command, "");
+        const launch = yield* wrap({ command });
+        const { launcher, env } = srtWinParts(launch!.args);
+        const share = () => recorded.grants.at(-1)!.write.find((p) => path.basename(p) === "share");
+        const first = share();
+        assert.isDefined(first);
+        const release = service.release("session-1");
+        yield* release;
+        assert.isFalse(yield* fs.exists(env.HOME!));
+        const next = srtWinParts((yield* wrap({ command }))!.args);
+        assert.strictEqual(next.launcher, launcher);
+        assert.notStrictEqual(next.env.HOME, env.HOME);
+        assert.notStrictEqual(next.env.TEMP, env.TEMP);
+        assert.isDefined(share());
+        assert.notStrictEqual(share(), first);
+        const reason = "replacement running without isolation";
+        yield* service.check({
+          driver: codex,
+          thread: "thread-1",
+          key: "session-1",
+          session: "session-1",
+          reason,
+        });
+        assert.include((yield* service.status)?.threads?.["thread-1"], reason);
+        yield* release;
+        assert.include((yield* service.status)?.threads?.["thread-1"], reason);
+        yield* service.release("session-1");
+        assert.isFalse(yield* fs.exists(next.env.HOME!));
+        return launcher;
+      }).pipe(Effect.scoped);
+      const previous = yield* start;
+      assert.notStrictEqual(yield* start, previous);
+    }),
+  ),
+);
+
+it.effect(
+  "retries only srt-win initialization lock contention with the same holder and a bound",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const busy =
+          "srt-win: error: init lock C:\\sandbox\\.acl-init.lock not acquired within 60000ms";
+        for (const grantErrors of [
+          [busy],
+          [busy, busy, busy],
+          ["file_id changed since prior grant"],
+        ]) {
+          const { wrap, service, home, fs, path, recorded } = yield* isolation({
+            enabled: true,
+            tools: [],
+            platform: "win32",
+            srtWin: { ready: true, grantErrors },
+          });
+          const command = path.join(home, "bin", "codex.exe");
+          yield* fs.makeDirectory(path.dirname(command), { recursive: true });
+          yield* fs.writeFileString(command, "");
+          if (grantErrors.length === 1 && grantErrors[0] === busy) {
+            assert.strictEqual((yield* wrap({ command }))?.backend, "srt");
+            assert.strictEqual(recorded.grants.length, 2);
+            assert.deepEqual(recorded.grants[0], recorded.grants[1]);
+          } else {
+            const error = yield* Effect.flip(wrap({ command }));
+            assert.include(error.message, grantErrors[0]!);
+            assert.strictEqual(recorded.grants.length, grantErrors.length);
+          }
+          assert.strictEqual(recorded.holders.length, 1);
+          yield* service.release("session-1");
+        }
+      }),
+    ),
+);
+
 it.effect("starts one srt-win holder for two launches of one key at once", () =>
   live(
     Effect.gen(function* () {
@@ -2982,6 +3078,14 @@ it.effect("runs every other provider on Windows under srt-win too, its own folde
       assert.include(grant.write, own);
       assert.notInclude([...grant.read, ...grant.write], home);
       assert.isUndefined((yield* service.status)?.threads);
+      yield* service.release("grok-1");
+      const reopened = yield* wrap({
+        provider: "grok",
+        command: grokExe,
+        args: ["acp"],
+        key: "grok-1",
+      });
+      assert.notStrictEqual(srtWinParts(reopened!.args).env.HOME, parts.env.HOME);
     }),
   ),
 );

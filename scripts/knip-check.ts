@@ -157,6 +157,8 @@ export const knipCheck = Effect.fn("knipCheck")(function* (input: {
         ChildProcess.make(
           "node",
           [
+            // Schema workers exhausted the default Node heap on the Ubuntu runner.
+            "--max-old-space-size=4096",
             cli,
             "--include",
             "files,dependencies",

@@ -1964,9 +1964,11 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  // Windows grants are tied to file IDs. A recreated folder must not reuse a stale grant.
+  const generation = (name: string) => (platform === "win32" ? name + "-" + unguessable() : name);
   // Server-written files never go through a path the thread could have replaced: a fresh
   // file in the server's own folder, renamed over the target (a rename replaces a link).
-  const serverFolder = path.join(root, "server");
+  const serverFolder = path.join(root, generation("server"));
   const writeAtomically = Effect.fn("ThreadIsolation.writeAtomically")(function* (
     target: string,
     text: string,
@@ -2912,6 +2914,7 @@ const make = Effect.gen(function* () {
 
   // What each key's launches left to undo; a key with no entry was never wrapped.
   interface Launched {
+    readonly folderName: string;
     readonly proxyIds: Array<string>;
     /** On Windows: the shared ports whose forwarders this key holds open. */
     readonly sharedPorts: Array<number>;
@@ -3016,7 +3019,7 @@ const make = Effect.gen(function* () {
     const key = keyOf(`${provider}:${real}`);
     let account = accounts.get(key);
     if (account === undefined) {
-      const folder = path.join(credentialsRoot, key);
+      const folder = path.join(credentialsRoot, generation(key));
       account = {
         provider,
         real,
@@ -3083,7 +3086,10 @@ const make = Effect.gen(function* () {
    * so there a folder is a junction and a file a copy, made fresh where nothing is.
    */
   const linkTo = Effect.fn("ThreadIsolation.linkTo")(function* (target: string, link: string) {
-    if (platform !== "win32") return yield* fs.symlink(target, link);
+    if (platform !== "win32") {
+      yield* fs.symlink(target, link);
+      return true;
+    }
     const stat = yield* fs.stat(target).pipe(Effect.option);
     if (stat._tag === "None") return;
     yield* Effect.tryPromise({
@@ -3093,6 +3099,7 @@ const make = Effect.gen(function* () {
           : NodeFS.promises.copyFile(target, link, NodeFS.constants.COPYFILE_EXCL),
       catch: failWith("Thread isolation could not link your settings into the thread's folder."),
     });
+    return stat.value.type === "Directory";
   });
 
   /**
@@ -3130,7 +3137,8 @@ const make = Effect.gen(function* () {
   ) {
     const resolved = yield* realPath(source);
     yield* fs.remove(link, { recursive: true, force: true });
-    yield* linkTo(resolved, link);
+    // A copied file needs no host grant. Editors can replace its source while another holder lives.
+    if (!(yield* linkTo(resolved, link))) return [];
     const exposed = [resolved];
     // Skills, commands and the like are often links to the owner's own checkouts.
     const stat = yield* fs.stat(resolved).pipe(Effect.option);
@@ -3487,6 +3495,7 @@ const make = Effect.gen(function* () {
     stateKey: string,
     launched: Launched,
   ) {
+    if (launches.get(stateKey) !== launched) return;
     launches.delete(stateKey);
     for (const guard of launched.guards?.values() ?? []) guard.close();
     for (const id of launched.proxyIds) {
@@ -3532,7 +3541,7 @@ const make = Effect.gen(function* () {
     if (docker !== null) yield* run(docker, ["rm", "-f", ...launched.containers]);
     if (launched.credential !== undefined) yield* leaveAccount(launched.credential);
     yield* fs
-      .remove(path.join(root, stateKey), { recursive: true, force: true })
+      .remove(path.join(root, launched.folderName), { recursive: true, force: true })
       .pipe(Effect.ignore);
   });
 
@@ -3599,6 +3608,7 @@ const make = Effect.gen(function* () {
     const stateKey = keyOf(key);
     const launched = launches.get(stateKey);
     return changing(() => {
+      if (launches.get(stateKey) !== launched) return;
       live.delete(key);
       released.add(key);
       marks.delete(key);
@@ -3908,6 +3918,7 @@ const make = Effect.gen(function* () {
     const stateKey = keyOf(input.key);
     const fresh = !launches.has(stateKey);
     const launched: Launched = launches.get(stateKey) ?? {
+      folderName: platform === "win32" ? unguessable() : stateKey,
       proxyIds: [],
       sharedPorts: [],
       containers: [],
@@ -3924,7 +3935,7 @@ const make = Effect.gen(function* () {
       start: start?.argv,
       cwd,
       workdir,
-      stateKey,
+      stateKey: launched.folderName,
       launched,
     };
     // A key whose first launch fails leaves nothing behind.
@@ -4456,7 +4467,7 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.tapError(() => Effect.sync(() => (launched.holding = undefined))));
     launched.holder ??= { ...held, program: windows.runtime.program, account: windows.account };
     const holder = launched.holder;
-    const granted = yield* runner
+    const grant = runner
       .run({
         command: windows.runtime.program,
         args: [
@@ -4475,6 +4486,19 @@ const make = Effect.gen(function* () {
         timeoutBehavior: "timedOutResult",
       })
       .pipe(Effect.option);
+    // Concurrent restores can outlast the helper’s 60s initialization lock wait. No ACLs were applied yet.
+    let granted = yield* grant;
+    for (
+      let retry = 0;
+      retry < 2 &&
+      granted._tag === "Some" &&
+      granted.value.code !== 0 &&
+      !granted.value.timedOut &&
+      granted.value.stderr.includes(".acl-init.lock not acquired within");
+      retry++
+    ) {
+      granted = yield* grant;
+    }
     if (granted._tag === "None" || granted.value.code !== 0 || granted.value.timedOut) {
       const detail = granted._tag === "Some" ? granted.value.stderr.trim() : "";
       return yield* fail(
