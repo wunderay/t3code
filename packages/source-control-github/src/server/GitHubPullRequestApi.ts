@@ -3011,6 +3011,22 @@ export const make = Effect.gen(function* () {
               graphql(target),
             );
         }
+        const ready = IMMEDIATELY_MERGEABLE.has(state.mergeStateStatus);
+        // A queue merges the head it is given, and GitHub refuses one that has moved.
+        if (state.isMergeQueueEnabled && (ready || !repository.autoMergeAllowed)) {
+          return yield* client
+            .EnqueuePullRequest({
+              input: {
+                pullRequestId: state.id,
+                expectedHeadOid: input.expectedHeadSha ?? state.headRefOid,
+              },
+            })
+            .pipe(
+              Effect.map((result) => result.enqueuePullRequest?.mergeQueueEntry?.pullRequest),
+              actionSummary,
+              graphql(target),
+            );
+        }
         const pinned = input.expectedHeadSha;
         if (pinned !== undefined) {
           if (state.headRefOid !== pinned)
@@ -3032,21 +3048,6 @@ export const make = Effect.gen(function* () {
             head: state.headRefOid,
             mergeStateStatus: status,
           });
-        const ready = IMMEDIATELY_MERGEABLE.has(state.mergeStateStatus);
-        if (state.isMergeQueueEnabled && (ready || !repository.autoMergeAllowed)) {
-          return yield* client
-            .EnqueuePullRequest({
-              input: {
-                pullRequestId: state.id,
-                expectedHeadOid: input.expectedHeadSha ?? state.headRefOid,
-              },
-            })
-            .pipe(
-              Effect.map((result) => result.enqueuePullRequest?.mergeQueueEntry?.pullRequest),
-              actionSummary,
-              graphql(target),
-            );
-        }
         let body: string | undefined;
         let expectedHead: string | undefined = pinned;
         if (
