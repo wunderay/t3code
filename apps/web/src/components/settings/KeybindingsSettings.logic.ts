@@ -95,11 +95,7 @@ export const DEFAULT_WHEN_VARIABLE =
   ) ?? "terminalFocus";
 const KNOWN_WHEN_VARIABLES = new Set(DEFAULT_WHEN_VARIABLES);
 
-export {
-  shortcutToKeybindingParts,
-  shortcutToKeybindingInput,
-  whenAstToExpression,
-} from "@t3tools/shared/keybindings";
+export { shortcutToKeybindingInput, whenAstToExpression } from "@t3tools/shared/keybindings";
 export function whenNodeRemoveLabel(
   node: KeybindingWhenNode,
   depth: number,

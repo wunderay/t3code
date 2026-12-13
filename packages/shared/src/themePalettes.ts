@@ -386,7 +386,7 @@ export const T3_CHAT_THEME: ThemeDefinition = {
   sidebarArtwork: true,
 };
 
-export const GROVE_THEME: ThemeDefinition = {
+const GROVE_THEME: ThemeDefinition = {
   id: "grove",
   label: "Grove",
   appearance: "light",

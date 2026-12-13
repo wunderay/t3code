@@ -898,7 +898,7 @@ export function ComposerAttachInput({
   );
 }
 
-export function ComposerAttachButton({
+function ComposerAttachButton({
   onOpenPicker,
   onPickFolder,
 }: {

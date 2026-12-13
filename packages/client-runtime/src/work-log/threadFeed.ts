@@ -952,7 +952,7 @@ export function formatItemFullDetail(
 
 // The changed paths, as web's inspector lists them, instead of the raw item;
 // patch bodies stay out, as for every other expanded row.
-export function formatFileChangeDetail(
+function formatFileChangeDetail(
   item: Extract<OrchestrationV2TurnItem, { type: "file_change" }>,
 ): string {
   const paths = item.changes?.length

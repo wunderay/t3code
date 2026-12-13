@@ -580,7 +580,7 @@ export function mergeWithDefaultKeybindings(
   return merged.slice(-MAX_KEYBINDINGS_COUNT);
 }
 
-export function shortcutToKeybindingParts(shortcut: KeybindingShortcut): ReadonlyArray<string> {
+function shortcutToKeybindingParts(shortcut: KeybindingShortcut): ReadonlyArray<string> {
   const parts: string[] = [];
   if (shortcut.modKey) parts.push("mod");
   if (shortcut.metaKey) parts.push("meta");
