@@ -41,6 +41,7 @@ import {
 } from "../CodexProvider.ts";
 import {
   applyCodexCredential,
+  CODEX_API_KEY_VARIABLE,
   mergeCodexProcessEnvironment,
   resolveCodexLaunchArgs,
 } from "../codexLaunchArgs.ts";
@@ -53,7 +54,10 @@ import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import { applyCodexModelCatalog } from "../codexModelCatalog.ts";
 import type { ProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
-import { withVendorCliInstallPath } from "@t3tools/provider-core/server/instanceEnvironment";
+import {
+  omitEnvironmentVariable,
+  withVendorCliInstallPath,
+} from "@t3tools/provider-core/server/instanceEnvironment";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
   makeCachedProviderMaintenanceResolution,
@@ -376,7 +380,9 @@ export const CodexDriver: ProviderDriver<
         binaryPath: effectiveConfig.binaryPath,
         homePath: effectiveConfig.homePath,
         launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
-        environment: processEnv,
+        // Signing in stores a ChatGPT login; the account's API key stays out of it, so its
+        // "Bill to" setting can switch back to the sign-in.
+        environment: yield* omitEnvironmentVariable(processEnv, CODEX_API_KEY_VARIABLE),
       },
       onChanged: codexHelper.invalidateAll.pipe(
         Effect.andThen(snapshot.refresh),
