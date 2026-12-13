@@ -59,6 +59,8 @@ describe("filterSettingsSections", () => {
       query: "usage",
       expected: [
         [null, ["Usage"]],
+        // Appearance chooses how usage limit bars fill.
+        ["Interface", ["Appearance"]],
         ["Server settings", ["Provider accounts"]],
       ],
     },
