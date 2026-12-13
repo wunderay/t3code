@@ -1665,6 +1665,18 @@ const stageClerkPasskeyNativeBinaries = Effect.fn("stageClerkPasskeyNativeBinari
   }
 });
 
+// The sandbox package ships both ELF helpers and Electron unpacks both architectures.
+export const stageLinuxSeccomp = Effect.fn("stageLinuxSeccomp")(function* (
+  stageDir: string,
+  arch: typeof BuildArch.Type,
+) {
+  if (arch === "universal") return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const vendor = path.join(stageDir, "node_modules/@anthropic-ai/sandbox-runtime/vendor/seccomp");
+  yield* fs.remove(path.join(vendor, arch === "arm64" ? "x64" : "arm64", "apply-seccomp"));
+});
+
 // ONNX ships every native binding in one package. Smart unpack would put foreign ELF files
 // next to the Linux app, and signing would pick up other architectures on macOS and Windows.
 export const pruneOnnxBindings = Effect.fn("pruneOnnxBindings")(function* (
@@ -4387,6 +4399,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     }),
     { label: "vp install --prod", verbose: options.verbose },
   );
+  if (options.platform === "linux") yield* stageLinuxSeccomp(stageAppDir, options.arch);
   yield* stageClerkPasskeyNativeBinaries(stageAppDir, options.platform, options.arch);
   yield* stageKeyringNativeBinaries(stageAppDir, options.platform, options.arch);
   if (options.platform !== "win")

@@ -34,6 +34,7 @@ import {
   resolveMergedStageDependencies,
   stageWslRuntimeArchive,
   validateLinuxPackagedPayload,
+  stageLinuxSeccomp,
   resolveDesktopProductName,
   stagePlatformIcons,
   WINDOWS_TILE_MANIFEST,
@@ -1074,6 +1075,33 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
         assert.instanceOf(error, BundleNotSelfContainedError);
         assert.include(error.output, "t3code-deliberately-missing-package");
+      }),
+    ),
+  );
+
+  it.effect("stages only the target Linux sandbox helper", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const arches = ["x64", "arm64"] as const;
+        for (const target of arches) {
+          const stage = yield* fs.makeTempDirectoryScoped();
+          const helper = (arch: string) =>
+            path.join(
+              stage,
+              "node_modules/@anthropic-ai/sandbox-runtime/vendor/seccomp",
+              arch,
+              "apply-seccomp",
+            );
+          for (const arch of arches) {
+            yield* fs.makeDirectory(path.dirname(helper(arch)), { recursive: true });
+            yield* fs.writeFileString(helper(arch), arch);
+          }
+          yield* stageLinuxSeccomp(stage, target);
+          assert.equal(yield* fs.readFileString(helper(target)), target);
+          for (const arch of arches) assert.equal(yield* fs.exists(helper(arch)), arch === target);
+        }
       }),
     ),
   );
