@@ -580,6 +580,8 @@ it.effect(
                 isGitRepository: (cwd) => Effect.succeed(cwd === "/repo/tracked"),
                 resolveCleanHead: () => Effect.succeed(null),
                 hasCheckpointRef: () => Effect.succeed(false),
+                // A Git repository with no baseline yet, as the store's probe reports it.
+                needsBaseline: ({ cwd }) => Effect.succeed(cwd === "/repo/tracked"),
                 captureCheckpoint: () => Effect.fail(captureError),
               }),
             ),
