@@ -103,7 +103,8 @@ const read = (file: string) =>
   );
 
 const runtimeFiles = new Set(sourceFiles(`${RUNTIME_DIR}/src`));
-const runtimeExports: Record<string, { readonly default: string }> = JSON.parse(
+// An export is either a bare path or an object of conditions with a default path.
+const runtimeExports: Record<string, string | { readonly default: string }> = JSON.parse(
   read(`${RUNTIME_DIR}/package.json`),
 ).exports;
 
@@ -121,7 +122,8 @@ function resolveModule(from: string, specifier: string): string | undefined {
   if (specifier !== RUNTIME_PACKAGE && !specifier.startsWith(`${RUNTIME_PACKAGE}/`))
     return undefined;
   const entry = runtimeExports[`.${specifier.slice(RUNTIME_PACKAGE.length)}`];
-  return entry && NodePath.posix.join(RUNTIME_DIR, entry.default);
+  if (entry === undefined) return undefined;
+  return NodePath.posix.join(RUNTIME_DIR, typeof entry === "string" ? entry : entry.default);
 }
 
 // A declaration of a client-runtime module; name "*" is the whole module, as a namespace.
