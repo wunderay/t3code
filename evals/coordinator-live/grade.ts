@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off
+// oxlint-disable effecttsgo/global-timers -- This standalone eval script calls Node and global APIs directly, outside an Effect runtime.
 /**
  * What a case is graded on: every board the host pushed during the run, folded into a trace, and
  * the toy repository at the end. Never the model's prose. Plain logic, tested in run.test.ts.

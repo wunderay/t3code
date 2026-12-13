@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // An eval script, not server code: it reads and writes result files and calls a model API.
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date -- This standalone eval script calls Node and global APIs directly, outside an Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";

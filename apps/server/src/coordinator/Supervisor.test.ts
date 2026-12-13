@@ -8,10 +8,10 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - injected native child fixture exercises supervisor-owned stdio and scoped shutdown.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- injected native child fixture exercises supervisor-owned stdio and scoped shutdown.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - a scripted child stands in for the store process.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a scripted child stands in for the store process.
 import * as NodeStream from "node:stream";
 import * as ServerConfig from "../config.ts";
 import * as Supervisor from "./Supervisor.ts";

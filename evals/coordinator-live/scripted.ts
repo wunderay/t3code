@@ -1,5 +1,5 @@
 // An eval harness, not server code: scripted threads write files and run git in their worktrees.
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- This standalone eval script calls Node and global APIs directly, outside an Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import type { Model, ToolCall } from "../shared/chat.ts";

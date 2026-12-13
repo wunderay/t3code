@@ -128,6 +128,12 @@ export function EnvironmentProviderSetup({
           description={gt`Hubs and HTTP sources the Usage tab reads limits from.`}
           onPress={() => navigation.navigate("SettingsProviderUsage", { environmentId })}
         />
+        <ListActionRow
+          icon="server.rack"
+          label={gt`MCP servers`}
+          description={gt`Servers every agent gets, and their sign-ins.`}
+          onPress={() => navigation.navigate("SettingsMcpServers", { environmentId })}
+        />
       </SettingsSection>
       <AgentSessionImport environment={environment} />
     </>

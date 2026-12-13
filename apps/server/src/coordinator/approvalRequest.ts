@@ -299,7 +299,7 @@ export const approvalBounds = (
         targets = [...targets, pattern.split(/[*?[{]/)[0] || "/"];
     } else return UNKNOWN;
   } else if (codex && (typeof codex.command === "string" || Array.isArray(codex.command))) {
-    command = Array.isArray(codex.command) ? codex.command.join(" ") : `${codex.command}`;
+    command = Array.isArray(codex.command) ? codex.command.join(" ") : codex.command;
     if (typeof codex.cwd === "string") cwd = codex.cwd;
     // A command that needs the network asks for more than its sandbox gives.
     access = codex.networkApprovalContext || codex.proposedNetworkPolicyAmendments ? 2 : 1;

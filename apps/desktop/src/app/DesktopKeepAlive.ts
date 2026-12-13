@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The watchdog is a Node child process that must outlive desktop main.
+// oxlint-disable effecttsgo/node-builtin-import -- The watchdog is a Node child process that must outlive desktop main.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 
@@ -60,7 +60,7 @@ const arm = Effect.fn("desktop.keepAlive.arm")(function* () {
   const args = yield* relaunchArguments();
   const attempt = Number(hostEnvironment[ATTEMPT_ENV] ?? "0") || 0;
   // Only the watchdog needs it; agents and the backend inherit this process's environment.
-  // @effect-diagnostics-next-line processEnvInEffect:off -- Removes, never reads; children copy process.env.
+  // oxlint-disable-next-line effecttsgo/process-env-in-effect -- Removes, never reads; children copy process.env.
   delete process.env[ATTEMPT_ENV];
   const child = yield* Effect.try({
     try: () =>

@@ -32,6 +32,8 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   OrchestrationV2DomainEvent,
+  WORKSPACE_MISSING_ERROR_CODE,
+  missingWorkspaceMessage,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -88,6 +90,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnStart from "./ProviderTurnStartService.ts";
+import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
@@ -159,6 +162,7 @@ function startWithMissingWorktree(
     nodes: [{ id: rootNodeId, checkpointScopeId }],
     attempts: [{ id: attemptId }],
     providerThreads: [{ id: providerThreadId, providerSessionId }],
+    providerTurns: [],
     messages: [{ id: messageId, text: "Continue", attachments: [] }],
     checkpointScopes: [{ id: checkpointScopeId }],
     contextHandoffs: [],
@@ -180,6 +184,7 @@ function startWithMissingWorktree(
   );
   const listLocalBranchNames = vi.fn(() => Effect.succeed(["feature/restore"]));
   const layer = ProviderTurnStart.layer.pipe(
+    Layer.provide(BackgroundCompactionService.layer),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
@@ -193,7 +198,7 @@ function startWithMissingWorktree(
         }),
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({}),
         Layer.mock(EventSink.EventSinkV2)({ writeIfRunCurrent }),
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
         Layer.succeed(FileSystem.FileSystem, {
           exists: () => Effect.succeed(worktreeExists),
@@ -221,6 +226,17 @@ function startWithMissingWorktree(
             Effect.succeedSome({ workspaceRoot: "/tmp/provider-turn-start-project" } as never),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          // The start reads inherited background items after restoring the worktree; failing
+          // that read ends the start there.
+          getInheritedBackgroundTurnItems: () => {
+            projectionReadCount += 1;
+            return Effect.fail(
+              new ProjectionStore.ProjectionStoreReadError({
+                threadId,
+                cause: "simulated inherited-background projection failure",
+              }),
+            );
+          },
           getForkSourceRunIds: () => Effect.succeed(projection.runs.map((run) => run.id)),
           getThreadRecords: () => {
             projectionReadCount += 1;
@@ -230,6 +246,7 @@ function startWithMissingWorktree(
             projectionReadCount += 1;
             return Effect.succeed({
               ...projection,
+              routableSubagents: [],
               hasConversation: projection.messages.some(
                 (m) =>
                   m.role === "user" &&
@@ -556,7 +573,8 @@ effectIt.effect("hands a checkout left by a failed recreate to the next restore 
     };
     const failed = yield* restore(retry).pipe(Effect.flip);
     expect(failed._tag).toBe("WorktreeRecreateError");
-    expect(yield* pendingSetup({ projectId, worktreePath })).toBeUndefined();
+    // The failed hook leaves setup pending on the kept checkout.
+    expect(yield* pendingSetup({ projectId, worktreePath })).toMatchObject({ worktreePath });
     // The kept checkout is reused, never removed or created again.
     yield* restore(retry);
     expect(createWorktree).toHaveBeenCalledTimes(1);
@@ -1508,9 +1526,17 @@ function makeLocalCommandHarness(input: {
           updatedAt: handoff.createdAt,
         }),
   );
+  // As the store does, only completed provider-native children are routed to the run.
+  const routableSubagents = (current: typeof projection) =>
+    current.subagents.flatMap((subagent) =>
+      subagent.origin === "provider_native" && subagent.status === "completed"
+        ? [{ childThreadId: subagent.childThreadId, providerThreadId: subagent.providerThreadId }]
+        : [],
+    );
   const getTurnStartContext = vi.fn(() =>
     Effect.succeed({
       ...projection,
+      routableSubagents: routableSubagents(projection),
       hasConversation: projection.messages.some(
         (m) =>
           m.role === "user" &&
@@ -1530,12 +1556,26 @@ function makeLocalCommandHarness(input: {
         )
       : Effect.as(failReadIfRunning, {
           ...projection,
+          routableSubagents: routableSubagents(projection),
           hasConversation: projection.messages.some(
             (m) =>
               m.role === "user" &&
               (m.text.trim().toLowerCase() !== "/compact" || m.attachments.length > 0),
           ),
         }),
+  );
+  // The start's inherited background items snapshot; it fails as the recovery read does.
+  const getInheritedBackgroundTurnItems = vi.fn<
+    ProjectionStore.ProjectionStoreV2Shape["getInheritedBackgroundTurnItems"]
+  >(() =>
+    input.recoveryReadFailure !== undefined
+      ? Effect.fail(
+          new ProjectionStore.ProjectionStoreReadError({
+            threadId,
+            cause: input.recoveryReadFailure,
+          }),
+        )
+      : Effect.as(failReadIfRunning, []),
   );
   const getRun = vi.fn<ProjectionStore.ProjectionStoreV2Shape["getRun"]>((_threadId, id) =>
     Effect.as(
@@ -1547,6 +1587,7 @@ function makeLocalCommandHarness(input: {
   const markSetupPending = vi.fn(() => Effect.void);
   const setupDone = vi.fn<ThreadWorktreeRestore["Service"]["setupDone"]>(() => Effect.void);
   const layer = ProviderTurnStart.layer.pipe(
+    Layer.provide(BackgroundCompactionService.layer),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
@@ -1563,7 +1604,7 @@ function makeLocalCommandHarness(input: {
               return [];
             }),
         }),
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
           runForThread: input.runSetup ?? (() => Effect.succeed({ status: "no-script" })),
@@ -1604,6 +1645,7 @@ function makeLocalCommandHarness(input: {
             } as never),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getInheritedBackgroundTurnItems,
           getForkSourceRunIds: () => Effect.succeed(parentRecords.runs.map((run) => run.id)),
           getThreadRecords,
           getTurnStartContext,
@@ -1622,6 +1664,7 @@ function makeLocalCommandHarness(input: {
         }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open,
+          holdForTurnStart: (_input, effect) => effect,
           get: () =>
             Effect.succeed(
               input.previousTurn?.liveSession === false
@@ -1656,6 +1699,7 @@ function makeLocalCommandHarness(input: {
     getThreadRecords,
     getTurnStartContext,
     getRuntimeRecoveryProjection,
+    getInheritedBackgroundTurnItems,
     getRun,
     setProjection: (next: OrchestrationV2ThreadProjection) => {
       projection = next;
@@ -2024,7 +2068,7 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
               ),
             writeIfRunCurrent: harness.writeIfRunCurrent,
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           ThreadCommandExecutor.layer,
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
             ingestNormalized: () =>
@@ -2541,7 +2585,8 @@ effectIt.effect(
         {
           type: "error",
           failure: {
-            message: `Could not recreate the worktree for branch 'feature/restore' at ${worktreePath}.`,
+            code: WORKSPACE_MISSING_ERROR_CODE,
+            message: missingWorkspaceMessage(worktreePath),
           },
         },
       ]);
@@ -3861,11 +3906,9 @@ effectIt.effect("checks the run's status without loading the thread's history", 
     expect(yield* controls.shouldStartProviderTurn!()).toBe(true);
     expect(yield* controls.shouldFinalizeRun!()).toBe(true);
     // Each check needs one run row; the recovery projection reads every run and open turn item.
-    // The one read left is the start's inherited background items snapshot, not a status check.
-    expect(
-      harness.getRuntimeRecoveryProjection.mock.calls.length,
-      "recovery projection reads beyond the inherited background items snapshot",
-    ).toBe(1);
+    // The start's inherited background items snapshot has its own read, not a status check.
+    expect(harness.getRuntimeRecoveryProjection).not.toHaveBeenCalled();
+    expect(harness.getInheritedBackgroundTurnItems).toHaveBeenCalledOnce();
   }),
 );
 

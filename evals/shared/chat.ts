@@ -1,5 +1,5 @@
 // An eval client, not server code: it calls a model API over HTTP.
-// @effect-diagnostics globalFetch:off globalTimers:off
+// oxlint-disable effecttsgo/global-fetch, effecttsgo/global-timers -- This standalone eval script calls Node and global APIs directly, outside an Effect runtime.
 import * as Schema from "effect/Schema";
 import { proxyConfig } from "./proxy.ts";
 

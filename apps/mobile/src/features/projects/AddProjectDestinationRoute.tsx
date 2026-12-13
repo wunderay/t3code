@@ -10,6 +10,7 @@ type AddProjectDestinationRouteParams = {
   readonly repositoryName?: string | string[];
   readonly prompt?: string | string[];
   readonly copyFrom?: ScopedProjectRef;
+  readonly subdirectory?: string;
   readonly handoff?: ScopedThreadRef & { readonly turnItemId?: TurnItemId };
 };
 

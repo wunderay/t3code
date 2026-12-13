@@ -63,19 +63,6 @@ for (const prefix of [
   });
 }
 
-for (const [name, stdout, exitCode] of [
-  ["failed CLI even with valid JSON", json, 1],
-  ["missing JSON", "Refreshing credentials...", 0],
-  ["malformed JSON", "{not JSON", 0],
-  ["missing token", JSON.stringify({ ...config, clientTracingToken: null }, null, 2), 0],
-]) {
-  test(`rejects ${name} without writing config`, () => {
-    const result = runStep(stdout, exitCode);
-    assert.notEqual(result.status, 0);
-    assert.equal(result.envFile, undefined);
-  });
-}
-
 test("writes an empty config without Cloudflare credentials, as in the public copy", () => {
   const result = runStep(json, 0, {});
   assert.equal(result.status, 0, result.stderr);

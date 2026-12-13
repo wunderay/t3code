@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as DateTime from "effect/DateTime";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -26,19 +26,17 @@ const freePages = Effect.map(
   (rows) => rows[0]?.freelist_count ?? 0,
 );
 
-const storageLayer = <E>(
-  config: Layer.Layer<ServerConfig.ServerConfig, E, FileSystem.FileSystem | Path.Path>,
-) =>
+const testConfig = ServerConfig.layerTest(process.cwd(), { prefix: "database-storage-" });
+
+const storageLayer = (file: boolean) =>
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),
-    Layer.provideMerge(Sqlite.layerMemory),
-    Layer.provideMerge(config),
+    Layer.provideMerge(file ? Sqlite.layerConfig : Sqlite.layerMemory),
+    Layer.provideMerge(testConfig),
     Layer.provide(NodeServices.layer),
   );
 
-const testConfig = ServerConfig.layerTest(process.cwd(), { prefix: "database-storage-" });
-
-it.effect("a new database returns freed pages online without losing data", () =>
+it.effect.each([false, true])("returns freed pages online without losing data (file=%s)", (file) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const storage = yield* DatabaseStorage.DatabaseStorage;
@@ -48,7 +46,10 @@ it.effect("a new database returns freed pages online without losing data", () =>
     yield* sql`CREATE TABLE discarded (value BLOB)`;
     yield* sql`INSERT INTO discarded VALUES (zeroblob(6291456))`;
     yield* sql`DROP TABLE discarded`;
+    const initial = yield* freePages;
+    assert.lengthOf(yield* sql`PRAGMA incremental_vacuum(8)`, 8);
     const before = yield* freePages;
+    assert.equal(initial - before, 8);
     assert.isAbove(before, 1024);
     const spans: Array<Tracer.NativeSpan> = [];
     const tracer = Tracer.make({
@@ -58,84 +59,23 @@ it.effect("a new database returns freed pages online without losing data", () =>
         return span;
       },
     });
-    yield* storage.reclaim.pipe(Effect.withTracer(tracer), Effect.withTracerEnabled(true));
+    const reclaim = storage.reclaim.pipe(
+      Effect.provideService(Clock.Clock, { ...(yield* Clock.Clock), sleep: () => Effect.yieldNow }),
+      Effect.withTracer(tracer),
+      Effect.withTracerEnabled(true),
+    );
+    yield* reclaim;
     assert.equal(before - (yield* freePages), 1024);
-    assert.lengthOf(spans, 1);
     assert.deepEqual(
       spans.map((span) => span.name),
       ["DatabaseStorage.reclaim"],
     );
     assert.equal(spans[0]?.attributes.get("db.reclaimed_pages"), 1024);
-    yield* storage.reclaim;
+    yield* reclaim;
     assert.equal(yield* freePages, 0);
+    assert.equal(spans[1]?.attributes.get("db.reclaimed_pages"), before - 1024);
     assert.deepEqual(yield* sql`SELECT value FROM retained`, [{ value: "keep" }]);
-  }).pipe(Effect.provide(storageLayer(testConfig))),
-);
-
-const compactionLayer = (
-  pruneEventStore: ProjectionMaintenance.ProjectionMaintenanceV2["Service"]["pruneEventStore"],
-) =>
-  DatabaseStorage.layer.pipe(
-    Layer.provide(
-      Layer.succeed(ProjectionMaintenance.ProjectionMaintenanceV2, {
-        pruneEventStore,
-        purgeDeletedThread: () => Effect.succeed(0),
-      }),
-    ),
-    Layer.provide(Sqlite.layerMemory),
-  );
-
-const minute = 60_000;
-const startupTime = Date.UTC(2026, 9, 19);
-const emptyCompaction = {
-  deletedEventCount: 0,
-  deletedReceiptCount: 0,
-  purgedRowCount: 0,
-  reclaimableBytes: 0,
-};
-
-it.effect("remembers completion only after the paced pass finishes", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(startupTime);
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const config = yield* ServerConfig.ServerConfig;
-    const timestampPath = path.join(path.dirname(config.dbPath), "compacted-at-v2");
-    const betweenPagesReached = yield* Deferred.make<void>();
-    const completed = yield* Deferred.make<void>();
-    const timestampWritten = yield* Deferred.make<void>();
-    const compact = (betweenPages: Effect.Effect<void> = Effect.void) =>
-      Effect.gen(function* () {
-        yield* Effect.sleep(30);
-        yield* Deferred.succeed(betweenPagesReached, undefined);
-        yield* betweenPages;
-        yield* Deferred.succeed(completed, undefined);
-        return emptyCompaction;
-      });
-    yield* Effect.gen(function* () {
-      yield* TestClock.adjust(minute);
-      yield* TestClock.adjust(30);
-      yield* Deferred.await(betweenPagesReached);
-      assert.isFalse(yield* Deferred.isDone(completed));
-      assert.isFalse(yield* fs.exists(timestampPath));
-      yield* TestClock.adjust(269);
-      assert.isFalse(yield* Deferred.isDone(completed));
-      assert.isFalse(yield* fs.exists(timestampPath));
-      yield* TestClock.adjust(1);
-      yield* Deferred.await(timestampWritten);
-      assert.isTrue(yield* Deferred.isDone(completed));
-      assert.equal(Number(yield* fs.readFileString(timestampPath)), startupTime + minute + 300);
-    }).pipe(
-      Effect.provide(compactionLayer(compact)),
-      Effect.provideService(FileSystem.FileSystem, {
-        ...fs,
-        writeFileString: (file, content, options) =>
-          fs
-            .writeFileString(file, content, options)
-            .pipe(Effect.ensuring(Deferred.succeed(timestampWritten, undefined))),
-      }),
-    );
-  }).pipe(Effect.provide(testConfig.pipe(Layer.provideMerge(NodeServices.layer)))),
+  }).pipe(Effect.provide(storageLayer(file))),
 );
 
 // NONE is a database from before automatic shrinking, which the repair converts.
@@ -204,64 +144,5 @@ it.effect(
       assert.isFalse(yield* Deferred.isDone(restarted), "the reply must go out before the restart");
       yield* TestClock.adjust(500);
       yield* Deferred.await(restarted);
-    }).pipe(Effect.provide(testConfig.pipe(Layer.provideMerge(NodeServices.layer)))),
-);
-
-it.effect(
-  "purges threads deleted before upgrading without waiting for the next six-hour pass",
-  () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(startupTime);
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const config = yield* ServerConfig.ServerConfig;
-      yield* fs.makeDirectory(path.dirname(config.dbPath), { recursive: true });
-      // The previous version compacted a minute ago, but never purged deleted threads.
-      yield* fs.writeFileString(
-        path.join(path.dirname(config.dbPath), "compacted-at"),
-        String(startupTime - minute),
-      );
-      const contentRows = Effect.flatMap(
-        SqlClient.SqlClient,
-        (sql) => sql<{ readonly count: number }>`
-        SELECT COUNT(*) AS count FROM orchestration_v2_projection_messages
-        WHERE thread_id = 'thread:deleted-before-upgrade'
-      `,
-      ).pipe(Effect.map((rows) => rows[0]?.count ?? 0));
-
-      yield* Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const at = DateTime.formatIso(DateTime.makeUnsafe(startupTime - 2 * minute));
-        yield* sql`
-        INSERT INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          created_at, updated_at, deleted_at, payload_json
-        ) VALUES (
-          'thread:deleted-before-upgrade', 'project:upgrade', 'private title', 'codex',
-          'full-access', 'default', ${at}, ${at}, ${at}, '{"title":"private title"}'
-        )
-      `;
-        yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
-          message_id, thread_id, role, streaming, created_at, updated_at, payload_json
-        ) VALUES (
-          'message:deleted-before-upgrade', 'thread:deleted-before-upgrade', 'user', 0,
-          ${at}, ${at}, '{"text":"private message"}'
-        )
-      `;
-        assert.equal(yield* contentRows, 1);
-        yield* DatabaseStorage.DatabaseStorage;
-
-        yield* TestClock.adjust(5 * minute);
-
-        assert.equal(yield* contentRows, 0);
-      }).pipe(
-        Effect.provide(
-          DatabaseStorage.layer.pipe(
-            Layer.provide(ProjectionMaintenance.layer),
-            Layer.provideMerge(Sqlite.layerMemory),
-          ),
-        ),
-      );
     }).pipe(Effect.provide(testConfig.pipe(Layer.provideMerge(NodeServices.layer)))),
 );

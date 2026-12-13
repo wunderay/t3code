@@ -42,7 +42,7 @@ import type {
   ThreadFeedEntry,
   ThreadFeedLatestRun,
   ThreadFeedMessage,
-} from "../../lib/threadActivity";
+} from "@t3tools/client-runtime/work-log/thread-feed";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { assetEnvironment } from "../../state/assets";
 import { startComposerDraftOperation } from "../../state/composerDraftOperations";
@@ -196,7 +196,7 @@ export function useThreadRevert(input: {
           // A paged history window cannot identify the first loaded run as the thread start.
           threadStartCheckpointAvailable:
             !input.hasMoreHistory && findRevertCheckpoint(structure, 0) !== undefined,
-          availableRevertTurnCounts: deriveAvailableRevertTurnCounts(structure),
+          availableRevertTurnCounts: new Set(deriveAvailableRevertTurnCounts(structure).values()),
           unsettledRunId: deriveUnsettledRunId(input.latestRun),
         });
   // The confirmation dialog captured the screen as it was; a revert reads it as it is now.

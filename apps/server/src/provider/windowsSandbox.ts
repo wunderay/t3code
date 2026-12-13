@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Stable controller keys match the Python transport.
+// oxlint-disable effecttsgo/node-builtin-import -- Stable controller keys match the Python transport.
 import * as NodeCrypto from "node:crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

@@ -75,6 +75,7 @@ export function SettingsProviderRow(props: {
       ) : (
         summary
       )}
+      {props.onPress && props.toggle ? <View className="h-6 w-px bg-border-subtle" /> : null}
       {props.toggle ? (
         <ThemedSwitch
           accessibilityLabel={props.toggle.accessibilityLabel}
@@ -84,7 +85,7 @@ export function SettingsProviderRow(props: {
           value={props.toggle.value}
         />
       ) : null}
-      {props.onPress ? (
+      {props.onPress && !props.toggle ? (
         <Pressable
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"

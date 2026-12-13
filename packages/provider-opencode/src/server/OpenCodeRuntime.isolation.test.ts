@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -309,7 +310,9 @@ describe("startOpenCodeServerProcess in a thread's sandbox", () => {
             isolation: { threadId: "thread-1", cwd: "/work/project", configs: input.configs },
           }),
         ),
-        Effect.provide(runtimeLayer({ wrap }, spawner)),
+        Effect.provide(
+          runtimeLayer({ wrap }, spawner).pipe(Layer.provideMerge(NodeCrypto.layerSecureRandom)),
+        ),
         // Windows would look the command up on this machine's PATH.
         Effect.provideService(HostProcess.Platform, "linux"),
       );
@@ -439,7 +442,7 @@ describe("connectToOpenCodeServer at a configured address", () => {
                 Effect.sync(() => events.push(input)).pipe(Effect.andThen(unsandboxed)),
             },
             ChildProcessSpawner.make(() => Effect.die("no process is started")),
-          ),
+          ).pipe(Layer.provideMerge(NodeCrypto.layerSecureRandom)),
         ),
         Effect.result,
       );

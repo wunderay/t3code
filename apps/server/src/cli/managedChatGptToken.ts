@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Lean self-invoked local IPC client; no auth/store graph.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Lean self-invoked local IPC client; it reads the sealed pipe as a file, with no auth or store graph.
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as Effect from "effect/Effect";

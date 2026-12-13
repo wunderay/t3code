@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- a run's id is a SHA-256 of the caller's request key.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a run's id is a SHA-256 of the caller's request key.
 import * as NodeCrypto from "node:crypto";
 import {
   CommandId,
@@ -360,6 +360,9 @@ const make = Effect.gen(function* () {
           completionWake: input.mode === "wait" ? "settled_only" : "always",
         })
         .pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("Cloud delegation could not record its task", { cause }),
+          ),
           Effect.mapError(
             () =>
               new OrchestratorMcpFailure({
@@ -399,6 +402,9 @@ const make = Effect.gen(function* () {
           "cancelled",
           `${reason === undefined ? "Cancelled." : `Cancelled: ${reason}`}${running.length === 0 ? "" : ` Its cloud run cannot be stopped and may still push its branch: ${running.join("; ")}.`}`,
         ).pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("Cloud delegation could not record a cancellation", { cause }),
+          ),
           Effect.mapError(
             () =>
               new OrchestratorMcpFailure({

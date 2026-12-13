@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- checks the srt command line with the real shell.
+// oxlint-disable effecttsgo/node-builtin-import -- checks the srt command line with the real shell.
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";

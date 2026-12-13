@@ -17,7 +17,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-// @effect-diagnostics nodeBuiltinImport:off -- this scoped stdio adapter owns exactly one native child and its three pipes.
+// oxlint-disable effecttsgo/node-builtin-import -- this scoped stdio adapter owns exactly one native child and its three pipes.
 import * as NodeChildProcess from "node:child_process";
 import * as ServerConfig from "../config.ts";
 

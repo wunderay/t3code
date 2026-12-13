@@ -1,7 +1,7 @@
 import { type EnvironmentId, MessageId, type ThreadId } from "@t3tools/contracts";
 import { searchableMessageSegments } from "@t3tools/shared/threadFindText";
 import { useEnvironmentServerConfig } from "../../state/entities";
-import type { ThreadFeedEntry } from "../../lib/threadActivity";
+import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { type TextInputInstance, View } from "react-native";

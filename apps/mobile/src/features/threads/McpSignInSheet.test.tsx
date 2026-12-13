@@ -39,8 +39,14 @@ vi.mock("../../components/ui/Sheet", () => ({
 vi.mock("../../lib/openExternalUrl", () => ({ tryOpenExternalUrl: vi.fn() }));
 // The atom stands in for the server; figma was signed in from this thread.
 vi.mock("@effect/atom-react", () => ({
-  useAtomValue: (server: string) => server === "plugin:design:figma",
+  useAtomValue: (atom: unknown) =>
+    typeof atom === "string" ? atom === "plugin:design:figma" : undefined,
 }));
+// The sign-in sheet reads server settings to offer Turn off; this viewer may not change them.
+vi.mock("../../state/server", () => ({
+  serverEnvironment: { settingsValueAtom: () => null, updateSettings: {} },
+}));
+vi.mock("../../state/session", () => ({ useEnvironmentScope: () => false }));
 vi.mock("../../state/threads", () => ({
   threadEnvironment: {
     mcpSignInStart: {},

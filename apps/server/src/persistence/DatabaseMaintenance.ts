@@ -8,13 +8,14 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect has no free-space query.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect has no free-space query.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
+import type * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isSqlError } from "effect/sql/SqlError";
 
+import { checkMigrations, checkDatabaseFile, isDatabaseBusy } from "./Migrations.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import { rebuildMessageSearch } from "../orchestration-v2/messageSearchIndex.ts";
 
@@ -80,12 +81,37 @@ export class LegacyDatabaseHasUnmigratedRecordsError extends Schema.TaggedError<
   }
 }
 
+// Pick the unit after rounding, so a size just under 1 GiB reads "1.00 GiB", not "1024.0 MiB".
+export const formatDatabaseBytes = (bytes: number) => {
+  const mebibytes = (bytes / 1024 ** 2).toFixed(1);
+  const kibibytes = Math.ceil(bytes / 1024);
+  return Number(mebibytes) >= 1024
+    ? `${(bytes / 1024 ** 3).toFixed(2)} GiB`
+    : kibibytes >= 1024
+      ? `${mebibytes} MiB`
+      : `${kibibytes} KiB`;
+};
+
 export class DiskSpaceCheckError extends Schema.TaggedError<DiskSpaceCheckError>()(
   "DiskSpaceCheckError",
   { path: Schema.String, cause: Schema.Defect() },
 ) {
   override get message() {
     return "Could not check free disk space.";
+  }
+}
+
+export class DatabaseInsufficientSpaceError extends Schema.TaggedError<DatabaseInsufficientSpaceError>()(
+  "DatabaseInsufficientSpaceError",
+  {
+    path: Schema.String,
+    directory: Schema.String,
+    neededBytes: Schema.Number,
+    freeBytes: Schema.Number,
+  },
+) {
+  override get message() {
+    return `Reclaiming needs ${formatDatabaseBytes(this.neededBytes)} of free disk space in ${this.directory}. ${formatDatabaseBytes(this.freeBytes)} is free.`;
   }
 }
 
@@ -121,14 +147,17 @@ export class DatabaseMaintenance extends Context.Service<
         readonly deletedEventCount: number;
         readonly deletedReceiptCount: number;
       },
-      DatabaseMissingError | DatabaseInUseError | DatabaseCompactError
+      DatabaseMissingError | DatabaseInUseError | DatabaseCompactError | Migrator.MigrationError
     >;
     /** Deletes only the pre-0.1.0 database; earlier versions still use it. */
     readonly removeLegacyDatabase: (
       databasePath: string,
     ) => Effect.Effect<
       void,
-      DatabaseInUseError | LegacyDatabaseRemoveError | LegacyDatabaseHasUnmigratedRecordsError
+      | Migrator.MigrationError
+      | DatabaseInUseError
+      | LegacyDatabaseRemoveError
+      | LegacyDatabaseHasUnmigratedRecordsError
     >;
   }
 >()("t3/persistence/DatabaseMaintenance") {}
@@ -149,6 +178,17 @@ const readStorage = Effect.gen(function* () {
   };
 });
 
+const lockError =
+  (path: string) =>
+  <E>(cause: E) =>
+    isDatabaseBusy(cause) ? new DatabaseInUseError({ path, cause }) : cause;
+
+const checkBeforeMaintenance = Effect.fn("DatabaseMaintenance.checkBeforeMaintenance")(function* (
+  path: string,
+) {
+  yield* checkDatabaseFile(path).pipe(Effect.mapError(lockError(path)));
+});
+
 /**
  * Holds an exclusive lock on the connection's database. In WAL mode this is
  * refused while any other connection has the file open, even an idle one,
@@ -160,14 +200,9 @@ const lockExclusively = Effect.fn("DatabaseMaintenance.lockExclusively")(functio
   const sql = yield* SqlClient.SqlClient;
   yield* sql`PRAGMA busy_timeout = 0`;
   yield* sql`PRAGMA main.locking_mode = EXCLUSIVE`;
-  yield* sql`BEGIN EXCLUSIVE`.pipe(
-    Effect.mapError((cause) =>
-      isSqlError(cause) && cause.reason._tag === "LockTimeoutError"
-        ? new DatabaseInUseError({ path: databasePath, cause })
-        : cause,
-    ),
-  );
+  yield* sql`BEGIN EXCLUSIVE`.pipe(Effect.mapError(lockError(databasePath)));
   yield* sql`COMMIT`;
+  yield* checkMigrations();
 });
 
 const make = Effect.gen(function* () {
@@ -238,6 +273,7 @@ const make = Effect.gen(function* () {
       onStep: (step: DatabaseCompactStep) => Effect.Effect<void> = () => Effect.void,
     ) {
       yield* locate(databasePath);
+      yield* checkBeforeMaintenance(databasePath);
       const beforeBytes = Number((yield* fs.stat(databasePath)).size);
       const result = yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -272,7 +308,9 @@ const make = Effect.gen(function* () {
     (effect, databasePath) =>
       effect.pipe(
         Effect.mapError((cause) =>
-          isDomainError(cause) ? cause : new DatabaseCompactError({ path: databasePath, cause }),
+          isDomainError(cause) || cause._tag === "MigrationError"
+            ? cause
+            : new DatabaseCompactError({ path: databasePath, cause }),
         ),
       ),
   );
@@ -281,6 +319,8 @@ const make = Effect.gen(function* () {
     function* (databasePath: string) {
       const legacy = legacyPath(databasePath);
       if (!(yield* fs.exists(legacy))) return;
+      yield* checkBeforeMaintenance(databasePath);
+      yield* checkBeforeMaintenance(legacy);
       // Delete the database before WAL to preserve commits if unlink fails.
       const removeFiles = Effect.forEach(
         ["", "-wal", "-shm"],
@@ -307,6 +347,7 @@ const make = Effect.gen(function* () {
     (effect, databasePath) =>
       effect.pipe(
         Effect.mapError((cause) =>
+          cause._tag === "MigrationError" ||
           cause._tag === "DatabaseInUseError" ||
           cause._tag === "LegacyDatabaseHasUnmigratedRecordsError"
             ? cause
@@ -401,7 +442,11 @@ export const reclaimSpaceShortfall = Effect.fn("DatabaseMaintenance.reclaimSpace
   function* (databasePath: string, liveBytes: number) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const databaseDirectory = path.dirname(databasePath);
+    // SQLite keeps the VACUUM copy and WAL beside the resolved file, not beside a symlink to it.
+    const resolvedPath = yield* fs
+      .realPath(databasePath)
+      .pipe(Effect.orElseSucceed(() => databasePath));
+    const databaseDirectory = path.dirname(resolvedPath);
     const tempDirectory = yield* sqliteTempDirectory;
     const copyBytes = Math.ceil(liveBytes * 1.1);
     const [databaseFree, tempFree, databaseDevice, tempDevice] = yield* Effect.all([
@@ -412,10 +457,14 @@ export const reclaimSpaceShortfall = Effect.fn("DatabaseMaintenance.reclaimSpace
     ]);
     if (databaseDevice === tempDevice) {
       return databaseFree < 2 * copyBytes
-        ? { neededBytes: 2 * copyBytes, freeBytes: databaseFree }
+        ? { neededBytes: 2 * copyBytes, freeBytes: databaseFree, directory: databaseDirectory }
         : null;
     }
-    if (databaseFree < copyBytes) return { neededBytes: copyBytes, freeBytes: databaseFree };
-    return tempFree < copyBytes ? { neededBytes: copyBytes, freeBytes: tempFree } : null;
+    if (databaseFree < copyBytes) {
+      return { neededBytes: copyBytes, freeBytes: databaseFree, directory: databaseDirectory };
+    }
+    return tempFree < copyBytes
+      ? { neededBytes: copyBytes, freeBytes: tempFree, directory: tempDirectory }
+      : null;
   },
 );

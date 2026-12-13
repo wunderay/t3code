@@ -15,6 +15,7 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import * as Dialog from "../../../components/ui/Dialog";
+import { useFormattingLocale } from "../../../i18n/formattingLocale";
 import { m } from "../../../i18n/messages";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
@@ -24,8 +25,6 @@ import type { SettingsTarget } from "../settings-environment-filter";
 import { ListActionRow as SettingsActionRow } from "../../../components/ui/ListActionRow";
 import { SettingsError } from "../ProviderSettingsPage";
 import { SettingsSection } from "./SettingsSection";
-
-const formatGiB = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 
 /**
  * Offers to reclaim the space on every machine whose database still holds at least 1 GiB of freed
@@ -98,7 +97,11 @@ function DatabaseRow(props: {
   const [requested, setRequested] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const amount = formatGiB(status.reclaimableBytes);
+  const gib = new Intl.NumberFormat(useFormattingLocale(), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  const amount = gt`${{ size: gib.format(status.reclaimableBytes / 1024 ** 3) }} GiB`;
   if (status.canReclaim !== true || !allowed) {
     return (
       <SettingsActionRow
