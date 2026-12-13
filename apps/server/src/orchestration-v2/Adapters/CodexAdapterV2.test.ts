@@ -953,6 +953,7 @@ function withConfigReadBeforeTurnStart(
 }
 
 type CodexTestReplayTranscript = CodexReplay.CodexAppServerReplayTranscript & {
+  readonly managed?: boolean;
   readonly delayTurnConfigReply?: boolean;
 };
 
@@ -1694,6 +1695,15 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         settings: DEFAULT_CODEX_SETTINGS,
         environment: {},
         clientFactory,
+        ...(transcript.managed
+          ? {
+              resolveRuntime: Effect.succeed({
+                config: DEFAULT_CODEX_SETTINGS,
+                environment: {},
+                revision: "managed-test",
+              }),
+            }
+          : {}),
         ...(onUsageLimits ? { onUsageLimits } : {}),
         ...(models ? { models } : {}),
         digest: yield* Digest.Digest,
@@ -5208,6 +5218,13 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   it.effect.each(
     (
       [
+        [
+          "resumes with managed account after switch",
+          "session saved-thread is archived",
+          0,
+          "",
+          true,
+        ],
         ["recovers archived-session errors", "session saved-thread is archived", 0, ""],
         ["preserves missing-thread errors", "thread not found", 3, "thread not found"],
         [
@@ -5223,11 +5240,18 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           "session saved-thread is archived",
         ],
       ] as const
-    ).map(([name, resumeError, failAt, finalError]) => ({ name, resumeError, failAt, finalError })),
-  )("$name", ({ name, resumeError, failAt, finalError }) =>
+    ).map(([name, resumeError, failAt, finalError, managed = false]) => ({
+      name,
+      resumeError,
+      failAt,
+      finalError,
+      managed,
+    })),
+  )("$name", ({ name, resumeError, failAt, finalError, managed }) =>
     Effect.gen(function* () {
       const nativeThreadId = "saved-thread";
       const params = {
+        ...(managed ? { modelProvider: "openai_token_sharing" } : {}),
         threadId: nativeThreadId,
         excludeTurns: true,
         cwd: CODEX_TEST_RUNTIME_POLICY.cwd,
@@ -5294,9 +5318,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           },
         );
       }
-      const harness = yield* makeCodexReplayHarness(
-        makeCodexReplayTranscript({ scenario: name, entries }),
-      );
+      const harness = yield* makeCodexReplayHarness({
+        ...makeCodexReplayTranscript({ scenario: name, entries }),
+        managed,
+      });
       const resume = harness.runtime.resumeThread({
         providerThread: harness.providerThread,
         modelSelection: CODEX_TEST_MODEL_SELECTION,

@@ -345,8 +345,24 @@ if (process.argv[2] === "relay") {
   }
   const replaced = new Set([...Object.keys(spec.env), "ELECTRON_RUN_AS_NODE"].map((name) => name.toUpperCase()));
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !replaced.has(name.toUpperCase())));
+  const childEnv = { ...env, ...spec.env };
+  // WindowsApps can resolve bash.exe to a Store alias instead of a shell.
+  const key = Object.keys(childEnv).find(name => name.toUpperCase() === "PATH");
+  if (process.platform === "win32" && key && process.env.ProgramFiles) {
+    const path = require("node:path");
+    const bin = path.join(process.env.ProgramFiles, "Git", "bin");
+    if (fs.existsSync(path.join(bin, "bash.exe"))) {
+      const dirs = childEnv[key].split(";");
+      const alias = dirs.findIndex(dir => path.basename(dir).toLowerCase() === "windowsapps");
+      const at = alias < 0 ? dirs.length : alias;
+      if (!dirs.slice(0, at).some(dir => dir.toLowerCase() === bin.toLowerCase())) {
+        dirs.splice(at, 0, bin);
+        childEnv[key] = dirs.join(";");
+      }
+    }
+  }
   const child = spawn(spec.argv[0], [...spec.argv.slice(1), ...appended], {
-    env: { ...env, ...spec.env },
+    env: childEnv,
     stdio: [spec.stdin === undefined ? "inherit" : "pipe", "inherit", "inherit"],
     windowsHide: true,
   });

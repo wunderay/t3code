@@ -150,6 +150,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
   const checkManagedAccount = (replacementTiming: "unchanged" | "during-probe") =>
     Effect.gen(function* () {
       const instanceId = ProviderInstanceId.make("restored-managed-account");
+      let usageAllowed = true;
       const credentials = new Map<string, Uint8Array>();
       const catalogTokens: Array<string | undefined> = [];
       const probeEntered = yield* Deferred.make<void>();
@@ -227,6 +228,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
         const instance = yield* CodexDriver.create({
           instanceId,
           displayName: "Restored account",
+          usageAccess: Effect.sync(() => usageAllowed),
           enabled: true,
           environment: [{ name: "OPENAI_API_KEY", value: "ambient-key", sensitive: true }],
           config: { ...CodexDriver.defaultConfig(), setupMode: "managed", homePath: sharedHome },
@@ -330,6 +332,27 @@ it.layer(layerTest)("CodexDriver", (it) => {
         expect(launch.settings.launchArgs).not.toContain("dummy-owned-access");
         expect(launch.environment.OPENAI_API_KEY).toBeUndefined();
         expect(launch.environment.CODEX_HOME).toBe(launch.settings.homePath);
+        const sessionUsageKey = launch.settings.launchArgs.match(/[a-f0-9]{64}/u)?.[0];
+        if (!sessionUsageKey) return yield* Effect.die("Missing managed sign-in revision");
+        const report = {
+          checkedAt: restored.checkedAt,
+          sessionUsageKey,
+          windows: [{ id: "primary", kind: "session" as const, label: "Session", usedPercent: 17 }],
+        };
+        expect(restored.usageLimits?.externalUsage?.label).toBe("ChatGPT usage");
+        yield* instance.snapshot.applyUsageLimits({ ...report, sessionUsageKey: "previous" });
+        expect((yield* instance.snapshot.getSnapshot).usageLimits?.windows).toEqual([]);
+        yield* instance.snapshot.applyUsageLimits(report);
+        const updated = yield* instance.snapshot.refresh;
+        expect(updated.usageLimits?.windows).toEqual(report.windows);
+        expect(updated.usageLimits?.externalUsage).toBeUndefined();
+        expect(JSON.stringify(updated)).not.toContain(sessionUsageKey);
+        usageAllowed = false;
+        yield* instance.snapshot.refreshUsage!();
+        yield* instance.snapshot.applyUsageLimits(report);
+        const hidden = yield* instance.snapshot.getSnapshot;
+        expect(hidden.usageLimits?.needsUsageAccess).toBe(true);
+        expect(hidden.usageLimits?.windows).toEqual([]);
         const before = yield* instance.auth!.subscribe("test-owner").pipe(Stream.runHead);
         expect(Option.getOrThrow(before).phase).toBe("idle");
         yield* instance.auth!.logout(Effect.void);

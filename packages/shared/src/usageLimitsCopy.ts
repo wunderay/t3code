@@ -8,6 +8,7 @@ import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import {
+  CHATGPT_USAGE_URL,
   collectExternalUsageLinks as collectExternalUsageLinksWith,
   cursorUsageWindowDetails as cursorUsageWindowDetailsBase,
   type LimitPool,
@@ -92,6 +93,14 @@ export function collectLimitNotices(
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       const limits = provider.usageLimits;
+      if (
+        provider.auth.subscriptionSharing &&
+        limits?.externalUsage?.url === CHATGPT_USAGE_URL &&
+        !limits.needsUsageAccess &&
+        !limits.unavailable
+      ) {
+        continue;
+      }
       // A bare unsupported means the account has no limits; an external usage link shows its message.
       if (
         limits?.unavailable?.reason === "unsupported" &&

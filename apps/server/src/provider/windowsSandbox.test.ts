@@ -261,6 +261,36 @@ it.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
   },
 );
 
+it.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
+  "srt-win: Git Bash precedes Store aliases but preserves earlier tools",
+  () => {
+    const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-bash-"));
+    try {
+      const launcher = NodePath.join(folder, "launcher.cjs");
+      const spec = NodePath.join(folder, "launch.json");
+      const bin = NodePath.join(folder, "Git", "bin");
+      NodeFS.writeFileSync(launcher, SRT_WIN_LAUNCHER);
+      NodeFS.mkdirSync(bin, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(bin, "bash.exe"), "");
+      const alias = NodePath.join(folder, "WindowsApps");
+      NodeFS.writeFileSync(
+        spec,
+        JSON.stringify({
+          env: { Path: [folder, alias].join(";") },
+          argv: [process.execPath, "-e", "process.stdout.write(process.env.PATH)"],
+        }),
+      );
+      const result = NodeChildProcess.execFileSync(process.execPath, [launcher, spec], {
+        env: { ProgramFiles: folder, SystemRoot: process.env.SystemRoot },
+        encoding: "utf8",
+      });
+      assert.equal(result, [folder, bin, alias].join(";"));
+    } finally {
+      NodeFS.rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);
+
 it("srt-win: the launcher starts the spec's program as given, and deletes the spec", () => {
   const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-launcher-"));
   try {

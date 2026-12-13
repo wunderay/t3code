@@ -36,12 +36,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { HttpServer } from "effect/http";
+import { parse as parseToml } from "smol-toml";
 
 import * as ServerConfig from "../config.ts";
 import { localMcpAuthority } from "../mcp/localMcpAuthority.ts";
@@ -1044,7 +1046,7 @@ export function srtCommandLine(input: {
     `eval "set -- \${${ISOLATED_ARGS_VARIABLE}-}"; unset ${ISOLATED_ARGS_VARIABLE};`,
     // srt's own relay serves its proxy at localhost:3128 inside.
     ...sharedForwarders(input.sharedPorts ?? [], "localhost", input.proxyId),
-    `proxy="http://${input.proxyId}@\${HTTP_PROXY#http://}";`,
+    `proxy="http://${input.proxyId}:x@\${HTTP_PROXY#http://}";`,
     "exec",
     // srt exempts loopback from its proxy, but the sandbox's loopback is empty: only through
     // the proxy does the allowed MCP endpoint answer, and no other local port does.
@@ -1148,7 +1150,7 @@ export function dockerCommand(input: {
   readonly sharedPorts?: ReadonlyArray<number>;
 }) {
   const policy = withoutDenied(input.policy);
-  const proxy = `http://${input.proxyId}@127.0.0.1:3128`;
+  const proxy = `http://${input.proxyId}:x@127.0.0.1:3128`;
   return {
     command: input.docker,
     args: [
@@ -1443,6 +1445,13 @@ const startProxy = (
         head: Buffer,
       ) => {
         client.on("error", () => client.destroy());
+        // Git asks for a password for a user-only URL, then libcurl waits for a Basic challenge.
+        if (request.headers["proxy-authorization"] === undefined) {
+          client.end(
+            'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="T3"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
+          );
+          return;
+        }
         const reachable = allowed(request);
         const shared = sharedFor(proxyUser(request.headers["proxy-authorization"])) ?? [];
         const target = namedTarget(request.url ?? "", reachable === "any" ? [] : reachable);
@@ -1593,6 +1602,38 @@ export function mayCopyBack(input: {
     (copy.value.claudeAiOauth.scopes ?? []).join(" ") ===
       (seeded.value.claudeAiOauth.scopes ?? []).join(" ")
   );
+}
+
+// Codex Desktop's REPLs need the interactive user's private control channel. Keep
+// unrelated servers, including a separately installed node_repl, available.
+function desktopMcpOverrides(config: string): string[] {
+  if (!config.includes("node_repl") && !config.includes("computer-use@openai-bundled")) return [];
+  try {
+    const { mcp_servers: servers, plugins } = parseToml(config);
+    const overrides: string[] = [];
+    if (Predicate.isObject(servers) && Predicate.isObject(servers.node_repl)) {
+      const command = servers.node_repl.command;
+      if (
+        typeof command === "string" &&
+        /\/OpenAI\/Codex\/runtimes\/cua_node\/[^/]+\/bin\/node_repl\.exe$/i.test(
+          command.replaceAll("\\", "/"),
+        )
+      )
+        overrides.push("--config", "mcp_servers.node_repl.enabled=false");
+    }
+    if (Predicate.isObject(plugins)) {
+      for (const id of ["computer-use@openai-bundled", "unified-computer-use@openai-bundled"]) {
+        const plugin = plugins[id];
+        if (Predicate.isObject(plugin) && plugin.enabled === true) {
+          overrides.push("--config", "plugins." + id + ".enabled=false");
+        }
+      }
+    }
+    return overrides;
+  } catch {
+    // Leave invalid TOML for Codex's own diagnostic.
+    return [];
+  }
 }
 
 /**
@@ -4290,7 +4331,16 @@ const make = Effect.gen(function* () {
       deniedPaths: chosen.deniedPaths,
       executable,
       start,
-      args: input.args,
+      // A managed home may link config.toml. Inspect only the private copy Codex will read.
+      args:
+        platform === "win32" && detection.backend === "srt" && input.provider === "codex"
+          ? [
+              ...input.args,
+              ...desktopMcpOverrides(
+                readRegularFile(path.join(prepared.config, "config.toml"), 1024 * 1024) ?? "",
+              ),
+            ]
+          : input.args,
       tmp: prepared.tmp,
       privateHome: prepared.privateHome,
       stateKey,
@@ -4418,7 +4468,7 @@ const make = Effect.gen(function* () {
         tmp: input.tmp,
         appData,
         localAppData,
-        proxy: `http://${input.proxyId}@127.0.0.1:${port}`,
+        proxy: `http://${input.proxyId}:x@127.0.0.1:${port}`,
       }),
       argv: input.argv,
     });
@@ -4705,6 +4755,16 @@ const make = Effect.gen(function* () {
       [...new Set([...inside.keys(), ...inside.values()])].map(sharedTarget),
     );
     const env = { ...givenEnv, ...sharedPortVariables(inside) };
+    // A sandbox client needs the forwarded address, not the host's listening port.
+    for (const [port, name, suffix] of [
+      [11434, "OLLAMA_HOST", ""],
+      [1234, "LM_STUDIO_BASE_URL", "/v1"],
+    ] as const) {
+      const mapped = inside.get(port);
+      if (mapped !== undefined && !Object.keys(env).some((key) => key.toUpperCase() === name)) {
+        env[name] = "http://" + sharedTarget(mapped) + suffix;
+      }
+    }
     if (detection.backend === "srt") {
       const wrapped = yield* sandboxLock
         .withPermits(1)(

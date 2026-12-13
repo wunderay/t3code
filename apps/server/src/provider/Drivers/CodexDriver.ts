@@ -187,6 +187,7 @@ export const CodexDriver: ProviderDriver<
     accentColor,
     environment: instanceEnvironment,
     enabled,
+    usageAccess = Effect.succeed(false),
     config: instanceConfig,
   }) {
     if (instanceConfig.setupMode === "managed")
@@ -196,6 +197,7 @@ export const CodexDriver: ProviderDriver<
         accentColor,
         environment: instanceEnvironment,
         enabled,
+        usageAccess,
         config: instanceConfig,
       });
     const { config, environment } = yield* applyCodexCredential(

@@ -261,7 +261,7 @@ it("builds srt settings that hide the whole host except named system files and f
       tmp: "/t",
       proxyId: "id1",
     }),
-    `eval "set -- \${T3CODE_ISOLATED_ARGS-}"; unset T3CODE_ISOLATED_ARGS; proxy="http://id1@\${HTTP_PROXY#http://}"; exec /usr/bin/env -u NO_PROXY -u no_proxy HTTPS_PROXY="$proxy" HTTP_PROXY="$proxy" https_proxy="$proxy" http_proxy="$proxy" ALL_PROXY="$proxy" all_proxy="$proxy" TMPDIR='/t' '/opt/co'\\''dex' 'app-server' 'a b' "$@"`,
+    `eval "set -- \${T3CODE_ISOLATED_ARGS-}"; unset T3CODE_ISOLATED_ARGS; proxy="http://id1:x@\${HTTP_PROXY#http://}"; exec /usr/bin/env -u NO_PROXY -u no_proxy HTTPS_PROXY="$proxy" HTTP_PROXY="$proxy" https_proxy="$proxy" http_proxy="$proxy" ALL_PROXY="$proxy" all_proxy="$proxy" TMPDIR='/t' '/opt/co'\\''dex' 'app-server' 'a b' "$@"`,
   );
 });
 
@@ -335,7 +335,7 @@ it("builds a hardened container with no network, its own /tmp and the proxy sock
   assert.includeMembers(env, [
     "HOME=/srv/t3/isolation/abc/home",
     "TMPDIR=/tmp",
-    "HTTPS_PROXY=http://id1@127.0.0.1:3128",
+    "HTTPS_PROXY=http://id1:x@127.0.0.1:3128",
     "PATH",
     "ANTHROPIC_API_KEY",
   ]);
@@ -931,7 +931,7 @@ const isolation = (options: {
       Effect.provide(context),
     );
     const proxyPort = () => recorded.initialized[0]!.network.httpProxyPort;
-    const proxyIdOf = (command: string) => /proxy="http:\/\/([^@]+)@/.exec(command)![1]!;
+    const proxyIdOf = (command: string) => /proxy="http:\/\/([^:@]+):x@/.exec(command)![1]!;
     const wrap = (input: Partial<WrapInput> = {}) =>
       service.wrap({
         provider: "codex",
@@ -2551,8 +2551,17 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       assert.strictEqual(parts.env.CLAUDE_CONFIG_DIR, path.join(parts.env.HOME!, ".claude"));
       assert.strictEqual(parts.env.TEMP, path.join(path.dirname(parts.env.HOME!), "tmp"));
       assert.strictEqual(parts.env.APPDATA, path.join(parts.env.HOME!, "AppData", "Roaming"));
-      const proxyId = /^http:\/\/([^@]+)@127\.0\.0\.1:(\d+)$/.exec(parts.env.HTTP_PROXY!);
+      const proxyId = /^http:\/\/([^:@]+):x@127\.0\.0\.1:(\d+)$/.exec(parts.env.HTTP_PROXY!);
       assert.strictEqual(Number(proxyId?.[2]), harness.proxyPort());
+      assert.match(
+        yield* exchange(
+          harness.proxyPort(),
+          `CONNECT github.com:443 HTTP/1.1\r\nHost: github.com:443\r\n\r\n`,
+        ),
+        /^HTTP\/1\.1 407[^]*Proxy-Authenticate: Basic/,
+      );
+      assert.isUndefined(parts.env.OLLAMA_HOST);
+      assert.isUndefined(parts.env.LM_STUDIO_BASE_URL);
       assert.strictEqual(parts.env.PATH, bin);
       // No variable's value is on srt-win's command line, which other processes can read.
       assert.isFalse(launch!.args.some((arg) => arg.includes(proxyId![1]!)));
@@ -2833,6 +2842,50 @@ it.effect("says why srt-win's proxy could not start, where a port is reserved", 
       assert.strictEqual(status?.backend, null);
       assert.include(status?.detail, "the isolation proxy could not start: ports 60080-60089");
       assert.include(status?.detail, "excludedportrange");
+    }),
+  ),
+);
+
+it.effect("leaves only Codex Desktop control bridges out of Windows sandboxes", () =>
+  live(
+    Effect.gen(function* () {
+      const { wrap, bin, fs, path, realCodex, service } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+      });
+      const command = path.join(bin, "codex.exe");
+      yield* fs.writeFileString(command, "");
+      const config = path.join(realCodex, "config.toml");
+      const desktop = [
+        "[mcp_servers.node_repl]",
+        "command = 'C:\\OpenAI\\Codex\\runtimes\\cua_node\\abc\\bin\\node_repl.exe'",
+        '[plugins."unified-computer-use@openai-bundled"]',
+        "enabled = true",
+        '[plugins."computer-use@openai-bundled"]',
+        "enabled = true",
+        "[mcp_servers.other]",
+        'command = "node"',
+      ].join("\n");
+      for (const text of [desktop, '[mcp_servers.node_repl]\ncommand = "node"', "[node_repl"]) {
+        yield* fs.writeFileString(config, text);
+        const launch = yield* wrap({ command });
+        const extra =
+          text === desktop
+            ? [
+                "--config",
+                "mcp_servers.node_repl.enabled=false",
+                "--config",
+                "plugins.computer-use@openai-bundled.enabled=false",
+                "--config",
+                "plugins.unified-computer-use@openai-bundled.enabled=false",
+              ]
+            : [];
+        assert.deepEqual(srtWinParts(launch!.args).argv, [command, "app-server", ...extra]);
+        assert.strictEqual(yield* fs.readFileString(config), text);
+        yield* service.release("session-1");
+      }
     }),
   ),
 );
@@ -3147,7 +3200,7 @@ it.effect(
         // OpenCode sends none of this machine's addresses through its proxy: it is told the name.
         assert.include(env.OPENCODE_CONFIG_CONTENT, `http://${THIS_MACHINE}:${port}/v1`);
         assert.notInclude(env.OPENCODE_CONFIG_CONTENT, at);
-        const proxy = /^http:\/\/([^@]+)@127\.0\.0\.1:(\d+)$/.exec(env.HTTP_PROXY!)!;
+        const proxy = /^http:\/\/([^:@]+):x@127\.0\.0\.1:(\d+)$/.exec(env.HTTP_PROXY!)!;
         assert.match(
           yield* proxyGet(Number(proxy[2]), `${THIS_MACHINE}:${port}`, proxy[1]!),
           /^HTTP\/1\.1 200[^]*model says hello/,
@@ -3409,7 +3462,7 @@ it.effect.each(["srt", "docker"] as const)(
             }
             const args = launch!.args;
             proxyAt = /src=([^,]+),dst=\/run\/t3code-proxy\.sock/.exec(args.join(" "))![1]!;
-            return /HTTPS_PROXY=http:\/\/([^@]+)@/.exec(args.join(" "))![1]!;
+            return /HTTPS_PROXY=http:\/\/([^:@]+):x@/.exec(args.join(" "))![1]!;
           });
         const connect = (target: string, id: string) =>
           exchange(
@@ -3475,7 +3528,7 @@ it.effect.each(["srt", "docker"] as const)(
             const command = launch.args.join(" ");
             proxyAt = /src=([^,]+),dst=\/run\/t3code-proxy\.sock/.exec(command)![1]!;
             return {
-              id: /HTTPS_PROXY=http:\/\/([^@]+)@/.exec(command)![1]!,
+              id: /HTTPS_PROXY=http:\/\/([^:@]+):x@/.exec(command)![1]!,
               command,
               env: launch.env,
             };
@@ -3563,7 +3616,9 @@ it.effect("forwards a shared port on Windows from a port srt-win's fence opens, 
         tools: [],
         platform: "win32",
         srtWin: { ready: true },
-        settings: { threadIsolationPolicy: { sharedPorts: [String(port), "5037"] } },
+        settings: {
+          threadIsolationPolicy: { sharedPorts: [String(port), "5037", "11434", "1234"] },
+        },
       });
       const claudeExe = path.join(home, ".local", "bin", "claude.exe");
       yield* fs.makeDirectory(path.dirname(claudeExe), { recursive: true });
@@ -3575,6 +3630,16 @@ it.effect("forwards a shared port on Windows from a port srt-win's fence opens, 
       const inside = Number(spec.env[`T3CODE_SHARED_PORT_${port}`]);
       assert.include(SRT_WIN_PROXY_PORTS, inside);
       assert.strictEqual(spec.env.ANDROID_ADB_SERVER_PORT, spec.env.T3CODE_SHARED_PORT_5037);
+      assert.match(spec.env.T3CODE_SHARED_PORT_1234!, /^\d+$/);
+      assert.strictEqual(
+        spec.env.LM_STUDIO_BASE_URL,
+        `http://127.0.0.1:${spec.env.T3CODE_SHARED_PORT_1234}/v1`,
+      );
+      assert.match(spec.env.T3CODE_SHARED_PORT_11434!, /^\d+$/);
+      assert.strictEqual(
+        spec.env.OLLAMA_HOST,
+        `http://127.0.0.1:${spec.env.T3CODE_SHARED_PORT_11434}`,
+      );
       assert.notStrictEqual(spec.env.T3CODE_SHARED_PORT_5037, String(inside));
       assert.match(yield* exchange(inside, ""), /adb says hello/);
       yield* service.release("session-1");
@@ -3629,6 +3694,8 @@ it.effect("starts a Windows thread without a shared port no spare fence port can
       const spec = JSON.parse(yield* fs.readFileString(launch.args.at(-1)!)) as {
         readonly env: Record<string, string>;
       };
+      assert.isUndefined(spec.env.OLLAMA_HOST);
+      assert.isUndefined(spec.env.LM_STUDIO_BASE_URL);
       assert.isUndefined(spec.env.T3CODE_SHARED_PORT_5037);
       assert.isUndefined(spec.env.ANDROID_ADB_SERVER_PORT);
     }),

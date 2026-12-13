@@ -151,6 +151,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       }),
     ),
   );
+  const usageAccess = input.usageAccess ?? Effect.succeed(false);
+  const revisions = new WeakMap<ServerProvider["auth"], string>();
   const check = Effect.gen(function* () {
     const base = yield* pending;
     if (!enabled) return base;
@@ -193,12 +195,9 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     const usageLimits = {
       checkedAt: base.checkedAt,
       windows: [],
-      unavailable: {
-        reason: "unsupported" as const,
-        message:
-          "T3 Code cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex CLI subscription login to see limits here.",
-      },
-      externalUsage: { label: "ChatGPT usage", url: "https://chatgpt.com/#settings/Usage" },
+      ...((yield* usageAccess)
+        ? { externalUsage: { label: "ChatGPT usage", url: "https://chatgpt.com/#settings/Usage" } }
+        : { needsUsageAccess: true as const }),
     };
     const managedAuth = {
       subscriptionSharing: true,
@@ -229,6 +228,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
               operation: "models",
               detail: "The ChatGPT connection changed while checking Codex. Retry.",
             });
+          revisions.set(managedAuth, effective.revision);
           const models = yield* chatGptModels(credentials.accessToken, draft.models).pipe(
             Effect.provideService(HttpClient.HttpClient, http),
           );
@@ -307,6 +307,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     haveSettingsChanged: () => false,
     initialSnapshot: () => pending,
     checkProvider: check,
+    sessionUsageKey: (auth) => revisions.get(auth),
   }).pipe(
     Effect.mapError(
       (cause) =>
@@ -339,7 +340,10 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   // already wraps openSession in withAccess, so resolve without re-entering it.
   const models = snapshot.getSnapshot.pipe(Effect.map((value) => value.models));
   const orchestrationAdapter = yield* createCodexAdapterV2(input, {
-    onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+    onUsageLimits: (update) =>
+      usageAccess.pipe(
+        Effect.flatMap((allowed) => (allowed ? snapshot.applyUsageLimits(update) : Effect.void)),
+      ),
     models,
     resolveRuntime: runtime.resolve,
   }).pipe(

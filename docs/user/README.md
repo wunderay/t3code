@@ -30,6 +30,12 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - **No local-model focus**: T3 Code is designed for frontier coding agents (though OpenAI-compatible local endpoints like Ollama can be used for lightweight [text generation](./text-generation.md) like thread titles).
 - **Device vs. server settings**: Appearance, keybinding preferences, and saved PR views live per device; provider configs, thread rules, worktree cleanup, and scheduled tasks live on each server environment (with per-project overrides).
 
+### Windows sandbox connections
+
+Under **Shared programs**, add only ports you trust every sandboxed thread to reach. Any program that later listens on a shared port is reachable too. Restart the provider session after changes. Use the mapped loopback port in `T3CODE_SHARED_PORT_<host port>` inside the sandbox. For example, sharing 11434 sets `OLLAMA_HOST` and sharing 1234 sets `LM_STUDIO_BASE_URL` (including `/v1`) unless you already configured those variables. Keep the proxy enabled.
+
+Git authenticates to the sandbox proxy with the launch's own credentials. A private remote still requires its own authorization. Use T3's **Push** action or an authorized GitHub connector to keep the host's credentials outside the sandbox.
+
 ## Quickstart
 
 1. **Install T3 Code** on the machine where your agents will run ([Install T3 Code](./install.md)).
