@@ -223,6 +223,7 @@ import {
   AddProjectLocalFolderScreen,
   AddProjectSourceScreen,
 } from "./AddProjectScreen";
+import { AddProjectSourceRoute } from "./AddProjectSourceRoute";
 import { useIgnoredFileCopy } from "./useIgnoredFileCopy";
 
 function findAction(
@@ -435,12 +436,12 @@ describe("add project source environment", () => {
       for (const phase of ["available", "offline", "error"] as const) {
         state.connectionStates = { environment: phase };
         await act(() => root.render(createElement(SourceObserver)));
-        expect(findAction(screen, "Local folder")).toBeNull();
+        expect(findAction(screen, "Existing folder")).toBeNull();
         expect(state.dispatch).not.toHaveBeenCalled();
       }
       state.connectionStates = {};
       await act(() => root.render(createElement(SourceObserver)));
-      const reconnectedLocal = findAction(screen, "Local folder");
+      const reconnectedLocal = findAction(screen, "Existing folder");
       if (!reconnectedLocal) throw new Error("Reconnected local folder action missing");
       reconnectedLocal();
       expect(state.dispatch).toHaveBeenLastCalledWith({
@@ -449,11 +450,11 @@ describe("add project source environment", () => {
       });
       state.connectionStates = { environment: "offline" };
       await act(() => root.render(createElement(SourceObserver)));
-      expect(findAction(screen, "Local folder")).toBeNull();
+      expect(findAction(screen, "Existing folder")).toBeNull();
       const select = findAction(screen, "Another environment");
       if (!select) throw new Error("Connected environment selection missing");
       await act(() => select());
-      const local = findAction(screen, "Local folder");
+      const local = findAction(screen, "Existing folder");
       if (!local) throw new Error("Manually selected local folder action missing");
       local();
       expect(state.dispatch).toHaveBeenLastCalledWith({
@@ -485,15 +486,15 @@ describe("add project source environment", () => {
     }
     try {
       await act(() => root.render(createElement(SourceObserver)));
-      expect(findAction(screen, "Local folder")).toBeNull();
+      expect(findAction(screen, "Existing folder")).toBeNull();
       expect(navigation.getState().routes.at(-1)?.name).toBe("AddProject");
       const select = findAction(screen, "Another environment");
       if (!select) throw new Error("Connected environment selection missing");
       await act(() => select());
       state.connectionStates = {};
       await act(() => root.render(createElement(SourceObserver)));
-      const local = findAction(screen, "Local folder");
-      if (!local) throw new Error("Local folder action missing");
+      const local = findAction(screen, "Existing folder");
+      if (!local) throw new Error("Existing folder action missing");
       local();
       expect(navigation.getState().routes.at(-1)).toMatchObject({
         name: "AddProjectLocal",
@@ -502,6 +503,62 @@ describe("add project source environment", () => {
     } finally {
       await act(() => root.unmount());
       state.connectionStates = {};
+      state.environments = [{ environmentId: "environment", environmentLabel: "Environment" }];
+    }
+  });
+
+  it("follows warm environment requests while preserving manual selection between requests", async () => {
+    state.scopes = new Set([AuthOrchestrationOperateScope]);
+    state.dispatch.mockReset();
+    const navigation = mountProjectFlow(false, true, false, "AddProject");
+    state.environments = [
+      { environmentId: "environment", environmentLabel: "Environment" },
+      { environmentId: "another-environment", environmentLabel: "Another environment" },
+    ];
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const root = createRoot(document.createElement("div"));
+    let actions: { local: () => unknown; selectEnvironment: () => unknown } | undefined;
+    function SourceRouteObserver(props: { environmentId?: string | string[] }) {
+      const route = AddProjectSourceRoute({ route: { params: props } });
+      const screen = AddProjectSourceScreen(route.props);
+      const local = findAction(screen, "Existing folder");
+      const selectEnvironment = findAction(screen, "Environment");
+      if (!local || !selectEnvironment) throw new Error("Source actions missing");
+      actions = { local, selectEnvironment };
+      return null;
+    }
+    const openLocalFolder = (environmentId: string) => {
+      state.dispatch.mockClear();
+      actions!.local();
+      expect(navigation.getState().routes.at(-1)).toMatchObject({
+        name: "AddProjectLocal",
+        params: { environmentId },
+      });
+      navigation.back();
+    };
+    try {
+      await act(() =>
+        root.render(createElement(SourceRouteObserver, { environmentId: "environment" })),
+      );
+      openLocalFolder("environment");
+      await act(() =>
+        root.render(createElement(SourceRouteObserver, { environmentId: "another-environment" })),
+      );
+      openLocalFolder("another-environment");
+      await act(() => actions!.selectEnvironment());
+      await act(() =>
+        root.render(createElement(SourceRouteObserver, { environmentId: ["another-environment"] })),
+      );
+      openLocalFolder("environment");
+      await act(() =>
+        root.render(createElement(SourceRouteObserver, { environmentId: "environment" })),
+      );
+      await act(() =>
+        root.render(createElement(SourceRouteObserver, { environmentId: "another-environment" })),
+      );
+      openLocalFolder("another-environment");
+    } finally {
+      await act(() => root.unmount());
       state.environments = [{ environmentId: "environment", environmentLabel: "Environment" }];
     }
   });

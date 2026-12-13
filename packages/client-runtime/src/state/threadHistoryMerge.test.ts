@@ -7,7 +7,7 @@ import type {
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
-import { v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
+import { v2MessageRow, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import {
   INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
   resolveThreadHistoryPrefetchDistance,
@@ -20,10 +20,19 @@ import {
   type ThreadHistoryAutoLoadViewport,
 } from "./threadHistoryAutoLoad.ts";
 import {
+  applyHistoryPageMeta,
   applyHistoryRangeMeta,
   EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
   EMPTY_THREAD_HISTORY_META,
   historyGapSeamsByRow,
+  historyHoleSpacers,
+  historyOrdinalOffset,
+  HISTORY_PREFETCH_VIEWPORTS,
+  HISTORY_TRIM_VIEWPORTS,
+  dropHistoryPage,
+  historyHolesAsGaps,
+  historyWindowPages,
+  historyWindowStep,
   MAX_AUTO_CONTINUE_HISTORY_BYTES,
   MAX_AUTO_CONTINUE_HISTORY_ITEMS,
   MAX_AUTO_CONTINUE_HISTORY_PAGES,
@@ -32,7 +41,11 @@ import {
   mergeOlderSubagentsIntoProjection,
   mergeRestoredHistoryMessagesIntoProjection,
   nextEarlierHistoryContinuationBudget,
+  oldestHistorySeam,
+  type ThreadHistoryLoadedPage,
   type ThreadHistoryMeta,
+  restoreHistoryPage,
+  trimOldestHistoryPage,
 } from "./threadHistoryMerge.ts";
 import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
 import { derivePendingThreadRequests } from "./threadRequests.ts";
@@ -67,6 +80,18 @@ function row(index: number) {
       updatedAt: NOW,
     },
   } satisfies OrchestrationV2ProjectedTurnItem;
+}
+
+/** Loaded pages, newest first, from each page's seam; the last entry is only a lower bound. */
+function pagesOf(
+  seams: ReadonlyArray<readonly [string, number, string?, true?]>,
+): ReadonlyArray<ThreadHistoryLoadedPage> {
+  return seams.slice(0, -1).map(([seamItemId, ordinal, cursor, dropped], index) => ({
+    seam: { seamItemId, ordinal },
+    lower: { seamItemId: seams[index + 1]![0], ordinal: seams[index + 1]![1] },
+    cursor: cursor!,
+    ...(dropped ? { dropped } : {}),
+  }));
 }
 
 describe("threadHistoryMerge", () => {
@@ -250,6 +275,610 @@ describe("threadHistoryMerge", () => {
       "item-3",
       "item-0",
       "item-1",
+    ]);
+  });
+
+  it("drops loaded pages oldest first and restores the cursor that loads each again", () => {
+    const window = [row(4), row(5)];
+    let projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      turnItems: window.map((entry) => entry.item),
+      visibleTurnItems: window.map((entry, position) => ({ ...entry, position })),
+    };
+    const opened: ThreadHistoryMeta = {
+      ...EMPTY_THREAD_HISTORY_META,
+      historyCursor: "before-4",
+      hasMoreHistory: true,
+      topSeam: oldestHistorySeam(projection.visibleTurnItems)!,
+    };
+    let history = opened;
+    for (const [cursor, items, nextCursor] of [
+      ["before-4", [row(2), row(3)], "before-2"],
+      ["before-2", [row(0), row(1)], null],
+    ] as const) {
+      history = applyHistoryPageMeta(
+        history,
+        { items, nextCursor, hasMoreHistory: nextCursor !== null },
+        cursor,
+      );
+      projection = mergeOlderHistoryIntoProjection(projection, items);
+    }
+    expect(history.hasMoreHistory).toBe(false);
+    expect(history.loadedPages?.map((page) => page.cursor)).toEqual(["before-4", "before-2"]);
+
+    const first = trimOldestHistoryPage(projection, history)!;
+    expect(first.projection.visibleTurnItems.map((entry) => entry.sourceItemId)).toEqual([
+      "item-2",
+      "item-3",
+      "item-4",
+      "item-5",
+    ]);
+    expect(first.projection.visibleTurnItems.map((entry) => entry.position)).toEqual([0, 1, 2, 3]);
+    expect(first.projection.turnItems.map((item) => item.id).toSorted()).toEqual([
+      "item-2",
+      "item-3",
+      "item-4",
+      "item-5",
+    ]);
+    expect(first.history).toMatchObject({
+      historyCursor: "before-2",
+      hasMoreHistory: true,
+      topSeam: { seamItemId: "item-2" },
+    });
+
+    const second = trimOldestHistoryPage(first.projection, first.history)!;
+    expect(second.projection.visibleTurnItems.map((entry) => entry.sourceItemId)).toEqual([
+      "item-4",
+      "item-5",
+    ]);
+    expect(second.history).toEqual({ ...opened, expanded: true });
+    expect(trimOldestHistoryPage(second.projection, second.history)).toBeUndefined();
+  });
+
+  it("keeps rows that are still running or awaiting the user when it drops a page", () => {
+    const running = { ...row(0), item: { ...row(0).item, status: "running" as const } };
+    const window = [row(2)];
+    const projection = {
+      ...v2Projection,
+      turnItems: [running.item, row(1).item, row(2).item],
+      visibleTurnItems: [running, row(1), ...window].map((entry, position) => ({
+        ...entry,
+        position,
+      })),
+    };
+    const history: ThreadHistoryMeta = {
+      ...EMPTY_THREAD_HISTORY_META,
+      historyCursor: "before-0",
+      hasMoreHistory: true,
+      loadedPages: [
+        { seam: { seamItemId: "item-2", ordinal: 3 }, lower: null, cursor: "before-2" },
+      ],
+    };
+    const trimmed = trimOldestHistoryPage(projection, history)!;
+    expect(trimmed.projection.visibleTurnItems.map((entry) => entry.sourceItemId)).toEqual([
+      "item-0",
+      "item-2",
+    ]);
+    expect(trimmed.projection.turnItems.map((item) => item.id)).toEqual(["item-0", "item-2"]);
+    expect(trimOldestHistoryPage(projection, { ...history, loading: true })).toBeUndefined();
+    // A gap does not stop it, and one reaching up to the new top joins it.
+    const gap = { seamItemId: "item-2", ordinal: 3, afterOrdinal: 1, cursor: "gap" };
+    expect(trimOldestHistoryPage(projection, { ...history, gaps: [gap] })!.history).toMatchObject({
+      historyCursor: "gap",
+      topSeam: { seamItemId: "item-2", ordinal: 3 },
+    });
+  });
+
+  it("records a droppable page beside a gap, with its own bounds", () => {
+    const gap = { seamItemId: "item-4", ordinal: 5, afterOrdinal: 2, cursor: "gap" };
+    const history = applyHistoryPageMeta(
+      {
+        ...EMPTY_THREAD_HISTORY_META,
+        historyCursor: "before-0",
+        hasMoreHistory: true,
+        topSeam: { seamItemId: "item-0", ordinal: 1 },
+        gaps: [gap],
+      },
+      { items: [], nextCursor: null, hasMoreHistory: false },
+      "before-0",
+    );
+    expect(history.loadedPages).toEqual([
+      { seam: { seamItemId: "item-0", ordinal: 1 }, lower: null, cursor: "before-0" },
+    ]);
+    expect(history.gaps).toEqual([gap]);
+  });
+
+  it("steps the window: fills a near hole, loads above, drops what is far either way", () => {
+    const at = (scrollTop: number, pages: Parameters<typeof historyWindowStep>[0]["pages"]) =>
+      historyWindowStep({ scrollTop, viewportHeight: 100, canLoad: true, pages });
+    const near = HISTORY_PREFETCH_VIEWPORTS * 100;
+    const far = HISTORY_TRIM_VIEWPORTS * 100;
+    const held = (top: number, bottom: number) => ({ top, bottom, dropped: false });
+    const hole = (offset: number) => ({ top: offset, bottom: offset, dropped: true });
+    expect(at(near - 1, [held(0, 500)])).toEqual({ kind: "load" });
+    expect(at(near, [held(0, 500)])).toBeNull();
+    expect(at(5_000, [held(0, 5_000 - far - 1)])).toEqual({ kind: "drop", index: 0 });
+    expect(at(5_000, [held(0, 5_000 - far)])).toBeNull();
+    expect(at(0, [held(100 + far + 1, 9_000), held(0, 100 + far + 1)])).toEqual({
+      kind: "load",
+    });
+    expect(
+      historyWindowStep({
+        scrollTop: 0,
+        viewportHeight: 100,
+        canLoad: false,
+        pages: [held(100 + far + 1, 9_000), held(0, 100 + far + 1)],
+      }),
+    ).toEqual({ kind: "drop", index: 0 });
+    expect(at(0, [hole(100 + near - 1), held(0, 100)])).toEqual({ kind: "reload", index: 0 });
+    expect(at(near, [hole(100 + near * 2), held(0, 100)])).toBeNull();
+    // A page dropped this far away sits beyond the reload distance, so it does not flap.
+    expect(far).toBeGreaterThan(near);
+    // Beside a gap the oldest record can be a hole: a held page far above drops instead.
+    expect(at(5_000, [held(0, 100), held(0, 5_000 - far - 1), hole(0)])).toEqual({
+      kind: "drop",
+      index: 1,
+    });
+    expect(historyWindowStep({ scrollTop: 0, viewportHeight: 0, canLoad: true, pages: [] })).toBe(
+      null,
+    );
+  });
+
+  // 40 pages of 5 rows, 100 px each, in a 100 px viewport; the newest page is the window.
+  // The reader scrolls to the start and back, one row at a time, the window stepping as the
+  // hooks step it. `failFirstReload` makes the first reload fail, as when offline.
+  const scrollThereAndBack = (failFirstReload: boolean) => {
+    const ROWS = 5;
+    const PAGES = 40;
+    const pageRows = (page: number) =>
+      Array.from({ length: ROWS }, (_, at) => {
+        const index = page * ROWS + at;
+        return v2MessageRow(`item-${index}`, index + 1);
+      });
+    const cursorOf = (page: number) => `before-${page}`;
+    const pageOfCursor = (cursor: string) => Number(cursor.slice("before-".length)) - 1;
+    const window = pageRows(PAGES - 1);
+    let projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      turnItems: window.map((entry) => entry.item),
+      visibleTurnItems: window.map((entry, position) => ({ ...entry, position })),
+    };
+    let history: ThreadHistoryMeta = {
+      ...EMPTY_THREAD_HISTORY_META,
+      historyCursor: cursorOf(PAGES - 1),
+      hasMoreHistory: true,
+      topSeam: oldestHistorySeam(projection.visibleTurnItems)!,
+    };
+    let failed = !failFirstReload;
+    let maxHeldPages = 0;
+    let maxRows = 0;
+    const settle = (anchorOrdinal: number) => {
+      for (let steps = 0; steps < 20; steps += 1) {
+        const rows = projection.visibleTurnItems;
+        const indexAt = (ordinal: number) => {
+          const index = rows.findIndex((entry) => entry.item.ordinal >= ordinal);
+          return index === -1 ? rows.length : index;
+        };
+        const step = historyWindowStep({
+          scrollTop: indexAt(anchorOrdinal) * 100,
+          viewportHeight: 100,
+          canLoad: history.hasMoreHistory,
+          pages: historyWindowPages(history).map((page) => ({
+            top: indexAt(page.lower) * 100,
+            bottom: indexAt(page.upper) * 100,
+            dropped: page.dropped,
+          })),
+        });
+        if (step === null) return;
+        if (step.kind === "load") {
+          const page = pageOfCursor(history.historyCursor!);
+          const items = pageRows(page);
+          const nextCursor = page === 0 ? null : cursorOf(page);
+          history = applyHistoryPageMeta(
+            history,
+            { items, nextCursor, hasMoreHistory: nextCursor !== null },
+            history.historyCursor!,
+          );
+          projection = mergeRestoredHistoryMessagesIntoProjection(
+            mergeOlderHistoryIntoProjection(projection, items),
+            items,
+          );
+        } else if (step.kind === "drop") {
+          ({ projection, history } = dropHistoryPage(projection, history, step.index)!);
+        } else {
+          const cursor = history.loadedPages![step.index]!.cursor;
+          if (failed) {
+            ({ projection, history } = restoreHistoryPage(projection, history, cursor, {
+              items: pageRows(pageOfCursor(cursor)),
+            })!);
+          } else {
+            failed = true;
+            history = historyHolesAsGaps(history, projection.visibleTurnItems, cursor);
+          }
+        }
+        maxHeldPages = Math.max(
+          maxHeldPages,
+          (history.loadedPages ?? []).filter((page) => !page.dropped).length,
+        );
+        maxRows = Math.max(maxRows, projection.visibleTurnItems.length);
+        expect(projection.messages.length).toBeLessThanOrEqual(5 * ROWS);
+      }
+      throw new Error("the window did not settle");
+    };
+    const total = PAGES * ROWS;
+    for (let ordinal = total; ordinal >= 1; ordinal -= 1) settle(ordinal);
+    expect(history.hasMoreHistory).toBe(false);
+    expect(projection.visibleTurnItems[0]!.item.ordinal).toBe(1);
+    const inGap = (ordinal: number) =>
+      (history.gaps ?? []).some((gap) => ordinal > gap.afterOrdinal && ordinal < gap.ordinal);
+    for (let ordinal = 1; ordinal <= total; ordinal += 1) {
+      settle(ordinal);
+      // Every row near the reader is there, but for a gap's: no hole is left in view.
+      const ordinals = projection.visibleTurnItems.map((entry) => entry.item.ordinal);
+      for (let near = Math.max(1, ordinal - 3); near <= Math.min(total, ordinal + 3); near += 1)
+        if (!inGap(near)) expect(ordinals).toContain(near);
+    }
+    return { history, projection, maxHeldPages, maxRows, ROWS, PAGES, cursorOf };
+  };
+
+  it("holds a bounded number of pages through a long scroll back and down again", () => {
+    const { history, projection, maxHeldPages, maxRows, ROWS, PAGES, cursorOf } =
+      scrollThereAndBack(false);
+    // 3 viewports above and 8 below the reader, in 5-row pages, plus the pages they cut.
+    expect(maxHeldPages).toBeLessThanOrEqual(4);
+    expect(maxRows).toBeLessThanOrEqual(5 * ROWS);
+    // Back at the bottom: the page just above the window is within reach, the rest dropped.
+    expect(history.loadedPages).toEqual([
+      {
+        seam: { seamItemId: `item-${(PAGES - 1) * ROWS}`, ordinal: (PAGES - 1) * ROWS + 1 },
+        lower: { seamItemId: `item-${(PAGES - 2) * ROWS}`, ordinal: (PAGES - 2) * ROWS + 1 },
+        cursor: cursorOf(PAGES - 1),
+      },
+    ]);
+    expect(projection.visibleTurnItems.length).toBe(2 * ROWS);
+  });
+
+  it("stays bounded after a reload fails and leaves a gap", () => {
+    const { history, maxHeldPages, maxRows, ROWS } = scrollThereAndBack(true);
+    // Back at the bottom the gap has joined the top, so nothing is left to click.
+    expect(history.gaps).toBeUndefined();
+    expect(maxHeldPages).toBeLessThanOrEqual(4);
+    expect(maxRows).toBeLessThanOrEqual(5 * ROWS);
+  });
+
+  // The reader scrolls in pixels, 10 rows a frame, as a fling does, and the window takes one
+  // step a frame; a load or trim at the top keeps the turn in view where it was, as the list
+  // does. Dropped pages keep their height, so every frame shows the turn the scroll reached.
+  it("keeps the reader on the turn it scrolled to through fast scrolls over dropped pages", () => {
+    const ROWS = 5;
+    const PAGES = 40;
+    const ROW = 100;
+    const total = PAGES * ROWS;
+    const pageRows = (page: number) =>
+      Array.from({ length: ROWS }, (_, at) => row(page * ROWS + at));
+    const cursorOf = (page: number) => `before-${page}`;
+    const pageOfCursor = (cursor: string) => Number(cursor.slice("before-".length)) - 1;
+    const window = pageRows(PAGES - 1);
+    let projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      turnItems: window.map((entry) => entry.item),
+      visibleTurnItems: window.map((entry, position) => ({ ...entry, position })),
+    };
+    let history: ThreadHistoryMeta = {
+      ...EMPTY_THREAD_HISTORY_META,
+      historyCursor: cursorOf(PAGES - 1),
+      hasMoreHistory: true,
+      topSeam: oldestHistorySeam(projection.visibleTurnItems)!,
+    };
+    let heights = new Map<number, number>();
+    // The content as the list lays it out: each row, after the spacers at its top.
+    const layout = () => {
+      const rows = projection.visibleTurnItems;
+      const hostOf = (ordinal: number) => rows.findIndex((entry) => entry.item.ordinal >= ordinal);
+      const spacers = historyHoleSpacers(historyWindowPages(history), heights, hostOf);
+      const segments: Array<{ start: number; first: number; count: number; row: boolean }> = [];
+      const tops: number[] = [];
+      let at = 0;
+      rows.forEach((entry, index) => {
+        tops.push(at);
+        const here = spacers.filter((each) => each.host === index);
+        for (const spacer of here.toSorted((left, right) => left.upper - right.upper)) {
+          const count = spacer.height / ROW;
+          segments.push({ start: at, first: spacer.upper - count, count, row: false });
+          at += spacer.height;
+        }
+        segments.push({ start: at, first: entry.item.ordinal, count: 1, row: true });
+        at += ROW;
+      });
+      const ordinalAt = (offset: number) => {
+        const segment = segments.findLast((each) => each.start <= offset)!;
+        return { ordinal: segment.first + Math.floor((offset - segment.start) / ROW), segment };
+      };
+      const offsetOf = (ordinal: number) => {
+        const segment = segments.find((each) => ordinal < each.first + each.count)!;
+        return segment.start + (ordinal - segment.first) * ROW;
+      };
+      // What the hooks read: a row's top and the spacers before an ordinal in it.
+      const pageOffset = (ordinal: number) => {
+        const index = hostOf(ordinal);
+        return index === -1
+          ? undefined
+          : historyOrdinalOffset(spacers, index, ordinal, tops[index]!);
+      };
+      return { height: at, ordinalAt, offsetOf, pageOffset };
+    };
+    let scrollTop = layout().height - ROW;
+    let reached = (total - 1) * ROW;
+    const frame = (velocity: number) => {
+      let content = layout();
+      const before = scrollTop;
+      scrollTop = Math.min(Math.max(scrollTop + velocity, 0), content.height - ROW);
+      reached += scrollTop - before;
+      const pages = historyWindowPages(history).map((page) => ({
+        top: content.pageOffset(page.lower),
+        bottom: content.pageOffset(page.upper),
+        dropped: page.dropped,
+      }));
+      const step = historyWindowStep({
+        scrollTop,
+        viewportHeight: ROW,
+        canLoad: history.hasMoreHistory,
+        pages,
+      });
+      if (step !== null) {
+        const anchor = content.ordinalAt(scrollTop).ordinal;
+        const into = scrollTop - content.offsetOf(anchor);
+        if (step.kind === "load") {
+          const items = pageRows(pageOfCursor(history.historyCursor!));
+          const nextCursor =
+            items[0]!.item.ordinal === 1 ? null : cursorOf(pageOfCursor(history.historyCursor!));
+          history = applyHistoryPageMeta(
+            history,
+            { items, nextCursor, hasMoreHistory: nextCursor !== null },
+            history.historyCursor!,
+          );
+          projection = mergeOlderHistoryIntoProjection(projection, items);
+        } else if (step.kind === "drop") {
+          const { top, bottom } = pages[step.index]!;
+          heights = new Map([
+            ...heights,
+            [historyWindowPages(history)[step.index]!.lower, bottom! - top!],
+          ]);
+          ({ projection, history } = dropHistoryPage(projection, history, step.index)!);
+        } else {
+          const cursor = history.loadedPages![step.index]!.cursor;
+          ({ projection, history } = restoreHistoryPage(projection, history, cursor, {
+            items: pageRows(pageOfCursor(cursor)),
+          })!);
+        }
+        content = layout();
+        scrollTop = content.offsetOf(anchor) + into;
+      }
+      expect(content.ordinalAt(scrollTop).ordinal).toBe(Math.floor(reached / ROW) + 1);
+      return step;
+    };
+    const flingTo = (ordinal: number) => {
+      const target = (ordinal - 1) * ROW;
+      for (let frames = 0; frames < 1_000; frames += 1) {
+        const left = target - reached;
+        if (frame(Math.sign(left) * Math.min(Math.abs(left), 10 * ROW)) === null && left === 0) {
+          // Settled: the turn in view and those beside it are rows, not a hole's room.
+          const content = layout();
+          for (const offset of [scrollTop - ROW, scrollTop, scrollTop + ROW])
+            if (offset >= 0 && offset < content.height)
+              expect(content.ordinalAt(offset).segment.row).toBe(true);
+          return;
+        }
+      }
+      throw new Error("the scroll did not settle");
+    };
+    flingTo(1);
+    expect(history.hasMoreHistory).toBe(false);
+    flingTo(total / 2);
+    flingTo(total);
+    flingTo(total / 4);
+    flingTo(total);
+  });
+
+  it("drops and restores a page below the top with another thread's rows in it", () => {
+    const foreign = {
+      ...row(2),
+      visibility: "inherited" as const,
+      sourceThreadId: "subagent-thread" as never,
+      sourceItemId: "sub-1" as never,
+      item: { ...row(2).item, id: "sub-1" as never, ordinal: 99 },
+    };
+    const messageRow = v2MessageRow("item-3", 4);
+    const message = mergeRestoredHistoryMessagesIntoProjection(v2Projection, [messageRow])
+      .messages[0]!;
+    const rows = [row(0), row(1), row(2), foreign, messageRow, row(4), row(5)];
+    const projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      messages: [message],
+      turnItems: rows.filter((entry) => entry !== foreign).map((entry) => entry.item),
+      visibleTurnItems: rows.map((entry, position) => ({ ...entry, position })),
+    };
+    const history: ThreadHistoryMeta = {
+      ...EMPTY_THREAD_HISTORY_META,
+      historyCursor: "before-0",
+      hasMoreHistory: true,
+      topSeam: { seamItemId: "item-0", ordinal: 1 },
+      loadedPages: [
+        {
+          seam: { seamItemId: "item-4", ordinal: 5 },
+          lower: { seamItemId: "item-2", ordinal: 3 },
+          cursor: "before-4",
+        },
+        {
+          seam: { seamItemId: "item-2", ordinal: 3 },
+          lower: { seamItemId: "item-0", ordinal: 1 },
+          cursor: "before-2",
+        },
+      ],
+    };
+    const pageOf = (meta: ThreadHistoryMeta, cursor: string) =>
+      meta.loadedPages?.find((page) => page.cursor === cursor);
+    const target = history.loadedPages!.findIndex((page) => page.cursor === "before-4");
+    const dropped = dropHistoryPage(projection, history, target)!;
+    expect(dropped.projection.visibleTurnItems.map((entry) => entry.sourceItemId)).toEqual([
+      "item-0",
+      "item-1",
+      "item-4",
+      "item-5",
+    ]);
+    expect(dropped.projection.messages).toEqual([]);
+    expect(dropped.history.loadedPages).toHaveLength(2);
+    expect(pageOf(dropped.history, "before-4")).toEqual({
+      ...pageOf(history, "before-4"),
+      dropped: true,
+    });
+    expect(pageOf(dropped.history, "before-2")).toEqual(pageOf(history, "before-2"));
+    const restored = restoreHistoryPage(dropped.projection, dropped.history, "before-4", {
+      items: [row(1), row(2), foreign, messageRow],
+      messages: [{ ...message, text: "Full message from server" }],
+    })!;
+    expect(restored.projection.messages.find((entry) => entry.id === message.id)?.text).toBe(
+      "Full message from server",
+    );
+    const restoredWithoutMessages = restoreHistoryPage(
+      dropped.projection,
+      dropped.history,
+      "before-4",
+      {
+        items: [row(1), row(2), foreign, messageRow],
+      },
+    )!;
+    expect(
+      restoredWithoutMessages.projection.messages.find((entry) => entry.id === message.id),
+    ).toEqual(message);
+    expect(restored.projection.visibleTurnItems.map((entry) => entry.sourceItemId)).toEqual(
+      rows.map((entry) => entry.sourceItemId),
+    );
+    expect(restored.history.loadedPages).toEqual(history.loadedPages);
+    // A page that no longer reads its rows leaves them behind a gap.
+    const moved = restoreHistoryPage(dropped.projection, dropped.history, "before-4", {
+      items: [row(0)],
+    })!;
+    expect(moved.history.loadedPages).toEqual([pageOf(history, "before-2")]);
+    expect(moved.history.gaps).toEqual([
+      { seamItemId: "item-4", ordinal: 5, cursor: "before-4", afterOrdinal: 2 },
+    ]);
+  });
+
+  it("drops the oldest page by its ordinals when a rollback took its seam row", () => {
+    const projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      turnItems: [row(0), row(5)].map((entry) => entry.item),
+      visibleTurnItems: [row(0), row(5)].map((entry, position) => ({ ...entry, position })),
+    };
+    const trimmed = trimOldestHistoryPage(projection, {
+      ...EMPTY_THREAD_HISTORY_META,
+      historyCursor: "before-0",
+      hasMoreHistory: true,
+      topSeam: { seamItemId: "item-0", ordinal: 1 },
+      loadedPages: pagesOf([
+        ["item-5", 6, "before-5"],
+        ["item-3", 4, "before-3", true],
+        ["item-gone", 2, "before-1"],
+        ["item-0", 1],
+      ]),
+    })!;
+    expect(trimmed.projection.visibleTurnItems.map((entry) => entry.sourceItemId)).toEqual([
+      "item-5",
+    ]);
+    // The hole just below goes with it: its cursor is the new top's.
+    expect(trimmed.history).toMatchObject({
+      historyCursor: "before-3",
+      topSeam: { seamItemId: "item-3", ordinal: 4 },
+      loadedPages: pagesOf([
+        ["item-5", 6, "before-5"],
+        ["item-3", 4],
+      ]),
+    });
+  });
+
+  it("joins a failed reload's gap to the top once the page above it drops", () => {
+    // The window holds item-4..5; page B (item-2..3) failed and is a gap; C (item-0..1) is top.
+    const projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      turnItems: [row(0), row(1), row(4), row(5)].map((entry) => entry.item),
+      visibleTurnItems: [row(0), row(1), row(4), row(5)].map((entry, position) => ({
+        ...entry,
+        position,
+      })),
+    };
+    const failed = historyHolesAsGaps(
+      {
+        ...EMPTY_THREAD_HISTORY_META,
+        historyCursor: null,
+        hasMoreHistory: false,
+        loadedPages: pagesOf([
+          ["item-4", 5, "before-4", true],
+          ["item-2", 3, "before-2"],
+          ["item-0", 1],
+        ]).map((page, index) => (index === 1 ? { ...page, lower: null } : page)),
+      },
+      projection.visibleTurnItems,
+      "before-4",
+    );
+    expect(failed.gaps).toEqual([
+      { seamItemId: "item-4", ordinal: 5, cursor: "before-4", afterOrdinal: 2 },
+    ]);
+    const trimmed = trimOldestHistoryPage(projection, failed)!;
+    expect(trimmed.history.gaps).toBeUndefined();
+    expect(trimmed.history).toMatchObject({
+      historyCursor: "before-4",
+      topSeam: { seamItemId: "item-4", ordinal: 5 },
+      hasMoreHistory: true,
+    });
+    expect(trimmed.projection.visibleTurnItems.map((entry) => entry.sourceItemId)).toEqual([
+      "item-4",
+      "item-5",
+    ]);
+  });
+
+  it("makes holes gaps for a page placed by ordinal, and pops holes left at the top", () => {
+    const projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      turnItems: [row(0), row(4), row(5)].map((entry) => entry.item),
+      visibleTurnItems: [row(0), row(4), row(5)].map((entry, position) => ({
+        ...entry,
+        position,
+      })),
+    };
+    const history: ThreadHistoryMeta = {
+      ...EMPTY_THREAD_HISTORY_META,
+      historyCursor: "before-0",
+      hasMoreHistory: true,
+      topSeam: { seamItemId: "item-0", ordinal: 1 },
+      loadedPages: pagesOf([
+        ["item-4", 5, "before-4", true],
+        ["item-2", 3, "before-2", true],
+        ["item-1", 2, "before-1"],
+        ["item-0", 1],
+      ]),
+    };
+    const placed = applyHistoryRangeMeta(
+      history,
+      projection.visibleTurnItems,
+      { items: [row(5)], nextCursor: "far", hasMoreHistory: true, detached: true },
+      "elsewhere",
+    );
+    expect(placed.loadedPages).toEqual([
+      history.loadedPages!.find((page) => page.cursor === "before-1"),
+    ]);
+    expect(placed.gaps).toEqual([
+      { seamItemId: "item-4", ordinal: 5, cursor: "before-4", afterOrdinal: 1 },
+    ]);
+    const popped = trimOldestHistoryPage(projection, history)!;
+    expect(popped.history).toMatchObject({
+      historyCursor: "before-4",
+      topSeam: { seamItemId: "item-4", ordinal: 5 },
+    });
+    expect(popped.history.loadedPages).toBeUndefined();
+    expect(popped.projection.visibleTurnItems.map((entry) => entry.sourceItemId)).toEqual([
+      "item-4",
+      "item-5",
     ]);
   });
 
@@ -676,6 +1305,35 @@ describe("threadHistoryMerge", () => {
       turnItems: [recentRow.item],
       visibleTurnItems: [{ ...recentRow, position: 0 }],
     };
+
+    for (const status of ["running", "queued"] as const) {
+      const protectedRows = retainedMessages.map((message, index) => {
+        const base = v2MessageRow(message.id, index + 1);
+        return { ...base, item: { ...base.item, runId: message.runId } };
+      });
+      const protectedProjection = {
+        ...coldSnapshot,
+        runs: coldSnapshot.runs.map((run) => (run.id === activeRunId ? { ...run, status } : run)),
+        messages: retainedMessages.map((message) =>
+          message.workflowScript ? { ...message, runId: null } : message,
+        ),
+        turnItems: [...protectedRows.map((entry) => entry.item), recentRow.item],
+        visibleTurnItems: [...protectedRows, recentRow],
+      };
+      const trimmed = trimOldestHistoryPage(protectedProjection, {
+        ...EMPTY_THREAD_HISTORY_META,
+        topSeam: { seamItemId: protectedRows[0]!.sourceItemId, ordinal: 1 },
+        loadedPages: [
+          {
+            seam: { seamItemId: recentRow.sourceItemId, ordinal: recentRow.item.ordinal },
+            lower: { seamItemId: protectedRows[0]!.sourceItemId, ordinal: 1 },
+            cursor: "protected-history",
+          },
+        ],
+      })!;
+      expect(trimmed.projection.visibleTurnItems).toHaveLength(1);
+      expect(trimmed.projection.messages).toEqual(protectedProjection.messages);
+    }
 
     const bgCmdRow: OrchestrationV2ProjectedTurnItem = {
       position: 0,

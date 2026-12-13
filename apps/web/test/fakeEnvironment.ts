@@ -456,6 +456,12 @@ const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>
   );
 
 const handlers: Record<string, (input: never) => unknown> = {
+  [WS_METHODS.projectsEnsureScratch]: () => {
+    const scratch = projects.find(
+      (candidate) => candidate.workspaceRoot === baseServerConfig.scratchWorkspaceRoot,
+    );
+    return scratch ? Effect.succeed({ projectId: scratch.id }) : Effect.never;
+  },
   // Recorded, and accepted only when the scenario asks, since a pending command holds every
   // later command on its thread. Accepted commands' events never arrive.
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
@@ -606,6 +612,7 @@ export function installFakeEnvironment(
     readonly acceptCommands?: boolean;
     readonly keybindings?: ResolvedKeybindingsConfig;
     readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
+    readonly scratchProject?: boolean;
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
@@ -622,11 +629,22 @@ export function installFakeEnvironment(
       options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.scratchProject ? { scratchWorkspaceRoot: "/workspace/personal" } : {}),
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
   projects = [
     project,
+    ...(options?.scratchProject
+      ? [
+          {
+            ...project,
+            id: ProjectId.make("project-personal"),
+            title: "Personal",
+            workspaceRoot: "/workspace/personal",
+          },
+        ]
+      : []),
     ...(options?.extraProjects ?? []).map((extra) => ({
       ...project,
       ...extra,

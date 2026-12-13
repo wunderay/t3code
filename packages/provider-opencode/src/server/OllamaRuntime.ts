@@ -1,3 +1,4 @@
+import { AgentStartup } from "@t3tools/shared/AgentScope";
 import {
   type LocalModel,
   type LocalModelsState,
@@ -287,6 +288,7 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
     });
 
   const startServer = Effect.fn("OllamaRuntime.startServer")(function* (input: ServerStart) {
+    yield* (yield* AgentStartup)("model-server");
     const scope = yield* Scope.fork(layerScope);
     const started = Effect.gen(function* () {
       const command = yield* resolveSpawnCommand(input.command, input.args, {
@@ -371,6 +373,7 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
     );
   });
 
+  const clearStartup = Effect.flatMap(AgentStartup, (report) => report(undefined));
   const ensure = Effect.fn("OllamaRuntime.ensure")(function* (input: OllamaEnsureInput) {
     yield* locked(input.endpoint)(
       Effect.gen(function* () {
@@ -391,6 +394,7 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
         }
       }),
     );
+    yield* (yield* AgentStartup)("model-load");
     yield* postGenerate(input.endpoint, { model: input.runtimeModel }).pipe(
       Effect.timeoutOrElse({
         duration: LOAD_TIMEOUT,
@@ -426,7 +430,7 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
         ),
       ),
     );
-  });
+  }, Effect.ensuring(clearStartup));
 
   // Ollama and llama-swap unload an idle model on their own; the state follows them. A model
   // a running turn is still loading stays listed.
@@ -468,9 +472,12 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
             env: input.environment ?? {},
             extendEnv: input.environment === undefined,
             ready: readServer(input.endpoint).pipe(Effect.map((models) => models !== null)),
-          });
+          }).pipe(Effect.onError(() => clearStartup));
           running = [];
         }
+        const loaded = running.some((name) => sameModel(input.runtimeModel, name));
+        // A cold server loads on the first prompt, without a separate ready notification.
+        if (!loaded) yield* (yield* AgentStartup)("model-wait");
         const use = uses.get(input.endpoint) ?? { turns: new Set(), generation: 0, idleMinutes: 0 };
         uses.set(input.endpoint, use);
         use.turns.add(input.turn);
@@ -486,7 +493,7 @@ export const make = Effect.fn("OllamaRuntime.make")(function* () {
             model: input.model,
             runtimeModel: input.runtimeModel,
             endpoint: input.endpoint,
-            loaded: running.some((name) => sameModel(input.runtimeModel, name)),
+            loaded,
             runtime: input.runtime,
           },
         ];

@@ -79,7 +79,7 @@ export interface AppBarSearch {
 
 export interface AppBarProps {
   readonly title: string;
-  /** Android: replaces the title text, such as the brand title. iOS ignores it. */
+  /** Replaces the title text, for example with a project picker. */
   readonly titleContent?: ReactNode;
   readonly subtitle?: string | null;
   /** Draws the subtitle in the accent color. */

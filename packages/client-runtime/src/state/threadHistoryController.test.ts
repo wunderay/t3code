@@ -24,6 +24,8 @@ function handler(
         _tag: "loaded",
       } satisfies ThreadHistoryController.ThreadHistoryLoadEarlierResult);
     },
+    dropPage: () => Effect.void,
+    reloadPage: () => Effect.void,
     reconcilePendingWork: () => Effect.void,
   };
 }

@@ -70,6 +70,9 @@ import {
   mergeRestoredHistoryMessagesIntoProjection,
   nextEarlierHistoryContinuationBudget,
   oldestHistorySeam,
+  dropHistoryPage,
+  historyHolesAsGaps,
+  restoreHistoryPage,
   type ThreadHistoryMeta,
 } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
@@ -995,6 +998,20 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       workDeferredOf(latest, anchorId)?.cursor ?? null;
     const workCursor = (latest: EnvironmentThreadState) =>
       workAnchorId === undefined ? null : workCursorOf(latest, workAnchorId);
+    const detach =
+      range?.detach === true && throughEntryId !== undefined && workAnchorId === undefined;
+    // The target may sit in a hole a dropped page left: a jump finds holes among the gaps.
+    if (detach)
+      yield* applyLock.withPermits(1)(
+        SubscriptionRef.update(state, (latest) =>
+          Option.isNone(latest.data)
+            ? latest
+            : {
+                ...latest,
+                history: historyHolesAsGaps(latest.history, latest.data.value.visibleTurnItems),
+              },
+        ),
+      );
     const [current, startGeneration] = yield* Effect.sync(
       () => [SubscriptionRef.getUnsafe(state), snapshotGeneration] as const,
     );
@@ -1005,8 +1022,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       deferredWorkRequiresDeferredTurnPage(initialDeferredWork);
     const gaps = current.history.gaps ?? [];
     const gapSeamItemId = workAnchorId === undefined ? range?.gapSeamItemId : undefined;
-    const detach =
-      range?.detach === true && throughEntryId !== undefined && workAnchorId === undefined;
     // Every row the timeline lacks is older than its lowest gap, so a jump asks from there.
     const gap =
       gapSeamItemId === undefined
@@ -1308,7 +1323,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                             ),
                             loading: keepPaging,
                           }
-                        : { ...applyHistoryPageMeta(history, entry), loading: keepPaging };
+                        : {
+                            ...applyHistoryPageMeta(history, entry, pageCursor),
+                            loading: keepPaging,
+                          };
                   projection = mergeRestoredHistoryMessagesIntoProjection(
                     mergeOlderMessagesIntoProjection(
                       mergeOlderSubagentsIntoProjection(
@@ -1368,6 +1386,63 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         })),
       ),
     );
+  });
+
+  const updateHistoryWindow = Effect.fn("EnvironmentThreadState.updateHistoryWindow")(function* (
+    step: (
+      projection: OrchestrationV2ThreadProjection,
+      history: ThreadHistoryMeta,
+    ) => { projection: OrchestrationV2ThreadProjection; history: ThreadHistoryMeta } | undefined,
+  ) {
+    const changed = yield* applyLock.withPermits(1)(
+      SubscriptionRef.modify(state, (latest): readonly [boolean, EnvironmentThreadState] => {
+        if (latest.status === "deleted" || Option.isNone(latest.data)) return [false, latest];
+        const next = step(latest.data.value, latest.history);
+        if (next === undefined) return [false, latest];
+        return [true, { ...latest, data: Option.some(next.projection), history: next.history }];
+      }),
+    );
+    if (changed) yield* applyLock.withPermits(1)(remember());
+  });
+
+  const dropPage = (index: number) =>
+    updateHistoryWindow((projection, history) => dropHistoryPage(projection, history, index));
+
+  // A hole that fails to load becomes a gap, whose seam offers the load again; every other
+  // page keeps its record.
+  const reloadPage = Effect.fn("EnvironmentThreadState.reloadPage")(function* (index: number) {
+    const [page, startGeneration] = yield* Effect.sync(
+      () =>
+        [
+          SubscriptionRef.getUnsafe(state).history.loadedPages?.[index],
+          snapshotGeneration,
+        ] as const,
+    );
+    if (!page?.dropped) return;
+    const deferTurns = !(yield* Ref.get(deferTurnsDisabled));
+    const preparedOption = yield* SubscriptionRef.get(supervisor.prepared);
+    const pageResult =
+      Option.isNone(preparedOption) || Option.isNone(httpClient)
+        ? undefined
+        : yield* fetchEnvironmentThreadHistoryPage({
+            prepared: preparedOption.value,
+            threadId,
+            cursor: page.cursor,
+            deferTurns,
+            signer: dpopSigner,
+            remoteAuthorization,
+          }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient.value), Effect.result);
+    yield* updateHistoryWindow((projection, history) => {
+      if (snapshotGeneration !== startGeneration) return undefined;
+      if (pageResult !== undefined && Result.isSuccess(pageResult))
+        return restoreHistoryPage(projection, history, page.cursor, pageResult.success);
+      if (!history.loadedPages?.some((entry) => entry.dropped && entry.cursor === page.cursor))
+        return undefined;
+      return {
+        projection,
+        history: historyHolesAsGaps(history, projection.visibleTurnItems, page.cursor),
+      };
+    });
   });
 
   // A cached item can stay running after the server finished it, and no event will ever
@@ -1441,6 +1516,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           Effect.forkIn(scope),
           Effect.flatMap(Fiber.join),
         ),
+      dropPage: (index) => dropPage(index).pipe(Effect.forkIn(scope), Effect.flatMap(Fiber.join)),
+      reloadPage: (index) =>
+        reloadPage(index).pipe(Effect.forkIn(scope), Effect.flatMap(Fiber.join)),
       reconcilePendingWork: () =>
         reconcilePendingWork().pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),

@@ -117,7 +117,11 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
 import { threadEnvironment, unconfirmedEnvironmentAtom } from "../../state/threads";
-import { threadErrorText } from "@t3tools/client-runtime/state/threads";
+import {
+  historyWindowPages,
+  threadErrorText,
+  type HistoryWindowStep,
+} from "@t3tools/client-runtime/state/threads";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { useProjects } from "../../state/entities";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
@@ -791,6 +795,10 @@ function ThreadRouteContent(
     label: "load earlier thread history",
     reportFailure: false,
   });
+  const updateHistoryWindow = useAtomCommand(threadEnvironment.updateHistoryWindow, {
+    label: "update thread history window",
+    reportFailure: false,
+  });
   const hasDeferredTurnWork =
     selectedThreadDetail?.visibleTurnItems.some(
       (row) => row.item.deferredWork?.deferredTurn === true,
@@ -801,15 +809,23 @@ function ThreadRouteContent(
       return undefined;
     }
     const gaps = history.gaps ?? [];
+    const pages = historyWindowPages(history);
     if (
       !history.hasMoreHistory &&
       history.error === null &&
       gaps.length === 0 &&
+      pages.length === 0 &&
       !hasDeferredTurnWork
     ) {
       return undefined;
     }
     return {
+      pages,
+      onWindowStep: (step: Exclude<HistoryWindowStep, { kind: "load" }>) =>
+        updateHistoryWindow({
+          environmentId: selectedThread.environmentId,
+          input: { threadId: selectedThread.id, step },
+        }),
       hasMoreHistory: history.hasMoreHistory,
       loading: history.loading,
       error: history.error === null ? null : threadErrorText(history.error, m),
@@ -820,12 +836,11 @@ function ThreadRouteContent(
           environmentId: selectedThread.environmentId,
           input: { threadId: selectedThread.id, gapSeamItemId },
         }),
-      onLoadEarlier: () => {
-        void loadEarlierHistory({
+      onLoadEarlier: () =>
+        loadEarlierHistory({
           environmentId: selectedThread.environmentId,
           input: { threadId: selectedThread.id },
-        });
-      },
+        }),
       onLoadThrough: (throughEntryId: string) => {
         void loadEarlierHistory({
           environmentId: selectedThread.environmentId,

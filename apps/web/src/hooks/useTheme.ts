@@ -354,7 +354,7 @@ function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview
     resolveThemeHalf(theme, themeHalves, resolvedAppearance),
     resolvedAppearance,
     backgroundImage
-      ? backgroundImageColors(backgroundImage.palette, resolvedAppearance)
+      ? backgroundImageColors(backgroundImage.palette, resolvedAppearance, backgroundImage.options)
       : undefined,
   );
   applyBackgroundImageLayer(document.documentElement);

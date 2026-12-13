@@ -933,6 +933,10 @@ export const OrchestrationV2Run = Schema.Struct({
   rootNodeId: Schema.NullOr(NodeId),
   activeAttemptId: Schema.NullOr(RunAttemptId),
   status: OrchestrationV2RunStatus,
+  /** Host work for this attempt, including work before a provider session exists. */
+  startupPhase: Schema.optionalKey(
+    Schema.Literals(["sandbox", "model-server", "model-load", "model-wait"]),
+  ),
   queuePosition: Schema.optional(Schema.NullOr(PositiveInt)),
   queueHeld: Schema.optional(Schema.Boolean),
   /** The sender asked for a separate turn; it is not an ordering barrier for a later auto send. */

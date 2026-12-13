@@ -15753,5 +15753,13 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "62eaa6aa5d2abe7a": "Skapa eller öppna",
+  "f82eda3328d21787": "Skapa en mapp och ett Git-arkiv",
+  "8b10917acc8f037d": "Befintlig mapp",
+  "21f512fbd8c19e78": "Använd en mapp på den här datorn",
+  "943c62fb37558697": "Startar sandlådan",
+  "cdf238be8a698782": "Startar den lokala modellservern",
+  "606bd18680c2bdbb": ["Läser in den lokala modellen ", ["model"]],
+  "a84ed1e5d638bde1": ["Väntar på den lokala modellen ", ["model"]]
 }

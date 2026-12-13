@@ -220,7 +220,7 @@ it.each([
   });
   await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
   const [first, ...rest] = row.submits;
-  await submitProjectAdd("Local folder", `/workspace/${first}`);
+  await submitProjectAdd("Existing folder", `/workspace/${first}`);
   for (const name of rest) {
     await page.getByRole("combobox").fill(`/workspace/${name}`);
     await userEvent.keyboard("{Enter}");

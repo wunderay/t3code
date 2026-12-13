@@ -11,6 +11,8 @@ import { ThreadIsolationSection } from "../settings/ThreadIsolationSettings";
 
 import { render } from "../../../test/render";
 import { ComposerPromptActions } from "./ComposerAttachmentStrip";
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { ThreadIsolationDialogHost } from "./ThreadIsolationDialog";
 
 const policy = { ...DEFAULT_UNIFIED_SETTINGS.threadIsolationPolicy, keptFolders: ["/srv/cache"] };
 const sandboxDisabled = vi.hoisted(() => ({ value: false }));
@@ -59,6 +61,7 @@ vi.mock(import("../../state/session"), async (importOriginal) => ({
 }));
 
 it("places Sandbox after Attach files, toggles isolation, and opens sandbox options", async () => {
+  await page.viewport(1024, 1000);
   updateSettings.mockClear();
   sandboxDisabled.value = false;
   const threadRef = {
@@ -66,12 +69,15 @@ it("places Sandbox after Attach files, toggles isolation, and opens sandbox opti
     threadId: ThreadId.make("thread"),
   };
   const showActions = (isolationThread: typeof threadRef | null) => (
-    <ComposerPromptActions
-      key={sandboxDisabled.value ? "sandbox-off" : "sandbox-on"}
-      showAttach
-      isolationThread={isolationThread}
-      onOpenPicker={() => {}}
-    />
+    <AppAtomRegistryProvider>
+      <ThreadIsolationDialogHost />
+      <ComposerPromptActions
+        key={sandboxDisabled.value ? "sandbox-off" : "sandbox-on"}
+        showAttach
+        isolationThread={isolationThread}
+        onOpenPicker={() => {}}
+      />
+    </AppAtomRegistryProvider>
   );
   await using screen = await render(showActions(threadRef));
   const attach = screen.getByRole("button", { name: "Attach files" }).element();
@@ -81,17 +87,24 @@ it("places Sandbox after Attach files, toggles isolation, and opens sandbox opti
     sandbox.element().getBoundingClientRect().left,
   );
   expect(sandbox.element().querySelector("svg")).toHaveClass("fill-current");
+  await expect.element(sandbox).toHaveAccessibleName(/Shared folders: 1/);
   await sandbox.click();
   expect(updateSettings).not.toHaveBeenCalled();
   await expect.element(page.getByRole("dialog")).toBeVisible();
-  await expect.element(sandbox).toHaveAccessibleName(/Shared folders: 1/);
   await expect.element(page.getByText("/srv/cache")).toBeVisible();
   await expect.element(page.getByText("Always writable")).toBeVisible();
   await expect
     .element(page.getByRole("button", { name: "Remove /srv/cache" }))
     .not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: "Use settings defaults" })).toBeDisabled();
-  await page.getByRole("button", { name: "Off", exact: true }).click();
+  const clickInPlace = async (name: string) => {
+    const button = page.getByRole("button", { name, exact: true });
+    const rect = () => button.element().getBoundingClientRect().toJSON();
+    const before = rect();
+    await button.click();
+    expect(rect(), name).toEqual(before);
+  };
+  await clickInPlace("Off");
   expect(updateSettings).toHaveBeenCalledExactlyOnceWith(
     {
       threadIsolationOverrides: { [threadRef.threadId]: { disabled: true } },
@@ -106,10 +119,10 @@ it("places Sandbox after Attach files, toggles isolation, and opens sandbox opti
     expect.anything(),
   );
   await page.getByRole("button", { name: "Reset Allowed hosts" }).click();
-  await page.getByRole("button", { name: "Require", exact: true }).click();
+  await clickInPlace("Require");
   await page.getByText(/^Advanced/).click();
-  await page.getByRole("button", { name: "Docker" }).click();
-  await page.getByRole("button", { name: "Provider only" }).click();
+  await clickInPlace("Docker");
+  await clickInPlace("Provider only");
   expect(updateSettings).toHaveBeenLastCalledWith(
     {
       threadIsolationOverrides: {
@@ -118,7 +131,14 @@ it("places Sandbox after Attach files, toggles isolation, and opens sandbox opti
     },
     expect.anything(),
   );
+  await page.viewport(390, 600);
+  const advanced = page.getByText(/^Advanced/);
+  advanced.element().scrollIntoView({ block: "center" });
+  const top = advanced.element().getBoundingClientRect().top;
+  await advanced.click();
+  expect(advanced.element().getBoundingClientRect().top).toBe(top);
   await page.getByRole("button", { name: "Done" }).click();
+  await page.viewport(1024, 1000);
   sandboxDisabled.value = true;
   await screen.rerender(showActions(threadRef));
   const noSandbox = screen.getByRole("button", { name: /^No sandbox\./ });

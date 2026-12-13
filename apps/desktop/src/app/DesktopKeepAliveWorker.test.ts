@@ -13,7 +13,7 @@ const workerPath = NodePath.join(import.meta.dirname, "DesktopKeepAliveWorker.ts
 const parentSource = `
 const { fork } = require("node:child_process");
 const [workerPath, marker] = process.argv.slice(2);
-const relaunch = "require('node:fs').writeFileSync(process.argv[1], 'relaunched')";
+const relaunch = "const fs = require('node:fs'), path = process.argv[1]; fs.writeFileSync(path + '.tmp', 'relaunched'); fs.renameSync(path + '.tmp', path)";
 const watchdog = fork(workerPath, [String(process.pid), "0", process.execPath, "-e", relaunch, marker], {
   detached: true,
   stdio: ["ignore", "ignore", "ignore", "ipc"],

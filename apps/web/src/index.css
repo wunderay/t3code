@@ -1498,17 +1498,27 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --terminal-selection-background: var(--app-theme-terminal-selection-background);
 }
 
-/* The image theme paints the canvas, chrome, toolbar and sidebar translucent over this layer;
-   html and body stay clear so they do not add a veil of their own. */
+/* The image theme paints the canvas, chrome, toolbar and sidebar translucent over this layer.
+   The opaque base fills letterboxing and shows through faded images. */
 html[data-background-image]::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: var(--app-background-image) center / cover no-repeat;
+  background-image: var(--app-photo-backgroundImage);
+  background-position: var(--app-photo-backgroundPosition);
+  background-repeat: var(--app-photo-backgroundRepeat);
+  background-size: var(--app-photo-backgroundSize);
+  transform: var(--app-photo-transform);
+  filter: var(--app-photo-filter);
+  opacity: var(--app-photo-opacity);
+  pointer-events: none;
 }
 
-html[data-background-image],
+html[data-background-image] {
+  background-color: oklch(from var(--app-theme-canvas) l c h / 1) !important;
+}
+
 html[data-background-image] body {
   background-color: transparent !important;
 }

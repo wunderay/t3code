@@ -50,6 +50,10 @@ import {
   resolveNewTaskScratchOption,
 } from "./new-task-project-selection";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import {
+  createNewTaskProjectPicker,
+  resolveNewTaskProjectSelection,
+} from "./new-task-project-picker";
 
 type NewTaskRouteParams = {
   readonly incomingShareId?: string | string[];
@@ -131,7 +135,7 @@ function deriveProjectEmptyState(
 function NewTaskHeader(props: {
   readonly title: string;
   readonly subtitle: string | null;
-  readonly canAddProject: boolean;
+  readonly onAddProject: (() => void) | undefined;
   readonly searchText: string;
   readonly onSearchTextChange: (text: string) => void;
 }) {
@@ -149,12 +153,12 @@ function NewTaskHeader(props: {
         hideBottomBorder
         onBack={goBack}
         actions={
-          props.canAddProject
+          props.onAddProject
             ? [
                 {
                   accessibilityLabel: gt`Add project`,
                   icon: "plus",
-                  onPress: () => navigation.dispatch(StackActions.push("AddProject")),
+                  onPress: props.onAddProject,
                 },
               ]
             : []
@@ -174,7 +178,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   const m = useMessages();
   const projects = useProjects();
   const [searchText, setSearchText] = useState("");
-  const { projectScopes, selectedEnvironmentId, setProject } = useNewTaskFlow();
+  const { projectScopes, selectedEnvironmentId, selectedProject, setProject } = useNewTaskFlow();
   const { state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
@@ -245,12 +249,21 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
         })
       : null;
   const canStartScratch = scratchOption?.ready === true;
-  const pendingScratchRef = useRef<AbortController | null>(null);
-  const cancelPendingScratch = useCallback(() => {
-    pendingScratchRef.current?.abort();
-    pendingScratchRef.current = null;
-  }, []);
-  useFocusEffect(useCallback(() => cancelPendingScratch, [cancelPendingScratch]));
+  const selectedMark = (
+    <SymbolView name="checkmark" size={18} tintColorClassName="accent-icon" type="monochrome" />
+  );
+  const scratchSelected =
+    !!selectedProject &&
+    isScratchProject(
+      selectedProject,
+      serverConfigs.get(selectedProject.environmentId)?.scratchWorkspaceRoot,
+    );
+  const [projectPicker] = useState(createNewTaskProjectPicker);
+  const addProject = () => {
+    const target = projectPicker.addProject(selectedEnvironmentId);
+    navigation.dispatch(StackActions.push(target.name, target.params));
+  };
+  useFocusEffect(useCallback(() => projectPicker.cancel, [projectPicker]));
 
   async function selectProject(project: EnvironmentProject, signal?: AbortSignal): Promise<void> {
     if (incomingShare?.destination && !reservedDestinationProject) {
@@ -271,69 +284,55 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       : navigation.getParent();
     const rootState = root?.getState();
     const threadRoute = rootState?.routes[rootState.index - 1];
-    if (routeDraftId === undefined && isDraftThreadRoute(threadRoute)) {
-      setProject(project);
-      root?.goBack();
-      return;
-    }
-    // Restamp only on choice, so backing out leaves the draft as it was.
-    const retargeted =
-      routeDraftId === undefined
-        ? false
-        : await retargetSavedNewTaskDraft(
-            routeDraftId,
+    const selection = await resolveNewTaskProjectSelection(
+      project,
+      {
+        draftId: routeDraftId,
+        incomingShareId: incomingShare?.id,
+        returnToDraft: isDraftThreadRoute(threadRoute),
+        retargetDraft: (draftId, signal) =>
+          retargetSavedNewTaskDraft(
+            draftId,
             { environmentId: project.environmentId, projectId: project.id },
             signal,
-          ).then(
-            (found) => found,
-            () => null,
-          );
-    if (signal?.aborted) return;
-    if (retargeted === null) {
-      Dialog.alert(gt`Could not change project`, gt`Saved drafts could not be loaded. Try again.`);
-      return;
-    }
-    const draftId = retargeted ? routeDraftId : undefined;
-    selectDetail({
-      name: "Thread",
-      params: {
-        draft: {
-          environmentId: String(project.environmentId),
-          projectId: String(project.id),
-          ...(!draftId && !incomingShare ? { allowLoadBalancing: true as const } : {}),
-          draftId,
-          incomingShareId: incomingShare?.id,
-        },
+          ),
       },
-    });
+      signal,
+    );
+    if (signal?.aborted || selection === null) return;
+    if (selection.kind === "existing") {
+      setProject(selection.project);
+      root?.goBack();
+    } else if (selection.kind === "retarget-failed") {
+      Dialog.alert(gt`Could not change project`, gt`Saved drafts could not be loaded. Try again.`);
+    } else {
+      selectDetail(selection.route);
+    }
   }
 
   function chooseProject(project: EnvironmentProject): void {
-    cancelPendingScratch();
-    void selectProject(project);
+    void projectPicker.choose(project, selectProject);
   }
 
   async function startScratch(): Promise<void> {
-    if (!canStartScratch || !scratchOption || pendingScratchRef.current) return;
+    if (!canStartScratch || !scratchOption) return;
     const environmentId = scratchOption.environmentId;
-    const request = new AbortController();
-    pendingScratchRef.current = request;
-    const result = await openScratch({ environmentId, input: {} });
-    if (request.signal.aborted) return;
-    if (result._tag === "Failure") {
-      pendingScratchRef.current = null;
-      if (!isAtomCommandInterrupted(result)) {
-        const error = squashAtomCommandFailure(result);
-        Dialog.alert(
-          gt`Could not start without a project`,
-          errorDisplayMessage(error, m) ??
-            gt`The folder for threads without a project could not be created.`,
-        );
+    await projectPicker.startScratch(async (signal) => {
+      const result = await openScratch({ environmentId, input: {} });
+      if (signal.aborted) return null;
+      if (result._tag === "Failure") {
+        if (!isAtomCommandInterrupted(result)) {
+          const error = squashAtomCommandFailure(result);
+          Dialog.alert(
+            gt`Could not start without a project`,
+            errorDisplayMessage(error, m) ??
+              gt`The folder for threads without a project could not be created.`,
+          );
+        }
+        return null;
       }
-      return;
-    }
-    await selectProject(result.value, request.signal);
-    if (pendingScratchRef.current === request) pendingScratchRef.current = null;
+      return result.value;
+    }, selectProject);
   }
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates to the incoming share's reserved destination draft once its project loads and the screen is focused
@@ -374,7 +373,9 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       <NewTaskHeader
         title={screenTitle}
         subtitle={incomingShareSubtitle}
-        canAddProject={catalogState.hasReadyEnvironment}
+        onAddProject={
+          catalogState.hasReadyEnvironment && !reservedDestinationProject ? addProject : undefined
+        }
         searchText={searchText}
         onSearchTextChange={setSearchText}
       />
@@ -403,6 +404,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                   className="bg-grouped-card"
                   title={gt`No project`}
                   subtitle={gt`Start a task without a project`}
+                  trailing={scratchSelected ? selectedMark : undefined}
                   disabled={!canStartScratch}
                   onPress={() => void startScratch()}
                   leading={
@@ -420,6 +422,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={gt`No project`}
+                  accessibilityState={{ selected: scratchSelected }}
                   disabled={!canStartScratch}
                   onPress={() => void startScratch()}
                   className={cn(
@@ -443,12 +446,16 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                       <T>Start a task without a project</T>
                     </Text>
                   </View>
-                  <SymbolView
-                    name="chevron.right"
-                    size={14}
-                    tintColorClassName="accent-chevron"
-                    type="monochrome"
-                  />
+                  {scratchSelected ? (
+                    selectedMark
+                  ) : (
+                    <SymbolView
+                      name="chevron.right"
+                      size={14}
+                      tintColorClassName="accent-chevron"
+                      type="monochrome"
+                    />
+                  )}
                 </Pressable>
               </View>
             )
@@ -480,7 +487,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                       tone="primary"
                       onPress={() =>
                         catalogState.hasReadyEnvironment
-                          ? navigation.dispatch(StackActions.push("AddProject"))
+                          ? addProject()
                           : navigation.navigate("ConnectionsNew")
                       }
                     />
@@ -506,11 +513,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               ) : (
                 <>
                   <View className="mt-1">
-                    <Button
-                      label={gt`Add new project`}
-                      tone="primary"
-                      onPress={() => navigation.dispatch(StackActions.push("AddProject"))}
-                    />
+                    <Button label={gt`Add new project`} tone="primary" onPress={addProject} />
                   </View>
                   {canStartScratch ? (
                     <View>
@@ -532,6 +535,9 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               <Text className="text-center text-sm leading-normal text-foreground-muted">
                 <T>Try a different project name or workspace path.</T>
               </Text>
+              {catalogState.hasReadyEnvironment && !reservedDestinationProject ? (
+                <Button label={gt`Add project`} tone="secondary" onPress={addProject} />
+              ) : null}
             </View>
           ) : (
             <View
@@ -549,12 +555,16 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                   selectedEnvironmentId,
                   connectedEnvironmentIds,
                 );
+                const selected =
+                  selectedProject?.id === selectionTarget.id &&
+                  selectedProject.environmentId === selectionTarget.environmentId;
                 if (Platform.OS === "android") {
                   return (
                     <NavigationRow
                       className="bg-grouped-card"
                       key={scope.key}
                       title={scope.title}
+                      trailing={selected ? selectedMark : undefined}
                       subtitle={
                         hasMultipleProjects
                           ? gt`${plural(
@@ -594,6 +604,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={scope.title}
+                      accessibilityState={{ selected }}
                       disabled={reservedDestinationProject !== null}
                       onPress={() => chooseProject(selectionTarget)}
                       className="flex-row items-center gap-3 bg-grouped-card px-4 py-3.5"
@@ -631,12 +642,16 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                             : selectionTarget.workspaceRoot}
                         </Text>
                       </View>
-                      <SymbolView
-                        name="chevron.right"
-                        size={14}
-                        tintColorClassName="accent-chevron"
-                        type="monochrome"
-                      />
+                      {selected ? (
+                        selectedMark
+                      ) : (
+                        <SymbolView
+                          name="chevron.right"
+                          size={14}
+                          tintColorClassName="accent-chevron"
+                          type="monochrome"
+                        />
+                      )}
                     </Pressable>
                   </View>
                 );

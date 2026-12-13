@@ -48,6 +48,16 @@ Core wire invariants:
   timeline that draws gaps may ask: the web chat view and the mobile thread feed do. Pages beside a
   gap are placed by turn-item ordinal, so the server never detaches a thread that shows a fork's
   ancestry. Rows below a gap can start mid-run, with their prompt unloaded.
+- **An endless timeline drops what it scrolled past.** The web chat view and the mobile thread feed
+  load a page a few viewports before the reader reaches it, and drop each loaded page once it is
+  far away in either direction, keeping the cursor that loads it again
+  ([`historyWindowStep`](../../packages/client-runtime/src/state/threadHistoryMerge.ts)). Each page
+  records its own ordinal bounds, so pages stay droppable beside gaps. A dropped page keeps its
+  height as a spacer, so nothing shifts and a fast scroll meets its hole, which fills as the reader
+  nears it; a jump turns holes into gaps, and a hole
+  that fails to load becomes one gap. A scroll either way costs memory for the pages near the view
+  only. Only the thread's own rows' ordinals place a row in a page; rows of other threads go with
+  the own rows around them.
 - **No raw tool bodies on thread snapshots.** Raw command output, dynamic-tool result bodies, and
   inline file-change bodies are omitted at the wire boundary (diffs and explicit transcript exports
   fetch full data on demand).

@@ -25,7 +25,7 @@ import {
   ChevronDownIcon,
   XIcon,
 } from "lucide-react";
-import { type ComponentProps, type Ref, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
 
 import {
   type ComposerFileAttachment,
@@ -72,9 +72,8 @@ import {
 import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { sharedFolders } from "../settings/IsolationControls";
-import { ThreadIsolationEditor } from "./ThreadIsolationDialog";
+import { openThreadIsolationDialog } from "./ThreadIsolationDialog";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
@@ -807,70 +806,53 @@ function ComposerSandboxButton({ threadRef }: { readonly threadRef: ScopedThread
     (settings) => settings.threadIsolationPolicy,
   );
   const sharedCount = sandboxEnabled ? sharedFolders(policy, override).size : 0;
-  const [open, setOpen] = useState(false);
-  const writes = useRef(0);
-  const close = () => {
-    if (!writes.current) setOpen(false);
-  };
   const label = sandboxEnabled ? gt`Sandbox` : gt`No sandbox`;
   const options =
     sharedCount > 0
       ? gt`Sandbox options for this thread. Shared folders: ${{ count: sharedCount }}.`
       : gt`Sandbox options for this thread`;
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) close();
-        else if (
-          readEnvironmentScope(threadRef.environmentId, AuthProvidersManageScope) &&
-          readEnvironmentScope(threadRef.environmentId, AuthSettingsWriteScope)
-        )
-          setOpen(true);
-      }}
+    <div
+      className={cn(
+        "rounded-lg border",
+        warning
+          ? "border-warning/40 bg-warning/10"
+          : sandboxEnabled
+            ? "border-primary/20 bg-primary/5"
+            : "border-border bg-muted/50",
+      )}
     >
-      <div
-        className={cn(
-          "rounded-lg border",
-          warning
-            ? "border-warning/40 bg-warning/10"
-            : sandboxEnabled
-              ? "border-primary/20 bg-primary/5"
-              : "border-border bg-muted/50",
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        aria-haspopup="dialog"
+        onClick={() => {
+          if (
+            readEnvironmentScope(threadRef.environmentId, AuthProvidersManageScope) &&
+            readEnvironmentScope(threadRef.environmentId, AuthSettingsWriteScope)
+          )
+            openThreadIsolationDialog(threadRef);
+        }}
+        aria-label={`${label}. ${options}`}
+      >
+        {warning ? (
+          <CircleAlertIcon aria-hidden className="text-warning-foreground" />
+        ) : sandboxEnabled ? (
+          <ShieldIcon aria-hidden className="fill-current text-primary" />
+        ) : (
+          <ShieldOffIcon aria-hidden />
         )}
-      >
-        <PopoverTrigger
-          render={<Button type="button" size="xs" variant="ghost" />}
-          aria-label={`${label}. ${options}`}
-        >
-          {warning ? (
-            <CircleAlertIcon aria-hidden className="text-warning-foreground" />
-          ) : sandboxEnabled ? (
-            <ShieldIcon aria-hidden className="fill-current text-primary" />
-          ) : (
-            <ShieldOffIcon aria-hidden />
-          )}
-          {label}
-          {sharedCount > 0 ? (
-            <>
-              <FolderIcon aria-hidden />
-              <span className="tabular-nums">{sharedCount}</span>
-            </>
-          ) : null}
-          <ChevronDownIcon aria-hidden />
-        </PopoverTrigger>
-      </div>
-      <PopoverPopup
-        width="lg"
-        side="top"
-        align="start"
-        sideOffset={8}
-        aria-label={gt`Thread isolation`}
-        touchBackdrop
-      >
-        <ThreadIsolationEditor threadRef={threadRef} writesInFlightRef={writes} onClose={close} />
-      </PopoverPopup>
-    </Popover>
+        {label}
+        {sharedCount > 0 ? (
+          <>
+            <FolderIcon aria-hidden />
+            <span className="tabular-nums">{sharedCount}</span>
+          </>
+        ) : null}
+        <ChevronDownIcon aria-hidden />
+      </Button>
+    </div>
   );
 }
 

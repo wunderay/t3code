@@ -316,6 +316,8 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
         range,
       ),
     reconcilePendingWork: historyController.reconcilePendingWork(TARGET.environmentId, THREAD_ID),
+    updateWindow: (step: { readonly kind: "drop" | "reload"; readonly index: number }) =>
+      historyController.updateWindow(TARGET.environmentId, THREAD_ID, step),
     inputs,
     observed,
     latest,
@@ -961,6 +963,153 @@ describe("EnvironmentThreads", () => {
         expect(yield* harness.loadEarlier()).toEqual({ _tag: "loaded" });
         expect(requests).toEqual(expected);
       }),
+    );
+    it.effect("drops a loaded page and loads it again from the same cursor", () =>
+      Effect.gen(function* () {
+        const requests: string[] = [];
+        const harness = yield* makeHarness({
+          cached: cachedItem(command("tail", "completed", 0, 3)),
+          cachedHistory: { historyCursor: "3", hasMoreHistory: true },
+          historyHttpClient: HttpClient.make((request, url) => {
+            const cursor = url.searchParams.get("cursor")!;
+            requests.push(cursor);
+            return Effect.succeed(
+              historyPage(request, [localRow(message("turn_start", "user", "opener", 0), 0)], "2"),
+            );
+          }),
+        });
+        const visible = Effect.map(Ref.get(harness.latest), (state) =>
+          Option.getOrThrow(state.data).visibleTurnItems.map((row) => row.sourceItemId),
+        );
+        expect(yield* harness.loadEarlier()).toEqual({ _tag: "loaded" });
+        expect(yield* visible).toEqual(["opener", "tail"]);
+        yield* harness.updateWindow({ kind: "drop", index: 0 });
+        expect(yield* visible).toEqual(["tail"]);
+        expect((yield* Ref.get(harness.latest)).history).toMatchObject({
+          historyCursor: "3",
+          hasMoreHistory: true,
+        });
+        expect(yield* harness.loadEarlier()).toEqual({ _tag: "loaded" });
+        expect(yield* visible).toEqual(["opener", "tail"]);
+        expect(requests).toEqual(["3", "3"]);
+      }),
+    );
+    it.effect("drops a page below the reader and fills its hole from the page's cursor", () =>
+      Effect.gen(function* () {
+        const requests: string[] = [];
+        const pages: Record<string, readonly [string, number]> = {
+          "3": ["c", 2],
+          "2": ["b", 1],
+          "1": ["a", 0],
+        };
+        const harness = yield* makeHarness({
+          cached: cachedItem(command("tail", "completed", 0, 3)),
+          cachedHistory: { historyCursor: "3", hasMoreHistory: true },
+          historyHttpClient: HttpClient.make((request, url) => {
+            const cursor = url.searchParams.get("cursor")!;
+            requests.push(cursor);
+            const [id, ordinal] = pages[cursor]!;
+            return Effect.succeed(
+              historyPage(
+                request,
+                [localRow(message("turn_start", "user", id, ordinal), 0)],
+                String(Number(cursor) - 1),
+              ),
+            );
+          }),
+        });
+        const visible = Effect.map(Ref.get(harness.latest), (state) =>
+          Option.getOrThrow(state.data).visibleTurnItems.map((row) => row.sourceItemId),
+        );
+        expect(yield* harness.loadEarlier()).toEqual({ _tag: "loaded" });
+        expect(yield* harness.loadEarlier()).toEqual({ _tag: "loaded" });
+        expect(yield* visible).toEqual(["b", "c", "tail"]);
+        const heldPages = Effect.map(
+          Ref.get(harness.latest),
+          (state) => state.history.loadedPages ?? [],
+        );
+        const indexOf = (cursor: string) =>
+          Effect.map(heldPages, (held) => held.findIndex((page) => page.cursor === cursor));
+        yield* harness.updateWindow({ kind: "drop", index: yield* indexOf("3") });
+        expect(yield* visible).toEqual(["b", "tail"]);
+        expect((yield* heldPages).map((page) => [page.cursor, page.dropped === true])).toEqual([
+          ["3", true],
+          ["2", false],
+        ]);
+        yield* harness.updateWindow({ kind: "reload", index: yield* indexOf("3") });
+        expect(yield* visible).toEqual(["b", "c", "tail"]);
+        expect((yield* heldPages).find((page) => page.cursor === "3")).toEqual({
+          seam: { seamItemId: "tail", ordinal: 3 },
+          lower: { seamItemId: "c", ordinal: 2 },
+          cursor: "3",
+        });
+        expect(requests).toEqual(["3", "2", "3"]);
+      }),
+    );
+    it.effect(
+      "keeps paging past notifications and agent turns when hasEarlierUserMessage is set",
+      () =>
+        Effect.gen(function* () {
+          const notice = boundary({
+            type: "notification",
+            source: { kind: "delegated_task", taskIds: [] },
+            outcome: "completed",
+            summary: "Checks finished",
+          });
+          const agentPrompt = message("turn_start", "agent", "agent-turn", 1);
+          const userPrompt = message("turn_start", "user", "opener", 0);
+          const pages: Record<
+            string,
+            {
+              readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+              readonly nextCursor: string | null;
+              readonly hasEarlierUserMessage?: true;
+            }
+          > = {
+            "3": {
+              items: [notice as OrchestrationV2TurnItem],
+              nextCursor: "2",
+              hasEarlierUserMessage: true,
+            },
+            "2": {
+              items: [agentPrompt as OrchestrationV2TurnItem],
+              nextCursor: "1",
+              hasEarlierUserMessage: true,
+            },
+            "1": { items: [userPrompt as OrchestrationV2TurnItem], nextCursor: "0" },
+          };
+          const requests: string[] = [];
+          const harness = yield* makeHarness({
+            cached: cachedItem(command("tail", "completed", 0, 3)),
+            cachedHistory: { historyCursor: "3", hasMoreHistory: true },
+            historyHttpClient: HttpClient.make((request, url) => {
+              const cursor = url.searchParams.get("cursor")!;
+              requests.push(cursor);
+              const entry = pages[cursor]!;
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  Response.json({
+                    snapshotSequence: CACHED_SNAPSHOT_SEQUENCE,
+                    items: entry.items.map(localRow),
+                    nextCursor: entry.nextCursor,
+                    hasMoreHistory: entry.nextCursor !== null,
+                    ...(entry.hasEarlierUserMessage ? { hasEarlierUserMessage: true } : {}),
+                  }),
+                ),
+              );
+            }),
+          });
+          expect(yield* harness.loadEarlier()).toEqual({ _tag: "loaded" });
+          expect(requests).toEqual(["3", "2", "1"]);
+          const state = yield* SubscriptionRef.get(harness.threadState);
+          expect(
+            Option.getOrThrow(state.data).visibleTurnItems.some(
+              (row) => row.sourceItemId === userPrompt.id,
+            ),
+          ).toBe(true);
+          expect(state.history.loading).toBe(false);
+        }),
     );
 
     it.effect(

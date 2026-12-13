@@ -1,7 +1,6 @@
 import type { CSSProperties } from "react";
-import { useRef, useState, useSyncExternalStore } from "react";
-import { ImageIcon } from "lucide-react";
-import { msg, T, useGT, useMessages, type Msg } from "gt-react";
+import { useState } from "react";
+import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
   DEFAULT_UNIFIED_SETTINGS,
@@ -21,20 +20,13 @@ import {
   type SidebarStageBackdropVariant,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
-import {
-  getBackgroundImage,
-  removeBackgroundImage,
-  saveBackgroundImage,
-  subscribeToBackgroundImage,
-} from "../../backgroundImage";
 import { useCustomThemes } from "../../hooks/useCustomThemes";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
-import { stackedThreadToast, toastManager } from "../ui/toast";
+import { BackgroundImageRow } from "./BackgroundImageRow";
 import { ThemeLibrary } from "./ThemeSettings";
 import {
   SettingResetButton,
@@ -101,77 +93,6 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
   label: msg({ context: "show effort as a word" })`Word`,
   bars: msg({ context: "show effort as bars" })`Bars`,
 };
-
-function BackgroundImageRow() {
-  const gt = useGT();
-  const searchableSetting = useSearchableSetting();
-  const backgroundImage = useSyncExternalStore(
-    subscribeToBackgroundImage,
-    getBackgroundImage,
-    () => null,
-  );
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isSaving, setIsSaving] = useState(false);
-  const notifyFailure = (cause: unknown) =>
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: gt`Couldn’t set the background image`,
-        description: cause instanceof Error ? cause.message : gt`Try another image.`,
-      }),
-    );
-
-  return (
-    <SettingsRow
-      {...searchableSetting("background-image")}
-      description={gt`Show an image behind the app and take its colors from it. Remove it to return to your theme.`}
-      control={
-        <div className="flex items-center gap-2">
-          <input
-            ref={fileInputRef}
-            accept="image/*"
-            aria-label={gt`Background image file`}
-            className="sr-only"
-            type="file"
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (!file) return;
-              setIsSaving(true);
-              saveBackgroundImage(file)
-                .catch(notifyFailure)
-                .finally(() => setIsSaving(false));
-            }}
-          />
-          <Button
-            disabled={isSaving}
-            size="xs"
-            variant="outline"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <ImageIcon />
-            {isSaving ? gt`Reading…` : backgroundImage ? gt`Replace image` : gt`Choose image`}
-          </Button>
-          {backgroundImage ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => {
-                try {
-                  removeBackgroundImage();
-                } catch (cause) {
-                  notifyFailure(cause);
-                }
-              }}
-            >
-              <T>Remove</T>
-            </Button>
-          ) : null}
-        </div>
-      }
-    />
-  );
-}
 
 export function AppearanceSettingsPanel() {
   const searchableSetting = useSearchableSetting();
@@ -256,7 +177,7 @@ export function AppearanceSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="appearance-interface" title={gt`Interface`}>
-        <BackgroundImageRow />
+        <BackgroundImageRow appearance={resolvedTheme} />
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
           description={gt`Adjust the contrast of colors and borders across the interface.`}

@@ -15,6 +15,8 @@ import {
   type ThreadHistoryAutoLoadState,
   type ThreadHistoryAutoLoadViewport,
   type ThreadHistoryGapSeam,
+  type historyWindowPages,
+  type HistoryWindowStep,
 } from "@t3tools/client-runtime/state/threads";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -114,6 +116,7 @@ import {
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
+import { useEndlessHistory } from "./useEndlessHistory";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
@@ -248,9 +251,17 @@ export interface MessagesTimelineHistoryControls {
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
   readonly error: string | null;
-  readonly onLoadEarlier: (throughEntryId?: string, runId?: RunId | null) => void;
+  readonly onLoadEarlier: (
+    throughEntryId?: string,
+    runId?: RunId | null,
+  ) => Promise<unknown> | void;
   readonly gaps?: ReadonlyArray<ThreadHistoryGapSeam>;
   readonly onLoadGap?: (seamItemId: string) => Promise<unknown>;
+  /** Loads earlier pages as the reader nears the top instead of on a click. */
+  readonly endless?: boolean;
+  /** The loaded pages, oldest last, while they can be dropped and loaded again. */
+  readonly pages?: ReturnType<typeof historyWindowPages>;
+  readonly onWindowStep?: (step: Exclude<HistoryWindowStep, { kind: "load" }>) => Promise<unknown>;
 }
 
 interface MessagesTimelineProps {
@@ -1104,6 +1115,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     findActive ||
     citationPositioning ||
     anchoredEndSpace !== undefined;
+  const { check: scheduleHistoryWindowSync, spaceBefore: historySpaceBefore } = useEndlessHistory({
+    listRef,
+    rows,
+    historyControls,
+    paused: historyAutoLoadSuppressed,
+  });
   const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
     INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
   );
@@ -1156,7 +1173,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
           ? (firstRow.groupedEntries[0]?.id ?? firstRow.id)
           : firstRow.id;
     const boundary: ThreadHistoryAutoLoadBoundary = {
-      hasMoreHistory: historyControls?.hasMoreHistory ?? false,
+      // Endless history owns top loading and page eviction; the auto-loader still fills gaps.
+      hasMoreHistory: !historyControls?.endless && (historyControls?.hasMoreHistory ?? false),
       loading: historyControls?.loading ?? false,
       error: historyControls?.error ?? null,
       leadingItemId,
@@ -1185,6 +1203,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       onIsAtEndChange(isAtEnd);
     }
     scheduleMinimapRefresh();
+    scheduleHistoryWindowSync();
     if (historyControls !== undefined || historyAutoLoadRef.current.phase !== "idle") {
       dispatchHistoryAutoLoad("scroll");
     }
@@ -1635,6 +1654,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       : null;
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
+      <HistoryHoleSpacer height={historySpaceBefore.get(item.id)} />
       {gapControls(item.id)}
       <div
         className="messages-timeline-row-frame"
@@ -1660,6 +1680,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     rowCount: rows.length,
     sharedState,
     gapRowsKey,
+    holesKey: JSON.stringify([...historySpaceBefore]),
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
   const timelineListFooter = (
@@ -1853,6 +1874,11 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
       </div>
     </div>
   );
+}
+
+/** The room a dropped history page keeps until it loads again. */
+function HistoryHoleSpacer({ height }: { height: number | undefined }) {
+  return height ? <div aria-hidden style={{ height }} /> : null;
 }
 
 function TimelineHistoryGap({

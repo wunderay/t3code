@@ -1,3 +1,4 @@
+import type { OrchestrationV2Run } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
@@ -79,6 +80,10 @@ export const AgentScope = Context.Reference<AgentScopeShape>("@t3tools/shared/Ag
     clear: () => Effect.void,
   }),
 });
+
+export const AgentStartup = Context.Reference<
+  (phase: OrchestrationV2Run["startupPhase"]) => Effect.Effect<void>
+>("@t3tools/shared/AgentScope/Startup", { defaultValue: () => () => Effect.void });
 
 export const AgentScopeThreadId = Context.Reference<string | undefined>(
   "@t3tools/shared/AgentScope/ThreadId",

@@ -2,6 +2,7 @@ import {
   TurnItemId,
   NodeId,
   MessageId,
+  ProviderInstanceId,
   ProviderThreadId,
   ProviderSessionId,
   ProviderDriverKind,
@@ -9,6 +10,7 @@ import {
   RunAttemptId,
   RunId,
   RuntimeRequestId,
+  ThreadId,
   type OrchestrationV2RunStatus,
   type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
@@ -25,6 +27,7 @@ import {
   deriveThreadRuntime,
   isBackgroundWorkStopPending,
   presentRunStop,
+  pendingProviderStartup,
   threadRuntimeHasInterruptibleRun,
 } from "./threadExecution.ts";
 
@@ -295,6 +298,189 @@ describe("thread execution presentation", () => {
       status: "running",
       turnEnded: true,
     });
+  });
+
+  // The server marks a run running before the provider opens, which can take minutes.
+  it("labels an open run whose provider has not started a turn", () => {
+    const attemptId = RunAttemptId.make("attempt-starting");
+    const openRun = { ...run("run-starting", 1, "running"), activeAttemptId: attemptId };
+    const session = {
+      id: ProviderSessionId.make("session-starting"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      providerInstanceId: openRun.providerInstanceId,
+      status: "starting" as const,
+      cwd: "/repo",
+      model: null,
+      // The label reads only the driver.
+      capabilities: {} as never,
+      createdAt: now,
+      updatedAt: now,
+      lastError: null,
+    };
+    const starting = { ...v2Projection, runs: [openRun], providerSessions: [session] };
+
+    expect(
+      deriveThreadActivityRun({
+        ...starting,
+        providerSessions: [],
+        runs: [{ ...openRun, status: "starting", startupPhase: "sandbox" }],
+      })?.providerStartingLabel,
+    ).toBe("Starting the sandbox");
+    expect(deriveThreadActivityRun(starting)?.providerStartingLabel).toBe("Starting Claude");
+    expect(deriveThreadActivityRun(starting)?.providerStarting).toEqual({
+      instanceId: openRun.providerInstanceId,
+      driver: session.driver,
+    });
+    expect(
+      deriveThreadActivityRun({
+        ...starting,
+        providerSessions: [{ ...session, startupPhase: "plugins" }],
+      })?.providerStartingLabel,
+    ).toBe("Loading Claude plugins");
+    expect(
+      deriveThreadActivityRun({
+        ...starting,
+        providerSessions: [{ ...session, startupPhase: "a-later-server's-phase" }],
+      })?.providerStartingLabel,
+    ).toBe("Starting Claude");
+    // A session shared by several threads shows its phase only on the thread it names.
+    const sharedPhase = (threadId: ThreadId) =>
+      deriveThreadActivityRun({
+        ...starting,
+        providerSessions: [{ ...session, startupPhase: "mcp", startupPhaseThreadId: threadId }],
+      })?.providerStartingLabel;
+    expect(sharedPhase(v2Projection.thread.id)).toBe("Starting Claude MCP servers");
+    expect(sharedPhase(ThreadId.make("another-thread"))).toBe("Starting Claude");
+    expect(
+      deriveThreadActivityRun({ ...starting, providerSessions: [] })?.providerStartingLabel,
+    ).toBe("Starting");
+    // Before its session exists, the run still names its provider from the instances the client knows.
+    const unopened = deriveThreadActivityRun({ ...starting, providerSessions: [] }, [
+      { instanceId: openRun.providerInstanceId, driver: session.driver },
+    ]);
+    expect(unopened?.providerStartingLabel).toBe("Starting Claude");
+    expect(unopened?.providerStarting).toEqual({
+      instanceId: openRun.providerInstanceId,
+      driver: session.driver,
+    });
+    // A live session reaches its turn at once, so only a reported step shows before it.
+    const live = { ...starting, providerSessions: [{ ...session, status: "ready" as const }] };
+    expect(deriveThreadActivityRun(live)?.providerStartingLabel).toBeUndefined();
+    expect(
+      deriveThreadActivityRun({
+        ...live,
+        providerSessions: [{ ...session, status: "ready" as const, startupPhase: "launch" }],
+      })?.providerStartingLabel,
+    ).toBe("Starting Claude");
+    expect(
+      deriveThreadActivityRun({
+        ...starting,
+        providerSessions: [{ ...session, status: "stopped" as const }],
+      })?.providerStartingLabel,
+    ).toBe("Starting Claude");
+    expect(pendingProviderStartup(live, openRun.providerInstanceId)).toBeNull();
+    // Another provider's live session does not launch the one a send switches to.
+    expect(pendingProviderStartup(live, ProviderInstanceId.make("other-provider"))).toEqual({
+      phase: undefined,
+    });
+    expect(pendingProviderStartup(starting, openRun.providerInstanceId)).toEqual({
+      phase: undefined,
+    });
+    expect(pendingProviderStartup(null, openRun.providerInstanceId)).toEqual({ phase: undefined });
+    // A live session whose process is gone says so before the send reaches the server.
+    expect(
+      pendingProviderStartup(
+        { ...live, providerSessions: [{ ...session, status: "ready", startupPhase: "launch" }] },
+        openRun.providerInstanceId,
+      ),
+    ).toEqual({ phase: "launch" });
+    // A step another thread's start reported does not hold this thread's send.
+    expect(
+      pendingProviderStartup(
+        {
+          ...live,
+          providerSessions: [
+            {
+              ...session,
+              status: "ready",
+              startupPhase: "mcp",
+              startupPhaseThreadId: ThreadId.make("another-thread"),
+            },
+          ],
+        },
+        openRun.providerInstanceId,
+      ),
+    ).toBeNull();
+
+    const providerTurnId = ProviderTurnId.make("provider-turn-starting");
+    const turnStarted = {
+      ...starting,
+      providerTurns: [
+        {
+          id: providerTurnId,
+          providerThreadId: ProviderThreadId.make("provider-thread-starting"),
+          nodeId: NodeId.make("node-starting"),
+          runAttemptId: attemptId,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: "running" as const,
+          startedAt: now,
+          completedAt: null,
+        },
+      ],
+    };
+    expect(deriveThreadActivityRun(turnStarted)?.providerStartingLabel).toBeUndefined();
+
+    // A provider can still be preparing after its turn opens; its phase shows until the first output.
+    const connecting = {
+      ...turnStarted,
+      providerSessions: [{ ...session, startupPhase: "connecting" }],
+    };
+    expect(deriveThreadActivityRun(connecting)?.providerStartingLabel).toBe("Connecting to Claude");
+    const local = {
+      ...turnStarted,
+      runs: [
+        {
+          ...openRun,
+          modelSelection: { ...openRun.modelSelection, model: "ollama/qwen3:8b" },
+          startupPhase: "model-load" as const,
+        },
+      ],
+    };
+    expect(deriveThreadActivityRun(local)?.providerStartingLabel).toBe(
+      "Loading local model qwen3:8b",
+    );
+    const waiting = {
+      ...local,
+      runs: local.runs.map((run) => ({ ...run, startupPhase: "model-wait" as const })),
+    };
+    expect(deriveThreadActivityRun(waiting)?.providerStartingLabel).toBe(
+      "Waiting for local model qwen3:8b",
+    );
+    const reasoning = {
+      id: TurnItemId.make("first-output"),
+      threadId: v2Projection.thread.id,
+      runId: openRun.id,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      type: "reasoning" as const,
+      status: "running" as const,
+      streaming: true,
+      title: null,
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+    };
+    expect(
+      deriveThreadActivityRun({ ...waiting, turnItems: [reasoning] })?.providerStartingLabel,
+    ).toBeUndefined();
+    expect(
+      deriveThreadActivityRun({ ...connecting, turnItems: [reasoning] })?.providerStartingLabel,
+    ).toBeUndefined();
   });
 
   it("presents a held queue as the stopped run instead of queued work", () => {

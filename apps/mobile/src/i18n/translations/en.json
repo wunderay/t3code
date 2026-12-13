@@ -15637,5 +15637,13 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "62eaa6aa5d2abe7a": "Create or open",
+  "f82eda3328d21787": "Create a folder and Git repository",
+  "8b10917acc8f037d": "Existing folder",
+  "21f512fbd8c19e78": "Use a folder already on this machine",
+  "943c62fb37558697": "Starting the sandbox",
+  "cdf238be8a698782": "Starting the local model server",
+  "606bd18680c2bdbb": ["Loading local model ", ["model"]],
+  "a84ed1e5d638bde1": ["Waiting for local model ", ["model"]]
 }

@@ -402,7 +402,9 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "background-image",
     title: msg("Background image"),
     to: "/settings/appearance",
-    searchTerms: ["wallpaper picture photo backdrop colors"],
+    searchTerms: [
+      "wallpaper picture photo backdrop colors crop zoom position fit tile blur opacity brightness saturation tint mirror",
+    ],
   },
   {
     // Prefixed because the slider control already owns the `appearance-contrast` id.

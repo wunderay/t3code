@@ -28,6 +28,10 @@ export type ThreadHistoryHandler = {
     workAnchorId?: string,
     range?: ThreadHistoryRangeRequest,
   ) => Effect.Effect<ThreadHistoryLoadEarlierResult>;
+  /** Drops a loaded page once the reader is far from it. */
+  readonly dropPage: (index: number) => Effect.Effect<void>;
+  /** Loads a dropped page again as the reader nears its hole. */
+  readonly reloadPage: (index: number) => Effect.Effect<void>;
   readonly reconcilePendingWork: () => Effect.Effect<void>;
 };
 
@@ -53,6 +57,11 @@ export class ThreadHistoryController extends Context.Service<
       workAnchorId?: string,
       range?: ThreadHistoryRangeRequest,
     ) => Effect.Effect<ThreadHistoryLoadEarlierResult>;
+    readonly updateWindow: (
+      environmentId: EnvironmentId,
+      threadId: ThreadId,
+      step: { readonly kind: "drop" | "reload"; readonly index: number },
+    ) => Effect.Effect<void>;
     readonly reconcilePendingWork: (
       environmentId: EnvironmentId,
       threadId: ThreadId,
@@ -105,6 +114,19 @@ export const layer: Layer.Layer<ThreadHistoryController> = Layer.effect(
                 return Effect.succeed({ _tag: "noop" } satisfies ThreadHistoryLoadEarlierResult);
               }
               return handler.loadEarlier(throughEntryId, workAnchorId, range);
+            }),
+          );
+        },
+      ),
+      updateWindow: Effect.fn("ThreadHistoryController.updateWindow")(
+        function (environmentId, threadId, step) {
+          return Ref.get(handlers).pipe(
+            Effect.flatMap((current) => {
+              const handler = current.get(threadKey({ environmentId, threadId }));
+              if (handler === undefined) return Effect.void;
+              return step.kind === "drop"
+                ? handler.dropPage(step.index)
+                : handler.reloadPage(step.index);
             }),
           );
         },

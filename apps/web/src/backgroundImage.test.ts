@@ -5,6 +5,8 @@ import {
   BACKGROUND_IMAGE_BOOT_STORAGE_KEY,
   BACKGROUND_IMAGE_STORAGE_KEY,
   backgroundImageChangedElsewhere,
+  backgroundOptions,
+  backgroundLayer,
   backgroundImageColors,
   extractBackgroundPalette,
   getBackgroundImage,
@@ -37,6 +39,42 @@ const IMAGES: ReadonlyArray<readonly [string, Uint8ClampedArray]> = [
   ["light", pixelsOf([700, [242, 236, 222]], [250, [214, 196, 160]], [50, [40, 34, 28]])],
   ["saturated", pixelsOf([400, [230, 20, 30]], [400, [20, 200, 40]], [200, [250, 230, 0]])],
 ];
+
+it("keeps legacy photos centered and rejects invalid stored adjustments independently", () => {
+  const defaults = backgroundOptions();
+  expect(backgroundLayer(defaults, undefined)).toMatchObject({
+    backgroundPosition: "50% 50%",
+    backgroundSize: "cover",
+    filter: "none",
+    opacity: 1,
+  });
+  expect(
+    backgroundOptions({ zoom: 450, x: -2, y: 60, blur: 0.5, accent: "red", tintColor: "url(bad)" }),
+  ).toEqual({ ...defaults, y: 60 });
+});
+
+it("keeps the same focal point, scale and blur in the preview and workspace", () => {
+  const options = backgroundOptions({
+    layout: "contain",
+    zoom: 150,
+    x: 20,
+    y: 70,
+    mirrored: true,
+    blur: 10,
+    opacity: 45,
+  });
+  expect(backgroundLayer(options, 2)).toMatchObject({
+    backgroundPosition: "80% 70%",
+    backgroundSize: "min(150vw, 300vh) auto",
+    transform: "scaleX(-1)",
+    opacity: 0.45,
+    filter: expect.stringContaining("blur(10px)"),
+  });
+  expect(backgroundLayer(options, 2, 1000)).toMatchObject({
+    backgroundSize: "min(150cqw, 300cqh) auto",
+    filter: expect.stringContaining("blur(1cqw)"),
+  });
+});
 
 describe("background image palette", () => {
   it("extracts the same palette from the same pixels", () => {
@@ -71,6 +109,26 @@ describe("background image palette", () => {
       ] as const) {
         expect(wcagContrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
       }
+    }
+  });
+
+  it("keeps text readable when tint reverses the photo’s luminance", () => {
+    for (const appearance of ["light", "dark"] as const) {
+      const dark = appearance === "dark";
+      const channel = dark ? 0 : 255;
+      const palette = extractBackgroundPalette(pixelsOf([1, [channel, channel, channel]]));
+      const tintColor = dark ? "#ffffff" : "#000000";
+      const colors = backgroundImageColors(
+        palette,
+        appearance,
+        backgroundOptions({ tint: 100, tintColor }),
+      );
+      expect(
+        wcagContrast(colors.text, paintedOver(colors.canvas, tintColor)),
+      ).toBeGreaterThanOrEqual(7);
+      expect(
+        wcagContrast(colors.sidebarMutedForeground, paintedOver(colors.sidebar, tintColor)),
+      ).toBeGreaterThanOrEqual(4.5);
     }
   });
 

@@ -145,25 +145,6 @@ export function ListEditor({
   };
   return (
     <div className={cn("flex flex-col gap-1.5", wide ? "w-full" : "w-full sm:w-72")}>
-      {entries.length > 0 ? (
-        <ul className="flex flex-wrap gap-1" aria-label={label}>
-          {entries.map((entry) => (
-            <li
-              key={entry}
-              className="inline-flex min-w-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs"
-            >
-              <span className="min-w-0 break-all">{entry}</span>
-              <InlineButton
-                aria-label={gt`Remove ${{ entry }}`}
-                disabled={disabled}
-                onClick={() => remove(entry)}
-              >
-                <XIcon aria-hidden className="size-3" />
-              </InlineButton>
-            </li>
-          ))}
-        </ul>
-      ) : null}
       <div className="flex w-full items-center gap-2">
         <Input
           ref={input}
@@ -223,6 +204,25 @@ export function ListEditor({
           </Button>
         )}
       </div>
+      {entries.length > 0 ? (
+        <ul className="flex flex-wrap gap-1" aria-label={label}>
+          {entries.map((entry) => (
+            <li
+              key={entry}
+              className="inline-flex min-w-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs"
+            >
+              <span className="min-w-0 break-all">{entry}</span>
+              <InlineButton
+                aria-label={gt`Remove ${{ entry }}`}
+                disabled={disabled}
+                onClick={() => remove(entry)}
+              >
+                <XIcon aria-hidden className="size-3" />
+              </InlineButton>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <p role="status" aria-live="polite" className="text-muted-foreground text-xs empty:hidden">
         {announced}
       </p>

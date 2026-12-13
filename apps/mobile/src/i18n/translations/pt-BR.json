@@ -15890,5 +15890,13 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "62eaa6aa5d2abe7a": "Criar ou abrir",
+  "f82eda3328d21787": "Criar uma pasta e um repositório Git",
+  "8b10917acc8f037d": "Pasta existente",
+  "21f512fbd8c19e78": "Usar uma pasta desta máquina",
+  "943c62fb37558697": "Iniciando o ambiente isolado",
+  "cdf238be8a698782": "Iniciando o servidor local de modelos",
+  "606bd18680c2bdbb": ["Carregando o modelo local ", ["model"]],
+  "a84ed1e5d638bde1": ["Aguardando o modelo local ", ["model"]]
 }

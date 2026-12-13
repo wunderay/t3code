@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- checks the srt command line with the real shell.
+import { AgentStartup } from "@t3tools/shared/AgentScope";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -582,6 +583,13 @@ interface Recorded {
  * The real isolation layer over a host whose PATH holds exactly `tools`, a stand-in sandbox
  * runtime and a runner that answers like Docker and git.
  */
+const recordStartup = (phases: Array<string | undefined>) =>
+  Effect.provideService(AgentStartup, (phase) =>
+    Effect.sync(() => {
+      phases.push(phase);
+    }),
+  );
+
 const isolation = (options: {
   readonly enabled: boolean;
   readonly srt?: boolean;
@@ -995,7 +1003,9 @@ it.effect("does nothing at all while the setting is off: no process, file, folde
         key: "cursor-0",
         session: "session-1",
       });
-      assert.isUndefined(yield* wrap());
+      const phases: Array<string | undefined> = [];
+      assert.isUndefined(yield* wrap().pipe(recordStartup(phases)));
+      assert.deepEqual(phases, []);
       assert.isUndefined(yield* service.status);
       assert.isFalse(yield* service.enabled);
       yield* service.release("session-1");
@@ -1042,7 +1052,9 @@ it.effect("starts srt once per server, its sandboxes using the server's own prox
   live(
     Effect.gen(function* () {
       const { wrap, recorded, proxyPort } = yield* isolation({ enabled: true, tools: [] });
-      yield* wrap();
+      const phases: Array<string | undefined> = [];
+      yield* wrap().pipe(recordStartup(phases));
+      assert.deepEqual(phases, ["sandbox", undefined]);
       yield* wrap({ key: "session-2" });
       assert.strictEqual(recorded.initialized.length, 1);
       assert.isAbove(proxyPort(), 0);
@@ -1902,7 +1914,12 @@ it.effect("refuses a package thread whose folder is outside its worktree", () =>
       const { claude, cwd, fs, path } = yield* isolation({ enabled: true, tools: [] });
       const outside = path.join(path.dirname(cwd), "elsewhere");
       yield* fs.makeDirectory(outside, { recursive: true });
-      const error = yield* claude({ cwd: outside, root: cwd }).pipe(Effect.flip);
+      const phases: Array<string | undefined> = [];
+      const error = yield* claude({ cwd: outside, root: cwd }).pipe(
+        recordStartup(phases),
+        Effect.flip,
+      );
+      assert.deepEqual(phases, ["sandbox", undefined]);
       assert.include(String(error.detail), "inside its worktree");
     }),
   ),

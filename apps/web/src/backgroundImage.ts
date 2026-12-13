@@ -30,7 +30,98 @@ export type BackgroundPalette = Readonly<{
   highlight: string;
   shadow: string;
 }>;
-export type BackgroundImage = Readonly<{ image: string; palette: BackgroundPalette }>;
+export const backgroundLayouts = ["cover", "contain", "stretch", "tile"] as const;
+export const backgroundRanges = {
+  zoom: [100, 300, 100],
+  x: [0, 100, 50],
+  y: [0, 100, 50],
+  opacity: [0, 100, 100],
+  blur: [0, 32, 0],
+  brightness: [25, 175, 100],
+  contrast: [25, 175, 100],
+  saturation: [0, 200, 100],
+  tint: [0, 100, 0],
+} as const;
+
+export type BackgroundOptions = Record<keyof typeof backgroundRanges, number> & {
+  layout: (typeof backgroundLayouts)[number];
+  tintColor: string;
+  accent: string | null;
+  mirrored: boolean;
+};
+
+export type BackgroundImage = Readonly<{
+  image: string;
+  palette: BackgroundPalette;
+  ratio?: number;
+  options?: BackgroundOptions;
+}>;
+
+export function backgroundOptions(input?: Partial<BackgroundOptions> | null): BackgroundOptions {
+  const values = {} as Record<keyof typeof backgroundRanges, number>;
+  for (const key of Object.keys(backgroundRanges) as (keyof typeof backgroundRanges)[]) {
+    const [min, max, fallback] = backgroundRanges[key];
+    const value = input?.[key];
+    values[key] =
+      typeof value === "number" && Number.isInteger(value) && value >= min && value <= max
+        ? value
+        : fallback;
+  }
+  return {
+    ...values,
+    layout: input?.layout && backgroundLayouts.includes(input.layout) ? input.layout : "cover",
+    accent:
+      typeof input?.accent === "string" && /^#[a-f0-9]{6}$/i.test(input.accent)
+        ? input.accent
+        : null,
+    tintColor:
+      typeof input?.tintColor === "string" && /^#[a-f0-9]{6}$/i.test(input.tintColor)
+        ? input.tintColor
+        : "#5274c9",
+    mirrored: input?.mirrored === true,
+  };
+}
+
+export function backgroundLayer(
+  options: BackgroundOptions,
+  ratio: number | undefined,
+  previewWidth?: number,
+) {
+  const { layout, zoom, x, y, mirrored, brightness, contrast, saturation, blur, opacity } = options;
+  const preview = previewWidth !== undefined;
+  const width = preview ? "cqw" : "vw";
+  const height = preview ? "cqh" : "vh";
+  const size =
+    layout === "tile"
+      ? `${zoom / 4}% auto`
+      : layout === "stretch"
+        ? `${zoom}% ${zoom}%`
+        : ratio
+          ? `${layout === "cover" ? "max" : "min"}(${zoom}${width}, ${zoom * ratio}${height}) auto`
+          : layout;
+  const tint =
+    options.tintColor +
+    Math.round((options.tint * 255) / 100)
+      .toString(16)
+      .padStart(2, "0");
+  return {
+    backgroundImage: options.tint
+      ? `linear-gradient(${tint}, ${tint}), var(--app-background-image)`
+      : "var(--app-background-image)",
+    backgroundSize: size,
+    backgroundRepeat: layout === "tile" ? "repeat" : "no-repeat",
+    backgroundPosition:
+      layout === "tile" && ratio
+        ? `${((mirrored ? 100 - x : x) * zoom) / 400}${width} ${(y * zoom) / (400 * ratio)}${width}`
+        : `${mirrored ? 100 - x : x}% ${y}%`,
+    transform: mirrored ? "scaleX(-1)" : "none",
+    opacity: opacity / 100,
+    filter:
+      !blur && brightness === 100 && contrast === 100 && saturation === 100
+        ? "none"
+        : `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%) blur(${preview ? (blur / previewWidth) * 100 : blur}${preview ? "cqw" : "px"})`,
+  };
+}
 
 const toOklch = converter("oklch");
 const toRgb = converter("rgb");
@@ -135,10 +226,11 @@ function veiledText(
 export function backgroundImageColors(
   palette: BackgroundPalette,
   appearance: ThemeAppearance,
+  options?: BackgroundOptions,
 ): ThemeColors {
   const dark = appearance === "dark";
   const base = toOklch(palette.base)!;
-  const accent = toOklch(palette.accent)!;
+  const accent = toOklch(options?.accent ?? palette.accent)!;
   const canvas = oklchHex(dark ? 0.2 : 0.97, Math.min(base.c, 0.03), base.h ?? 0);
   const accentLightness = Math.min(dark ? 0.8 : 0.6, Math.max(dark ? 0.62 : 0.45, accent.l));
   const colors = createVividThemeColors(
@@ -146,7 +238,20 @@ export function backgroundImageColors(
     canvas,
     oklchHex(accentLightness, accent.c, accent.h ?? base.h ?? 0),
   );
-  const underlay = dark ? palette.highlight : palette.shadow;
+  // Filters can move highlights and shadows outside the sampled luminance range.
+  const filtered =
+    options &&
+    (options.tint > 0 ||
+      options.brightness !== 100 ||
+      options.contrast !== 100 ||
+      options.saturation !== 100);
+  const underlay = filtered
+    ? dark
+      ? "#ffffff"
+      : "#000000"
+    : dark
+      ? palette.highlight
+      : palette.shadow;
   // Search whole thousandths, so the opacity written is the one measured.
   let low = MIN_VEIL_PERMILLE - 1;
   let high = 1000;
@@ -200,7 +305,14 @@ export function getBackgroundImage(): BackgroundImage | null {
     const parsed: unknown = raw === null ? null : JSON.parse(raw);
     if (isBackgroundImage(parsed)) {
       blob = dataUrlToBlob(parsed.image);
-      value = parsed;
+      value = {
+        image: parsed.image,
+        palette: parsed.palette,
+        ...(typeof parsed.ratio === "number" && Number.isFinite(parsed.ratio) && parsed.ratio > 0
+          ? { ratio: parsed.ratio }
+          : {}),
+        options: backgroundOptions(parsed.options),
+      };
     }
   } catch {}
   cached = { value, blob, url: null };
@@ -225,7 +337,13 @@ export function subscribeToBackgroundImage(listener: () => void): () => void {
 }
 
 export function applyBackgroundImageLayer(root: HTMLElement): void {
-  getBackgroundImage();
+  const image = getBackgroundImage();
+  const layer = backgroundLayer(backgroundOptions(image?.options), image?.ratio);
+  for (const [key, value] of Object.entries(layer)) {
+    const name = `--app-photo-${key}`;
+    if (image) root.style.setProperty(name, String(value));
+    else root.style.removeProperty(name);
+  }
   if (!cached?.blob) {
     delete root.dataset.backgroundImage;
     root.style.removeProperty("--app-background-image");
@@ -237,7 +355,7 @@ export function applyBackgroundImageLayer(root: HTMLElement): void {
   root.style.setProperty("--app-background-image", `url("${cached.url}")`);
 }
 
-function dataUrlToBlob(dataUrl: string): Blob {
+export function dataUrlToBlob(dataUrl: string): Blob {
   const [header, data = ""] = dataUrl.split(",", 2);
   const type = /^data:([^;]+)/.exec(header ?? "")?.[1] ?? "image/jpeg";
   const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
@@ -259,7 +377,7 @@ function drawScaled(bitmap: ImageBitmap, maxEdge: number): HTMLCanvasElement {
 // Remove, or a newer import, while one still decodes: the last action is the one that stays.
 let importGeneration = 0;
 
-export async function saveBackgroundImage(file: File): Promise<void> {
+export async function readBackgroundImage(file: File): Promise<BackgroundImage | undefined> {
   if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
   if (file.size > MAX_IMAGE_FILE_BYTES) throw new Error("Choose an image smaller than 25 MB.");
   const generation = ++importGeneration;
@@ -279,11 +397,18 @@ export async function saveBackgroundImage(file: File): Promise<void> {
     const sample = drawScaled(bitmap, SAMPLE_EDGE);
     const pixels = sample.getContext("2d")!.getImageData(0, 0, sample.width, sample.height).data;
     const palette = extractBackgroundPalette(pixels);
-    window.localStorage.setItem(BACKGROUND_IMAGE_STORAGE_KEY, JSON.stringify({ image, palette }));
-    saveBootColors(palette);
+    return { image, palette, ratio: bitmap.width / bitmap.height };
   } finally {
     bitmap.close();
   }
+}
+
+export async function saveBackgroundImage(source: File | BackgroundImage): Promise<void> {
+  const image = "palette" in source ? source : await readBackgroundImage(source);
+  if (!image) return;
+  importGeneration += 1;
+  window.localStorage.setItem(BACKGROUND_IMAGE_STORAGE_KEY, JSON.stringify(image));
+  saveBootColors(image);
   invalidateBackgroundImage();
 }
 
@@ -291,10 +416,10 @@ export function withoutAlpha(color: string): string {
   return color.replace(/\s*\/\s*[^/)]*\)$/, ")");
 }
 
-function saveBootColors(palette: BackgroundPalette): void {
+function saveBootColors({ palette, options }: BackgroundImage): void {
   const boot = Object.fromEntries(
     (["light", "dark"] as const).map((appearance) => {
-      const { canvas, text, accent } = backgroundImageColors(palette, appearance);
+      const { canvas, text, accent } = backgroundImageColors(palette, appearance, options);
       return [appearance, { background: withoutAlpha(canvas), foreground: text, accent }];
     }),
   );

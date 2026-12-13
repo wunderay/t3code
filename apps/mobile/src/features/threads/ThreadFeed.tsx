@@ -302,8 +302,11 @@ import {
   type ThreadHistoryAutoLoadState,
   type ThreadHistoryAutoLoadViewport,
   type ThreadHistoryGapSeam,
+  type historyWindowPages,
+  type HistoryWindowStep,
 } from "@t3tools/client-runtime/state/threads";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
+import { useEndlessHistory } from "./useEndlessHistory";
 import {
   resolveThreadFeedReflowAnchor,
   resolveThreadWorkGroupInitialScroll,
@@ -445,11 +448,14 @@ export interface ThreadFeedHistoryControls {
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
   readonly error: string | null;
-  readonly onLoadEarlier: () => void;
+  readonly onLoadEarlier: () => Promise<unknown> | void;
   /** Loads the entry: the history down to it, or the page around it when it is far back. */
   readonly onLoadThrough: (entryId: string) => void;
   readonly gaps: ReadonlyArray<ThreadHistoryGapSeam>;
   readonly onLoadGap: (seamItemId: string) => Promise<unknown>;
+  /** The loaded pages, oldest last, while they can be dropped and loaded again. */
+  readonly pages?: ReturnType<typeof historyWindowPages>;
+  readonly onWindowStep?: (step: Exclude<HistoryWindowStep, { kind: "load" }>) => Promise<unknown>;
   /** A visible turn item holds a deferred turn fold, which can hide a jump target. */
   readonly hasDeferredTurnWork: boolean;
 }
@@ -4325,16 +4331,41 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [resumeScroll] = useState(() =>
     resolveThreadWorkGroupInitialScroll(groupedFeed, props.resumePosition),
   );
-  const gapSeamsByRow = historyGapSeamsByRow(props.historyControls?.gaps, groupedFeed, (row) =>
+  const rowEndOrdinal = (row: (typeof groupedFeed)[number]) =>
     row.type === "guest-pending" || row.type === "pending-fold"
       ? undefined
-      : feedEntryHistoryEndOrdinal(row),
+      : feedEntryHistoryEndOrdinal(row);
+  const gapSeamsByRow = historyGapSeamsByRow(
+    props.historyControls?.gaps,
+    groupedFeed,
+    rowEndOrdinal,
   );
   const gapRowsKey = gapSeamsByRow.size === 0 ? "" : JSON.stringify([...gapSeamsByRow]);
+  const anchoredEndSpace = resolveChatListAnchoredEndSpace(
+    presentedFeed,
+    props.anchorMessageId,
+    (entry) => (entry.type === "message" ? entry.id : null),
+    { anchorOffset: anchorTopInset + CHAT_LIST_ANCHOR_OFFSET },
+  );
+  const contentTopInsetOffset = usesNativeAutomaticInsets ? anchorTopInset : 0;
+  const historyAutoLoadSuppressed =
+    settling ||
+    loadedListKey !== feedThreadKey ||
+    props.jumpToMessageId != null ||
+    anchoredEndSpace !== undefined;
+  const { check: syncHistoryWindow, spaceBefore: historySpaceBefore } = useEndlessHistory({
+    listRef,
+    rows: groupedFeed,
+    rowEndOrdinal,
+    historyControls: props.historyControls,
+    paused: historyAutoLoadSuppressed,
+  });
+  const holesKey = JSON.stringify([...historySpaceBefore]);
   const historyLoading = props.historyControls?.loading ?? false;
   const listExtraData = {
     appearance: listAppearanceData,
     gapRowsKey,
+    holesKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
   const onLoadGap = props.historyControls?.onLoadGap;
@@ -4409,18 +4440,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     setViewportHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));
   };
 
-  const anchoredEndSpace = resolveChatListAnchoredEndSpace(
-    presentedFeed,
-    props.anchorMessageId,
-    (entry) => (entry.type === "message" ? entry.id : null),
-    { anchorOffset: anchorTopInset + CHAT_LIST_ANCHOR_OFFSET },
-  );
-  const contentTopInsetOffset = usesNativeAutomaticInsets ? anchorTopInset : 0;
-  const historyAutoLoadSuppressed =
-    settling ||
-    loadedListKey !== feedThreadKey ||
-    props.jumpToMessageId != null ||
-    anchoredEndSpace !== undefined;
   const dispatchHistoryAutoLoad = (
     type: "scroll" | "intent-up" | "sync" | "layout-settled",
     nativeEvent?: NativeScrollEvent,
@@ -4463,7 +4482,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       }
     }
     const boundary: ThreadHistoryAutoLoadBoundary = {
-      hasMoreHistory: props.historyControls?.hasMoreHistory ?? false,
+      // The window owns top-page prefetching; this loader handles detached gaps.
+      hasMoreHistory:
+        !props.historyControls?.onWindowStep && (props.historyControls?.hasMoreHistory ?? false),
       loading: props.historyControls?.loading ?? false,
       error: props.historyControls?.error ?? null,
       leadingItemId: props.feed[0]?.id ?? null,
@@ -4871,7 +4892,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // estimatedItemSize tall, and scrolling up through unmeasured content
   // corrects each row's height as it mounts — the feed visibly jumps.
   const getFixedItemSize = (entry: ThreadFeedRow) => {
-    if (gapSeamsByRow.has(entry.id)) return undefined;
+    if (gapSeamsByRow.has(entry.id) || historySpaceBefore.has(entry.id)) return undefined;
     if (entry.type === "guest-pending") return undefined;
     if (entry.type === "pending-fold") {
       return workRowSizing.fixedRowHeight === undefined
@@ -4920,17 +4941,18 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // re-caches old sizes.
   const { textSizeKey } = workRowSizing;
   const hasHtmlRenders = presentedFeed.some((entry) => entry.type === "html-render");
-  const previousRowGeometry = useRef({ textSizeKey, contentWidth, gapRowsKey });
+  const previousRowGeometry = useRef({ textSizeKey, contentWidth, gapRowsKey, holesKey });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears LegendList size caches after the commit that brings new row geometry
   useLayoutEffect(() => {
     const previous = previousRowGeometry.current;
     if (
       previous.textSizeKey === textSizeKey &&
       previous.contentWidth === contentWidth &&
-      previous.gapRowsKey === gapRowsKey
+      previous.gapRowsKey === gapRowsKey &&
+      previous.holesKey === holesKey
     )
       return;
-    previousRowGeometry.current = { textSizeKey, contentWidth, gapRowsKey };
+    previousRowGeometry.current = { textSizeKey, contentWidth, gapRowsKey, holesKey };
     const list = listRef.current;
     // Rows re-wrap, so MVCP's hold on the first visible row's top would let a long message above
     // the reading line move the passage being read. Take the row under the line while the list
@@ -4956,6 +4978,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (
       previous.textSizeKey !== textSizeKey ||
       previous.gapRowsKey !== gapRowsKey ||
+      previous.holesKey !== holesKey ||
       hasHtmlRenders
     ) {
       list?.clearCaches({ mode: "sizes" });
@@ -4978,6 +5001,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     contentWidth,
     hasHtmlRenders,
     gapRowsKey,
+    holesKey,
     listRef,
     previousRowGeometry,
     anchorTopInset,
@@ -5006,6 +5030,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         workspaceRoot={props.workspaceRoot}
       >
         <ThreadMediaVisibility rowId={info.item.id} setRetainedRowId={setRetainedMediaRowId}>
+          {historySpaceBefore.has(info.item.id) ? (
+            // The room a dropped history page keeps until it loads again.
+            <View style={{ height: historySpaceBefore.get(info.item.id) }} />
+          ) : null}
           {gapControls(info.item.id)}
           {info.item.type === "message" &&
           info.item.message.projectedItem?.item.type === "user_message" &&
@@ -5204,7 +5232,12 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               }
             }}
             onItemSizeChanged={handleItemSizeChanged}
-            onScroll={handleScroll}
+            onScroll={(event) => {
+              handleScroll(event);
+              if (reflowAnchorRef.current === null && !reflowScrollPendingRef.current) {
+                syncHistoryWindow();
+              }
+            }}
             onScrollBeginDrag={(event) => {
               isDraggingRef.current = true;
               keyboardDismissDragOriginRef.current =

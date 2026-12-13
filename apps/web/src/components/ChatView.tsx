@@ -150,6 +150,7 @@ import {
   codexFeedbackMessage,
   deriveWorkspaceMutationId,
   isCompleteTurnItemRow,
+  historyWindowPages,
   shouldShowLoadEarlierControl,
   type CodexFeedbackSubmission,
 } from "@t3tools/client-runtime/state/threads";
@@ -356,7 +357,7 @@ import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
 } from "./chat/composerPromptHistory";
-import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
+import { DraftProjectPicker, DraftProjectPickerProvider } from "./chat/DraftHeroHeadline";
 import { CoordinatorEmptyState, CoordinatorThreadLabels } from "./settings/CoordinatorBoundary";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
 import { pendingDraftWork } from "./chat/pendingDraftWork";
@@ -649,6 +650,10 @@ export default function ChatView(props: ChatViewProps) {
     label: "load earlier thread history",
     reportFailure: false,
   });
+  const updateThreadHistoryWindow = useAtomCommand(threadEnvironment.updateHistoryWindow, {
+    label: "update thread history window",
+    reportFailure: false,
+  });
   const { environments } = useEnvironments();
   const providersByEnvironment = useEnvironmentProviders();
   const primaryEnvironment = usePrimaryEnvironment();
@@ -734,21 +739,30 @@ export default function ChatView(props: ChatViewProps) {
   );
   const threadHistoryControls = (() => {
     const historyGaps = serverThreadHistory.gaps ?? [];
+    const pages = historyWindowPages(serverThreadHistory);
     if (
       routeThreadDetailRef === null ||
       (!shouldShowLoadEarlierControl(serverThreadHistory) &&
         historyGaps.length === 0 &&
+        pages.length === 0 &&
         !hasDeferredTurnWork)
     ) {
       return undefined;
     }
     return {
+      endless: true,
+      pages,
+      onWindowStep: (step) =>
+        updateThreadHistoryWindow({
+          environmentId: routeThreadDetailRef.environmentId,
+          input: { threadId: routeThreadDetailRef.threadId, step },
+        }),
       hasMoreHistory: serverThreadHistory.hasMoreHistory,
       loading: serverThreadHistory.loading,
       error: serverThreadHistory.error,
       gaps: historyGaps,
-      onLoadEarlier: (throughEntryId, runId) => {
-        void loadEarlierThreadHistory({
+      onLoadEarlier: (throughEntryId, runId) =>
+        loadEarlierThreadHistory({
           environmentId: routeThreadDetailRef.environmentId,
           input: {
             threadId: routeThreadDetailRef.threadId,
@@ -756,8 +770,7 @@ export default function ChatView(props: ChatViewProps) {
             ...(throughEntryId === undefined ? {} : { throughEntryId, detach: true }),
             ...(runId === undefined ? {} : { runId }),
           },
-        });
-      },
+        }),
       onLoadGap: (gapSeamItemId) =>
         loadEarlierThreadHistory({
           environmentId: routeThreadDetailRef.environmentId,
@@ -4433,11 +4446,7 @@ export default function ChatView(props: ChatViewProps) {
                         {coordinatorLabels ? (
                           <CoordinatorEmptyState labels={coordinatorLabels} />
                         ) : (
-                          <DraftHeroHeadline
-                            draftId={draftId}
-                            activeProjectRef={activeProjectRef}
-                            activeProjectTitle={activeProject?.title ?? null}
-                          />
+                          <DraftProjectPicker />
                         )}
                       </div>
                     </div>
@@ -4963,7 +4972,13 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      {content}
+      <DraftProjectPickerProvider
+        draftId={isServerThread ? null : draftId}
+        activeProjectRef={activeProjectRef}
+        activeProjectTitle={activeProject?.title ?? null}
+      >
+        {content}
+      </DraftProjectPickerProvider>
     </FileMetadataThreadProvider>
   );
 }

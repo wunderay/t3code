@@ -17,6 +17,7 @@ import { hasActiveVoiceInput } from "../speech/voiceInputSession";
 import { trackPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
 import { retargetDraftWorkspace } from "./retargetDraftWorkspace";
 import { seedDraftModelSelection } from "./seedDraftModelSelection";
+import { invalidateDraftProjectSelection } from "./draftProjectSelection";
 
 /**
  * Moves an unsent draft with content or active dictation to `project`. For an empty draft with
@@ -25,6 +26,7 @@ import { seedDraftModelSelection } from "./seedDraftModelSelection";
  */
 export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject): boolean {
   const store = useComposerDraftStore.getState();
+  invalidateDraftProjectSelection(draftId);
   const session = store.getDraftSession(draftId);
   if (
     session === null ||

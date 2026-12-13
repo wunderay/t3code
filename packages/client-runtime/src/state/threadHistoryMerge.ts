@@ -1,10 +1,11 @@
-import type {
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadHistoryPage,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import { isOrchestrationV2TurnItemVisible } from "@t3tools/shared/orchestrationV2Timeline";
 import * as DateTime from "effect/DateTime";
@@ -37,6 +38,20 @@ export type ThreadHistoryMeta = {
   readonly latestLocalTurnOrdinal: number | null;
   /** In timeline order. Only a thread of its own rows has any: their ordinals place a page. */
   readonly gaps?: ReadonlyArray<ThreadHistoryGap>;
+  /** Older pages loaded above the first window, oldest last, so they can be dropped again. */
+  readonly loadedPages?: ReadonlyArray<ThreadHistoryLoadedPage>;
+};
+
+/**
+ * Rows older than `seam`, down to `lower` (its own oldest row; null at the start), came from
+ * `cursor`, which loads them again once dropped. A dropped page is a hole the reader can
+ * scroll back into. Each page holds its own bounds, so pages and gaps can sit side by side.
+ */
+export type ThreadHistoryLoadedPage = {
+  readonly seam: ThreadHistoryGapSeam;
+  readonly lower: ThreadHistoryGapSeam | null;
+  readonly cursor: string;
+  readonly dropped?: true;
 };
 
 export function oldestHistorySeam(
@@ -97,6 +112,22 @@ function placeByOrdinal(
     merged.push(row);
   }
   merged.push(...fresh.slice(next));
+  return merged;
+}
+
+// A page that fills a known hole goes there whole, rows of other threads in their order.
+function insertPage(
+  current: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  page: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  pageKeys: ReadonlySet<string>,
+  at: number,
+): OrchestrationV2ProjectedTurnItem[] {
+  const merged: OrchestrationV2ProjectedTurnItem[] = [];
+  current.forEach((row, index) => {
+    if (index === at) merged.push(...page);
+    if (!pageKeys.has(projectedItemKey(row))) merged.push(row);
+  });
+  if (at >= current.length) merged.push(...page);
   return merged;
 }
 
@@ -161,8 +192,11 @@ export function mergeOlderHistoryIntoProjection(
     readonly nextCursor: string | null;
     readonly deferredTurn?: boolean | undefined;
   },
-  /** The page may sit between rows already held, as one beside a gap does. */
-  detached = false,
+  /**
+   * The page may sit between rows already held: placed by ordinal, as one beside a gap is,
+   * or before the row at `at`, as one filling a dropped page's hole is.
+   */
+  detached: boolean | { readonly at: number } = false,
 ): OrchestrationV2ThreadProjection {
   if (olderItems.length === 0 && work === undefined) {
     return projection;
@@ -278,9 +312,12 @@ export function mergeOlderHistoryIntoProjection(
     ];
     if (anchor.visibility === "local") turnItemById.set(String(updated.item.id), updated.item);
   } else {
-    visible = detached
-      ? placeByOrdinal(projection.visibleTurnItems, page)
-      : interleavePage(projection.visibleTurnItems, page, pageKeys);
+    visible =
+      typeof detached === "object"
+        ? insertPage(projection.visibleTurnItems, page, pageKeys, detached.at)
+        : detached
+          ? placeByOrdinal(projection.visibleTurnItems, page)
+          : interleavePage(projection.visibleTurnItems, page, pageKeys);
   }
   if (
     visible.length === projection.visibleTurnItems.length &&
@@ -604,9 +641,19 @@ export function applyHistoryPageMeta(
     readonly nextCursor: string | null;
     readonly hasMoreHistory: boolean;
   },
+  requestCursor?: string,
 ): ThreadHistoryMeta {
   const topSeam =
     page.nextCursor === null ? undefined : (oldestHistorySeam(page.items) ?? current.topSeam);
+  const loadedPages =
+    requestCursor !== undefined &&
+    requestCursor === current.historyCursor &&
+    current.topSeam !== undefined
+      ? [
+          ...(current.loadedPages ?? []),
+          { seam: current.topSeam, lower: topSeam ?? null, cursor: requestCursor },
+        ]
+      : current.loadedPages;
   return {
     historyCursor: page.nextCursor,
     ...(topSeam === undefined ? {} : { topSeam }),
@@ -616,7 +663,393 @@ export function applyHistoryPageMeta(
     expanded: true,
     latestLocalTurnOrdinal: current.latestLocalTurnOrdinal,
     ...(current.gaps === undefined ? {} : { gaps: current.gaps }),
+    ...(loadedPages === undefined ? {} : { loadedPages }),
   };
+}
+
+// Request rows stay: a snapshot keeps them outside its window, and they are small.
+const KEPT_ON_TRIM = new Set(["run_interrupt_request", "approval_request", "user_input_request"]);
+
+// A dropped message can still back live work or a workflow disclosure outside the window.
+function dropHistoryMessages(
+  projection: OrchestrationV2ThreadProjection,
+  dropped: ReadonlySet<string>,
+): ReadonlyArray<OrchestrationV2ConversationMessage> {
+  const messageIds = new Set<string>();
+  for (const item of projection.turnItems) {
+    if (dropped.has(item.id) && (item.type === "user_message" || item.type === "assistant_message"))
+      messageIds.add(item.messageId);
+  }
+  if (messageIds.size === 0) return projection.messages;
+  const retainedRuns = new Set<string>();
+  for (const run of projection.runs) {
+    if (["preparing", "queued", "starting", "running", "waiting"].includes(run.status)) {
+      retainedRuns.add(run.id);
+    }
+  }
+  for (const thread of projection.providerThreads) {
+    for (const task of thread.pendingBackgroundTasks ?? []) {
+      if (task.runId !== undefined) retainedRuns.add(task.runId);
+    }
+  }
+  for (const run of projection.runs) {
+    if (retainedRuns.has(run.id)) messageIds.delete(run.userMessageId);
+  }
+  for (const item of projection.turnItems) {
+    if (
+      !dropped.has(item.id) &&
+      (item.type === "user_message" || item.type === "assistant_message")
+    )
+      messageIds.delete(item.messageId);
+  }
+  return projection.messages.filter(
+    (message) =>
+      !messageIds.has(message.id) ||
+      message.workflowScript === true ||
+      message.streaming ||
+      (message.runId !== null && retainedRuns.has(message.runId)),
+  );
+}
+
+/**
+ * Drops the oldest loaded page, so a long scroll back holds only the pages near the view.
+ * The page's cursor loads it again. A timeline with gaps keeps its rows: their cursors
+ * depend on the rows around them.
+ */
+export function trimOldestHistoryPage(
+  projection: OrchestrationV2ThreadProjection,
+  history: ThreadHistoryMeta,
+): { projection: OrchestrationV2ThreadProjection; history: ThreadHistoryMeta } | undefined {
+  const oldest = history.loadedPages?.at(-1);
+  if (oldest === undefined || history.loading || !atHistoryTop(history, oldest)) return undefined;
+  const { loadedPages: _dropped, ...rest } = history;
+  const remaining = history.loadedPages!.slice(0, -1);
+  let page = oldest;
+  // A hole left just below the new top has no rows to keep: its cursor becomes the top's.
+  while (remaining.at(-1)?.dropped && remaining.at(-1)!.lower?.seamItemId === page.seam.seamItemId)
+    page = remaining.pop()!;
+  // A gap reaching up to the new top joins it: its cursor loads everything above.
+  const { gaps: _gaps, ...withoutGaps } = rest;
+  const joined = history.gaps?.findLast((gap) => gap.afterOrdinal < page.seam.ordinal);
+  const gaps = (history.gaps ?? []).filter((gap) => gap !== joined);
+  const nextHistory: ThreadHistoryMeta = {
+    ...withoutGaps,
+    historyCursor: joined?.cursor ?? page.cursor,
+    topSeam:
+      joined === undefined ? page.seam : { seamItemId: joined.seamItemId, ordinal: joined.ordinal },
+    hasMoreHistory: true,
+    error: null,
+    ...(gaps.length === 0 ? {} : { gaps }),
+    ...(remaining.length === 0 ? {} : { loadedPages: remaining }),
+  };
+  // Everything above the new top goes: the page's rows by their ordinals, and rows of other
+  // threads among them. A seam row a rollback or a gap took does not matter.
+  const seamIndex = historyPageRange(projection, {
+    lower: Number.NEGATIVE_INFINITY,
+    upper: page.seam.ordinal,
+  }).end;
+  const dropped = new Set<string>();
+  const kept: OrchestrationV2ProjectedTurnItem[] = [];
+  projection.visibleTurnItems.forEach((row, index) => {
+    if (
+      index < seamIndex &&
+      !KEPT_ON_TRIM.has(row.item.type) &&
+      !isOrchestrationV2WorkActive(row.item.status)
+    ) {
+      if (row.sourceThreadId === projection.thread.id) dropped.add(String(row.sourceItemId));
+    } else kept.push(row);
+  });
+  if (kept.length === projection.visibleTurnItems.length)
+    return { projection, history: nextHistory };
+  return {
+    projection: {
+      ...projection,
+      turnItems: projection.turnItems.filter((item) => !dropped.has(String(item.id))),
+      messages: dropHistoryMessages(projection, dropped),
+      visibleTurnItems: renumberVisible(kept),
+    },
+    history: nextHistory,
+  };
+}
+
+/** The ordinals a loaded page's rows take: from the next page's seam up to its own. */
+function historyPageBounds(
+  history: ThreadHistoryMeta,
+  index: number,
+): { readonly lower: number; readonly upper: number } | undefined {
+  const page = history.loadedPages?.[index];
+  if (page === undefined) return undefined;
+  return { lower: page.lower?.ordinal ?? Number.NEGATIVE_INFINITY, upper: page.seam.ordinal };
+}
+
+/** Whether a page is the top of what the timeline holds, so dropping it moves the top. */
+function atHistoryTop(history: ThreadHistoryMeta, page: ThreadHistoryLoadedPage): boolean {
+  return page.lower?.seamItemId === history.topSeam?.seamItemId;
+}
+
+/** The loaded pages an endless timeline places, oldest last. */
+export function historyWindowPages(
+  history: ThreadHistoryMeta,
+): ReadonlyArray<{ readonly lower: number; readonly upper: number; readonly dropped: boolean }> {
+  return (history.loadedPages ?? []).map((page, index) => ({
+    ...historyPageBounds(history, index)!,
+    dropped: page.dropped === true,
+  }));
+}
+
+/**
+ * The index range a page's rows take: from the thread's first own row in its ordinal range
+ * to its first own row past it. Only own rows' ordinals place a row in a page; rows of other
+ * threads go with the own rows around them.
+ */
+function historyPageRange(
+  projection: OrchestrationV2ThreadProjection,
+  bounds: { readonly lower: number; readonly upper: number },
+): { readonly start: number; readonly end: number } {
+  const rows = projection.visibleTurnItems;
+  const ownAt = (ordinal: number) => {
+    const index = rows.findIndex(
+      (row) => row.sourceThreadId === projection.thread.id && row.item.ordinal >= ordinal,
+    );
+    return index === -1 ? rows.length : index;
+  };
+  return { start: ownAt(bounds.lower), end: ownAt(bounds.upper) };
+}
+
+/**
+ * Drops a loaded page: the oldest as `trimOldestHistoryPage` does, any other as a hole that
+ * `restoreHistoryPage` fills again.
+ */
+export function dropHistoryPage(
+  projection: OrchestrationV2ThreadProjection,
+  history: ThreadHistoryMeta,
+  index: number,
+): { projection: OrchestrationV2ThreadProjection; history: ThreadHistoryMeta } | undefined {
+  const pages = history.loadedPages ?? [];
+  const bounds = historyPageBounds(history, index);
+  if (bounds === undefined || pages[index]!.dropped || history.loading) return undefined;
+  if (index === pages.length - 1 && atHistoryTop(history, pages[index]!))
+    return trimOldestHistoryPage(projection, history);
+  const { start, end } = historyPageRange(projection, bounds);
+  const dropped = new Set<string>();
+  let droppedRows = 0;
+  const kept = projection.visibleTurnItems.filter((row, at) => {
+    if (
+      at < start ||
+      at >= end ||
+      KEPT_ON_TRIM.has(row.item.type) ||
+      isOrchestrationV2WorkActive(row.item.status)
+    )
+      return true;
+    droppedRows += 1;
+    if (row.sourceThreadId === projection.thread.id) dropped.add(String(row.sourceItemId));
+    return false;
+  });
+  const nextHistory: ThreadHistoryMeta = {
+    ...history,
+    loadedPages: pages.map((page, at) => (at === index ? { ...page, dropped: true } : page)),
+  };
+  if (droppedRows === 0) return { projection, history: nextHistory };
+  return {
+    projection: {
+      ...projection,
+      turnItems: projection.turnItems.filter((item) => !dropped.has(String(item.id))),
+      messages: dropHistoryMessages(projection, dropped),
+      visibleTurnItems: renumberVisible(kept),
+    },
+    history: nextHistory,
+  };
+}
+
+/** Fills the hole a dropped page left with that page loaded again from its cursor. */
+export function restoreHistoryPage(
+  projection: OrchestrationV2ThreadProjection,
+  history: ThreadHistoryMeta,
+  cursor: string,
+  page: Pick<OrchestrationV2ThreadHistoryPage, "items" | "subagents" | "messages">,
+): { projection: OrchestrationV2ThreadProjection; history: ThreadHistoryMeta } | undefined {
+  const pages = history.loadedPages ?? [];
+  const index = pages.findIndex((entry) => entry.dropped && entry.cursor === cursor);
+  const bounds = historyPageBounds(history, index);
+  if (bounds === undefined) return undefined;
+  // The cursor reads the same page as before unless new activity moved it: keep its range.
+  // Rows of other threads take the ordinal of the own row before them, or the page's first.
+  const own = (row: OrchestrationV2ProjectedTurnItem) =>
+    row.sourceThreadId === projection.thread.id;
+  let ordinal = page.items.find(own)?.item.ordinal ?? Number.NEGATIVE_INFINITY;
+  const items = page.items.filter((row) => {
+    if (own(row)) ordinal = row.item.ordinal;
+    return ordinal >= bounds.lower && ordinal < bounds.upper;
+  });
+  // A page that no longer reads the rows it held leaves them behind a gap instead.
+  if (!items.some(own))
+    return {
+      projection,
+      history: historyHolesAsGaps(history, projection.visibleTurnItems, cursor),
+    };
+  return {
+    projection: mergeRestoredHistoryMessagesIntoProjection(
+      mergeOlderMessagesIntoProjection(
+        mergeOlderSubagentsIntoProjection(
+          mergeOlderHistoryIntoProjection(projection, items, undefined, {
+            at: historyPageRange(projection, bounds).end,
+          }),
+          page.subagents,
+        ),
+        page.messages,
+      ),
+      items,
+    ),
+    history: {
+      ...history,
+      loadedPages: pages.map((entry, at) =>
+        at === index ? { seam: entry.seam, lower: entry.lower, cursor } : entry,
+      ),
+    },
+  };
+}
+
+/**
+ * Turns the holes dropped pages left into gaps, all of them or the one `cursor` loads: a
+ * page placed by ordinal, or a hole that failed to load again, needs the gaps' own
+ * bookkeeping. Each run of touching holes is one gap, loaded from its newest page back.
+ * Every page still held keeps its record, so it can still be dropped.
+ */
+export function historyHolesAsGaps(
+  history: ThreadHistoryMeta,
+  visible: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  cursor?: string,
+): ThreadHistoryMeta {
+  const pages = history.loadedPages ?? [];
+  const turned = (page: ThreadHistoryLoadedPage | undefined) =>
+    page?.dropped === true && (cursor === undefined || page.cursor === cursor);
+  if (!pages.some(turned)) return history;
+  const touches = (newer: ThreadHistoryLoadedPage, older: ThreadHistoryLoadedPage | undefined) =>
+    older !== undefined && newer.lower?.seamItemId === older.seam.seamItemId;
+  const gaps = [...(history.gaps ?? [])];
+  pages.forEach((page, index) => {
+    const newer = pages[index - 1];
+    if (!turned(page) || (newer !== undefined && turned(newer) && touches(newer, page))) return;
+    let last = index;
+    while (turned(pages[last + 1]) && touches(pages[last]!, pages[last + 1])) last += 1;
+    const lower = historyPageBounds(history, last)!.lower;
+    const afterOrdinal = visible.reduce(
+      (newest, row) =>
+        row.visibility === "local" && row.item.ordinal < lower
+          ? Math.max(newest, row.item.ordinal)
+          : newest,
+      -1,
+    );
+    gaps.push({ ...page.seam, cursor: page.cursor, afterOrdinal });
+  });
+  const held = pages.filter((page) => !turned(page));
+  const { loadedPages: _holes, ...rest } = history;
+  return {
+    ...rest,
+    gaps: gaps.sort((left, right) => left.ordinal - right.ordinal),
+    ...(held.length === 0 ? {} : { loadedPages: held }),
+  };
+}
+
+/**
+ * Viewports of distance at which an endless timeline loads a page, and at which it drops
+ * one again. The gap between them keeps a page from flapping.
+ */
+export const HISTORY_PREFETCH_VIEWPORTS = 3;
+export const HISTORY_TRIM_VIEWPORTS = 8;
+
+/** A loaded page's content offsets, oldest last; a dropped page's are those of its hole. */
+export type HistoryWindowPage = {
+  readonly top: number | undefined;
+  readonly bottom: number | undefined;
+  readonly dropped: boolean;
+};
+
+export type HistoryWindowStep =
+  | { readonly kind: "load" }
+  | { readonly kind: "drop" | "reload"; readonly index: number };
+
+/**
+ * What an endless timeline does at this scroll position, one step at a time: fill a hole
+ * near the view, load the page above, or drop a page far above or far below.
+ * So a scroll either way holds only the pages within a few viewports of the reader.
+ */
+export function historyWindowStep(input: {
+  readonly scrollTop: number;
+  readonly viewportHeight: number;
+  readonly canLoad: boolean;
+  readonly pages: ReadonlyArray<HistoryWindowPage>;
+}): HistoryWindowStep | null {
+  const { scrollTop, viewportHeight, pages } = input;
+  if (viewportHeight <= 0) return null;
+  const near = HISTORY_PREFETCH_VIEWPORTS * viewportHeight;
+  const far = HISTORY_TRIM_VIEWPORTS * viewportHeight;
+  const viewBottom = scrollTop + viewportHeight;
+  const distance = (page: HistoryWindowPage) =>
+    page.top! > viewBottom
+      ? page.top! - viewBottom
+      : page.bottom! < scrollTop
+        ? scrollTop - page.bottom!
+        : 0;
+  // The nearest hole first. A hole whose height is unknown takes no room, so a run of them
+  // ties at one offset: the reader reaches its oldest end from above, its newest from below.
+  let hole = -1;
+  pages.forEach((page, index) => {
+    if (!page.dropped || page.top === undefined || page.bottom === undefined) return;
+    const away = distance(page);
+    if (away >= near) return;
+    const best = hole === -1 ? Infinity : distance(pages[hole]!);
+    if (away < best || (away === best && page.bottom > scrollTop)) hole = index;
+  });
+  if (hole !== -1) return { kind: "reload", index: hole };
+  if (input.canLoad && scrollTop < near) return { kind: "load" };
+  // The oldest page far above first, so a timeline without gaps drops from its top.
+  const above = pages.findLastIndex(
+    (page) => !page.dropped && page.bottom !== undefined && page.bottom < scrollTop - far,
+  );
+  if (above !== -1) return { kind: "drop", index: above };
+  const below = pages.findIndex(
+    (page) => !page.dropped && page.top !== undefined && page.top > viewBottom + far,
+  );
+  return below === -1 ? null : { kind: "drop", index: below };
+}
+
+/** The room a dropped page keeps at the top of `host`, the first row after it. */
+export type HistoryHoleSpacer = {
+  readonly host: number;
+  readonly upper: number;
+  readonly height: number;
+};
+
+/**
+ * The spacers that keep each dropped page's measured height where its rows were, so
+ * dropping a page moves nothing and a fast scroll meets its hole instead of skipping it.
+ * `heights` holds the height each page had when it dropped, by its lower ordinal.
+ */
+export function historyHoleSpacers(
+  pages: ReturnType<typeof historyWindowPages>,
+  heights: ReadonlyMap<number, number>,
+  hostOf: (ordinal: number) => number,
+): ReadonlyArray<HistoryHoleSpacer> {
+  return pages.flatMap((page) => {
+    const height = page.dropped ? heights.get(page.lower) : undefined;
+    const host = hostOf(page.lower);
+    return height && host !== -1 ? [{ host, upper: page.upper, height }] : [];
+  });
+}
+
+/** An ordinal's content offset: its row's top, past that row's spacers of pages ending at or before it. */
+export function historyOrdinalOffset(
+  spacers: ReadonlyArray<HistoryHoleSpacer>,
+  host: number,
+  ordinal: number,
+  rowTop: number,
+): number {
+  return spacers.reduce(
+    (offset, spacer) =>
+      spacer.host === host && spacer.upper <= ordinal ? offset + spacer.height : offset,
+    rowTop,
+  );
 }
 
 /**
@@ -625,7 +1058,7 @@ export function applyHistoryPageMeta(
  * the page left of it: rows above behind the page's cursor, rows below behind its own.
  */
 export function applyHistoryRangeMeta(
-  current: ThreadHistoryMeta,
+  held: ThreadHistoryMeta,
   visible: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   page: {
     readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
@@ -635,6 +1068,7 @@ export function applyHistoryRangeMeta(
   },
   requestCursor: string,
 ): ThreadHistoryMeta {
+  const current = historyHolesAsGaps(held, visible);
   // A page carries the stop requests its results need from outside its range. They are
   // rows to show, and say nothing of where the page starts.
   const range = page.items.filter((row) => row.item.type !== "run_interrupt_request");
@@ -711,6 +1145,8 @@ export function applyHistoryRangeMeta(
     expanded: true,
     latestLocalTurnOrdinal: current.latestLocalTurnOrdinal,
     ...(gaps.length === 0 ? {} : { gaps }),
+    // Pages keep their own bounds, so the ones held stay droppable beside the new gaps.
+    ...(current.loadedPages === undefined ? {} : { loadedPages: current.loadedPages }),
   };
 }
 

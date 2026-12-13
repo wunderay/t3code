@@ -44,6 +44,10 @@ function mailMenuItems(items: ReadonlyArray<AppBarMenuItem>): MailMenu["items"] 
   );
 }
 
+function headerTitle(content: AppBarProps["titleContent"]) {
+  return content == null ? undefined : () => <>{content}</>;
+}
+
 export function AppBar(props: AppBarProps) {
   const gt = useGT();
   const m = useMessages();
@@ -155,7 +159,12 @@ export function AppBar(props: AppBarProps) {
   return (
     <>
       <NativeStackScreenOptions
-        optionsVersion={[props.optionsVersion, compactSearch ? menu : undefined, locale]}
+        optionsVersion={[
+          props.optionsVersion,
+          props.titleContent,
+          compactSearch ? menu : undefined,
+          locale,
+        ]}
         options={{
           headerShown: true,
           headerBackVisible:
@@ -166,6 +175,7 @@ export function AppBar(props: AppBarProps) {
           // Header options merge, so a guard that ends must turn swipe-back on again.
           ...(props.guardBack !== undefined ? { gestureEnabled: !props.guardBack } : undefined),
           title: props.title,
+          headerTitle: headerTitle(props.titleContent),
           unstable_headerSubtitle: props.subtitle || undefined,
           // Always set, so a header that drops the accent goes back to the system style.
           headerSubtitleStyle: props.subtitleAccent

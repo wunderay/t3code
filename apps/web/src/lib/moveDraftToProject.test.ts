@@ -13,6 +13,7 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
 import { moveDraftToProject } from "./moveDraftToProject";
+import { captureDraftProjectSelection } from "./draftProjectSelection";
 
 const destinationWorkspace = vi.hoisted(() => ({
   read: null as Promise<{ envMode?: "local" | "worktree" }> | null,
@@ -59,6 +60,28 @@ beforeEach(() => {
 });
 
 describe("moveDraftToProject", () => {
+  it("rejects late project results after another picker choice, including moving away and back", () => {
+    using first = captureDraftProjectSelection(draftId);
+    using second = captureDraftProjectSelection(draftId);
+    expect(first.isCurrent()).toBe(false);
+    expect(second.isCurrent()).toBe(true);
+    first.claim();
+    expect(first.isCurrent()).toBe(true);
+    expect(second.isCurrent()).toBe(false);
+    second.claim();
+    expect(second.isCurrent()).toBe(true);
+
+    // Even choosing another project's empty draft must abandon a pending selection.
+    expect(moveDraftToProject(draftId, added)).toBe(false);
+    expect(second.isCurrent()).toBe(false);
+
+    using third = captureDraftProjectSelection(draftId);
+    const store = useComposerDraftStore.getState();
+    store.setDraftThreadContext(draftId, { projectRef: addedRef });
+    store.setDraftThreadContext(draftId, { projectRef: currentRef });
+    expect(third.isCurrent()).toBe(false);
+  });
+
   it("moves a draft the user wrote in, leaving no draft behind in its old project", () => {
     const store = useComposerDraftStore.getState();
     store.setPrompt(draftId, "Plan the next project");

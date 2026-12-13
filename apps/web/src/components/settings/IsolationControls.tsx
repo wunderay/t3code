@@ -196,30 +196,38 @@ export function IsolationControls({
   const mode = !enabled ? "off" : required ? "require" : "prefer";
   const inheritance = (label: string, ...keys: (keyof ThreadIsolationOverride)[]) => {
     if (!thread) return null;
-    return keys.every((key) => value[key] === undefined) ? (
-      <span className="text-xs">
-        <InlineButton
-          tone="muted"
-          title={gt`Set for this thread`}
-          aria-label={gt`Set ${{ name: label }} for this thread`}
-          onClick={() =>
-            edit((current) =>
-              keys.reduce(
-                (next, key) => (key === "disabled" ? next : withOverride(next, key, policy[key])),
-                current,
-              ),
-            )
-          }
-        >{gt`Inherited`}</InlineButton>
+    return (
+      <span className="inline-grid min-h-5 items-center justify-items-start text-xs font-normal [&>*]:col-start-1 [&>*]:row-start-1">
+        <span aria-hidden className="invisible">{gt`Inherited`}</span>
+        {keys.every((key) => value[key] === undefined) ? (
+          <span className="text-xs">
+            <InlineButton
+              tone="muted"
+              title={gt`Set for this thread`}
+              aria-label={gt`Set ${{ name: label }} for this thread`}
+              onClick={() =>
+                edit((current) =>
+                  keys.reduce(
+                    (next, key) =>
+                      key === "disabled" ? next : withOverride(next, key, policy[key]),
+                    current,
+                  ),
+                )
+              }
+            >{gt`Inherited`}</InlineButton>
+          </span>
+        ) : (
+          <SettingResetButton
+            ariaLabel={gt`Reset ${{ name: label }}`}
+            tooltip={gt`Use settings defaults`}
+            onClick={() =>
+              edit((current) =>
+                keys.reduce((next, key) => withOverride(next, key, undefined), current),
+              )
+            }
+          />
+        )}
       </span>
-    ) : (
-      <SettingResetButton
-        ariaLabel={gt`Reset ${{ name: label }}`}
-        tooltip={gt`Use settings defaults`}
-        onClick={() =>
-          edit((current) => keys.reduce((next, key) => withOverride(next, key, undefined), current))
-        }
-      />
     );
   };
   const list = (key: "hosts" | "environment", label: string, placeholder: string) => (
@@ -259,7 +267,7 @@ export function IsolationControls({
             <ShieldIcon aria-hidden className="size-4 text-primary" />
             {isolationLabel}
             {inheritance(isolationLabel, "disabled", "refuseUnisolated")}
-            {resetDefault}
+            {!thread && canOptOut ? <span className="size-5">{resetDefault}</span> : null}
           </div>
           <div className="min-w-0">
             <IsolationChoices
@@ -340,71 +348,6 @@ export function IsolationControls({
               <span className="text-xs tabular-nums text-muted-foreground">{folders.size}</span>
               {inheritance(folderLabel, "readableFolders", "writableFolders")}
             </div>
-            {Array.from(folders, ([path, access]) => {
-              const kept = access === "keptFolders";
-              const locked = thread && kept;
-              return (
-                <div key={path} className="space-y-1.5 rounded-lg border px-2.5 py-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-0 flex-1 basis-28 break-all font-mono text-xs">
-                      {path}
-                    </span>
-                    {locked ? (
-                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                        <LockKeyholeIcon aria-hidden className="size-3" />
-                        {gt`Always writable`}
-                      </span>
-                    ) : (
-                      <div className="flex items-center gap-1">
-                        <IsolationChoices
-                          label={path}
-                          disabled={disabled}
-                          value={access === "readableFolders" ? "read" : "write"}
-                          choices={
-                            [
-                              { value: "read", label: gt`Read` },
-                              { value: "write", label: gt`Write` },
-                            ] as const
-                          }
-                          onChange={(next) =>
-                            changeFolder(
-                              path,
-                              next === "read" ? "readableFolders" : "writableFolders",
-                            )
-                          }
-                        />
-                        <Button
-                          aria-label={gt`Remove ${{ entry: path }}`}
-                          variant="ghost-muted"
-                          size="icon-xs"
-                          disabled={disabled}
-                          onClick={() => changeFolder(path, null)}
-                        >
-                          <XIcon aria-hidden />
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                  {!thread && access !== "readableFolders" ? (
-                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Switch
-                        size="sm"
-                        checked={kept}
-                        disabled={disabled}
-                        aria-label={gt`Keep access to ${{ path }}`}
-                        onCheckedChange={(keep) =>
-                          changeFolder(path, keep ? "keptFolders" : "writableFolders")
-                        }
-                      />
-                      {gt`Keep access`}
-                    </label>
-                  ) : null}
-                </div>
-              );
-            })}
-            {!thread && [...folders.values()].some((key) => key !== "readableFolders") ? (
-              <p className="text-xs text-muted-foreground">{gt`Keep access lets every sandboxed thread write to that folder, even after this session ends.`}</p>
-            ) : null}
             <ListEditor
               listKey="readableFolders"
               entries={[]}
@@ -429,6 +372,73 @@ export function IsolationControls({
                 );
               }}
             />
+            {Array.from(folders)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([path, access]) => {
+                const kept = access === "keptFolders";
+                const locked = thread && kept;
+                return (
+                  <div key={path} className="space-y-1.5 rounded-lg border px-2.5 py-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 flex-1 basis-28 break-all font-mono text-xs">
+                        {path}
+                      </span>
+                      {locked ? (
+                        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                          <LockKeyholeIcon aria-hidden className="size-3" />
+                          {gt`Always writable`}
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          <IsolationChoices
+                            label={path}
+                            disabled={disabled}
+                            value={access === "readableFolders" ? "read" : "write"}
+                            choices={
+                              [
+                                { value: "read", label: gt`Read` },
+                                { value: "write", label: gt`Write` },
+                              ] as const
+                            }
+                            onChange={(next) =>
+                              changeFolder(
+                                path,
+                                next === "read" ? "readableFolders" : "writableFolders",
+                              )
+                            }
+                          />
+                          <Button
+                            aria-label={gt`Remove ${{ entry: path }}`}
+                            variant="ghost-muted"
+                            size="icon-xs"
+                            disabled={disabled}
+                            onClick={() => changeFolder(path, null)}
+                          >
+                            <XIcon aria-hidden />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    {!thread && access !== "readableFolders" ? (
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <Switch
+                          size="sm"
+                          checked={kept}
+                          disabled={disabled}
+                          aria-label={gt`Keep access to ${{ path }}`}
+                          onCheckedChange={(keep) =>
+                            changeFolder(path, keep ? "keptFolders" : "writableFolders")
+                          }
+                        />
+                        {gt`Keep access`}
+                      </label>
+                    ) : null}
+                  </div>
+                );
+              })}
+            {!thread && [...folders.values()].some((key) => key !== "readableFolders") ? (
+              <p className="text-xs text-muted-foreground">{gt`Keep access lets every sandboxed thread write to that folder, even after this session ends.`}</p>
+            ) : null}
           </div>
           <div className="space-y-2 py-3">
             <div className="flex items-center gap-2 font-semibold">
@@ -468,7 +478,7 @@ export function IsolationControls({
               </>
             )}
           </div>
-          <details className="group/advanced">
+          <details className="group/advanced peer/advanced">
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md pt-3 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
               <SlidersHorizontalIcon aria-hidden className="size-4 text-muted-foreground" />
               {gt`Advanced`}
@@ -500,6 +510,9 @@ export function IsolationControls({
               <p className="text-xs text-muted-foreground">{gt`Enter variable names only. Values come from the server.`}</p>
             </div>
           </details>
+          {thread && runtimeStatus ? (
+            <div className="pt-3 peer-open/advanced:hidden">{runtimeStatus}</div>
+          ) : null}
         </>
       ) : null}
     </div>

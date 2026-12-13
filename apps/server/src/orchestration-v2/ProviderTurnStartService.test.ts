@@ -1,3 +1,4 @@
+import { AgentStartup } from "@t3tools/shared/AgentScope";
 import {
   serializeAssistantCitation,
   expandAssistantCitationsForProvider,
@@ -1735,6 +1736,46 @@ function makeLocalCommandHarness(input: {
     }).pipe(Effect.provide(layer)),
   };
 }
+
+effectIt.effect(
+  "reports the sandbox before a provider session exists and clears it before launch",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({ text: "Continue", failReadsAfterRunning: true });
+      const open = harness.open.getMockImplementation()!;
+      harness.open.mockImplementation(() =>
+        Effect.gen(function* () {
+          const report = yield* AgentStartup;
+          yield* report("sandbox");
+          expect(harness.projection().runs.at(-1)?.startupPhase).toBe("sandbox");
+          yield* report(undefined);
+          expect(harness.projection().runs.at(-1)?.startupPhase).toBeUndefined();
+          return yield* open();
+        }),
+      );
+      yield* harness.start;
+      expect(harness.open).toHaveBeenCalledOnce();
+    }),
+);
+
+effectIt.effect("ignores late startup reports after the attempt is interrupted", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({ text: "Continue", failReadsAfterRunning: true });
+    const open = harness.open.getMockImplementation()!;
+    harness.open.mockImplementation(() =>
+      Effect.gen(function* () {
+        const report = yield* AgentStartup;
+        harness.interruptRun();
+        yield* report("sandbox");
+        return yield* open();
+      }),
+    );
+    yield* harness.start;
+    expect(harness.projection().runs.at(-1)?.status).toBe("interrupted");
+    expect(harness.projection().runs.at(-1)?.startupPhase).toBeUndefined();
+    expect(harness.startRootRun).not.toHaveBeenCalled();
+  }),
+);
 
 function layerStartEffectWorker(
   harness: ReturnType<typeof makeLocalCommandHarness>,

@@ -31,7 +31,7 @@ export function ThreadHeader(props: {
   readonly subtitleAccent?: boolean;
   readonly gitControls: ThreadGitControlsProps;
   readonly onReturnToThread?: () => void;
-  readonly draft?: boolean;
+  readonly draftTitle?: React.ReactElement;
   readonly hasThreadCwd: boolean;
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
@@ -84,13 +84,14 @@ export function ThreadHeader(props: {
       },
     });
   }
-  const menus = [gitMenu, terminalMenu, props.draft ? null : threadMenu].filter(
+  const menus = [gitMenu, terminalMenu, props.draftTitle ? null : threadMenu].filter(
     (menu): menu is AppBarMenu => menu !== null,
   );
 
   return (
     <AppBar
       title={props.title}
+      titleContent={props.draftTitle}
       subtitle={props.subtitle}
       subtitleAccent={props.subtitleAccent}
       onBackToList={goBack}

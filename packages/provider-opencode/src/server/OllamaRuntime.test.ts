@@ -1,3 +1,4 @@
+import { AgentStartup } from "@t3tools/shared/AgentScope";
 import { describe, expect, it } from "@effect/vitest";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -290,12 +291,21 @@ const setup = (input: {
     return { runtime, ollama, spawned };
   });
 
+const recordStartup = (phases: Array<string | undefined>) =>
+  Effect.provideService(AgentStartup, (phase) =>
+    Effect.sync(() => {
+      phases.push(phase);
+    }),
+  );
+
 describe("OllamaRuntime", () => {
   it.effect("loads the model on an Ollama that is already running, without starting one", () =>
     Effect.gen(function* () {
       const { runtime, ollama, spawned } = yield* setup({ up: true });
 
-      yield* runtime.ensure(ENSURE);
+      const phases: Array<string | undefined> = [];
+      yield* runtime.ensure(ENSURE).pipe(recordStartup(phases));
+      expect(phases).toEqual(["model-load", undefined]);
 
       expect(spawned).toEqual([]);
       expect(ollama.requests.filter((request) => request.path === "/api/generate")).toEqual([
@@ -317,7 +327,9 @@ describe("OllamaRuntime", () => {
     Effect.gen(function* () {
       const { runtime, ollama, spawned } = yield* setup({ up: false });
 
-      yield* runtime.ensure(ENSURE);
+      const phases: Array<string | undefined> = [];
+      yield* runtime.ensure(ENSURE).pipe(recordStartup(phases));
+      expect(phases).toEqual(["model-server", "model-load", undefined]);
 
       expect(spawned.map(({ command, args, env }) => ({ command, args, env }))).toEqual([
         {
@@ -338,7 +350,9 @@ describe("OllamaRuntime", () => {
     Effect.gen(function* () {
       const { runtime } = yield* setup({ up: false, missing: true });
 
-      const error = yield* runtime.ensure(ENSURE).pipe(Effect.flip);
+      const phases: Array<string | undefined> = [];
+      const error = yield* runtime.ensure(ENSURE).pipe(recordStartup(phases), Effect.flip);
+      expect(phases).toEqual(["model-server", undefined]);
 
       expect(error.message).toMatch(/^Ollama is not installed, so qwen3:8b cannot start\./);
       expect((yield* runtime.state).models).toEqual([]);
@@ -549,7 +563,9 @@ describe("OllamaRuntime local model server", () => {
     Effect.gen(function* () {
       const { runtime, spawned } = yield* setupServer({ up: false });
 
-      yield* runtime.ensureServer(ENSURE_SERVER);
+      const phases: Array<string | undefined> = [];
+      yield* runtime.ensureServer(ENSURE_SERVER).pipe(recordStartup(phases));
+      expect(phases).toEqual(["model-server", "model-wait"]);
 
       expect(spawned.map(({ command, args, env }) => ({ command, args, env }))).toEqual([
         {
@@ -574,7 +590,9 @@ describe("OllamaRuntime local model server", () => {
     Effect.gen(function* () {
       const { runtime, spawned } = yield* setupServer({ up: true, running: ["Qwen4"] });
 
-      yield* runtime.ensureServer(ENSURE_SERVER);
+      const phases: Array<string | undefined> = [];
+      yield* runtime.ensureServer(ENSURE_SERVER).pipe(recordStartup(phases));
+      expect(phases).toEqual([]);
 
       expect(spawned).toEqual([]);
       expect((yield* runtime.state).models).toEqual([

@@ -1,4 +1,5 @@
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
+import { AgentStartup } from "@t3tools/shared/AgentScope";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -3330,6 +3331,44 @@ export const layer: Layer.Layer<
     )(
       function* (input) {
         let startingRun: OrchestrationV2Run | undefined;
+        const reportStartup = Effect.fn("ProviderTurnStartService.reportStartup")(
+          function* (phase: OrchestrationV2Run["startupPhase"]) {
+            const activeAttemptId = startingRun?.activeAttemptId;
+            if (activeAttemptId == null) return;
+            const { threadId, runId } = input;
+            const current = yield* projectionStore.getRun(threadId, runId);
+            if (
+              current?.activeAttemptId !== activeAttemptId ||
+              (current.status !== "starting" && current.status !== "running") ||
+              current.startupPhase === phase
+            )
+              return;
+            const { startupPhase: _previous, ...run } = current;
+            yield* eventSink.writeIfRunCurrent({
+              threadId,
+              runId,
+              activeAttemptId,
+              expectedStatus: current.status,
+              events: [
+                {
+                  id: yield* idAllocator.allocate.event({ threadId }),
+                  type: "run.updated",
+                  threadId,
+                  runId,
+                  providerInstanceId: run.providerInstanceId,
+                  occurredAt: yield* DateTime.now,
+                  payload: phase === undefined ? run : { ...run, startupPhase: phase },
+                },
+              ],
+            });
+          },
+          (effect) =>
+            effect.pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not report thread startup", { cause }),
+              ),
+            ),
+        );
         const captureStartingRun = (run: OrchestrationV2Run) => {
           startingRun = run;
         };
@@ -3383,6 +3422,7 @@ export const layer: Layer.Layer<
             );
           }
         }).pipe(
+          Effect.provideService(AgentStartup, reportStartup),
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
             (cause) =>

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The Docker proxy is a raw CONNECT server on a Unix socket; credential copies need O_NOFOLLOW reads; srt-win's grants need a holder's pid.
+import { AgentStartup } from "@t3tools/shared/AgentScope";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeDns from "node:dns";
@@ -3793,6 +3794,7 @@ const make = Effect.gen(function* () {
     const place = placeOf(own);
     const detection = chooseBackend(yield* current, platform, policy.backend);
     const launch = yield* launchOn(input, detection, policy, place).pipe(
+      Effect.scoped,
       Effect.catchTags({
         NotIsolated: ({ reason }) => notIsolated(input, reason, policy, place),
       }),
@@ -3842,6 +3844,9 @@ const make = Effect.gen(function* () {
         `Thread isolation cannot start this thread: ${problem.detail}. Correct it in ${place(problem.field)}.`,
       );
     }
+    const report = yield* AgentStartup;
+    yield* Effect.addFinalizer(() => report(undefined));
+    yield* report("sandbox");
     const provider = ownProvider(input.provider);
     const baseEnv = { ...hostEnvironment, ...input.env };
     if (detection.backend === "windows") {

@@ -20,6 +20,7 @@ import { ThreadHeader } from "./ThreadHeader";
 export function DraftThreadHeader(props: {
   readonly thread: EnvironmentThreadShell;
   readonly project: EnvironmentProject;
+  readonly projectPicker: React.ReactElement;
   readonly cwd: string | null;
 }) {
   const gt = useGT();
@@ -49,7 +50,7 @@ export function DraftThreadHeader(props: {
     Dialog.alert(gt`Available after the first message`, gt`This action needs a saved thread.`);
   return (
     <ThreadHeader
-      draft
+      draftTitle={props.projectPicker}
       title={gt`New thread`}
       subtitle=""
       hasThreadCwd={props.cwd !== null}

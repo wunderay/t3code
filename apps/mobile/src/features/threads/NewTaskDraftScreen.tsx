@@ -1044,20 +1044,20 @@ export function NewTaskDraftScreen(props: {
   const contextProjectLabel = flow.isScratchDraft
     ? gt`No project`
     : (selectedProjectLabel ?? selectedProject.title);
+  const projectPicker = (
+    <ComposerInlineControl
+      accessibilityHint={gt`Opens the project picker`}
+      accessibilityLabel={gt`Project: ${{ project: contextProjectLabel }}`}
+      emphasized
+      size="large"
+      disabled={isComposerInteractionLocked}
+      icon="folder"
+      label={contextProjectLabel}
+      onPress={chooseProject}
+    />
+  );
   const contextControls = (
     <View className="flex-row items-center gap-1 px-2">
-      <View className="min-w-0 shrink">
-        <ComposerInlineControl
-          accessibilityHint={gt`Opens the project picker`}
-          accessibilityLabel={gt`Project: ${{ project: contextProjectLabel }}`}
-          chevronDirection="right"
-          disabled={isComposerInteractionLocked}
-          icon="folder"
-          label={contextProjectLabel}
-          maxWidth="100%"
-          onPress={chooseProject}
-        />
-      </View>
       <View className="min-w-0 shrink">
         <ComposerInlineControl
           accessibilityLabel={
@@ -1306,7 +1306,12 @@ export function NewTaskDraftScreen(props: {
       <ThreadScreenBinding
         environmentId={selectedProject.environmentId}
         header={
-          <DraftThreadHeader thread={thread} project={selectedProject} cwd={flow.workspaceCwd} />
+          <DraftThreadHeader
+            projectPicker={projectPicker}
+            thread={thread}
+            project={selectedProject}
+            cwd={flow.workspaceCwd}
+          />
         }
         draftMode={{
           content: heroViewport,

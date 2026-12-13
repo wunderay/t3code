@@ -694,12 +694,17 @@ export function AddProjectSourceScreen(props: { readonly environmentId?: string 
 
       {selectedEnvironment ? (
         <>
+          <SectionTitle>{gt`Create or open`}</SectionTitle>
           <ListSection>
             {selectedEnvironment.newProjectsRoot !== null ? (
               <ListRow
                 title={gt`New project`}
-                subtitle={gt`Start a new Git repository from a name`}
-                disabled={!isConnected}
+                subtitle={
+                  canCreateProject
+                    ? gt`Create a folder and Git repository`
+                    : gt`This connection cannot add projects.`
+                }
+                disabled={!isConnected || !canCreateProject}
                 icon={
                   <SymbolView
                     name="plus"
@@ -719,10 +724,10 @@ export function AddProjectSourceScreen(props: { readonly environmentId?: string 
               />
             ) : null}
             <ListRow
-              title={gt`Local folder`}
+              title={gt`Existing folder`}
               subtitle={
                 canCreateProject
-                  ? gt`Browse a folder on disk`
+                  ? gt`Use a folder already on this machine`
                   : gt`This connection cannot add projects.`
               }
               icon={
@@ -743,6 +748,9 @@ export function AddProjectSourceScreen(props: { readonly environmentId?: string 
                 )
               }
             />
+          </ListSection>
+          <SectionTitle>{gt`Clone a repository`}</SectionTitle>
+          <ListSection>
             {(
               [
                 "url",
@@ -751,7 +759,7 @@ export function AddProjectSourceScreen(props: { readonly environmentId?: string 
                   selectedEnvironment.offeredSourceControlProviders,
                 ),
               ] as AddProjectRemoteSource[]
-            ).map((candidate) => (
+            ).map((candidate, index) => (
               <SourceControlRow
                 key={candidate}
                 source={candidate}
@@ -764,7 +772,7 @@ export function AddProjectSourceScreen(props: { readonly environmentId?: string 
                       ? addProjectRemoteSourcePathHint(candidate, messages)
                       : (readiness(candidate).hint ?? "")
                 }
-                isFirst={false}
+                isFirst={index === 0}
               />
             ))}
           </ListSection>
@@ -1585,7 +1593,7 @@ export function AddProjectLocalFolderScreen(props: {
           ? gt`Change project folder`
           : workspace?.mode === "directory"
             ? gt`Choose a workspace folder`
-            : gt`Local folder`
+            : gt`Existing folder`
       }
     >
       {error ? <ErrorBanner message={error} /> : null}

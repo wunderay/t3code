@@ -17014,5 +17014,13 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "62eaa6aa5d2abe7a": "Utwórz lub otwórz",
+  "f82eda3328d21787": "Utwórz folder i repozytorium Git",
+  "8b10917acc8f037d": "Istniejący folder",
+  "21f512fbd8c19e78": "Użyj folderu na tym komputerze",
+  "943c62fb37558697": "Uruchamianie piaskownicy",
+  "cdf238be8a698782": "Uruchamianie lokalnego serwera modeli",
+  "606bd18680c2bdbb": ["Ładowanie lokalnego modelu ", ["model"]],
+  "a84ed1e5d638bde1": ["Oczekiwanie na lokalny model ", ["model"]]
 }

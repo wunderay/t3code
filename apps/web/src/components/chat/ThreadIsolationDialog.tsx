@@ -47,6 +47,7 @@ export function ThreadIsolationDialogHost() {
 function IsolationModal({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const writes = useRef(0);
+  const panel = useRef<HTMLDivElement>(null);
   const close = () => {
     if (!writes.current) appAtomRegistry.set(threadIsolationDialogAtom, null);
   };
@@ -57,9 +58,20 @@ function IsolationModal({ threadRef }: { readonly threadRef: ScopedThreadRef }) 
         if (!open) close();
       }}
     >
-      <DialogPopup className="max-w-md">
+      <DialogPopup
+        onScrollCapture={({ target }) => {
+          if (!(target instanceof HTMLElement) || !panel.current || !target.contains(panel.current))
+            return;
+          // Keep the visible area when a collapse would clamp scrollTop and move the clicked control.
+          panel.current.style.minHeight =
+            target.scrollTop > 0 ? `${target.scrollTop + target.clientHeight}px` : "";
+        }}
+        bottomStickOnMobile={false}
+        showCloseButton={false}
+        className="row-start-1 row-end-4 mt-[6dvh] max-h-[calc(100%-6dvh)] max-w-md self-start"
+      >
         <DialogTitle className="sr-only">{gt`Thread isolation`}</DialogTitle>
-        <DialogPanel>
+        <DialogPanel ref={panel}>
           <ThreadIsolationEditor threadRef={threadRef} writesInFlightRef={writes} onClose={close} />
         </DialogPanel>
       </DialogPopup>
@@ -69,7 +81,7 @@ function IsolationModal({ threadRef }: { readonly threadRef: ScopedThreadRef }) 
 
 const NO_OVERRIDE: ThreadIsolationOverride = {};
 
-export function ThreadIsolationEditor({
+function ThreadIsolationEditor({
   threadRef,
   writesInFlightRef,
   onClose,
@@ -135,6 +147,26 @@ export function ThreadIsolationEditor({
 
   return (
     <div className="space-y-3 text-sm" aria-busy={saving}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="grid min-w-0 items-center justify-items-start [&>*]:col-start-1 [&>*]:row-start-1">
+          <span
+            role="status"
+            className="text-xs text-muted-foreground"
+            style={{ visibility: saving ? "visible" : "hidden" }}
+          >
+            <T>Saving sandbox settings…</T>
+          </span>
+          <Button
+            className="max-w-full whitespace-normal"
+            style={{ visibility: saving ? "hidden" : "visible" }}
+            size="xs"
+            variant="ghost"
+            disabled={Object.keys(override).length === 0}
+            onClick={() => edit(() => NO_OVERRIDE)}
+          >{gt`Use settings defaults`}</Button>
+        </div>
+        <Button size="sm" disabled={saving} onClick={onClose}>{gt`Done`}</Button>
+      </div>
       <IsolationControls
         environmentId={threadRef.environmentId}
         policy={policy}
@@ -142,6 +174,15 @@ export function ThreadIsolationEditor({
         edit={edit}
         enabled={!isolationDisabled}
         canOptOut={canOptOut}
+        runtimeStatus={
+          notIsolated === undefined ? null : (
+            <p className="text-sm text-warning-foreground" role="status">
+              <T>
+                Sandbox unavailable: <Var>{notIsolated}</Var>.
+              </T>
+            </p>
+          )
+        }
         notice={
           <>
             <p className="text-xs text-muted-foreground">{gt`Changes apply to the next session. Unchanged options follow Settings.`}</p>
@@ -149,13 +190,6 @@ export function ThreadIsolationEditor({
               <p className="mb-2 text-sm text-warning-foreground">
                 <T>
                   This thread&apos;s last session started without isolation: <Var>{started}</Var>.
-                </T>
-              </p>
-            )}
-            {notIsolated === undefined ? null : (
-              <p className="mb-4 text-sm text-warning-foreground">
-                <T>
-                  Sandbox unavailable: <Var>{notIsolated}</Var>.
                 </T>
               </p>
             )}
@@ -179,21 +213,6 @@ export function ThreadIsolationEditor({
           </>
         }
       />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {saving ? (
-          <span role="status" className="text-xs text-muted-foreground">
-            <T>Saving sandbox settings…</T>
-          </span>
-        ) : (
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={Object.keys(override).length === 0}
-            onClick={() => edit(() => NO_OVERRIDE)}
-          >{gt`Use settings defaults`}</Button>
-        )}
-        <Button size="sm" disabled={saving} onClick={onClose}>{gt`Done`}</Button>
-      </div>
     </div>
   );
 }

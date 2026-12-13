@@ -174,6 +174,20 @@ export function createThreadEnvironmentAtoms<R, E>(
     );
   });
 
+  const updateHistoryWindow = Effect.fn("ThreadCommands.updateHistoryWindow")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly step: { readonly kind: "drop" | "reload"; readonly index: number };
+  }) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const controller = yield* Effect.serviceOption(ThreadHistoryController.ThreadHistoryController);
+    if (Option.isSome(controller))
+      yield* controller.value.updateWindow(
+        supervisor.target.environmentId,
+        input.threadId,
+        input.step,
+      );
+  });
+
   // Runs whether or not the server accepted the interrupt, so a stale cached item still
   // settles when Stop had nothing to interrupt; the interrupt's own failure still surfaces.
   // The repair is detached: its lookups must not hold the thread's serial command key, and
@@ -563,6 +577,17 @@ export function createThreadEnvironmentAtoms<R, E>(
       label: "environment-data:commands:thread:prepare-draft",
       tag: ORCHESTRATION_V2_WS_METHODS.prepareDraft,
       scheduler,
+    }),
+    // Shares the load's key, so a drop or reload never lands in the middle of a load.
+    updateHistoryWindow: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:update-history-window",
+      execute: updateHistoryWindow,
+      scheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) =>
+          `history:${JSON.stringify([environmentId, input.threadId])}`,
+      },
     }),
     uploadFeedback: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:commands:thread:upload-feedback",

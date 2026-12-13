@@ -106,12 +106,13 @@ import {
 import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 
-import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
 import { copyActiveReference } from "../lib/copyThreadReference";
+import { useComposerDraftStore } from "../composerDraftStore";
+import { captureDraftProjectSelection } from "../lib/draftProjectSelection";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
   queueWorkspaceFocusFromPalette,
@@ -314,7 +315,6 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
 const NEW_THREAD_IN_GROUP = "projects";
-const latestProjectOpen = new Map<DraftId | null, symbol>();
 
 /** The submenu an open intent starts in; its groups resolve while rendering. */
 function openIntentView(
@@ -664,37 +664,10 @@ function OpenCommandPaletteDialog(props: {
   const [addProjectDraftId] = useState(() =>
     props.openIntent?.kind === "add-project" ? (props.openIntent.draftId ?? null) : null,
   );
-  const captureProjectOpen = () => {
-    const draftId = addProjectDraftId;
-    const request = Symbol();
-    latestProjectOpen.set(draftId, request);
-    let draftProjectChanged = false;
-    const assignment =
-      draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId);
-    // A draft can move away and back before this project is ready.
-    const unsubscribe =
-      draftId === null
-        ? undefined
-        : useComposerDraftStore.subscribe((state) => {
-            const draft = state.getDraftSession(draftId);
-            draftProjectChanged ||=
-              draft?.environmentId !== assignment?.environmentId ||
-              draft?.projectId !== assignment?.projectId;
-          });
-    return {
-      pathname: router.latestLocation.pathname,
-      claim: () => {
-        latestProjectOpen.set(draftId, request);
-      },
-      isCurrent: () => !draftProjectChanged && latestProjectOpen.get(draftId) === request,
-      [Symbol.dispose]: () => {
-        unsubscribe?.();
-        if (latestProjectOpen.get(draftId) === request) {
-          latestProjectOpen.delete(draftId);
-        }
-      },
-    };
-  };
+  const captureProjectOpen = () => ({
+    pathname: router.latestLocation.pathname,
+    ...captureDraftProjectSelection(addProjectDraftId),
+  });
   const moveDraftToAddedProject = async (
     project: EnvironmentProject,
     pathnameAtSubmit: string,
@@ -1297,13 +1270,13 @@ function OpenCommandPaletteDialog(props: {
     environmentId: EnvironmentId,
     readinessBySource: AddProjectRemoteSourceReadiness,
   ): CommandPaletteView["groups"] => {
-    const sourceItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [
+    const localItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [
       {
         kind: "action",
         value: `action:add-project:${environmentId}:local`,
         searchTerms: ["local", "folder", "directory", "browse"],
-        title: gt`Local folder`,
-        description: gt`Browse a folder on disk`,
+        title: gt`Existing folder`,
+        description: gt`Use a folder already on this machine`,
         icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
@@ -1313,12 +1286,12 @@ function OpenCommandPaletteDialog(props: {
     ];
 
     if (newProjectsRootFor(environmentId) !== null) {
-      sourceItems.unshift({
+      localItems.unshift({
         kind: "action",
         value: `action:add-project:${environmentId}:new`,
         searchTerms: ["new project", "create", "empty", "repository", "git init"],
         title: gt`New project`,
-        description: gt`Start a new Git repository from a name`,
+        description: gt`Create a folder and Git repository`,
         icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
@@ -1327,6 +1300,7 @@ function OpenCommandPaletteDialog(props: {
       });
     }
 
+    const remoteItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
     const orderedSources: ReadonlyArray<AddProjectRemoteSource> = [
       "url",
       ...sortAddProjectProviderSources(readinessBySource, offeredProvidersFor(environmentId)),
@@ -1367,7 +1341,7 @@ function OpenCommandPaletteDialog(props: {
       );
 
       if (!readiness.ready) {
-        sourceItems.push({
+        remoteItems.push({
           kind: "action",
           value: `action:add-project:${environmentId}:${source}:not-ready`,
           searchTerms: ["clone", "remote", "repository", "repo", "git", label, "setup required"],
@@ -1381,7 +1355,7 @@ function OpenCommandPaletteDialog(props: {
         continue;
       }
 
-      sourceItems.push({
+      remoteItems.push({
         kind: "action",
         value: `action:add-project:${environmentId}:${source}`,
         searchTerms: ["clone", "remote", "repository", "repo", "git", label],
@@ -1396,7 +1370,18 @@ function OpenCommandPaletteDialog(props: {
       });
     }
 
-    return [{ value: `sources:${environmentId}`, label: gt`Sources`, items: sourceItems }];
+    return [
+      {
+        value: `local-sources:${environmentId}`,
+        label: gt`Create or open`,
+        items: localItems,
+      },
+      {
+        value: `remote-sources:${environmentId}`,
+        label: gt`Clone a repository`,
+        items: remoteItems,
+      },
+    ];
   };
 
   const startAddProjectSourceSelection = (environmentId: EnvironmentId): void => {
@@ -1908,6 +1893,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:new-project",
       searchTerms: ["new project", "create project", "empty", "repository", "repo", "git init"],
       title: gt`New project`,
+      description: gt`Create a folder and Git repository`,
       icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
       keepOpen: true,
       run: async () => {
@@ -1939,6 +1925,7 @@ function OpenCommandPaletteDialog(props: {
       "environment",
     ],
     title: gt`Add project`,
+    description: gt`Create a project, open a folder, or clone a repository`,
     icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
     keepOpen: true,
     run: async () => {

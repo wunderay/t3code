@@ -229,6 +229,23 @@ function summarizeThreadRun(
     (candidate) => candidate.providerInstanceId === run.providerInstanceId,
   );
   const phase = startupPhaseFor(projection, session);
+  const hostPhase =
+    run.status === "running" || (run.status === "starting" && run.startupPhase === "sandbox")
+      ? run.startupPhase
+      : undefined;
+  const starting = () => {
+    if (hostPhase === undefined) return providerStarting(run, session, phase, providers);
+    const model = run.modelSelection.model.replace(/^[^/]+\//, "");
+    const label =
+      hostPhase === "sandbox"
+        ? msg`Starting the sandbox`
+        : hostPhase === "model-server"
+          ? msg`Starting the local model server`
+          : hostPhase === "model-load"
+            ? msg`Loading local model ${{ model }}`
+            : msg`Waiting for local model ${{ model }}`;
+    return { providerStartingLabel: markedTextEnglish([label]), providerStartingLabelMsg: label };
+  };
   return {
     runId: run.id,
     status: run.status,
@@ -244,13 +261,14 @@ function summarizeThreadRun(
     // keep reporting that step after their turn opens, until the first output.
     ...(turnStatus === undefined
       ? PROVIDER_STARTING_RUN_STATUSES.has(run.status) &&
-        (phase !== undefined || sessionNeedsLaunch(session))
-        ? providerStarting(run, session, phase, providers)
+        (hostPhase !== undefined || phase !== undefined || sessionNeedsLaunch(session))
+        ? starting()
         : {}
       : turnStatus === "pending" || turnStatus === "running"
-        ? phase === undefined || runHasProviderOutput(projection, run.id)
+        ? (hostPhase === undefined && phase === undefined) ||
+          runHasProviderOutput(projection, run.id)
           ? {}
-          : providerStarting(run, session, phase, providers)
+          : starting()
         : { turnEnded: true }),
     ...(run.sourcePlanRef === undefined ? {} : { sourcePlanRef: run.sourcePlanRef }),
   };

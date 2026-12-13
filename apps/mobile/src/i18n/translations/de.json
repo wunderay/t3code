@@ -15976,5 +15976,13 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "62eaa6aa5d2abe7a": "Erstellen oder öffnen",
+  "f82eda3328d21787": "Einen Ordner und ein Git-Repository erstellen",
+  "8b10917acc8f037d": "Vorhandener Ordner",
+  "21f512fbd8c19e78": "Einen Ordner auf diesem Rechner verwenden",
+  "943c62fb37558697": "Sandbox wird gestartet",
+  "cdf238be8a698782": "Lokaler Modellserver wird gestartet",
+  "606bd18680c2bdbb": ["Lokales Modell ", ["model"], " wird geladen"],
+  "a84ed1e5d638bde1": ["Warten auf lokales Modell ", ["model"]]
 }

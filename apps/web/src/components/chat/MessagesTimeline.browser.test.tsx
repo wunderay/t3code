@@ -1835,6 +1835,97 @@ describe("MessagesTimeline attachments", () => {
 });
 
 describe("MessagesTimeline thread find", () => {
+  const historyTurns = (count: number, lines: number) =>
+    deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: Array.from({ length: count }, (_, index) =>
+        v2Item("user_message", {
+          id: `turn-${index}`,
+          messageId: MessageId.make(`turn-${index}`),
+          ordinal: index + 1,
+          text: Array.from({ length: lines }, (__, line) => `Turn ${index} line ${line}`).join(
+            "\n\n",
+          ),
+          startedAt: DateTime.makeUnsafe(CREATED_AT),
+          updatedAt: DateTime.makeUnsafe(CREATED_AT),
+          createdBy: "user",
+          inputIntent: "turn_start",
+        }),
+      ),
+      optimisticMessages: [],
+    });
+
+  it("loads earlier turns on its own, once, while the reader is near the top", async () => {
+    setup();
+    const onLoadEarlier = vi.fn(() => new Promise<never>(() => {}));
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        timelineEntries={historyTurns(2, 1)}
+        historyControls={{
+          endless: true,
+          hasMoreHistory: true,
+          loading: false,
+          error: null,
+          onLoadEarlier,
+        }}
+      />,
+    );
+    await expect.element(screen.getByText("Turn 1 line 0", { exact: true })).toBeVisible();
+    await vi.waitFor(() => expect(onLoadEarlier).toHaveBeenCalledTimes(1));
+    // A scroll while that load runs starts no second one.
+    screen.container.querySelector(".messages-timeline-scroll")!.dispatchEvent(new Event("scroll"));
+    expect(onLoadEarlier).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the oldest loaded page once the reader is far below it", async () => {
+    setup();
+    const onLoadEarlier = vi.fn(async () => {});
+    const onWindowStep = vi.fn(async () => {});
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        timelineEntries={historyTurns(60, 12)}
+        historyControls={{
+          endless: true,
+          hasMoreHistory: true,
+          loading: false,
+          error: null,
+          onLoadEarlier,
+          pages: [{ lower: Number.NEGATIVE_INFINITY, upper: 3, dropped: false }],
+          onWindowStep,
+        }}
+      />,
+    );
+    await expect.element(screen.getByText("Turn 59 line 0", { exact: true })).toBeVisible();
+    await vi.waitFor(() => expect(onWindowStep).toHaveBeenCalledWith({ kind: "drop", index: 0 }));
+    expect(onLoadEarlier).not.toHaveBeenCalled();
+  });
+
+  it("loads a dropped page again once the reader nears its hole", async () => {
+    setup();
+    const onWindowStep = vi.fn(async () => {});
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        timelineEntries={historyTurns(60, 12)}
+        historyControls={{
+          endless: true,
+          hasMoreHistory: false,
+          loading: false,
+          error: null,
+          onLoadEarlier: vi.fn(),
+          pages: [
+            { lower: 59, upper: 59, dropped: true },
+            { lower: Number.NEGATIVE_INFINITY, upper: 59, dropped: false },
+          ],
+          onWindowStep,
+        }}
+      />,
+    );
+    await expect.element(screen.getByText("Turn 59 line 0", { exact: true })).toBeVisible();
+    await vi.waitFor(() => expect(onWindowStep).toHaveBeenCalledWith({ kind: "reload", index: 0 }));
+  });
+
   it("shows every gap at its history boundary when message times go backwards", async () => {
     setup();
     const entries = [
