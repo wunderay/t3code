@@ -507,6 +507,12 @@ it("does not persist a provisional workspace default after releasing inactive st
 
 it("re-reads tracked folders while a new worktree has no repository to offer", async () => {
   using screen = setup();
+  mocks.projects.mockReturnValue(
+    screen.projects.map((candidate) => ({
+      ...candidate,
+      trackedFolders: [{ path: `${candidate.workspaceRoot}/app`, name: "app" }],
+    })),
+  );
   await screen.render(true);
   expect(screen.current.workspaceMode).toBe("worktree");
   expect(mocks.refreshRepositoryChoices).toHaveBeenCalledOnce();
@@ -515,7 +521,17 @@ it("re-reads tracked folders while a new worktree has no repository to offer", a
   act(() => mocks.appActive.forEach((onActive) => onActive()));
   expect(mocks.refreshRepositoryChoices).toHaveBeenCalledTimes(2);
 
+  // Folders changed outside the app are re-read whatever workspace mode the draft holds.
   act(() => screen.current.setWorkspaceMode("local"));
+  expect(mocks.appActive.size).toBe(1);
+
+  // Once a repository is offered there is nothing left to wait for.
+  mocks.repositoryChoices.mockReturnValue({
+    choices: [{ repositoryPath: "/a/app", name: "app" }],
+    tracksGitRepositories: true,
+    refresh: mocks.refreshRepositoryChoices,
+  });
+  await screen.render(true);
   expect(mocks.appActive.size).toBe(0);
 });
 
