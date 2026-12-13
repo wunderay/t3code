@@ -2,7 +2,9 @@
 # starts this for the tag it made, beside release.yml. It builds two installable
 # APKs of that tag (.github/scripts/fork-android-apk.sh): T3-Code-VERSION.apk for
 # phones (arm64) and T3-Code-VERSION-x86_64.apk for emulators, waits for the
-# release to be published, and uploads them with their lines in SHA256SUMS. Start
+# release to be published, and uploads them with their lines in SHA256SUMS. The
+# x86_64 APK is first started on an Android emulator; if it crashes, nothing is
+# uploaded (.github/scripts/fork-android-emulator-test.sh). Start
 # it by hand to add the APKs an older release lacks (x86_64 only from tags whose
 # script names APKs by ABI); one it has is left alone, so its signature does not
 # change. The official repository ships Android
@@ -138,6 +140,115 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
           T3CODE_FORK_ANDROID_ABIS: x86_64
         run: bash .github/scripts/fork-android-apk.sh build "${{ steps.release.outputs.version }}" "$RUNNER_TEMP/apk"
+
+      # The emulator test gates the release: a failure stops the job before anything
+      # is signed or uploaded. It installs the x86_64 APK just built, the same code
+      # the phone APK ships, on a KVM-accelerated emulator (free on standard Linux
+      # runners) shaped like the phone in .github/android-emulator-profiles/.
+      # Repository variables override the defaults: FORK_ANDROID_EMULATOR_PROFILE
+      # (a file name there, without .ini), FORK_ANDROID_EMULATOR_API_LEVEL,
+      # FORK_ANDROID_EMULATOR_TARGET and FORK_ANDROID_EMULATOR_TEST (a command
+      # given the APK and an output folder).
+      - id: emulator
+        name: Prepare the emulator
+        if: contains(steps.release.outputs.abis, 'x86_64')
+        env:
+          CUSTOM_TEST: ${{ vars.FORK_ANDROID_EMULATOR_TEST }}
+          TAG: ${{ steps.release.outputs.tag }}
+          CHOSEN_PROFILE: ${{ vars.FORK_ANDROID_EMULATOR_PROFILE }}
+          API_LEVEL: ${{ vars.FORK_ANDROID_EMULATOR_API_LEVEL }}
+          TARGET: ${{ vars.FORK_ANDROID_EMULATOR_TARGET }}
+        run: |
+          # A tag made before the test was added has no test script: its APKs go out untested.
+          if [ -z "$CUSTOM_TEST" ] && [ ! -f .github/scripts/fork-android-emulator-test.sh ]; then
+            echo "::notice::$TAG predates the emulator test; its APKs are not tested."
+            exit 0
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # The APKs are in $RUNNER_TEMP/apk; Gradle's outputs would only take the emulator's disk.
+          rm -rf apps/mobile/android/app/build apps/mobile/android/app/.cxx
+          df -h "$GITHUB_WORKSPACE" | tail -n 1
+          # The device profile: hw.* lines go into the AVD's config.ini, the rest are
+          # the image and boot settings. A tag made before profiles uses the defaults,
+          # but a profile chosen by the variable must exist.
+          PROFILE=${CHOSEN_PROFILE:-samsung-galaxy-s23-ultra}
+          file=.github/android-emulator-profiles/$PROFILE.ini
+          hw="$RUNNER_TEMP/avd-profile.ini"
+          : > "$hw"
+          if [ -f "$file" ]; then
+            grep -E '^hw\.[A-Za-z0-9.]+=' "$file" > "$hw" || true
+          elif [ -n "$CHOSEN_PROFILE" ]; then
+            echo "::error::FORK_ANDROID_EMULATOR_PROFILE is $CHOSEN_PROFILE, but $TAG has no $file."
+            exit 1
+          else
+            echo "::notice::$TAG has no emulator profile $PROFILE; the default emulator is used."
+          fi
+          setting() { [ -f "$file" ] || return 0; sed -n "s/^$1=//p" "$file" | tail -n 1; }
+          api=${API_LEVEL:-$(setting api-level)}
+          target=${TARGET:-$(setting target)}
+          cores=$(setting cores)
+          density=$(setting 'wm\.density')
+          width=$(setting 'hw\.lcd\.width')
+          height=$(setting 'hw\.lcd\.height')
+          {
+            echo "api-level=${api:-35}"
+            echo "target=${target:-google_apis}"
+            echo "cores=${cores:-2}"
+            echo "density=$density"
+            echo "size=${width:+${width}x$height}"
+            echo "hw=$hw"
+            echo "ready=true"
+          } >> "$GITHUB_OUTPUT"
+          echo "Emulator: ${PROFILE}, API ${api:-35} ${target:-google_apis}, ${cores:-2} cores${density:+, density $density}"
+          cat "$hw"
+
+      # About 2 minutes to download the image and boot, then the test (v0.1.1317: 2m17s).
+      - name: Test the APK on the emulator
+        if: steps.emulator.outputs.ready == 'true'
+        timeout-minutes: 20
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APK: ${{ runner.temp }}/apk/unsigned-x86_64.apk
+          OUT: ${{ runner.temp }}/emulator
+          TEST: ${{ vars.FORK_ANDROID_EMULATOR_TEST || 'bash .github/scripts/fork-android-emulator-test.sh' }}
+          HW: ${{ steps.emulator.outputs.hw }}
+          DENSITY: ${{ steps.emulator.outputs.density }}
+          SIZE: ${{ steps.emulator.outputs.size }}
+          # What apps see: the override size or density if one is set, else the physical one.
+          CHECK_SCREEN: |
+            effective() { adb shell wm "$1" | tr -d '\r' | awk -F': ' '/^Override/ { o = $2 } /^Physical/ { p = $2 } END { print (o != "" ? o : p) }'; }
+            size=$(effective size)
+            density=$(effective density)
+            echo "Emulator screen: $size at density $density"
+            [ -z "$SIZE" ] || [ "$size" = "$SIZE" ] || { echo "::error::The emulator screen is $size, not the profile's $SIZE."; exit 1; }
+            [ -z "$DENSITY" ] || [ "$density" = "$DENSITY" ] || { echo "::error::The emulator density is $density, not the profile's $DENSITY."; exit 1; }
+        with:
+          api-level: ${{ steps.emulator.outputs.api-level }}
+          target: ${{ steps.emulator.outputs.target }}
+          arch: x86_64
+          cores: ${{ steps.emulator.outputs.cores }}
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # The profile's hw.* lines replace the AVD's own (one sh -c per line).
+          pre-emulator-launch-script: |
+            [ -s "$HW" ] || exit 0; cfg="${ANDROID_AVD_HOME:-$HOME/.android/avd}/test.avd/config.ini"; awk -F= 'NR==FNR { k[$1]; next } { key = $1; sub(/ +$/, "", key) } !(key in k)' "$HW" "$cfg" > "$cfg.new" && cat "$HW" >> "$cfg.new" && mv "$cfg.new" "$cfg"
+          # The profile's screen is set, then read back, so a profile the emulator
+          # ignored fails here rather than passing as the wrong device.
+          script: |
+            [ -z "$DENSITY" ] || adb shell wm density "$DENSITY"
+            sh -c "$CHECK_SCREEN"
+            $TEST "$APK" "$OUT"
+
+      - name: Keep the emulator logs
+        if: failure() && steps.emulator.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fork-android-emulator-${{ steps.release.outputs.tag }}
+          path: ${{ runner.temp }}/emulator
+          if-no-files-found: ignore
+          retention-days: 7
 
       # Only this step sees the key; the builds above run dependency code.
       - id: build
