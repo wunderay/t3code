@@ -216,6 +216,14 @@ jobs:
           HW: ${{ steps.emulator.outputs.hw }}
           DENSITY: ${{ steps.emulator.outputs.density }}
           SIZE: ${{ steps.emulator.outputs.size }}
+          # What apps see: the override size or density if one is set, else the physical one.
+          CHECK_SCREEN: |
+            effective() { adb shell wm "$1" | tr -d '\r' | awk -F': ' '/^Override/ { o = $2 } /^Physical/ { p = $2 } END { print (o != "" ? o : p) }'; }
+            size=$(effective size)
+            density=$(effective density)
+            echo "Emulator screen: $size at density $density"
+            [ -z "$SIZE" ] || [ "$size" = "$SIZE" ] || { echo "::error::The emulator screen is $size, not the profile's $SIZE."; exit 1; }
+            [ -z "$DENSITY" ] || [ "$density" = "$DENSITY" ] || { echo "::error::The emulator density is $density, not the profile's $DENSITY."; exit 1; }
         with:
           api-level: ${{ steps.emulator.outputs.api-level }}
           target: ${{ steps.emulator.outputs.target }}
@@ -230,9 +238,7 @@ jobs:
           # ignored fails here rather than passing as the wrong device.
           script: |
             [ -z "$DENSITY" ] || adb shell wm density "$DENSITY"
-            adb shell wm size; adb shell wm density
-            [ -z "$SIZE" ] || adb shell wm size | grep -q "Physical size: $SIZE" || { echo "::error::The emulator screen is not the profile's $SIZE."; exit 1; }
-            [ -z "$DENSITY" ] || adb shell wm density | grep -q "Override density: $DENSITY" || { echo "::error::The emulator density is not the profile's $DENSITY."; exit 1; }
+            sh -c "$CHECK_SCREEN"
             $TEST "$APK" "$OUT"
 
       - name: Keep the emulator logs
