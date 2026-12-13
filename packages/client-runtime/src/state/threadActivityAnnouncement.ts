@@ -189,7 +189,7 @@ export function nextThreadAnnouncement(
  */
 export function offeredPromptSuggestion<Suggestion extends { readonly runId: RunId }>(
   suggestion: Suggestion | null | undefined,
-  latestRun: Parameters<typeof announcedRun>[0] | undefined,
+  latestRun: (RunState & { readonly startedAt: string | null }) | null | undefined,
   runs: ReadonlyArray<OrchestrationV2Run>,
 ): Suggestion | null {
   const run = announcedRun(latestRun ?? null, runs);

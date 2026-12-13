@@ -1,5 +1,8 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { getCloneDirectoryName } from "@t3tools/client-runtime/operations/projects";
+import {
+  getCloneDirectoryName,
+  projectSubdirectory,
+} from "@t3tools/client-runtime/operations/projects";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -75,6 +78,9 @@ export function useHandoffProject(
                 ...(source
                   ? { copyFrom: { environmentId: source.environmentId, projectId: source.id } }
                   : {}),
+                subdirectory: source
+                  ? projectSubdirectory(source.repositoryIdentity?.rootPath, source.workspaceRoot)
+                  : "",
                 handoff: { ...threadRef, turnItemId },
               }),
             )

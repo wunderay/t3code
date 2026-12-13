@@ -16,10 +16,18 @@ import {
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Option from "effect/Option";
 import type { SetStateAction } from "react";
-import { applyClaudePromptEffortPrefix, resolvePromptInjectedEffort } from "@t3tools/shared/model";
+import {
+  applyClaudePromptEffortPrefix,
+  resolvePromptInjectedEffort,
+  trimMessageText,
+} from "@t3tools/shared/model";
 import { getProviderModelCapabilities } from "../providerModels";
 import { sanitizeThreadErrorMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import type { EnvironmentThread, ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import type {
+  EnvironmentThread,
+  EnvironmentThreadShell,
+  ThreadStructure,
+} from "@t3tools/client-runtime/state/shell";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -182,10 +190,42 @@ export function shouldOpenProactivePullRequest(
   return targetKey !== null && targetKey !== previousTargetKey;
 }
 
+export function shouldOpenProactiveSubagents(
+  previousSubagentsKey: string | null | undefined,
+  subagentsKey: string | null,
+): boolean {
+  return subagentsKey !== null && subagentsKey !== previousSubagentsKey;
+}
+
+export function resolveProactiveSubagentsOfferRevision(input: {
+  readonly previousSubagentsKey: string | null | undefined;
+  readonly nextSubagentsKey: string;
+  readonly activeSubagentsKey: string | null;
+  readonly panelIsOpen: boolean;
+  readonly observedUserActionRevision: number;
+  readonly currentUserActionRevision: number;
+}): number {
+  if (
+    input.previousSubagentsKey == null ||
+    input.panelIsOpen ||
+    input.activeSubagentsKey === null ||
+    input.nextSubagentsKey === input.previousSubagentsKey
+  ) {
+    return input.observedUserActionRevision;
+  }
+  const previousIds = new Set(input.previousSubagentsKey.split(",").filter((id) => id.length > 0));
+  const activeIds = new Set(input.activeSubagentsKey.split(",").filter((id) => id.length > 0));
+  const hasNewActiveId = input.nextSubagentsKey
+    .split(",")
+    .some((id) => id.length > 0 && !previousIds.has(id) && activeIds.has(id));
+  return hasNewActiveId ? input.currentUserActionRevision : input.observedUserActionRevision;
+}
+
 interface ProactivePanelObservation {
   threadKey: string;
   runningTurnId: RunId | null | undefined;
   targetKey: string | null | undefined;
+  subagentsKey: string | null | undefined;
   userActionTurnId: RunId | null;
   userActionRevision: number;
 }
@@ -201,6 +241,7 @@ export function observeProactivePanelUserChoice(
     threadKey: input.threadKey,
     runningTurnId: sameThread ? previous.runningTurnId : undefined,
     targetKey: sameThread ? previous.targetKey : undefined,
+    subagentsKey: sameThread ? previous.subagentsKey : undefined,
     userActionTurnId: input.runningTurnId ?? (sameThread ? previous.userActionTurnId : null),
     userActionRevision:
       !sameThread || newTurn ? input.userActionRevision : previous.userActionRevision,
@@ -1016,7 +1057,7 @@ export async function waitForRevertedMessage(
           (providerThread) =>
             (providerThread.id === providerThreadId ||
               // Claude resets to a fresh root session when rewinding to thread start.
-              (turnCount === 0 &&
+              ((turnCount === 0 || initialProviderThread?.firstRunOrdinal === turnCount + 1) &&
                 providerThread.ownerNodeId === null &&
                 providerThread.appThreadId === initial?.thread.id &&
                 providerThread.providerInstanceId === initialProviderThread?.providerInstanceId &&
@@ -1422,14 +1463,15 @@ export function snapshotComposerSend(contents: ComposerSendContents) {
   const images = [...contents.images];
   const files = [...contents.files];
   const terminalContexts = [...contents.sendableTerminalContexts];
-  const messageText = contents.terminalContexts
-    .filter((context) => !terminalContexts.includes(context))
-    .reduce(
-      (text, context) =>
-        removeInlineContextReference(text, terminalContextReference(context).contextId).prompt,
-      contents.prompt,
-    )
-    .trim();
+  const messageText = trimMessageText(
+    contents.terminalContexts
+      .filter((context) => !terminalContexts.includes(context))
+      .reduce(
+        (text, context) =>
+          removeInlineContextReference(text, terminalContextReference(context).contextId).prompt,
+        contents.prompt,
+      ),
+  );
   return {
     images,
     files,
@@ -1671,7 +1713,14 @@ const LIVE_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running"]
  * foreground work, so they never count as background. The provider roster is
  * not run-tied, so it drops entries naming a live run's item by native id.
  */
-export function deriveThreadPendingBackgroundTasks(projection: ThreadStructure | null) {
+export function deriveThreadPendingBackgroundTasks(
+  projection: ThreadStructure | null,
+  shell: Pick<EnvironmentThreadShell, "pendingBackgroundTasks" | "runtime"> | null = null,
+) {
+  // The shell tracks work outside the history window but suppresses the roster during a live run.
+  if (shell !== null && shell.runtime?.activeRunId == null && shell.runtime?.status !== "queued") {
+    return shell.pendingBackgroundTasks;
+  }
   if (projection === null) return [];
   const sessionError =
     projection.providerSessions.findLast(
@@ -1688,24 +1737,22 @@ export function deriveThreadPendingBackgroundTasks(projection: ThreadStructure |
   const latestRun =
     usageLimitRunPresentedAsLatest(projection.runs, projection.turnItems, sessionError) ??
     latestUnheldRun(projection.runs.filter((run) => !liveRunIds.has(run.id)));
-  return [
-    ...derivePendingBackgroundWork({
-      latestRun,
-      providerThreads: projection.providerThreads.map((thread) => ({
-        ...thread,
-        pendingBackgroundTasks: thread.pendingBackgroundTasks?.filter(
-          (task) => !foregroundTaskIds.has(task.taskId),
-        ),
-      })),
-      turnItems: projection.turnItems.filter(
-        (item) => item.runId === null || !liveRunIds.has(item.runId),
+  return derivePendingBackgroundWork({
+    latestRun,
+    providerThreads: projection.providerThreads.map((thread) => ({
+      ...thread,
+      pendingBackgroundTasks: thread.pendingBackgroundTasks?.filter(
+        (task) => !foregroundTaskIds.has(task.taskId),
       ),
-      activeProviderThreadId: projection.thread.activeProviderThreadId,
-      hasActiveRun: false,
-      runs: projection.runs,
-      pullRequests: projection.thread.pullRequests,
-    }),
-  ];
+    })),
+    turnItems: projection.turnItems.filter(
+      (item) => item.runId === null || !liveRunIds.has(item.runId),
+    ),
+    activeProviderThreadId: projection.thread.activeProviderThreadId,
+    hasActiveRun: false,
+    runs: projection.runs,
+    pullRequests: projection.thread.pullRequests,
+  });
 }
 
 /** An imported native session is bound before it has messages or runs, and its cwd is fixed. */

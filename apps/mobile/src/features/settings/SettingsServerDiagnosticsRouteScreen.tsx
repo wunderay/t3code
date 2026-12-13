@@ -33,7 +33,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { m } from "../../i18n/messages";
 import { useNowMinuteMs } from "../../lib/clock";
-import { formatBytes } from "../../lib/formatBytes";
+import { formatBytes } from "@t3tools/shared/formatBytes";
 import { relativeTime } from "../../lib/time";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";

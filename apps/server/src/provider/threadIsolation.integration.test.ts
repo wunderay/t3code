@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- stand-in provider CLIs run as real processes in real sandboxes.
+// oxlint-disable effecttsgo/node-builtin-import -- stand-in provider CLIs run as real processes in real sandboxes.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

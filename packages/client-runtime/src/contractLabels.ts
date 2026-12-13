@@ -194,6 +194,8 @@ export function managedCapabilityDenial(
     : undefined;
 }
 
+export const backgroundCompactionDescription = msg`Prepare context while the agent works with ${{ providers: "Codex, Claude, Pi, OpenCode 1.x" }}. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn.`;
+
 const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string | Msg> = {
   default: msg("Use default"),
   onReturn: msg("When you return"),
@@ -269,10 +271,11 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "composer.sendAlternate": msg("Composer: Opposite Queue or Steer Action"),
   "composer.sendBackground": msg("Composer: Start in Background"),
   "composer.sendAndNewThread": msg("Composer: Send and Start New Thread"),
+  "composer.sendAndNextThread": msg("Composer: Send and Go to Next Thread"),
   "composer.dictation": msg("Composer: Start or Finish Dictation"),
   "thread.steerQueuedMessage": msg("Queue: Send First Queued Message"),
   "thread.editQueuedMessage": msg("Queue: Edit Last Queued Message"),
-  "thread.copyReference": msg("Pull Request: Copy Link or Thread"),
+  "thread.copyReference": msg("Copy Link: Right Panel or Thread"),
   "sidebar.toggle": msg("Sidebar: Toggle"),
   "navigation.back": msg("Navigation: Back"),
   "navigation.forward": msg("Navigation: Forward"),
@@ -316,6 +319,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "chat.newLocal": msg("Chat: New Local"),
   "chat.newWithoutProject": msg("Chat: New Without Project"),
   "chat.find": msg("Chat: Find"),
+  "chat.citeSelection": msg("Chat: Cite Selection"),
   "editor.openFavorite": msg("Editor: Open Favorite"),
   "modelPicker.toggle": msg("Model Picker: Toggle"),
   "modelPicker.previousProvider": msg("Model Picker: Previous Provider"),
@@ -325,6 +329,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.next": msg("Thread: Next"),
   "thread.settle": msg("Thread: Settle"),
   "thread.pin": msg("Thread: Pin"),
+  "thread.popout": msg("Thread: Pop Out into Window"),
   "thread.regenerateTitle": msg("Thread: Regenerate Title"),
   "thread.undo": msg("Thread: Undo"),
 };

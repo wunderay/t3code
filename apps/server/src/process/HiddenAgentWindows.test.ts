@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The preload runs in a real Node child, as agents load it.
+// oxlint-disable effecttsgo/node-builtin-import -- The preload runs in a real Node child, as agents load it.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

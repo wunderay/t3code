@@ -1,6 +1,6 @@
 // An eval harness, not server code: it starts a T3 Code server as a child process, drives it over
 // its WebSocket and MCP endpoints, and reads the puppet provider's files.
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalFetch:off globalTimers:off globalRandom:off cryptoRandomUUID:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-fetch, effecttsgo/global-timers, effecttsgo/global-random, effecttsgo/crypto-random-uuid -- This standalone eval script calls Node and global APIs directly, outside an Effect runtime.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";

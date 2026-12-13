@@ -1,6 +1,6 @@
-// @effect-diagnostics globalDate:off -- Wall-clock deadlines in a helper with no Effect runtime.
-// @effect-diagnostics globalTimers:off -- A plain Node helper that outlives desktop main; it has no Effect runtime.
-// @effect-diagnostics nodeBuiltinImport:off -- This desktop-only helper spawns the app it watches.
+// oxlint-disable effecttsgo/global-date -- Wall-clock deadlines in a helper with no Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- A plain Node helper that outlives desktop main; it has no Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- This desktop-only helper spawns the app it watches.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 

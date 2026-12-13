@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Reads the clients' source to compare the server methods they call.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads the clients' source to compare the server methods they call.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import {

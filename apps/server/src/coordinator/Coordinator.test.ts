@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- the test computes the digests the host checks.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the test computes the digests the host checks.
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -790,7 +790,11 @@ it.effect("each author gets its own worktree, in the mode its grant allows", () 
                 ] as never),
               },
               settings: {
-                getSettings: Effect.succeed({ linkedEnvironmentsEnabled: false } as never),
+                getSettings: Effect.succeed({} as never),
+                managedPolicy: {
+                  organization: "Example",
+                  limits: { linkedEnvironments: false },
+                } as never,
               },
               projects: {
                 getById: () => Effect.succeedSome({ workspaceRoot: "/repo/projects/app" } as never),
@@ -968,7 +972,11 @@ it.effect(
                   ] as never),
                 },
                 settings: {
-                  getSettings: Effect.succeed({ linkedEnvironmentsEnabled: false } as never),
+                  getSettings: Effect.succeed({} as never),
+                  managedPolicy: {
+                    organization: "Example",
+                    limits: { linkedEnvironments: false },
+                  } as never,
                 },
                 projects: {
                   getById: () =>
@@ -1445,7 +1453,11 @@ it.effect("a cloud author is sent with what its result will be checked against",
             },
             projects: { getById: () => Effect.succeedSome(project as never) },
             settings: {
-              getSettings: Effect.succeed({ linkedEnvironmentsEnabled: false } as never),
+              getSettings: Effect.succeed({} as never),
+              managedPolicy: {
+                organization: "Example",
+                limits: { linkedEnvironments: false },
+              } as never,
             },
           },
         ),
@@ -2458,7 +2470,13 @@ it.effect("cancelled work adds its round when the cancel is accepted", () => {
             Effect.succeed({ providerTurns: [{ status: "failed" }], runtimeRequests: [] } as never),
         },
         {
-          settings: { getSettings: Effect.succeed({ linkedEnvironmentsEnabled: false } as never) },
+          settings: {
+            getSettings: Effect.succeed({} as never),
+            managedPolicy: {
+              organization: "Example",
+              limits: { linkedEnvironments: false },
+            } as never,
+          },
           orchestrator: {
             interruptThread: () => Effect.succeed(undefined as never),
             waitForThread: () =>
@@ -4122,7 +4140,11 @@ it.effect("switched on in Settings after start, it starts its work without a res
             ...quietServices,
             settings: {
               streamChanges: Stream.empty,
-              getSettings: Effect.succeed({ linkedEnvironmentsEnabled: false } as never),
+              getSettings: Effect.succeed({} as never),
+              managedPolicy: {
+                organization: "Example",
+                limits: { linkedEnvironments: false },
+              } as never,
             },
             projects: {
               listShells: () => Effect.succeed([{ id: "project", title: "Project" }] as never),
@@ -4582,7 +4604,11 @@ it.effect("switched on, its thread is launched read-only, pinned and named, on a
             ...quietServices,
             settings: {
               streamChanges: Stream.empty,
-              getSettings: Effect.succeed({ linkedEnvironmentsEnabled: false } as never),
+              getSettings: Effect.succeed({} as never),
+              managedPolicy: {
+                organization: "Example",
+                limits: { linkedEnvironments: false },
+              } as never,
             },
             projects: {
               listShells: () => Effect.succeed([{ id: "project", title: "Project" }] as never),
@@ -4753,7 +4779,13 @@ const woken = (
             }),
         },
         usage: { priceTokens: () => Effect.succeed(null) },
-        settings: { getSettings: Effect.succeed({ linkedEnvironmentsEnabled: false } as never) },
+        settings: {
+          getSettings: Effect.succeed({} as never),
+          managedPolicy: {
+            organization: "Example",
+            limits: { linkedEnvironments: false },
+          } as never,
+        },
         providers: { getProviders: Effect.succeed(providerRows as never) },
         orchestrator: {
           interruptThread: (_scope, input) =>
@@ -5230,7 +5262,11 @@ it.effect("a new instance or model chosen in Settings moves the Coordinator's th
             ...quietServices,
             settings: {
               streamChanges: Stream.empty,
-              getSettings: Effect.succeed({ linkedEnvironmentsEnabled: false } as never),
+              getSettings: Effect.succeed({} as never),
+              managedPolicy: {
+                organization: "Example",
+                limits: { linkedEnvironments: false },
+              } as never,
             },
             projects: {
               listShells: () => Effect.succeed([{ id: "project", title: "Project" }] as never),

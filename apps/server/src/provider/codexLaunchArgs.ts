@@ -19,7 +19,7 @@ export const resolveCodexLaunchArgs = (
   environment: NodeJS.ProcessEnv = process.env,
 ) => {
   const override = environment[T3CODE_CODEX_LAUNCH_ARGS_ENV];
-  const configured = override?.trim() ? override : launchArgs?.trim() || "";
+  const configured = override?.trim() ? override : launchArgs?.trim() ? launchArgs : "";
   if (
     (environment.T3CODE_DISABLE_CODEX_REPORTING ?? environment.T3CODE_DISABLE_OPTIONAL_EGRESS) !==
     "true"

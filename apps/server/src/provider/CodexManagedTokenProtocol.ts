@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Private local IPC framing, shared by server and lean CLI.
+// oxlint-disable effecttsgo/node-builtin-import -- Private local IPC framing, shared by server and lean CLI.
 import * as NodeCrypto from "node:crypto";
 import type * as NodeNet from "node:net";
 import * as Effect from "effect/Effect";
@@ -41,6 +41,10 @@ export const unseal = (key: Buffer, frame: string): string => {
 export const SOCKET_IDLE_MS = 5_000;
 // Existing lock retry (40s), OAuth (20s), plus startup/store headroom (20s).
 export const COMMAND_TIMEOUT_MS = 80_000;
+// 0 disables proactive refresh in Codex, wedging on /v1/responses (400 instead of 401) and /v1/models.
+export const TOKEN_REFRESH_INTERVAL_MS = 30_000;
+// Renew well ahead of Codex's cache window plus helper timeout and clock skew.
+export const TOKEN_RENEWAL_MARGIN_MS = 3 * 60_000;
 export class ProtocolError extends Schema.TaggedError<ProtocolError>()(
   "ManagedTokenProtocolError",
   {},

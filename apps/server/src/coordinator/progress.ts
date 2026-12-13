@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- synchronous SHA-256 over bounded in-memory canonical evidence; shared with pure milestone/evidence validation.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- synchronous SHA-256 over bounded in-memory canonical evidence; shared with pure milestone/evidence validation.
 import * as NodeCrypto from "node:crypto";
 
 /** Completed canonical milestones only: streaming text and wall-clock contact are not progress. */

@@ -1,6 +1,15 @@
 # Claude
 
-T3 Code drives your Claude Code installation, login, skills, and plugins. See [provider setup](./install.md#providers) for initial installation.
+T3 Code drives your Claude Code installation, login, skills, and plugins.
+
+## Set up Claude Code
+
+Click **Set up** next to Claude Code on the Welcome page, or open Claude Code in **Settings → Providers**. T3 Code installs Claude Code with Anthropic's installer if it is missing, then starts Claude Code's own sign-in.
+
+- Sign-in happens at claude.ai in your browser. T3 Code never asks for your Claude password.
+- **Another device**: claude.ai shows a code after you sign in. Paste it into T3 Code.
+- **Sign-in method**: Choose **Claude subscription** or **Anthropic Console**.
+- You can still run `claude auth login` yourself, or choose **Do it in a terminal instead**. See [provider setup](./install.md#providers).
 
 ## Multiple accounts and presets
 
@@ -53,6 +62,7 @@ T3 Code uses the Claude configuration on the connected server.
   - **When you return** (default): Shows a **Compact** chip next to Send once Claude's prompt cache expires (~1 hour on subscriptions, 5 min on API/Bedrock/Vertex). Click it to switch to **Keep** if you want full history.
   - **Before the cache expires (beta)**: Automatically sends `/compact` shortly before the cache expires while history is still cached (falls back to **When you return** if missed).
   - **Never**: Disables idle compaction prompts.
+  - **Scheduled tasks**: A task that continues the same thread sends `/compact` right after its run when its next run comes after the cache expires. **Never** turns this off.
 
 ## Steering, usage limits, and tasks
 
@@ -129,8 +139,8 @@ row in the thread; open it to see every step.
 
 ## Sign in to an MCP server
 
-When an MCP server you added to Claude needs you to sign in, the thread shows a notice with
-**Sign in**, once per session; on mobile, tap the notice. Approve access on the page it opens. Your
+When an MCP server you added to Claude needs you to sign in, open **Settings → Tools** and
+select **Sign in** next to the server. Approve access on the page it opens. Your
 browser then goes to a page that may not load, especially when Claude runs on another machine:
 copy that page's address, paste it into T3 Code, and choose **Finish sign-in**. Claude keeps the
 sign-in and reconnects the server. Connectors you added on claude.ai are signed in on claude.ai,
@@ -141,7 +151,14 @@ permission to manage providers.
 
 ## Claude in Chrome
 
-To use the [Claude in Chrome extension](https://code.claude.com/docs/en/chrome) in T3 Code threads, add `--chrome` to **Launch arguments** in the Claude instance settings (applies to new sessions). Requires a direct Anthropic `/login` plan—not supported with API keys, `setup-token`, Bedrock/Vertex, or WSL.
+When the [Claude in Chrome extension](https://code.claude.com/docs/en/chrome) is installed in a common Chrome, Edge, Brave, or other Chromium browser profile on the machine that runs Claude, new Claude sessions start with Claude in Chrome on. Ask Claude to use your browser when a task needs your signed-in sites. Claude still uses T3 Code's own browser for normal preview work.
+
+- You need a direct Anthropic `/login` plan. The extension must be on and signed in to the same Claude account. Claude Code keeps Chrome off for API keys, `setup-token`, Bedrock/Vertex, WSL, and organizations that block it. The first connection can ask you to restart your browser.
+- T3 Code looks for the extension only on the machine that runs Claude. Claude Code picks the browser it connects to.
+- If T3 Code does not find your browser profile, add `--chrome` to **Launch arguments**.
+- To turn it off, add `--no-chrome` to **Launch arguments**. You can also set `CLAUDE_CODE_ENABLE_CFC=0` in the instance's **Environment → Variables** or in your user or managed Claude settings. Or turn off **Enabled by default** in Claude Code's `/chrome` menu.
+- Turning off **Settings → Browser → Agent browser access** only stops T3 Code from turning it on automatically. Your explicit Claude in Chrome settings still apply. Project settings cannot turn it on.
+- Claude acts on sites under your normal Claude permissions. Your permission mode and rules decide when it asks first.
 
 ## OpenRouter and local routers
 

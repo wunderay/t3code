@@ -16,7 +16,7 @@ import type {
   ThreadFeedEntry,
   ThreadFeedLatestRun,
   ThreadFeedMessage,
-} from "../../lib/threadActivity";
+} from "@t3tools/client-runtime/work-log/thread-feed";
 
 type FeedItem = {
   readonly visibility: ThreadFeedMessage["visibility"];

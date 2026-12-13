@@ -1,15 +1,15 @@
 # Codex
 
-Use your ChatGPT plan or an existing Codex CLI login to run Codex in T3 Code.
+T3 Code runs OpenAI's Codex CLI on your environment and uses the CLI's own sign-in.
 
-## Connect with ChatGPT
+## Set up Codex
 
-Connect during onboarding or in **Settings → Providers** (select your target environment first for remote machines). T3 Code manages the Codex runtime and signs you in via OpenAI.
+Click **Set up** next to Codex on the Welcome page, or **Add provider → Codex → Sign in to Codex** in **Settings → Providers**. T3 Code installs the Codex CLI if it is missing, then signs you in.
 
-- Manage shared usage and credits through **Manage usage** in T3 Code.
-- **Remote sign-in**: If sign-in doesn't return automatically, paste the full `localhost` redirect URL into the sign-in panel.
-- **Speed options**: Fast and Ultrafast speeds are not available through ChatGPT sharing—[use an existing Codex login](#use-an-existing-codex-login) instead.
-- Disconnecting stops running threads while preserving history.
+- **Same computer**: OpenAI's sign-in page opens in your browser. Sign in with your ChatGPT account and T3 Code updates.
+- **Another device**: T3 Code shows a code. Open the link, enter the code, and sign in. The first time, turn on device code sign-in in your ChatGPT security settings.
+- **API key**: Pick **API key** as the sign-in method and paste your key.
+- **Your own login**: You can also run `codex login` on the environment's machine. To use a custom binary or `CODEX_HOME`, add a Codex instance with **Configure manually**. See [provider setup](./install.md#providers).
 
 ## Use an existing Codex login
 
@@ -18,7 +18,7 @@ the app, use **Sign in** in the instance's settings: T3 Code runs `codex login
 --device-auth` on the environment's machine and shows its link and code. To use an
 OpenAI API key beside that login, press **Add API key** in its settings, then **OpenAI
 API key**; T3 Code passes the key to `codex login --with-api-key` in a folder of its own,
-so threads can pick the login or the key in the model picker. A managed ChatGPT connection takes no API key: add a Codex
+so threads can pick the login or the key in the model picker. A ChatGPT account connection takes no API key: add a Codex
 instance with **Add Codex login** for one. [Provider setup](./install.md#providers)
 covers installation and custom configuration.
 
@@ -29,6 +29,8 @@ If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_
 Add another ChatGPT account in **Settings → Providers**, then select the account
 from the thread's model picker. Compatible accounts can continue the same thread.
 Connecting accounts through T3 Code leaves your CLI login unchanged.
+
+You can also configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:
 
 ### Multiple CLI logins
 
@@ -82,12 +84,22 @@ the most usage left, and the thread shows **Resumed
 thread** where it moved. When every account is out of usage, the thread waits
 as before: for the reset if **Resume after usage limits** is on, otherwise for you.
 
-## Switch accounts in an existing thread
+## Connect a ChatGPT account
+
+T3 Code can also run its own Codex runtime on a ChatGPT account connection. Open **Settings → Providers → Add provider → Codex** and choose **Connect a ChatGPT account instead**. Connections you made earlier keep working as before.
+
+- **Usage limits**: T3 Code cannot show 5-hour and weekly limits for this connection. **Manage usage** opens shared usage and credits in ChatGPT. Use a Codex CLI subscription sign-in to see limits in T3 Code.
+- **Remote sign-in**: If sign-in doesn't return automatically, paste the full `localhost` redirect URL into the sign-in panel.
+- **Speed options**: Fast and Ultrafast speeds are not available on this connection. Use the Codex CLI sign-in for them.
+- **Use existing CLI** on the connection's settings switches it to the Codex CLI.
+- Disconnecting stops running threads while preserving history.
+
+## Features and options
 
 - **Image generation**: Supported when your Codex version, model, and account allow it. If disabled in Codex config, add `-c features.image_generation=true` to the instance's **Launch arguments** (applies to new sessions).
 - **Async questions**: Codex can ask a question while continuing to work; answer in the question panel (steers the active turn or starts a new one) or dismiss it without sending.
 - **App access approvals**: Respond to external app access requests directly in chat (one-time, session, or permanent depending on the tool).
-- **MCP OAuth sign-in**: Click **Sign in** on the thread notice, approve in your browser, and paste the final redirect URL into **Finish sign-in** (requires provider management permission).
+- **MCP OAuth sign-in**: Open **Settings → Tools**, select **Sign in** next to the server, approve in your browser, and paste the final redirect URL into **Finish sign-in** (requires provider management permission).
 - **Daybreak**: Models with cyber access programs show a **Cyber Access** option (`Standard` or `Daybreak`, initialized from `daybreak = true` in `config.toml`).
 - **Usage limits**: Limit stops display the exhausted window, reset time, and (on workspace plans) whether credits or spend limits need adjustment.
 - **Feedback to OpenAI**: Send `/feedback <description>` in an existing Codex thread to upload conversation and Codex logs to OpenAI.

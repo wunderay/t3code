@@ -19,7 +19,7 @@ import {
   turnTokens,
   workTimes,
 } from "./route.ts";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- synchronous SHA-256 over bounded in-memory canonical evidence; shared with pure milestone/evidence validation.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- synchronous SHA-256 over bounded in-memory canonical evidence; shared with pure milestone/evidence validation.
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 import { type ReviewReport, reviewBlocker, reviewRejected, reviewReport } from "./review.ts";
@@ -56,6 +56,7 @@ import {
   ThreadId,
   ProviderRequestKind,
   isProviderAvailable,
+  managedCapabilityDenial,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -94,7 +95,7 @@ import * as CloudRuns from "./cloud/CloudRuns.ts";
 import * as Merges from "./Merges.ts";
 import * as CloudDriver from "./cloud/CloudDriver.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { WORKSPACE_GIT_HARDENED_CONFIG_ARGS } from "../vcs/GitVcsDriver.ts";
+import { WORKSPACE_GIT_HARDENED_CONFIG_ARGS } from "../vcs/VcsProcess.ts";
 import { explicitBareRepositoryEnv } from "../vcs/VcsProcess.ts";
 import {
   quoted,
@@ -854,10 +855,7 @@ const make = Effect.gen(function* () {
     }
     if (
       current.configuration.coordinatorThreadId &&
-      (yield* settings.getSettings.pipe(
-        Effect.map((value) => value.linkedEnvironmentsEnabled),
-        Effect.orElseSucceed(() => false),
-      ))
+      managedCapabilityDenial(settings.managedPolicy, "linkedEnvironments") === undefined
     ) {
       const scope = yield* scopeFor(current.configuration.coordinatorThreadId);
       const linked = yield* peers.links(scope).pipe(Effect.result);
@@ -1099,10 +1097,8 @@ const make = Effect.gen(function* () {
         access: shell.runtimeMode,
         narrowedTo: { runtimeMode: shell.runtimeMode, interactionMode: shell.interactionMode },
       },
-      linkedEnvironments: yield* settings.getSettings.pipe(
-        Effect.map((value) => value.linkedEnvironmentsEnabled),
-        Effect.orElseSucceed(() => false),
-      ),
+      linkedEnvironments:
+        managedCapabilityDenial(settings.managedPolicy, "linkedEnvironments") === undefined,
     };
   });
   // After a thread settled: the worktree this host made for it goes, if git finds it clean. Run
@@ -4799,7 +4795,13 @@ const make = Effect.gen(function* () {
     // Idle until switched on; a read that went unanswered, as the owner switched it on, is read
     // again each minute until the store answers.
     const healing = Queue.take(missed).pipe(
-      Effect.andThen(load().pipe(Effect.retry(Schedule.spaced("1 minute")), Effect.ignore)),
+      Effect.andThen(
+        load().pipe(
+          // oxlint-disable-next-line t3code/no-unbounded-retry -- background healing: a missed read is retried each minute until the store answers or the scope closes
+          Effect.retry(Schedule.spaced("1 minute")),
+          Effect.ignore,
+        ),
+      ),
       Effect.forever,
     );
     yield* Effect.raceFirst(Deferred.await(switchedOn), healing).pipe(
@@ -4897,6 +4899,7 @@ const make = Effect.gen(function* () {
       // The stream comes back after an error, a minute later: the minute tick covers that gap,
       // and a stream that fails at once never spins.
       Effect.tapError(() => Effect.logWarning("Coordinator execution event stream stopped")),
+      // oxlint-disable-next-line t3code/no-unbounded-retry -- background subscription: the stream comes back a minute after each error until the service's scope closes
       Effect.retry(Schedule.spaced("1 minute")),
       Effect.forkScoped,
     );

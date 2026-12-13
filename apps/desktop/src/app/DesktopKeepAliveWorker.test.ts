@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Drives the real watchdog against real processes.
+// oxlint-disable effecttsgo/node-builtin-import -- Drives the real watchdog against real processes.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

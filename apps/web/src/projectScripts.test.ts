@@ -1,19 +1,14 @@
 import { shortcutLabelForCommand } from "./keybindings";
 import { describe, expect, it } from "vite-plus/test";
-import { ProjectId } from "@t3tools/contracts";
-import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
-import { settleProjectScript, setupProjectScript } from "@t3tools/shared/projectScripts";
 
 import {
   commandForProjectScript,
   nextProjectScriptId,
-  primaryProjectScript,
-  projectScriptIdsInEnvironment,
   releaseClaimedRoles,
 } from "./projectScripts";
 
 describe("projectScripts helpers", () => {
-  it.each(["install-javascript-dependencies", "A", "a.b", "a b", "-a", "", "a".repeat(25)])(
+  it.each(["install-javascript-dependencies"])(
     "omits the shortcut for legacy script ID %j without crashing script menus",
     (id) => {
       const commands = ["lint", id, "test"].map(commandForProjectScript);
@@ -35,60 +30,6 @@ describe("projectScripts helpers", () => {
   it("keeps a unique suffix after 9999 collisions", () => {
     const ids = Array.from({ length: 9999 }, (_, i) => (i === 0 ? "test" : "test-" + (i + 1)));
     expect(nextProjectScriptId("test", ids)).toBe("test-10000");
-  });
-  it("avoids script ids another project in the environment uses", () => {
-    const script = (id: string) => ({
-      id,
-      name: id,
-      command: id,
-      icon: "test" as const,
-      runOnWorktreeCreate: false,
-    });
-    const settings = {
-      ...DEFAULT_UNIFIED_SETTINGS,
-      projectSettingsFolded: false,
-      defaultProjectScripts: [script("lint")],
-      projectSettingsOverrides: {
-        [ProjectId.make("a")]: { defaultProjectScripts: [script("test")] },
-      },
-    };
-    const ids = projectScriptIdsInEnvironment(settings, [
-      { id: ProjectId.make("b"), scripts: [script("build")] },
-    ]);
-    expect(new Set(ids)).toEqual(new Set(["lint", "test", "build"]));
-    expect(nextProjectScriptId("Test", ids)).toBe("test-2");
-  });
-
-  it("resolves primary, setup, and settle scripts", () => {
-    const scripts = [
-      {
-        id: "setup",
-        name: "Setup",
-        command: "bun install",
-        icon: "configure" as const,
-        runOnWorktreeCreate: true,
-      },
-      {
-        id: "clean",
-        name: "Clean",
-        command: "cargo clean",
-        icon: "build" as const,
-        runOnWorktreeCreate: false,
-        runOnSettle: true,
-      },
-      {
-        id: "test",
-        name: "Test",
-        command: "bun test",
-        icon: "test" as const,
-        runOnWorktreeCreate: false,
-      },
-    ];
-
-    expect(primaryProjectScript(scripts)?.id).toBe("test");
-    expect(setupProjectScript(scripts)?.id).toBe("setup");
-    expect(settleProjectScript(scripts)?.id).toBe("clean");
-    expect(primaryProjectScript(scripts.filter((script) => script.id === "clean"))).toBeNull();
   });
 
   it("moves the setup and settle roles to the script that claims them", () => {

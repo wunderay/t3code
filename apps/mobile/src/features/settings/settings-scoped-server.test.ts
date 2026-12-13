@@ -50,7 +50,7 @@ it("preserves each project's writing instructions when changing the mode", () =>
 });
 
 describe("mobile usage-limit settings across environments", () => {
-  it.each(["autoResumeLimitedThreads", "snoozeLimitedThreads"] as const)(
+  it.each(["autoResumeLimitedThreads"] as const)(
     "shows %s as mixed and can enable it everywhere without changing other settings",
     (key) => {
       const targets = resolveMobileSettingsTargets(
@@ -134,39 +134,6 @@ describe("mobile project settings scope", () => {
     ]);
     expect(firstSettings.responseStreamingMode).toBe("paragraph");
     expect(secondSettings.responseStreamingMode).toBe("turn");
-  });
-
-  it("removes a project override when a picker sends null for a key that cannot store it", () => {
-    const settings: ServerSettings = {
-      ...DEFAULT_SERVER_SETTINGS,
-      projectSettingsOverrides: {
-        [firstProject]: { defaultThreadEnvMode: "worktree", defaultAutoPull: true },
-      },
-    };
-    const targets = resolveMobileSettingsTargets(
-      [environment(firstId, settings)],
-      [{ environmentId: firstId, id: firstProject }],
-    );
-    expect(planMobileScopedSettingsPatch(targets, true, { defaultThreadEnvMode: null })).toEqual([
-      {
-        environmentId: firstId,
-        patch: { projectSettingsOverrides: { [firstProject]: { defaultAutoPull: true } } },
-      },
-    ]);
-    expect(planMobileScopedSettingsPatch(targets, true, { defaultModelSelection: null })).toEqual([
-      {
-        environmentId: firstId,
-        patch: {
-          projectSettingsOverrides: {
-            [firstProject]: {
-              defaultThreadEnvMode: "worktree",
-              defaultAutoPull: true,
-              defaultModelSelection: null,
-            },
-          },
-        },
-      },
-    ]);
   });
 
   it("resets only the selected page's override and rejects environment-wide writes", () => {

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The Docker proxy is a raw CONNECT server on a Unix socket; credential copies need O_NOFOLLOW reads; srt-win's grants need a holder's pid.
+// oxlint-disable effecttsgo/node-builtin-import -- The Docker proxy is a raw CONNECT server on a Unix socket; credential copies need O_NOFOLLOW reads; srt-win's grants need a holder's pid.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeDns from "node:dns";
@@ -33,7 +33,6 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
@@ -2130,9 +2129,7 @@ const make = Effect.gen(function* () {
         () => ready,
       ).pipe(
         // Interrupted too: a hold that never reached its launch would keep a fence port to the end.
-        Effect.onExit((exit) =>
-          Exit.isSuccess(exit) ? Effect.void : Effect.sync(() => releaseSharedPort(port)),
-        ),
+        Effect.onError(() => Effect.sync(() => releaseSharedPort(port))),
       );
     });
   const proxyLock = yield* Semaphore.make(1);

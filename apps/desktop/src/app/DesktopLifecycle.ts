@@ -62,6 +62,11 @@ export class DesktopLifecycle extends Context.Service<
   {
     readonly relaunch: (
       reason: string,
+      channelSwitch?: {
+        readonly execPath: string;
+        /** Shown before exiting when the switch cannot finish; the user reopens the target. */
+        readonly reportFailure: Effect.Effect<void>;
+      },
     ) => Effect.Effect<void, never, DesktopLifecycleRuntimeServices>;
     readonly register: Effect.Effect<
       void,
@@ -226,7 +231,7 @@ function quitFromSignal(
 
 /** @public */
 export const make = DesktopLifecycle.of({
-  relaunch: Effect.fn("desktop.lifecycle.relaunch")(function* (reason) {
+  relaunch: Effect.fn("desktop.lifecycle.relaunch")(function* (reason, channelSwitch) {
     const electronApp = yield* ElectronApp.ElectronApp;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const state = yield* DesktopState.DesktopState;
@@ -234,21 +239,28 @@ export const make = DesktopLifecycle.of({
     yield* Effect.gen(function* () {
       yield* Effect.yieldNow;
       yield* Ref.set(state.quitting, true);
-      yield* requestDesktopShutdownAndWait();
+      const shutdown = requestDesktopShutdownAndWait();
+      yield* channelSwitch ? shutdown.pipe(Effect.timeout(SHUTDOWN_STALL_THRESHOLD)) : shutdown;
       DesktopKeepAlive.disarm();
-      if (environment.isDevelopment) {
+      if (environment.isDevelopment && !channelSwitch) {
         yield* electronApp.exit(75);
         return;
       }
       yield* electronApp.relaunch({
-        execPath: yield* HostProcess.ExecutablePath,
-        args: yield* DesktopKeepAlive.relaunchArguments(),
+        execPath: channelSwitch?.execPath ?? (yield* HostProcess.ExecutablePath),
+        args: channelSwitch ? [] : yield* DesktopKeepAlive.relaunchArguments(),
       });
       yield* electronApp.exit(0);
     }).pipe(
       Effect.catchCause((cause) => {
         const error = new DesktopLifecycleRelaunchError({ reason, cause });
-        return logLifecycleError(error.message, { error });
+        const logged = logLifecycleError(error.message, { error });
+        if (!channelSwitch) return logged;
+        // Teardown may already have stopped the backend. Release the profile even if the dialog fails.
+        return logged.pipe(
+          Effect.andThen(channelSwitch.reportFailure),
+          Effect.ensuring(electronApp.exit(1)),
+        );
       }),
       Effect.forkDetach,
       Effect.asVoid,
