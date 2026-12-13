@@ -119,6 +119,7 @@ import { SettingsProviderAddRouteScreen } from "./features/settings/SettingsProv
 import { SettingsProviderInstanceRouteScreen } from "./features/settings/SettingsProviderInstanceRouteScreen";
 import { SettingsDefaultModelsRouteScreen } from "./features/settings/SettingsDefaultModelsRouteScreen";
 import { SettingsProviderUsageRouteScreen } from "./features/settings/SettingsProviderUsageRouteScreen";
+import { SettingsMcpServersRouteScreen } from "./features/settings/SettingsMcpServersRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
 import { SettingsServerDiagnosticsRouteScreen } from "./features/settings/SettingsServerDiagnosticsRouteScreen";
@@ -207,6 +208,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsProviderAdd: msg("Add provider"),
   SettingsDefaultModels: msg("Models"),
   SettingsProviderUsage: msg("Usage sources"),
+  SettingsMcpServers: msg("MCP servers"),
   // A name, not copy: the page is called what the user named the Coordinator.
   SettingsCoordinator: DEFAULT_COORDINATOR_LABELS.coordinatorSingular,
   SettingsEnvironmentMaintenance: msg("Maintenance"),
@@ -339,6 +341,10 @@ const SETTINGS_SCREENS = {
   }),
   SettingsProviderUsage: createNativeStackScreen({
     screen: SettingsProviderUsageRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsMcpServers: createNativeStackScreen({
+    screen: SettingsMcpServersRouteScreen,
     options: settingsPage(),
   }),
   SettingsCoordinator: createNativeStackScreen({
