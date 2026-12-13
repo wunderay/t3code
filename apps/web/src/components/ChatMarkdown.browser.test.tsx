@@ -1072,6 +1072,8 @@ describe("ChatMarkdown copy", () => {
     readonly pastedCopy?: string;
     readonly target?: string;
     readonly theme?: "dark";
+    // The fork blocks remote media by default.
+    readonly remoteMedia?: boolean;
   }> = [
     {
       label: "a literal character reference in a file name",
@@ -1083,6 +1085,7 @@ describe("ChatMarkdown copy", () => {
       label: "an ordinary query ampersand in a URL",
       markdown: "See ![Shot](https://example.com/a.png?a=1&b=2) now.",
       copy: "![Shot](https://example.com/a.png?a=1&b=2)",
+      remoteMedia: true,
     },
     {
       label: "a drive path with a space and parentheses",
@@ -1102,8 +1105,8 @@ describe("ChatMarkdown copy", () => {
 
   it.each(imageSourceCases)(
     "copies $label so the pasted image keeps its source",
-    async ({ markdown, copy, pastedCopy = copy, target, theme }) => {
-      setup();
+    async ({ markdown, copy, pastedCopy = copy, target, theme, remoteMedia = false }) => {
+      setup({ remoteMedia });
       if (theme !== undefined) appearance.value = theme;
       const hostImageUrl = vi.fn((_path: string) => PIXEL);
       const renderImageMessage = (text: string) =>
