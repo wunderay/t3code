@@ -319,10 +319,13 @@ it.effect.each([true, false])(
           ),
         );
       for (const provider of providers) yield* service.setKey(provider, Redacted.make("key"));
+      // An ElevenLabs key reads as unset too.
+      yield* service.setKey("elevenlabs", Redacted.make("key"));
       expect(yield* service.configured).toEqual({
         openai: !disabled,
         xai: !disabled,
         openrouter: !disabled,
+        elevenlabs: !disabled,
       });
       if (disabled) {
         for (const provider of providers) {
