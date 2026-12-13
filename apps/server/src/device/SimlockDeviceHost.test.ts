@@ -111,6 +111,9 @@ const fakePool = (
     const runner = ProcessRunner.ProcessRunner.of({
       run: (input) =>
         Effect.gen(function* () {
+          expect(input.extendEnv).toBe(false);
+          expect(input.env).not.toHaveProperty("AGENT_DEVICE_DAEMON_AUTH_TOKEN");
+          expect(input.env).not.toHaveProperty("Agent_Device_State_Dir");
           const args = input.args.slice(1);
           commands.push({ args, ...(input.cwd ? { cwd: input.cwd } : {}) });
           const command = args[0];
@@ -219,7 +222,12 @@ describe("Simlock device host", () => {
       const fs = yield* FileSystem.FileSystem;
       const workspace = yield* fs.makeTempDirectoryScoped();
       const scope = yield* Scope.make();
-      const host = yield* makeHost(pool, config(), scope);
+      const host = yield* makeHost(pool, config(), scope).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          AGENT_DEVICE_DAEMON_AUTH_TOKEN: "inherited-token",
+          Agent_Device_State_Dir: "/shared-state",
+        }),
+      );
       const ready = yield* host.ensureReady(() => Effect.void);
 
       const catalog = (yield* ready.devices.list).devices;

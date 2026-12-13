@@ -29,6 +29,8 @@ type ChildProcessCommand = {
   readonly args: ReadonlyArray<string>;
   readonly options: {
     readonly shell?: boolean | string;
+    readonly env?: NodeJS.ProcessEnv;
+    readonly extendEnv?: boolean;
   };
 };
 
@@ -147,6 +149,32 @@ describe("runProcess", () => {
       Effect.provideService(HostProcess.Platform, "win32"),
       Effect.provideService(HostProcess.Environment, { PATH: "C:\\Windows\\System32" }),
       Effect.provideService(SpawnExecutableResolution, () => "C:\\Windows\\System32\\cmd.exe"),
+    );
+  });
+
+  it.effect("spawns with only the supplied environment when inheritance is disabled", () => {
+    const env = { KEEP: "value" };
+    const spawner = makeSpawner((command) =>
+      Effect.sync(() => {
+        expect(command.options.env).toEqual(env);
+        expect(command.options.extendEnv).toBe(false);
+        return makeHandle({ stdout: "" });
+      }),
+    );
+    return runWith(spawner)({ command: "node", args: [], env, extendEnv: false }).pipe(
+      Effect.asVoid,
+    );
+  });
+
+  it.effect("still inherits the parent environment by default when env is supplied", () => {
+    const spawner = makeSpawner((command) =>
+      Effect.sync(() => {
+        expect(command.options.extendEnv).toBe(true);
+        return makeHandle({ stdout: "" });
+      }),
+    );
+    return runWith(spawner)({ command: "node", args: [], env: { KEEP: "value" } }).pipe(
+      Effect.asVoid,
     );
   });
 
