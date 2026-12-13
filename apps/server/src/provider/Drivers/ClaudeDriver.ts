@@ -72,6 +72,7 @@ import {
   type ProviderSnapshotSettings,
 } from "@t3tools/provider-core/server/snapshotSettings";
 import {
+  CLAUDE_API_KEY_VARIABLE,
   makeClaudeCapabilitiesCacheKey,
   CLAUDE_CONTINUATION_KEY,
   makeClaudeEnvironment,
@@ -81,6 +82,7 @@ import {
 import { claudeSessionHomes } from "./ClaudeSessionCarry.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { omitEnvironmentVariable } from "@t3tools/provider-core/server/instanceEnvironment";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
@@ -506,7 +508,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       // Instances that share one Claude config directory share one sign-in.
       credentialKey: `claude:home:${configDir}`,
       binaryPath: effectiveConfig.binaryPath,
-      environment: yield* makeClaudeEnvironment(effectiveConfig, processEnv),
+      // Signing in stores a Claude login; the account's API key stays out of it, so its
+      // "Bill to" setting can switch back to the sign-in.
+      environment: yield* makeClaudeEnvironment(
+        effectiveConfig,
+        yield* omitEnvironmentVariable(processEnv, CLAUDE_API_KEY_VARIABLE),
+      ),
       onChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
         Effect.andThen(snapshot.refresh),
         Effect.ignore,
