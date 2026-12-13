@@ -92,21 +92,23 @@ describe("navigation tab order", () => {
       "threads",
       "pullRequests",
     );
-    expect(visibleNavigationTabs(undefined, hidden)).toEqual(["threads", "issues"]);
+    // This fork lists Workflows in the tab bar, after the upstream sections.
+    expect(visibleNavigationTabs(undefined, hidden)).toEqual(["threads", "issues", "workflows"]);
     const activeHidden = effectiveHiddenNavigationTabs(["issues"], "issues", "issues");
     expect(visibleNavigationTabs(undefined, activeHidden)).toEqual([
       "threads",
       "pullRequests",
       "usage",
+      "workflows",
     ]);
     expect(
       visibleNavigationTabs(
         undefined,
         effectiveHiddenNavigationTabs(["issues", "pullRequests"], "threads", "issues"),
       ),
-    ).toEqual(["threads", "usage"]);
+    ).toEqual(["threads", "usage", "workflows"]);
     expect(
       visibleNavigationTabs(undefined, effectiveHiddenNavigationTabs([], "threads", "issues")),
-    ).toEqual(["threads", "issues", "usage"]);
+    ).toEqual(["threads", "issues", "usage", "workflows"]);
   });
 });
