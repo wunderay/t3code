@@ -641,6 +641,13 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
                   },
                 ],
         }),
+        // An empty startup snapshot is not kept, so the resume lists the directory's models again.
+        ...(input.baseURL === null
+          ? [
+              out("model.list", { "location[directory]": WORK }),
+              reply("model.list", { location: { directory: WORK }, data: [] }),
+            ]
+          : []),
         out("session.get", { sessionID: SESSION }),
         replyData("session.get", sessionInfo()),
         ...noOpenRequests,
