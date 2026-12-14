@@ -1,0 +1,67 @@
+import * as Schema from "effect/Schema";
+
+import { ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
+
+export const CloudSessionCloud = Schema.Literals(["claude", "codex"]);
+export type CloudSessionCloud = typeof CloudSessionCloud.Type;
+
+/** `finished`: Codex has a diff ready, or a Claude session's worker went idle awaiting input. */
+export const CloudSessionStatus = Schema.Literals([
+  "running",
+  "finished",
+  "failed",
+  "archived",
+  "unknown",
+]);
+export type CloudSessionStatus = typeof CloudSessionStatus.Type;
+
+export const CloudSession = Schema.Struct({
+  /** A Claude `session_…` id or a Codex cloud thread id. */
+  id: Schema.String,
+  cloud: CloudSessionCloud,
+  title: Schema.String,
+  url: Schema.NullOr(Schema.String),
+  status: CloudSessionStatus,
+  projectId: Schema.NullOr(ProjectId),
+  providerInstanceId: Schema.NullOr(ProviderInstanceId),
+  /** Epoch milliseconds. */
+  startedAt: Schema.NullOr(Schema.Number),
+  updatedAt: Schema.NullOr(Schema.Number),
+  /** Why the last status read or Codex run failed, if one did. */
+  problem: Schema.NullOr(Schema.String),
+});
+export type CloudSession = typeof CloudSession.Type;
+
+export const CloudSessionListResult = Schema.Struct({
+  sessions: Schema.Array(CloudSession),
+  /** Epoch milliseconds of the last status refresh, null before the first. */
+  refreshedAt: Schema.NullOr(Schema.Number),
+});
+export type CloudSessionListResult = typeof CloudSessionListResult.Type;
+
+export const CloudSessionStartInput = Schema.Struct({
+  cloud: CloudSessionCloud,
+  projectId: ProjectId,
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(100_000)),
+  /** The Claude or Codex provider instance whose binary and sign-in are used; default the ambient one. */
+  providerInstanceId: Schema.optional(ProviderInstanceId),
+  /** Codex only: a saved Codex cloud environment id; default the one for the project's GitHub repository. */
+  environment: Schema.optional(TrimmedNonEmptyString),
+  model: Schema.optional(TrimmedNonEmptyString),
+});
+export type CloudSessionStartInput = typeof CloudSessionStartInput.Type;
+
+export const CloudSessionForgetInput = Schema.Struct({
+  cloud: CloudSessionCloud,
+  id: Schema.String,
+});
+export type CloudSessionForgetInput = typeof CloudSessionForgetInput.Type;
+
+export class CloudSessionError extends Schema.TaggedError<CloudSessionError>()(
+  "CloudSessionError",
+  {
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}

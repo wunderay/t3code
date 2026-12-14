@@ -5459,12 +5459,15 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     "steer",
     "start-fails",
     "keep-changed-tier",
+    "compact-recover",
+    "compact-exhaust",
   ] as const)("handles terminal Codex failures when retries %s", (outcome) =>
     Effect.gen(function* () {
       const scenario = `capacity-${outcome}`;
       const nativeThreadId = `native-${scenario}`;
       const nativeTurnId = (attempt: number) => `${nativeThreadId}-${attempt}`;
       const prompt = "Continue the task.";
+      const afterCompaction = outcome.startsWith("compact-");
       // Interleave capacity failures so each kind must keep its own count.
       const isInterrupt = (attempt: number) =>
         outcome === "late-interrupt" ||
@@ -5477,12 +5480,20 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 '{"type":"error","status":400,"error":{"message":"no active upstream websocket for response.interrupt","type":"invalid_request_error"}}',
               codexErrorInfo: "other",
             }
-          : {
-              message: "Selected model is at capacity. Please try a different model.",
-              codexErrorInfo: "serverOverloaded",
-            };
+          : afterCompaction
+            ? {
+                message: JSON.stringify({
+                  error: { message: "Bad Request", type: null, code: null, param: null },
+                  status: 400,
+                }),
+                codexErrorInfo: "other",
+              }
+            : {
+                message: "Selected model is at capacity. Please try a different model.",
+                codexErrorInfo: "serverOverloaded",
+              };
       const failureEntries = (attempt: number): Array<CodexReplay.CodexAppServerReplayEntry> => [
-        ...(isInterrupt(attempt)
+        ...(isInterrupt(attempt) || afterCompaction
           ? [
               {
                 type: "emit_inbound" as const,
@@ -5491,17 +5502,19 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   params: {
                     threadId: nativeThreadId,
                     turnId: nativeTurnId(attempt),
-                    item: {
-                      type: "userMessage",
-                      id: nativeTurnId(attempt),
-                      content: [
-                        {
-                          type: "text",
-                          text: attempt === 0 ? prompt : "Change of plan.",
-                          text_elements: [],
+                    item: afterCompaction
+                      ? { type: "contextCompaction", id: "compact-" + attempt }
+                      : {
+                          type: "userMessage",
+                          id: nativeTurnId(attempt),
+                          content: [
+                            {
+                              type: "text",
+                              text: attempt === 0 ? prompt : "Change of plan.",
+                              text_elements: [],
+                            },
+                          ],
                         },
-                      ],
-                    },
                   },
                 },
               },
@@ -5691,11 +5704,16 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             }
           }
         }
-        if (outcome === "exhaust" || outcome === "repeated-interrupt")
+        if (
+          outcome === "exhaust" ||
+          outcome === "repeated-interrupt" ||
+          outcome === "compact-exhaust"
+        )
           entries.push(...failureEntries(attempt));
         if (
           outcome === "recover" ||
           outcome === "late-interrupt" ||
+          outcome === "compact-recover" ||
           outcome === "keep-changed-tier" ||
           outcome === "completion-only" ||
           outcome === "started-first" ||
@@ -5817,7 +5835,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         const retryDelayMs = Math.min(2_000 * 2 ** (retryAttempt - 1), 30_000);
         assert.deepEqual(milestone.turnItem.retry, {
           attempt: retryAttempt,
-          maxAttempts: isInterrupt(attempt - 1) ? 1 : 5,
+          maxAttempts: isInterrupt(attempt - 1) || afterCompaction ? 1 : 5,
           retryDelayMs,
         });
         assert.isEmpty(harness.terminalEvents());
@@ -5896,6 +5914,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         terminal?.status,
         outcome === "recover" ||
           outcome === "late-interrupt" ||
+          outcome === "compact-recover" ||
           outcome === "keep-changed-tier" ||
           outcome === "completion-only" ||
           outcome === "steer" ||
@@ -8237,6 +8256,175 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         ),
       );
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect.each(["completed", "failed"] as const)(
+    "records a command's late result after its run stopped listening (%s)",
+    (status) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bg-late-result-workspace-" });
+        const transcript = makeCodexReplayTranscript({
+          scenario: "codex-bg-late-result",
+          entries: [
+            ...backgroundExecTranscript.entries.slice(0, -2),
+            {
+              type: "emit_inbound",
+              frame: {
+                method: "turn/completed",
+                params: {
+                  threadId: BG_NATIVE_THREAD,
+                  turn: {
+                    ...makeCodexReplayTurn({ id: BG_NATIVE_TURN, status }),
+                    ...(status === "failed" ? { error: { message: "Bad Request" } } : {}),
+                  },
+                },
+              },
+            },
+            ...(status === "failed"
+              ? []
+              : ([
+                  {
+                    type: "expect_outbound",
+                    label: "list-background-terminals",
+                    frame: {
+                      id: 4,
+                      method: "thread/backgroundTerminals/list",
+                      params: { threadId: BG_NATIVE_THREAD },
+                    },
+                  },
+                  {
+                    type: "emit_inbound",
+                    label: "list-background-terminals",
+                    frame: { id: 4, result: { data: [], nextCursor: null } },
+                  },
+                ] as const)),
+            {
+              type: "emit_inbound",
+              label: "item/completed/command-late",
+              frame: {
+                method: "item/completed",
+                params: {
+                  item: backgroundCommandItem("completed"),
+                  threadId: BG_NATIVE_THREAD,
+                  turnId: BG_NATIVE_TURN,
+                },
+              },
+            },
+          ],
+        });
+        const localTranscript = withConfigReads(
+          yield* decodeReplayTranscriptJson(
+            (yield* encodeReplayTranscriptJson(transcript)).replaceAll(
+              yield* encodeStringJson("/workspace"),
+              yield* encodeStringJson(cwd),
+            ),
+          ),
+          "Background late result",
+        );
+        const released = yield* Deferred.make<void>();
+        const replayDriver = yield* CodexReplay.makeReplayDriver(localTranscript, {
+          beforeEmitInbound: (entry) =>
+            entry.label === "item/completed/command-late" ? Deferred.await(released) : Effect.void,
+        });
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        for (const args of [
+          ["init", "--quiet"],
+          [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "--quiet",
+            "-m",
+            "Initial commit",
+          ],
+        ]) {
+          assert.equal(Number(yield* spawner.exitCode(ChildProcess.make("git", args, { cwd }))), 0);
+        }
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const threadId = ThreadId.make("thread:background-late-result");
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("create-background-late-result"),
+            threadId,
+            projectId: ProjectId.make("project:background-late-result"),
+            title: "Background late result",
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const commandStatus = (status: string) =>
+            orchestrator.streamDomainEvents.pipe(
+              Stream.filter(
+                (event) =>
+                  event.type === "turn-item.updated" &&
+                  event.payload.type === "command_execution" &&
+                  event.payload.status === status,
+              ),
+              Stream.runHead,
+              Effect.forkChild({ startImmediately: true }),
+            );
+          const cancelled = yield* status === "failed"
+            ? orchestrator.streamDomainEvents.pipe(
+                Stream.filter(
+                  (event) => event.type === "run.updated" && event.payload.status === "failed",
+                ),
+                Stream.runHead,
+                Effect.forkChild({ startImmediately: true }),
+              )
+            : commandStatus("cancelled");
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("start-background-late-result"),
+            threadId,
+            messageId: MessageId.make("message:background-late-result"),
+            text: BG_PROMPT,
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: "start_immediately" },
+          });
+          yield* worker.drain();
+          yield* Fiber.join(cancelled);
+          yield* worker.drain();
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
+            status,
+          );
+          assert.deepEqual(
+            (yield* orchestrator.getThreadShell(threadId))?.pendingBackgroundTasks,
+            [],
+          );
+          const completed = yield* commandStatus("completed");
+          yield* Deferred.succeed(released, undefined);
+          yield* Fiber.join(completed);
+          yield* worker.drain();
+          assert.isNull((yield* Ref.get(replayDriver.state)).failure);
+          assert.deepEqual(
+            (yield* orchestrator.getThreadProjection(threadId)).turnItems.flatMap((item) =>
+              item.type === "command_execution" ? [[item.status, item.exitCode, item.output]] : [],
+            ),
+            [["completed", 0, "CODEX_BG_WAKE_DONE\n"]],
+          );
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              { name: "codex-background-late-result", runtimePolicyOverride: { cwd } },
+              CodexAdapterV2Testkit.layer({ transcript: localTranscript, driver: replayDriver }),
+              { runEffectWorker: false },
+            ),
+          ),
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   const INTERRUPT_SCENARIO = "codex-interrupt-mid-command";

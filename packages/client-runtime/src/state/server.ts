@@ -2232,6 +2232,10 @@ export function createServerEnvironmentAtoms<R, E>(
         return Atom.make((get) => snapshot(get)?.definition?.revision);
       },
     }),
+    cloudSessionsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:cloud-sessions:live",
+      tag: WS_METHODS.cloudSessionsSubscribe,
+    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
@@ -2592,6 +2596,21 @@ export function createServerEnvironmentAtoms<R, E>(
     setScheduledTaskEnabled: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:set-enabled",
       tag: WS_METHODS.scheduledTasksSetEnabled,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    // Not on the config lane: a Claude cloud start can take minutes.
+    startCloudSession: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:cloud-session:start",
+      tag: WS_METHODS.cloudSessionsStart,
+    }),
+    refreshCloudSessions: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:cloud-session:refresh",
+      tag: WS_METHODS.cloudSessionsRefresh,
+    }),
+    forgetCloudSession: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:cloud-session:forget",
+      tag: WS_METHODS.cloudSessionsForget,
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),

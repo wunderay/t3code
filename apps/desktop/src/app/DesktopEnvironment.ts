@@ -28,6 +28,9 @@ export interface MakeDesktopEnvironmentInput {
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
   readonly runningUnderArm64Translation: boolean;
+  /** Whether a file is there; enables server patches when given. */
+  readonly fileExists?: (file: string) => boolean;
+  readonly promotePatch?: (dir: string) => void;
 }
 
 export class DesktopEnvironment extends Context.Service<
@@ -164,10 +167,6 @@ const make = Effect.fn("desktop.environment.make")(function* (
   });
   const rootDir = path.resolve(input.dirname, "../../..");
   const appRoot = input.isPackaged ? input.appPath : rootDir;
-  const serverRoot =
-    input.isPackaged && input.platform === "win32"
-      ? path.join(input.resourcesPath, "server.asar")
-      : appRoot;
   const branding = resolveDesktopAppBranding({
     isDevelopment,
     appVersion: input.appVersion,
@@ -179,6 +178,18 @@ const make = Effect.fn("desktop.environment.make")(function* (
     joinPath: path.join,
     t3Home: config.t3Home,
   });
+  // A server patch for this version replaces the installed one at the next start, without an
+  // installer; an update ignores it, and deleting it goes back to the installed server.
+  const serverPatch = path.join(stateDir, "patches", input.appVersion, "server.asar");
+  if (input.isPackaged && input.platform === "win32")
+    input.promotePatch?.(path.dirname(serverPatch));
+  const serverRoot =
+    input.isPackaged && input.platform === "win32"
+      ? input.fileExists?.(path.join(serverPatch, "apps/server/dist/bin.mjs")) &&
+        !input.fileExists(serverPatch + ".failed")
+        ? serverPatch
+        : path.join(input.resourcesPath, "server.asar")
+      : appRoot;
   const linuxApplicationsDir = path.join(
     Option.getOrElse(config.xdgDataHome, () => path.join(homeDirectory, ".local", "share")),
     "applications",

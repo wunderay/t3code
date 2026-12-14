@@ -17,6 +17,7 @@ export const layer = Layer.effect(
     const threadOf = (target: { provider: string; threadId: string }) =>
       `${target.provider}:${target.threadId}`;
     return {
+      enabled: isolation.enabled,
       isolates: Effect.fn("AgentIsolation.isolates")(function* (provider, threadId) {
         return yield* (
           isolation.isolates?.({ driver: provider, thread: threadId }) ?? Effect.succeed(false)

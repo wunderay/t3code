@@ -343,6 +343,7 @@ describe("thread isolation policy", () => {
       writableFolders: [],
       readableFolders: [],
       keptFolders: [],
+      gitCredentialHosts: [],
     });
     expect(stored.threadIsolationOverrides).toEqual({});
     // A thread's stored choices keep only the fields it set, so the rest follow the global ones.

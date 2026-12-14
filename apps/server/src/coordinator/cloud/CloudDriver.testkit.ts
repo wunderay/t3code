@@ -23,6 +23,8 @@ export const fakeRunner = (
       const argv = [input.command, ...input.args];
       const reply =
         rules.find(([words]) => words.every((word, index) => argv[index] === word))?.[1] ?? {};
+      // A streaming caller reads stdout as it comes, as from a real process.
+      if (reply.stdout) input.onStdoutChunk?.(new TextEncoder().encode(reply.stdout));
       return {
         stdout: reply.stdout ?? "",
         stderr: reply.stderr ?? "",

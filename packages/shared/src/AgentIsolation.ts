@@ -25,6 +25,8 @@ export class AgentIsolationError extends Schema.TaggedError<AgentIsolationError>
 }
 
 export interface AgentIsolationShape {
+  /** Session sharing is decided before the provider knows which thread it will open. */
+  readonly enabled?: Effect.Effect<boolean>;
   /**
    * The sandboxed launch of a thread's provider process, released when the scope closes;
    * undefined when it runs as it would without thread isolation (the setting is off, or this

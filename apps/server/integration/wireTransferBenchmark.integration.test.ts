@@ -180,6 +180,7 @@ import * as ProviderMaintenanceRunner from "../src/provider/providerMaintenanceR
 import * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
 import * as PullRequestHttp from "../src/pullRequest/http.ts";
 import * as PullRequestReviewGuideService from "../src/pullRequest/PullRequestReviewGuideService.ts";
+import * as CloudSessions from "../src/cloudSessions/CloudSessions.ts";
 import * as PullRequestService from "../src/pullRequest/PullRequestService.ts";
 import * as DesktopTelemetryReceiver from "../src/resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as HostResources from "../src/resourceTelemetry/HostResources.ts";
@@ -1378,6 +1379,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
         Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
         Layer.mock(RelayClient.RelayClient)({}),
+        Layer.mock(CloudSessions.CloudSessions)({}),
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
         Layer.mock(ReviewService.ReviewService)({
           getDiffPreview: () => Effect.succeed(reviewDiffFixture),

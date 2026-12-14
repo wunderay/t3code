@@ -15898,5 +15898,11 @@
   "943c62fb37558697": "Iniciando o ambiente isolado",
   "cdf238be8a698782": "Iniciando o servidor local de modelos",
   "606bd18680c2bdbb": ["Carregando o modelo local ", ["model"]],
-  "a84ed1e5d638bde1": ["Aguardando o modelo local ", ["model"]]
+  "a84ed1e5d638bde1": ["Aguardando o modelo local ", ["model"]],
+  "0c7701ead08126c0": "Executar na nuvem do Claude Code",
+  "39774e6748f9205c": "As threads desta instância rodam em uma sessão na nuvem do Claude Code, em máquinas da Anthropic, a partir do branch enviado do projeto. Usa seu login do Claude.",
+  "18f6bcde45f9d7c2": "Executar na nuvem do Codex",
+  "a89e05f45262cdc5": "As threads desta instância rodam na nuvem do Codex, em máquinas da OpenAI, no ambiente de nuvem do repositório do GitHub do projeto. Requer o Codex CLI 0.175 ou posterior.",
+  "561cb4cf6a2a82eb": "Login do Git",
+  "5718190a8be9d5e5": "As threads podem fazer push para esses hosts com o login do Git desta máquina e podem ler esse token."
 }

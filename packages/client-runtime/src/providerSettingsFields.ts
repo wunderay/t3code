@@ -92,6 +92,20 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["CLAUDE_CONFIG_DIR path", msg("CLAUDE_CONFIG_DIR path")],
   ["Auto-compact after", msg("Auto-compact after")],
   ["Compact idle threads", msg("Compact idle threads")],
+  ["Run in Claude Code cloud", msg("Run in Claude Code cloud")],
+  [
+    "Threads on this instance run in a Claude Code cloud session on Anthropic's machines, from the project's pushed branch. Uses your Claude sign-in.",
+    msg(
+      "Threads on this instance run in a Claude Code cloud session on Anthropic's machines, from the project's pushed branch. Uses your Claude sign-in.",
+    ),
+  ],
+  ["Run in Codex cloud", msg("Run in Codex cloud")],
+  [
+    "Threads on this instance run in Codex cloud on OpenAI's machines, in the cloud environment for the project's GitHub repository. Needs Codex CLI 0.175 or later.",
+    msg(
+      "Threads on this instance run in Codex cloud on OpenAI's machines, in the cloud environment for the project's GitHub repository. Needs Codex CLI 0.175 or later.",
+    ),
+  ],
   ["Bill to", msg({ context: "setting, which credential pays for the provider" })`Bill to`],
   [
     "Which of this account's sign-in and API key Claude uses.",

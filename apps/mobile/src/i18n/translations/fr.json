@@ -15997,5 +15997,11 @@
   "943c62fb37558697": "Démarrage du bac à sable",
   "cdf238be8a698782": "Démarrage du serveur de modèles local",
   "606bd18680c2bdbb": ["Chargement du modèle local ", ["model"]],
-  "a84ed1e5d638bde1": ["En attente du modèle local ", ["model"]]
+  "a84ed1e5d638bde1": ["En attente du modèle local ", ["model"]],
+  "0c7701ead08126c0": "Exécuter dans le cloud Claude Code",
+  "39774e6748f9205c": "Les fils de cette instance s’exécutent dans une session cloud Claude Code sur les machines d’Anthropic, depuis la branche poussée du projet. Utilise votre connexion Claude.",
+  "18f6bcde45f9d7c2": "Exécuter dans le cloud Codex",
+  "a89e05f45262cdc5": "Les fils de cette instance s’exécutent dans le cloud Codex sur les machines d’OpenAI, dans l’environnement cloud du dépôt GitHub du projet. Nécessite Codex CLI 0.175 ou version ultérieure.",
+  "561cb4cf6a2a82eb": "Connexion Git",
+  "5718190a8be9d5e5": "Les fils peuvent pousser vers ces hôtes avec la connexion Git de cette machine et peuvent lire ce jeton."
 }

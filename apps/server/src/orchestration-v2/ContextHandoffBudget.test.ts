@@ -2,6 +2,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import { assert, describe, it } from "@effect/vitest";
 import {
   ContextHandoffId,
+  PlanId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
@@ -133,6 +134,18 @@ describe("handoff budget", () => {
       completedAt: now,
       updatedAt: now,
     };
+    assert.equal(
+      historicalMessage({
+        ...base,
+        type: "todo_list",
+        planId: PlanId.make("plan:resume"),
+        steps: [
+          { id: "1", text: "Inspect", status: "completed" },
+          { id: "2", text: "Verify", status: "running" },
+        ],
+      })?.text,
+      "[completed] Inspect\n[running] Verify",
+    );
     const command = historicalMessage({
       ...base,
       type: "command_execution",

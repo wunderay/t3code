@@ -37,6 +37,7 @@ import {
   claudePreparedCompactionTail,
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
+import * as ClaudeCloudQuerySession from "./ClaudeCloudQuerySession.ts";
 
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
@@ -6835,6 +6836,10 @@ export interface ClaudeAdapterV2Options {
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
   /** Every Claude account's home, from which a resume carries a session another account left. */
   readonly sessionHomes?: Effect.Effect<ReadonlyArray<string>>;
+  /** Set when the instance runs its threads in Claude Code cloud: opens queries there instead. */
+  readonly openCloudQuery?: (
+    input: ClaudeCloudQuerySession.ClaudeCloudOpenInput,
+  ) => Effect.Effect<ClaudeAgentSdkQuerySession, ClaudeAgentSdkQueryRunnerError>;
 }
 
 export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
@@ -15625,24 +15630,29 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const openQueryRuntime = reportStartupPhase(openPhase).pipe(
             Effect.andThen(readProgram),
             Effect.flatMap((program) =>
-              queryRunner
-                .open({
-                  threadId: turnInput.threadId,
-                  providerSessionId: input.providerSessionId,
-                  options: queryOptions,
-                  ...(turnInput.runtimePolicy.projectRoot === undefined
-                    ? {}
-                    : { folders: [turnInput.runtimePolicy.projectRoot] }),
-                  ...(turnInput.runtimePolicy.worktreeRoot === undefined
-                    ? {}
-                    : { root: turnInput.runtimePolicy.worktreeRoot }),
-                  ...(turnInput.resume ? { resume: true } : {}),
-                  onStartupPhase: (phase) => reportStartupPhase(phase ?? openPhase),
-                })
-                .pipe(
-                  Effect.map((querySession) => ({ program, querySession })),
-                  Effect.ensuring(Effect.suspend(() => reportStartupPhase(openPhase))),
-                ),
+              (adapterOptions.openCloudQuery !== undefined
+                ? adapterOptions.openCloudQuery({
+                    nativeThreadId,
+                    title: turnInput.appThread.title,
+                    options: queryOptions,
+                  })
+                : queryRunner.open({
+                    threadId: turnInput.threadId,
+                    providerSessionId: input.providerSessionId,
+                    options: queryOptions,
+                    ...(turnInput.runtimePolicy.projectRoot === undefined
+                      ? {}
+                      : { folders: [turnInput.runtimePolicy.projectRoot] }),
+                    ...(turnInput.runtimePolicy.worktreeRoot === undefined
+                      ? {}
+                      : { root: turnInput.runtimePolicy.worktreeRoot }),
+                    ...(turnInput.resume ? { resume: true } : {}),
+                    onStartupPhase: (phase) => reportStartupPhase(phase ?? openPhase),
+                  })
+              ).pipe(
+                Effect.map((querySession) => ({ program, querySession })),
+                Effect.ensuring(Effect.suspend(() => reportStartupPhase(openPhase))),
+              ),
             ),
           );
           // The SDK spawns the CLI when a query opens, so only the open waits for a provider update.
@@ -18069,9 +18079,18 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
       claudeEnvironment,
     );
+    const openCloudQuery = config.cloud
+      ? yield* ClaudeCloudQuerySession.makeOpener({
+          stateDir: serverConfig.stateDir,
+          configDir: yield* resolveClaudeHomePath(config, claudeEnvironment).pipe(
+            Effect.provideService(Path.Path, path),
+          ),
+        })
+      : undefined;
     return yield* makeClaudeAdapterV2({
       instanceId,
       settings: { ...config, enabled, binaryPath },
+      ...(openCloudQuery === undefined ? {} : { openCloudQuery }),
       environment: claudeEnvironment,
       attachmentsDir: serverConfig.attachmentsDir,
       fileSystem,

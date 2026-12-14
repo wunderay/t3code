@@ -63,7 +63,7 @@ export interface CloudDriver {
   readonly collect: (run: RemoteRun) => Effect.Effect<CloudCollected, CoordinatorError>;
 }
 
-export const exec = (
+const exec = (
   runner: ProcessRunner.ProcessRunner["Service"],
   operation: string,
   input: ProcessRunner.ProcessRunInput,

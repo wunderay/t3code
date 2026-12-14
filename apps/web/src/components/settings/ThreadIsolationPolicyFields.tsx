@@ -61,6 +61,7 @@ export function threadNotIsolatedReason(
 export type ListKey =
   | "hosts"
   | "environment"
+  | "gitCredentialHosts"
   | "deniedPaths"
   | "sharedPorts"
   | "writableFolders"

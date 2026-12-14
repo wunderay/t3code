@@ -107,6 +107,7 @@ import type {
   RuntimeMode,
 } from "@t3tools/contracts";
 import * as CodexClient from "effect-codex-app-server/client";
+import * as CodexCloudAppServer from "./CodexCloudAppServer.ts";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -1469,6 +1470,25 @@ const decodeLateInterrupt = Schema.decodeUnknownOption(
   ),
 );
 
+function isCompactionBadRequest(message: string | undefined): boolean {
+  if (!message) return false;
+  try {
+    const body = JSON.parse(message) as {
+      status?: unknown;
+      error?: { message?: unknown; code?: unknown; type?: unknown; param?: unknown };
+    } | null;
+    return (
+      body?.status === 400 &&
+      body.error?.message === "Bad Request" &&
+      body.error.code === null &&
+      body.error.type === null &&
+      body.error.param === null
+    );
+  } catch {
+    return false;
+  }
+}
+
 function codexErrorInfoCode(value: unknown): string | null {
   if (typeof value === "string") {
     return value;
@@ -1582,8 +1602,9 @@ interface ActiveCodexTurnContext extends CodexSteerState {
   promptPending?: boolean;
   hookStopReason?: string;
   appliedServiceTier?: string;
-  turnRetryAttempts?: Partial<Record<"capacity" | "lateInterrupt", number>>;
+  turnRetryAttempts?: Partial<Record<"capacity" | "lateInterrupt" | "compaction", number>>;
   turnRetryPending?: Deferred.Deferred<ActiveCodexTurnContext | undefined>;
+  justCompacted?: boolean;
   closedCommandItemIds?: ReadonlySet<string>;
   /** Auto-review rationale by the command it denied; the declined item arrives after it. */
   autoReviewDenials?: Map<string, string>;
@@ -2412,15 +2433,29 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
     environment,
     hostEnvironment,
   );
+  // Managed setup runs its private runtime, so only an existing Codex looks on the vendor PATH.
+  const processEnvironment =
+    config.setupMode === "managed"
+      ? mergedEnvironment
+      : yield* withVendorCliInstallPath(mergedEnvironment);
+  const cloudFactory = config.cloud
+    ? yield* CodexCloudAppServer.makeFactory({
+        stateDir: serverConfig.stateDir,
+        launch: {
+          binary: settings.binaryPath || "codex",
+          env: {
+            ...codexAppServerEnvironment(processEnvironment),
+            ...(settings.homePath ? { CODEX_HOME: settings.homePath } : {}),
+          },
+        },
+      })
+    : undefined;
+
   return yield* makeCodexAdapterV2({
     instanceId,
     settings,
-    // Managed setup runs its private runtime, so only an existing Codex looks on the vendor PATH.
-    environment:
-      config.setupMode === "managed"
-        ? mergedEnvironment
-        : yield* withVendorCliInstallPath(mergedEnvironment),
-    clientFactory,
+    environment: processEnvironment,
+    clientFactory: cloudFactory ?? clientFactory,
     digest,
     fileSystem,
     idAllocator,
@@ -2873,6 +2908,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               }),
           });
         }
+        // A failed turn can outlive its listener. Keep only recent command rows, never the turn or prompt.
+        const failedCommandKey = (turn: string, item: string) => `${turn.length}:${turn}${item}`;
+        const failedCommands = new Map<
+          string,
+          Extract<OrchestrationV2TurnItem, { type: "command_execution" }>
+        >();
         // Commands settled as cancelled, by turn, while their item/completed may still arrive.
         const unknownOutcomeCommandItemsByTurn = yield* Ref.make(new Map<string, Set<string>>());
         const terminalizedNonCompletedNativeTurns = yield* Ref.make(new Set<string>());
@@ -3596,6 +3637,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ? {}
                 : { output: tracked.aggregatedOutput }),
             };
+            if (status === "failed") {
+              failedCommands.set(failedCommandKey(nativeTurnId, tracked.id), turnItem);
+              if (failedCommands.size > 64)
+                failedCommands.delete(failedCommands.keys().next().value!);
+            }
             yield* emitProviderEvent({
               type: "node.updated",
               driver: CODEX_PROVIDER,
@@ -6475,6 +6521,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               return;
             }
 
+            context.justCompacted = false;
             if (payload.item.type === "contextCompaction") {
               yield* emitCompactionItem(
                 context,
@@ -6654,11 +6701,35 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               yield* updateSubagentStates({ item: payload.item });
               return;
             }
+            if (payload.item.type === "commandExecution" && failedCommands.size > 0) {
+              const item = payload.item;
+              const key = failedCommandKey(payload.turnId, item.id);
+              const previous = failedCommands.get(key);
+              if (previous && item.status !== "inProgress") {
+                failedCommands.delete(key);
+                const now = yield* DateTime.now;
+                yield* emitProviderEvent({
+                  type: "turn_item.updated",
+                  driver: CODEX_PROVIDER,
+                  sessionScoped: true,
+                  turnItem: {
+                    ...previous,
+                    status: codexItemStatus(item.status).turnItem,
+                    completedAt: now,
+                    updatedAt: now,
+                    ...(item.aggregatedOutput == null ? {} : { output: item.aggregatedOutput }),
+                    ...(item.exitCode == null ? {} : { exitCode: item.exitCode }),
+                  },
+                });
+                return;
+              }
+            }
             const resolved = yield* resolveItemEventContext(payload.turnId);
             if (resolved === undefined) {
               return;
             }
             const { context, settled } = resolved;
+            context.justCompacted = payload.item.type === "contextCompaction";
 
             if (payload.item.type === "reasoning") {
               yield* completeReasoning(payload.turnId, payload.item);
@@ -8447,9 +8518,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             code === "other" &&
             context.promptPending === false &&
             Option.isSome(decodeLateInterrupt(message));
-          if (code !== "serverOverloaded" && !lateInterrupt) return false;
-          const reason = lateInterrupt ? "lateInterrupt" : "capacity";
-          const maxAttempts = lateInterrupt ? 1 : CODEX_CAPACITY_MAX_RETRIES;
+          // Codex can reject the first request after automatic compaction without naming a bad field.
+          const compaction =
+            code === "other" &&
+            context.justCompacted === true &&
+            isCompactionBadRequest(terminal.failureMessage ?? message);
+          if (code !== "serverOverloaded" && !lateInterrupt && !compaction) return false;
+          const reason = lateInterrupt ? "lateInterrupt" : compaction ? "compaction" : "capacity";
+          const maxAttempts = lateInterrupt || compaction ? 1 : CODEX_CAPACITY_MAX_RETRIES;
 
           return yield* turnTerminalizationPermit.withPermits(1)(
             Effect.gen(function* () {

@@ -105,6 +105,7 @@ const makeCodexConfig = (overrides: Partial<CodexSettings>): CodexSettings => ({
   enabled: false,
   binaryPath: "codex",
   credential: "apiKey",
+  cloud: false,
   homePath: "",
   shadowHomePath: "",
   launchArgs: "",
@@ -121,6 +122,7 @@ const makeClaudeConfig = (overrides: Partial<ClaudeSettings>): ClaudeSettings =>
   autoCompactWindow: "",
   idleCompaction: "default",
   credential: "apiKey",
+  cloud: false,
   ...overrides,
 });
 

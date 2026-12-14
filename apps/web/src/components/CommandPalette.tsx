@@ -67,6 +67,7 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  CloudIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -2049,6 +2050,17 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "usage.open",
     run: async () => {
       await navigate({ to: "/usage" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:cloud-sessions",
+    searchTerms: ["cloud", "remote", "codex cloud", "claude code cloud", "web", "sessions"],
+    title: gt`Open cloud sessions`,
+    icon: <CloudIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/cloud-sessions" });
     },
   });
 

@@ -444,6 +444,7 @@
       "types": "./src/AgentScope.ts",
       "import": "./src/AgentScope.ts"
     },
+    "./windowsDriveProtection": "./src/windowsDriveProtection.ts",
     "./AgentIsolation": {
       "types": "./src/AgentIsolation.ts",
       "import": "./src/AgentIsolation.ts"

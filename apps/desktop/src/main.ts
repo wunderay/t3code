@@ -11,6 +11,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Version output must flush before Electron exits, without acquiring the runtime.
 import * as NodeFS from "node:fs";
+import OriginalFS from "original-fs";
+import { promoteServerPatch } from "./window/serverPatch.ts";
 import * as NodeOS from "node:os";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -107,6 +109,8 @@ const layerDesktopEnvironment = Layer.unwrap(
       platform,
       processArch,
       ...metadata,
+      fileExists: (file) => NodeFS.existsSync(file),
+      promotePatch: (dir) => promoteServerPatch(OriginalFS, dir),
     });
   }),
 );

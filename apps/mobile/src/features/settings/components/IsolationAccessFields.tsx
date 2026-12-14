@@ -6,7 +6,13 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { SettingField } from "./SettingField";
 import { SettingsSection } from "./SettingsSection";
 
-type ListKey = "hosts" | "environment" | "readableFolders" | "writableFolders" | "keptFolders";
+type ListKey =
+  | "hosts"
+  | "environment"
+  | "gitCredentialHosts"
+  | "readableFolders"
+  | "writableFolders"
+  | "keptFolders";
 export function IsolationAccessFields(props: {
   readonly policy: ThreadIsolationPolicy;
   readonly override?: ThreadIsolationOverride;
@@ -17,7 +23,7 @@ export function IsolationAccessFields(props: {
   const gt = useGT();
   const rules = { ...props.policy, ...props.override };
   const list = (key: ListKey, label: string, description?: string) => {
-    const names = key === "hosts" || key === "environment";
+    const names = key === "hosts" || key === "environment" || key === "gitCredentialHosts";
     const disabled = props.disabled(key);
     return (
       <View key={key}>
@@ -89,6 +95,11 @@ export function IsolationAccessFields(props: {
           "environment",
           gt`Environment variables`,
           gt`Enter variable names only. Values come from the server.`,
+        )}
+        {list(
+          "gitCredentialHosts",
+          gt`Git sign-in`,
+          gt`Threads can push to these hosts with this machine's Git sign-in, and can read that token.`,
         )}
       </SettingsSection>
     </>

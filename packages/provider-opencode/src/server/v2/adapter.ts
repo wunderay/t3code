@@ -904,6 +904,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
 ) {
   const server = yield* OpenCode2Server.OpenCode2Server;
   const agentIsolation = yield* AgentIsolation;
+  // A session borrows one server, whose sandbox can only access its own thread's workspace.
+  const sessionCapabilities = Effect.map(
+    agentIsolation.enabled ?? Effect.succeed(false),
+    (enabled) => ({
+      ...OpenCode2ProviderCapabilities.sessions,
+      supportsMultipleProviderThreadsPerSession: !enabled,
+    }),
+  );
   // A thread's sandboxed server reads no file of T3 Code's own data: it is sent a copy.
   const shareWith = (threadId: string) => (file: string) =>
     agentIsolation.share({ provider: OPENCODE_PROVIDER, threadId }, file);
@@ -994,6 +1002,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
       model: input.modelSelection.model,
       capabilities: {
         ...OpenCode2ProviderCapabilities,
+        sessions: yield* sessionCapabilities,
         turns: {
           ...OpenCode2ProviderCapabilities.turns,
           supportsNativeGoals: supportsNativeGoals(),
@@ -6204,14 +6213,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId,
     driver,
-    getCapabilities: Effect.fn("OpencodeAdapter.getCapabilities")(function () {
-      return Effect.succeed({
+    getCapabilities: Effect.fn("OpencodeAdapter.getCapabilities")(function* () {
+      return {
         ...OpenCode2ProviderCapabilities,
+        sessions: yield* sessionCapabilities,
         turns: {
           ...OpenCode2ProviderCapabilities.turns,
           ...(nativeGoalSupport === undefined ? {} : { supportsNativeGoals: nativeGoalSupport }),
         },
-      });
+      };
     }),
     planSelectionTransition: Effect.fn("OpencodeAdapter.planSelectionTransition")(function () {
       return Effect.succeed(turnScopedSelectionTransition());

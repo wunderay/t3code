@@ -1,3 +1,5 @@
+import "./repairToast.ts";
+import "./idleUpdate.ts";
 import type {
   DesktopBridge,
   DesktopPreviewAnnotationVoiceEvent,
@@ -113,6 +115,14 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
   restoreBundledFrontend: () => ipcRenderer.invoke(IpcChannels.RESTORE_BUNDLED_FRONTEND_CHANNEL),
   chooseCustomFrontend: () => ipcRenderer.invoke(IpcChannels.CHOOSE_CUSTOM_FRONTEND_CHANNEL),
+  onRepairActivity: (listener) => {
+    const receive = (_event: unknown, message: string) => listener(message);
+    ipcRenderer.on("t3:repair-activity", receive);
+    return () => {
+      ipcRenderer.removeListener("t3:repair-activity", receive);
+    };
+  },
+  repairAgent: (action, value) => ipcRenderer.invoke("t3:repairs", action, value),
   getDatabaseMigrationProgress: () =>
     ipcRenderer.invoke(IpcChannels.GET_DATABASE_MIGRATION_PROGRESS_CHANNEL),
   getAppBranding: () => {

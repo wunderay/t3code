@@ -71,6 +71,8 @@ function moveFolder(
 const SHARED_PROGRAMS = [
   { port: "5037", label: msg("Android emulators"), tool: "adb" },
   { port: "9222", label: msg("Browser DevTools") },
+  { port: "11434", label: msg("Ollama"), tool: "OLLAMA_HOST" },
+  { port: "1234", label: msg("LM Studio"), tool: "LM_STUDIO_BASE_URL" },
 ] as const;
 
 /** Programs on this machine every sandboxed thread reaches; set in Settings, shown in a thread. */
@@ -135,7 +137,7 @@ function SharedPrograms({
             showAdd
             disabled={disabled}
             label={gt`Other ports`}
-            placeholder="8081"
+            placeholder={gt`8081 or 8080=LLAMA_URL`}
             onChange={(update, options) =>
               onChange((current) => {
                 const kept = current.filter((port) => known.has(port));
@@ -143,7 +145,7 @@ function SharedPrograms({
               }, options)
             }
           />
-          <p className="text-xs text-muted-foreground">{gt`Every sandboxed thread reaches these programs on this machine as its own localhost. The programs stay outside the sandbox.`}</p>
+          <p className="text-xs text-muted-foreground">{gt`Every sandboxed thread reaches these programs on this machine as its own localhost. The programs stay outside the sandbox. PORT=VARIABLE also gives threads a variable with the address to use.`}</p>
         </>
       ) : (
         <p className="text-xs text-muted-foreground">
@@ -230,7 +232,11 @@ export function IsolationControls({
       </span>
     );
   };
-  const list = (key: "hosts" | "environment", label: string, placeholder: string) => (
+  const list = (
+    key: "hosts" | "environment" | "gitCredentialHosts",
+    label: string,
+    placeholder: string,
+  ) => (
     <div className="space-y-1.5">
       <div className="flex items-center gap-2 text-xs font-medium">
         {label}
@@ -508,6 +514,8 @@ export function IsolationControls({
               {runtimeStatus}
               {list("environment", gt`Environment variables`, "GITHUB_TOKEN")}
               <p className="text-xs text-muted-foreground">{gt`Enter variable names only. Values come from the server.`}</p>
+              {list("gitCredentialHosts", gt`Git sign-in`, "github.com")}
+              <p className="text-xs text-muted-foreground">{gt`Threads can push to these hosts with this machine's Git sign-in, and can read that token.`}</p>
             </div>
           </details>
           {thread && runtimeStatus ? (

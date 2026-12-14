@@ -874,6 +874,7 @@ it.layer(layer)("OpenCodeDriver sessions under thread isolation", (it) => {
           connectToOpenCodeServer: reached("connect"),
         } as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"]),
         Effect.provideService(AgentIsolation, {
+          enabled: Effect.succeed(input.isolates),
           wrap: () => Effect.undefined,
           share: (_target, file) => Effect.succeed(file),
           isolates: (provider, thread) =>
@@ -903,6 +904,10 @@ it.layer(layer)("OpenCodeDriver sessions under thread isolation", (it) => {
           },
         })
         .pipe(Effect.scoped, Effect.exit);
+      if (input.version.includes("v2.")) {
+        const { sessions } = yield* instance.orchestrationAdapter.getCapabilities();
+        assert.strictEqual(sessions.supportsMultipleProviderThreadsPerSession, !input.isolates);
+      }
       return events;
     });
   // The driver starts the instance's server for its catalog too, whenever it gets to it.

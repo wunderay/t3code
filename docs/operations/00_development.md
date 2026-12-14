@@ -147,4 +147,8 @@ powershell -ExecutionPolicy Bypass -File scripts/update-desktop.ps1 -ServerAsar 
 powershell -ExecutionPolicy Bypass -File scripts/update-desktop.ps1 -Installer release\T3-Code-<version>-x64.exe -Detach
 ```
 
+Without touching the install: put a `server.asar` and its `server.asar.unpacked` in `~/.t3/userdata/patches/<installed version>/`, then quit and restart the app. It runs that server, and the web client inside it, instead of the installed one; delete the folder to go back. An update to another version ignores it.
+
+Settings → Maintenance has a maintenance agent that does this on its own. When a turn, a session or the server itself fails, the desktop shell starts Codex CLI or Claude Code (outside the server, so it still runs when the server cannot start) in a new `t3code/maintenance-*` worktree of the Avalon checkout; its prompt is `agentPrompt` in `apps/desktop/src/window/maintenanceAgent.ts`. When it reports a fix and has built `apps/server/dist`, the shell writes that build into the installed `server.asar` as `patches/<version>/server.asar.next`, moved into place at the next start, and restarts: at once if the server was down, otherwise when idle. Each run's prompt and output are in the app's `repairs/reports` folder. `apps/desktop/scripts/maintenance-drill.ps1` sends a harmless task down the same path. Remove a patch folder's `server.asar.unpacked` with Explorer or `rmdir`: it is a junction to the install.
+
 Each run writes `update.log` and `result.json` under `~/.t3/updates/<time>`; the two newest keep their backups. The thread check needs a `t3` with `thread list --all`; with an older one the script still updates and leaves continuing to the server. A full installer replaces `srt-win.exe`, so thread isolation may need **Set up** again.

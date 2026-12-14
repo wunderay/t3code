@@ -15761,5 +15761,11 @@
   "943c62fb37558697": "Startar sandlådan",
   "cdf238be8a698782": "Startar den lokala modellservern",
   "606bd18680c2bdbb": ["Läser in den lokala modellen ", ["model"]],
-  "a84ed1e5d638bde1": ["Väntar på den lokala modellen ", ["model"]]
+  "a84ed1e5d638bde1": ["Väntar på den lokala modellen ", ["model"]],
+  "0c7701ead08126c0": "Kör i Claude Code-molnet",
+  "39774e6748f9205c": "Trådar på den här instansen körs i en Claude Code-molnsession på Anthropics datorer, från projektets pushade gren. Använder din Claude-inloggning.",
+  "18f6bcde45f9d7c2": "Kör i Codex-molnet",
+  "a89e05f45262cdc5": "Trådar på den här instansen körs i Codex-molnet på OpenAI:s datorer, i molnmiljön för projektets GitHub-repo. Kräver Codex CLI 0.175 eller senare.",
+  "561cb4cf6a2a82eb": "Git-inloggning",
+  "5718190a8be9d5e5": "Trådar kan pusha till dessa värdar med den här datorns Git-inloggning och kan läsa den token."
 }

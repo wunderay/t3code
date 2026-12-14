@@ -11,8 +11,9 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import * as ProcessRunner from "../../processRunner.ts";
 import { type CloudDriver, type RemoteRun, git, withWorktree } from "./CloudDriver.ts";
 
-const SESSION_URL = /https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9_-]{1,128})(?![A-Za-z0-9_-])/;
-const TRUST_PROMPT = "Yes, I trust this folder";
+export const SESSION_URL =
+  /https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9_-]{1,128})(?![A-Za-z0-9_-])/;
+export const TRUST_PROMPT = "Yes, I trust this folder";
 // The environment_kind of a session on Anthropic's cloud.
 const CLOUD_KIND = "anthropic_cloud";
 const MAX_CREDENTIALS = 64 * 1024;
@@ -23,7 +24,7 @@ const Credentials = Schema.fromJsonString(
     claudeAiOauth: Schema.optional(Schema.Struct({ accessToken: Schema.optional(Schema.String) })),
   }),
 );
-const SessionMetadata = Schema.Struct({
+export const SessionMetadata = Schema.Struct({
   id: Schema.optional(Schema.Unknown),
   status: Schema.optional(Schema.Unknown),
   worker_status: Schema.optional(Schema.Unknown),
@@ -44,11 +45,15 @@ const SessionReply = Schema.fromJsonString(
 
 const decodeSessionReply = Schema.decodeOption(SessionReply);
 
+/** The session's own metadata in a metadata reply, if the reply holds it. */
+export const sessionMetadata = (body: string) => {
+  const reply = decodeSessionReply(body);
+  return reply._tag === "Some" ? (reply.value.response_shape ?? reply.value.session) : undefined;
+};
+
 /** Ended as the session's own metadata says: archived, failed, or its worker idle. */
 const sessionEnded = (body: string) => {
-  const reply = decodeSessionReply(body);
-  const metadata =
-    reply._tag === "Some" ? (reply.value.response_shape ?? reply.value.session) : undefined;
+  const metadata = sessionMetadata(body);
   return (
     metadata?.status === "archived" ||
     metadata?.status === "failed" ||
@@ -64,9 +69,7 @@ const proofProblem = (run: RemoteRun, status: number, body: string) => {
   const sessionId = SESSION_URL.exec(run.handle)?.[1];
   if (!sessionId) return "the session URL carries no session id";
   if (status !== 200) return `the session metadata request returned HTTP ${status}`;
-  const reply = decodeSessionReply(body);
-  const metadata =
-    reply._tag === "Some" ? (reply.value.response_shape ?? reply.value.session) : undefined;
+  const metadata = sessionMetadata(body);
   if (!metadata) return "the response holds no session metadata";
   if (metadata.id !== `cse_${sessionId.slice("session_".length)}`)
     return `the metadata id does not match session ${sessionId}`;
@@ -80,16 +83,11 @@ const proofProblem = (run: RemoteRun, status: number, body: string) => {
     : `the session metadata shows ${wrong.map(([name, seen, expected]) => `${name} ${String(seen)} (expected ${String(expected)})`).join(", ")}`;
 };
 
-/** `claude --cloud` starts a session that pushes the branch itself; it needs a terminal. */
-export const make = Effect.gen(function* () {
-  const runner = yield* ProcessRunner.ProcessRunner;
-  const pty = yield* PtyAdapter.PtyAdapter;
+/** Reads a Claude cloud session's metadata with the login token of a Claude config folder. */
+export const makeSessionReader = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const environment = yield* HostProcess.Environment;
-  const home = yield* HostProcess.HomeDirectory;
-  const ambient = environment.CLAUDE_CONFIG_DIR ?? path.join(home, ".claude");
 
   const readToken = Effect.fn("ClaudeCloud.readToken")(function* (configDir: string) {
     const file = path.join(configDir, ".credentials.json");
@@ -124,6 +122,20 @@ export const make = Effect.gen(function* () {
     const body = yield* response.text;
     return { status: response.status, body: body.length > MAX_METADATA ? "" : body };
   }, Effect.timeout("30 seconds"));
+
+  return { readToken, readMetadata };
+});
+
+/** `claude --cloud` starts a session that pushes the branch itself; it needs a terminal. */
+export const make = Effect.gen(function* () {
+  const runner = yield* ProcessRunner.ProcessRunner;
+  const pty = yield* PtyAdapter.PtyAdapter;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { readToken, readMetadata } = yield* makeSessionReader;
+  const environment = yield* HostProcess.Environment;
+  const home = yield* HostProcess.HomeDirectory;
+  const ambient = environment.CLAUDE_CONFIG_DIR ?? path.join(home, ".claude");
 
   return {
     submit: Effect.fn("ClaudeCloud.submit")(function* (input) {

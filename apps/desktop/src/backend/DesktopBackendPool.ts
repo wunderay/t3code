@@ -35,6 +35,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import { markBackendReady, repairHost } from "../window/DesktopRepairs.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
@@ -267,6 +268,7 @@ export const layer = Layer.effect(
       // Absorb window errors so readiness can reset restartAttempt.
       onReady: (httpBaseUrl, pid) =>
         FiberHandle.run(updateMarkerWait, releaseUpdateMarker(httpBaseUrl, pid)).pipe(
+          Effect.andThen(Effect.sync(markBackendReady)),
           Effect.andThen(reloadStaleMain),
           Effect.andThen(desktopWindow.handleBackendReady(httpBaseUrl)),
           // Only once the main window exists, so the recovery window never closes into nothing.
@@ -278,7 +280,15 @@ export const layer = Layer.effect(
           ),
         ),
       onStartupFailure: (failure) =>
-        SubscriptionRef.set(primaryBackendStartup, { _tag: "Failing", ...failure }),
+        SubscriptionRef.set(primaryBackendStartup, { _tag: "Failing", ...failure }).pipe(
+          // The maintenance agent runs outside the server, so a server that cannot start still gets fixed.
+          Effect.andThen(
+            environment.isPackaged
+              ? Effect.sync(() => repairHost(environment).backendFailed(failure))
+              : Effect.void,
+          ),
+          Effect.catchDefect(() => Effect.void),
+        ),
       onMigrationProgress: (progress) => Ref.set(databaseMigrationProgress, progress),
       onShutdown: () =>
         FiberHandle.clear(updateMarkerWait).pipe(

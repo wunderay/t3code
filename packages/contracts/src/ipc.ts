@@ -1123,6 +1123,23 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export interface RepairActivity {
+  attempt: string;
+  timeMs: number;
+  label: string;
+  state: "running" | "fixed" | "not-fixed" | "failed" | "stopped" | "interrupted" | "skipped";
+  message: string;
+  evidence?: string;
+}
+
+export interface MaintenanceAgentConfig {
+  enabled: boolean;
+  cli: "codex" | "claude";
+  model: string;
+  command: string;
+  mode: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
+}
+
 export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
@@ -1132,6 +1149,33 @@ export interface DesktopBridge {
     readonly clerkJwtTemplate: string;
     readonly relayUrl: string;
   } | null;
+  onRepairActivity?: (listener: (message: string) => void) => () => void;
+  repairAgent?: (
+    action:
+      | "configure"
+      | "stop"
+      | "reports"
+      | "status"
+      | "retry"
+      | "checkDrives"
+      | "repairDrives"
+      | "enableIdleRestart"
+      | "disableIdleRestart",
+    value?: MaintenanceAgentConfig,
+  ) => Promise<{
+    available: boolean;
+    agent: MaintenanceAgentConfig;
+    running: boolean;
+    lines: string[];
+    runs: number;
+    activity: string;
+    recent: RepairActivity[];
+    canRetry: boolean;
+    patchReady: boolean;
+    driveStatus?: string;
+    needsRepair?: boolean;
+    idleRestart?: boolean;
+  }>;
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
   /** `null` until the desktop host has read the login shell's environment; ask again later. */

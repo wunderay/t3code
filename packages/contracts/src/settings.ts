@@ -806,6 +806,15 @@ export const CodexSettings = makeProviderSettingsSchema(
       "Which of this account's ChatGPT sign-in and OpenAI API key Codex uses.",
       "subscription",
     ),
+    cloud: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({
+        title: "Run in Codex cloud",
+        description:
+          "Threads on this instance run in Codex cloud on OpenAI's machines, in the cloud environment for the project's GitHub repository. Needs Codex CLI 0.175 or later.",
+        providerSettingsForm: { control: "switch", clearWhenEmpty: "omit" },
+      }),
+    ),
     homePath: TrimmedString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
@@ -842,7 +851,7 @@ export const CodexSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["credential", "binaryPath", "homePath", "shadowHomePath", "launchArgs"],
+    order: ["credential", "cloud", "binaryPath", "homePath", "shadowHomePath", "launchArgs"],
   },
 );
 export type CodexSettings = typeof CodexSettings.Type;
@@ -886,6 +895,15 @@ export const ClaudeSettings = makeProviderSettingsSchema(
     credential: accountCredentialSetting(
       "Which of this account's sign-in and API key Claude uses.",
       "apiKey",
+    ),
+    cloud: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({
+        title: "Run in Claude Code cloud",
+        description:
+          "Threads on this instance run in a Claude Code cloud session on Anthropic's machines, from the project's pushed branch. Uses your Claude sign-in.",
+        providerSettingsForm: { control: "switch", clearWhenEmpty: "omit" },
+      }),
     ),
     homePath: TrimmedString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
@@ -942,6 +960,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
   {
     order: [
       "credential",
+      "cloud",
       "binaryPath",
       "homePath",
       "autoCompactWindow",
@@ -1540,6 +1559,8 @@ export const ThreadIsolationPolicy = Schema.Struct({
   /**
    * Ports of programs on this machine every sandboxed thread reaches as its own localhost,
    * whatever its network access; the programs stay outside. Settings only, like keptFolders.
+   * `PORT=VARIABLE` or `PORT=VARIABLE/path` also gives the thread VARIABLE holding the
+   * address it reaches the port at, as Ollama's and LM Studio's ports get by default.
    */
   sharedPorts: ThreadIsolationNames.pipe(
     Schema.withDecodingDefault(Effect.succeed([...DEFAULT_SHARED_PORTS])),
@@ -1548,6 +1569,11 @@ export const ThreadIsolationPolicy = Schema.Struct({
   writableFolders: ThreadIsolationNames.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** Host folders a thread may read besides its own. */
   readableFolders: ThreadIsolationNames.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /**
+   * Hosts whose HTTPS Git sign-in, read from this machine's Git credential helper, a thread
+   * receives, so it can push. The thread can read that token.
+   */
+  gitCredentialHosts: ThreadIsolationNames.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /**
    * Host folders every sandboxed thread may write, whose access the Windows sandbox account is
    * given once and keeps while they are listed, instead of at every start: that takes minutes
@@ -1566,6 +1592,7 @@ const ThreadIsolationPolicyPatch = Schema.Struct({
   sharedPorts: Schema.optionalKey(ThreadIsolationNames),
   writableFolders: Schema.optionalKey(ThreadIsolationNames),
   readableFolders: Schema.optionalKey(ThreadIsolationNames),
+  gitCredentialHosts: Schema.optionalKey(ThreadIsolationNames),
   keptFolders: Schema.optionalKey(ThreadIsolationNames),
 });
 /** One thread's choices; a field left out takes the global one. */

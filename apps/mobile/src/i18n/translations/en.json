@@ -15645,5 +15645,11 @@
   "943c62fb37558697": "Starting the sandbox",
   "cdf238be8a698782": "Starting the local model server",
   "606bd18680c2bdbb": ["Loading local model ", ["model"]],
-  "a84ed1e5d638bde1": ["Waiting for local model ", ["model"]]
+  "a84ed1e5d638bde1": ["Waiting for local model ", ["model"]],
+  "0c7701ead08126c0": "Run in Claude Code cloud",
+  "39774e6748f9205c": "Threads on this instance run in a Claude Code cloud session on Anthropic's machines, from the project's pushed branch. Uses your Claude sign-in.",
+  "18f6bcde45f9d7c2": "Run in Codex cloud",
+  "a89e05f45262cdc5": "Threads on this instance run in Codex cloud on OpenAI's machines, in the cloud environment for the project's GitHub repository. Needs Codex CLI 0.175 or later.",
+  "561cb4cf6a2a82eb": "Git sign-in",
+  "5718190a8be9d5e5": "Threads can push to these hosts with this machine's Git sign-in, and can read that token."
 }

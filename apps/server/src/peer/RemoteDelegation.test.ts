@@ -2757,8 +2757,12 @@ it.effect(
         const rows: Array<RemoteRun> = [];
         const calls: Array<Call> = [];
         const rules: Array<Parameters<typeof fakeRunner>[0][number]> = [
-          [["codex", "cloud", "exec"], { stdout: "Submitted task_e123" }],
-          [["codex", "cloud", "status"], { stdout: "running" }],
+          [
+            ["codex", "exec", "--cloud"],
+            {
+              stdout: `${JSON.stringify({ type: "thread.started", thread_id: "6b1cd40b-1ca0-83ea-a66a-5eb312c331a9" })}\n`,
+            },
+          ],
         ];
         const a = yield* makeLaptop(database, offers, undefined, Effect.void, {
           runner: fakeRunner(rules, calls),
@@ -2853,12 +2857,14 @@ it.effect(
         });
         expect(task.link).toBeUndefined();
         // Sent through the Coordinator's cloud runs, from the binding, on a branch of its own.
-        expect(calls.find((call) => call.args.includes("exec"))).toMatchObject({
+        const sent = calls.find((call) => call.args.includes("exec"));
+        expect(sent).toMatchObject({
           command: "codex",
-          args: ["cloud", "exec", "--env", "env-1", "--attempts", "1", "--branch", "main", "-"],
+          args: ["exec", "--cloud", "--json", "--env", "env-1", "-"],
           cwd: "/repo",
-          stdin: "Port the date helpers to date-fns.",
         });
+        expect(sent?.stdin).toContain("Port the date helpers to date-fns.");
+        expect(sent?.stdin).toContain("of branch main");
         expect(rows).toMatchObject([{ kind: "codex-cloud", branch: "coordinator/a-1" }]);
         // A retry with the same key sends no second run and records no second task.
         expect(
@@ -2868,8 +2874,11 @@ it.effect(
 
         // The cloud finishes: the diff is collected and the task ends like any delegate's.
         rules.unshift(
-          [["codex", "cloud", "status"], { stdout: "ready" }],
-          [["codex", "cloud", "diff"], { stdout: "diff --git a/x b/x" }],
+          [
+            ["git", "for-each-ref"],
+            { stdout: "refs/t3/codex-cloud/6b1cd40b-1ca0-83ea-a66a-5eb312c331a9/ready\n" },
+          ],
+          [["git", "cat-file"], { stdout: "diff --git a/x b/x" }],
           [["git", "ls-remote"], { stdout: `${"c".repeat(40)}\trefs/heads/coordinator/a-1` }],
         );
         yield* TestClock.adjust("1 minute");

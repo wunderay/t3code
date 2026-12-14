@@ -15984,5 +15984,11 @@
   "943c62fb37558697": "Sandbox wird gestartet",
   "cdf238be8a698782": "Lokaler Modellserver wird gestartet",
   "606bd18680c2bdbb": ["Lokales Modell ", ["model"], " wird geladen"],
-  "a84ed1e5d638bde1": ["Warten auf lokales Modell ", ["model"]]
+  "a84ed1e5d638bde1": ["Warten auf lokales Modell ", ["model"]],
+  "0c7701ead08126c0": "In der Claude-Code-Cloud ausführen",
+  "39774e6748f9205c": "Threads auf dieser Instanz laufen aus dem gepushten Branch des Projekts in einer Claude-Code-Cloud-Sitzung auf Anthropic-Rechnern. Nutzt deine Claude-Anmeldung.",
+  "18f6bcde45f9d7c2": "In der Codex-Cloud ausführen",
+  "a89e05f45262cdc5": "Threads auf dieser Instanz laufen in der Codex-Cloud auf OpenAI-Rechnern, in der Cloud-Umgebung für das GitHub-Repository des Projekts. Erfordert Codex CLI 0.175 oder neuer.",
+  "561cb4cf6a2a82eb": "Git-Anmeldung",
+  "5718190a8be9d5e5": "Threads können mit der Git-Anmeldung dieses Rechners auf diese Hosts pushen und dieses Token lesen."
 }

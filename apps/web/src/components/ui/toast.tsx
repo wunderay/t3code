@@ -584,6 +584,15 @@ const consumeToastEscape: NonNullable<Toast.Root.Props["onKeyDown"]> = (event) =
 };
 
 function ToastProvider({ children, position = "top-right", ...props }: ToastProviderProps) {
+  const gt = useGT();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe to desktop repair progress only while the toast provider is mounted.
+  useEffect(
+    () =>
+      window.desktopBridge?.onRepairActivity?.((description) => {
+        toastManager.add({ type: "info", title: gt`Repair agent`, description });
+      }),
+    [gt],
+  );
   return (
     <Toast.Provider toastManager={toastManager} {...props}>
       {children}

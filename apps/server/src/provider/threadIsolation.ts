@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The Docker proxy is a raw CONNECT server on a Unix socket; credential copies need O_NOFOLLOW reads; srt-win's grants need a holder's pid.
 import { AgentStartup } from "@t3tools/shared/AgentScope";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeDns from "node:dns";
@@ -23,6 +24,7 @@ import {
   type ThreadIsolationStatus,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { checkDrives, driveRoots } from "@t3tools/shared/windowsDriveProtection";
 import {
   npmShimExecutable,
   resolveCommandPath,
@@ -39,6 +41,7 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -114,6 +117,7 @@ const DEFAULT_POLICY: ThreadIsolationPolicy = {
   sharedPorts: [...DEFAULT_SHARED_PORTS],
   writableFolders: [],
   readableFolders: [],
+  gitCredentialHosts: [],
   keptFolders: [],
 };
 
@@ -150,6 +154,7 @@ function changedDimensions(policy: ThreadIsolationPolicy): ReadonlyArray<string>
     ...(policy.readableFolders.length > 0 ? ["readable folders"] : []),
     ...(policy.keptFolders.length > 0 ? ["kept folders"] : []),
     ...(policy.deniedPaths.length > 0 ? ["blocked paths"] : []),
+    ...(policy.gitCredentialHosts.length > 0 ? ["Git sign-in"] : []),
   ];
 }
 
@@ -170,7 +175,7 @@ export function reachableHosts(
 }
 
 /** Why a policy cannot be applied as written, if it cannot. */
-type PolicyField = keyof ThreadIsolationPolicy;
+type PolicyField = Exclude<keyof ThreadIsolationPolicy, "deniedPaths">;
 
 /** Why a policy cannot be applied as written, if it cannot, and which of its fields says so. */
 function policyProblem(
@@ -185,7 +190,16 @@ function policyProblem(
   }
   const port = policy.sharedPorts.find((entry) => sharedPort(entry) === undefined);
   if (port !== undefined) {
-    return { field: "sharedPorts", detail: `the shared port "${port}" is not a port number` };
+    return {
+      field: "sharedPorts",
+      detail: `the shared port "${port}" is not written as PORT or PORT=VARIABLE`,
+    };
+  }
+  const gitHost = policy.gitCredentialHosts.find(
+    (entry) => !/^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(entry),
+  );
+  if (gitHost !== undefined) {
+    return { field: "gitCredentialHosts", detail: `"${gitHost}" is not a host name` };
   }
   const name = policy.environment.find((entry) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry));
   if (name !== undefined) {
@@ -198,10 +212,55 @@ function policyProblem(
   return undefined;
 }
 
-const sharedPort = (entry: string) => {
-  const port = /^\d{1,5}$/.test(entry) ? Number(entry) : 0;
-  return port >= 1 && port <= 65_535 ? port : undefined;
+/** Bare shared ports that keep the variable their clients read, as `PORT=VARIABLE/path` sets. */
+const SHARED_PORT_VARIABLES: ReadonlyMap<number, readonly [string, string]> = new Map([
+  [11434, ["OLLAMA_HOST", ""]],
+  [1234, ["LM_STUDIO_BASE_URL", "/v1"]],
+]);
+
+/** A shared port entry: `PORT`, or `PORT=VARIABLE` with an optional `/path` after it. */
+export const sharedPortEntry = (entry: string) => {
+  const match = /^(\d{1,5})(?:=([A-Za-z_][A-Za-z0-9_]*)(\/\S*)?)?$/.exec(entry);
+  const port = match === null ? 0 : Number(match[1]);
+  if (match === null || port < 1 || port > 65_535) return undefined;
+  const variable =
+    match[2] === undefined
+      ? SHARED_PORT_VARIABLES.get(port)
+      : ([match[2], match[3] ?? ""] as const);
+  return { port, variable };
 };
+const sharedPort = (entry: string) => sharedPortEntry(entry)?.port;
+
+export interface GitSignIn {
+  readonly host: string;
+  readonly username: string;
+  readonly password: string;
+}
+
+/** Git config, through the environment, that answers these sign-ins and only these. */
+export function gitSignInVariables(signIns: ReadonlyArray<GitSignIn>): Record<string, string> {
+  const env: Record<string, string> = {};
+  let count = 0;
+  for (const [index, { host, username, password }] of signIns.entries()) {
+    env[`T3CODE_GIT_USERNAME_${index}`] = username;
+    env[`T3CODE_GIT_PASSWORD_${index}`] = password;
+    // The empty helper drops this machine's, which would try its store and its global config.
+    for (const value of [
+      "",
+      `!f() { test "$1" = get && echo "username=$T3CODE_GIT_USERNAME_${index}" && echo "password=$T3CODE_GIT_PASSWORD_${index}"; }; f`,
+    ]) {
+      env[`GIT_CONFIG_KEY_${count}`] = `credential.https://${host}.helper`;
+      env[`GIT_CONFIG_VALUE_${count}`] = value;
+      count += 1;
+    }
+    if (host === "github.com") env.GH_TOKEN ??= password;
+  }
+  if (count > 0) env.GIT_CONFIG_COUNT = String(count);
+  return env;
+}
+
+/** Where a sandboxed program may listen so its own clients reach it: srt-win's free fence ports. */
+const SANDBOX_LISTEN_PORTS_VARIABLE = "T3CODE_SANDBOX_LISTEN_PORTS";
 
 /** Where a sandbox reaches a shared port of this machine: through the proxy, at this address. */
 const sharedTarget = (port: number) => `127.0.0.1:${port}`;
@@ -868,6 +927,7 @@ export function providerAccess(
 }
 
 export interface IsolationPolicy {
+  readonly blockedDrives?: readonly string[];
   /** The thread's working folder: the only project folder it may write. */
   readonly cwd: string;
   /** Where the command starts, inside cwd, when not cwd itself: a package of the worktree. */
@@ -1111,6 +1171,8 @@ const LAUNCH_VARIABLES = new Set([
   ...FIXED_VARIABLES,
   ISOLATED_ARGS_VARIABLE,
   "GIT_CONFIG_GLOBAL",
+  "GIT_CONFIG_COUNT",
+  SANDBOX_LISTEN_PORTS_VARIABLE,
   "CLAUDE_CONFIG_DIR",
   "CODEX_HOME",
 ]);
@@ -1522,86 +1584,105 @@ export function installRoot(path: Path.Path, file: string, home: string): string
     : root;
 }
 
-const ClaudeCredential = Schema.Struct({
-  claudeAiOauth: Schema.Struct({
-    accessToken: Schema.String,
-    scopes: Schema.optional(Schema.Array(Schema.String)),
-    subscriptionType: Schema.optional(Schema.NullOr(Schema.String)),
-  }),
-});
-const CodexCredential = Schema.Union([
-  Schema.Struct({
-    tokens: Schema.Struct({
-      access_token: Schema.String,
-      account_id: Schema.optional(Schema.String),
-    }),
-  }),
-  // `codex login --with-api-key`: never copied back, since nothing refreshes it.
-  Schema.Struct({ OPENAI_API_KEY: Schema.String }),
-]);
-const decodeClaudeCredential = Schema.decodeOption(Schema.fromJsonString(ClaudeCredential));
-const decodeCodexCredential = Schema.decodeOption(Schema.fromJsonString(CodexCredential));
-const isCredential = (text: string) =>
-  Option.isSome(decodeClaudeCredential(text)) || Option.isSome(decodeCodexCredential(text));
-
 const decodeObject = Schema.decodeOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
-/** Every key path, two levels deep, of a JSON object. */
-const keyPaths = (text: string): ReadonlySet<string> => {
-  const parsed = Option.getOrUndefined(decodeObject(text)) ?? {};
-  const paths = new Set<string>();
-  for (const [key, value] of Object.entries(parsed)) {
-    paths.add(key);
-    if (typeof value === "object" && value !== null) {
-      for (const inner of Object.keys(value)) paths.add(`${key}.${inner}`);
-    }
-  }
-  return paths;
-};
-// What a refreshed sign-in must still hold, or the host CLI could not refresh it again.
-const REFRESHABLE: Readonly<Record<IsolatedProvider, ReadonlyArray<string>>> = {
-  claude: ["claudeAiOauth.refreshToken", "claudeAiOauth.expiresAt"],
-  codex: ["tokens.refresh_token"],
-};
+const nonEmpty = (value: unknown) => typeof value === "string" && value !== "";
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * Whether a thread's credential may replace the host's: only while the host's file is still
- * what was seeded, only a complete one (every field the seeded copy has, refresh token and
- * expiry included), and for the same login as far as the file tells: Codex names its ChatGPT
- * account; Claude's carries no account, so it must keep the seeded copy's plan and scopes.
+ * A host sign-in as a thread gets it: complete, minus the refresh token, so only T3 Code renews
+ * it. Each renewal retires the last refresh token, so a thread renewing its own copy signs the
+ * host out. Undefined for anything else, so a signed-out host file never reaches a thread. An
+ * API key has nothing to renew and passes as it is.
  */
-export function mayCopyBack(input: {
-  readonly provider: IsolatedProvider;
-  readonly copy: string;
-  readonly real: string | undefined;
-  readonly seeded: string | undefined;
-}): boolean {
-  if (input.real === undefined || input.copy === input.real) return false;
-  // The host's file moved on since seeding (its own CLI refreshed): the host's wins.
-  if (input.seeded === undefined || input.real !== input.seeded) return false;
-  const shape = keyPaths(input.copy);
-  if (![...keyPaths(input.seeded), ...REFRESHABLE[input.provider]].every((key) => shape.has(key))) {
-    return false;
+export function threadCredential(provider: IsolatedProvider, text: string): string | undefined {
+  const parsed = Option.getOrUndefined(decodeObject(text));
+  if (parsed === undefined) return undefined;
+  if (provider === "claude") {
+    const oauth = parsed.claudeAiOauth;
+    if (!isRecord(oauth) || !nonEmpty(oauth.accessToken) || !nonEmpty(oauth.refreshToken))
+      return undefined;
+    return JSON.stringify({ ...parsed, claudeAiOauth: { ...oauth, refreshToken: "" } });
   }
-  if (input.provider === "codex") {
-    const copy = decodeCodexCredential(input.copy);
-    const real = decodeCodexCredential(input.real);
-    const account = (credential: typeof copy) =>
-      Option.isSome(credential) && "tokens" in credential.value
-        ? credential.value.tokens.account_id
-        : undefined;
-    return account(real) !== undefined && account(copy) === account(real);
+  const tokens = parsed.tokens;
+  if (isRecord(tokens)) {
+    return nonEmpty(tokens.access_token) && nonEmpty(tokens.refresh_token)
+      ? JSON.stringify({ ...parsed, tokens: { ...tokens, refresh_token: "" } })
+      : undefined;
   }
-  const copy = decodeClaudeCredential(input.copy);
-  const seeded = decodeClaudeCredential(input.seeded);
+  return nonEmpty(parsed.OPENAI_API_KEY) ? text : undefined;
+}
+
+/** The id of a regular file, not followed through a link. */
+export const fileId = (file: string): bigint | undefined => {
+  try {
+    const stat = NodeFS.lstatSync(file, { bigint: true });
+    return stat.isFile() ? stat.ino : undefined;
+  } catch {
+    return undefined;
+  }
+};
+/**
+ * Rewrites a thread's copy through a handle, only if the handle is the file the server made:
+ * a folder the thread turned into a link meanwhile leads to another file, which is left alone.
+ */
+export const writeInPlace = (file: string, id: bigint, text: string) => {
+  let descriptor: number | undefined;
+  try {
+    descriptor = NodeFS.openSync(file, NodeFS.constants.O_RDWR);
+    if (NodeFS.fstatSync(descriptor, { bigint: true }).ino !== id) return;
+    if (NodeFS.readFileSync(descriptor, "utf8") === text) return;
+    NodeFS.ftruncateSync(descriptor, 0);
+    NodeFS.writeSync(descriptor, text, 0, "utf8");
+  } catch {
+    // A copy the thread removed or replaced gets the host's sign-in at its next launch.
+  } finally {
+    if (descriptor !== undefined) NodeFS.closeSync(descriptor);
+  }
+};
+
+// Claude's CLI renews within 5 minutes of expiry. T3 Code renews first, so neither a thread's
+// copy nor another program on the host reaches that window with the old token.
+const CLAUDE_RENEW_AHEAD_MS = 10 * 60_000;
+const claudeOauth = (text: string) => {
+  const oauth = Option.getOrUndefined(decodeObject(text))?.claudeAiOauth;
+  return isRecord(oauth) ? oauth : undefined;
+};
+
+/** Whether T3 Code renews this Claude sign-in now. */
+export function claudeRenewalDue(text: string, now: number): boolean {
+  const oauth = claudeOauth(text);
   return (
-    Option.isSome(copy) &&
-    Option.isSome(seeded) &&
-    copy.value.claudeAiOauth.subscriptionType === seeded.value.claudeAiOauth.subscriptionType &&
-    (copy.value.claudeAiOauth.scopes ?? []).join(" ") ===
-      (seeded.value.claudeAiOauth.scopes ?? []).join(" ")
+    oauth !== undefined &&
+    nonEmpty(oauth.refreshToken) &&
+    typeof oauth.expiresAt === "number" &&
+    oauth.expiresAt - now < CLAUDE_RENEW_AHEAD_MS
   );
+}
+
+/** The sign-in with its expiry passed, so Claude's CLI renews it at once. */
+export function expiredClaude(text: string): string {
+  const parsed = Option.getOrUndefined(decodeObject(text)) ?? {};
+  return JSON.stringify({ ...parsed, claudeAiOauth: { ...claudeOauth(text), expiresAt: 0 } });
+}
+
+/** The host's file with a renewal of its sign-in, or undefined if `renewed` is not one. */
+export function withRenewedClaude(host: string, renewed: string): string | undefined {
+  const before = claudeOauth(host);
+  const after = claudeOauth(renewed);
+  if (
+    before === undefined ||
+    after === undefined ||
+    !nonEmpty(after.accessToken) ||
+    !nonEmpty(after.refreshToken) ||
+    after.refreshToken === before.refreshToken ||
+    after.accountUuid !== before.accountUuid
+  )
+    return undefined;
+  const parsed = Option.getOrUndefined(decodeObject(host)) ?? {};
+  return JSON.stringify({ ...parsed, claudeAiOauth: after });
 }
 
 // Codex Desktop's REPLs need the interactive user's private control channel. Keep
@@ -2128,7 +2209,12 @@ const make = Effect.gen(function* () {
   // sandboxed thread running then reaches it, as they all run as one account.
   const sharedForwards = new Map<
     number,
-    { readonly server: NodeNet.Server; readonly ready: Promise<number>; users: number }
+    {
+      readonly server: NodeNet.Server;
+      readonly ready: Promise<number>;
+      users: number;
+      port?: number;
+    }
   >();
   yield* Scope.addFinalizer(
     layerScope,
@@ -2157,13 +2243,23 @@ const make = Effect.gen(function* () {
           client.pipe(upstream);
           upstream.pipe(client);
         });
-        const ready = new Promise<number>((resolve, reject) =>
-          listenOnFirst(server, SRT_WIN_PROXY_PORTS, reject, () => {
-            const address = server.address();
-            resolve(typeof address === "object" && address !== null ? address.port : 0);
-          }),
-        );
-        held = { server, ready, users: 0 };
+        const forward: {
+          server: NodeNet.Server;
+          ready: Promise<number>;
+          users: number;
+          port?: number;
+        } = {
+          server,
+          ready: new Promise<number>((resolve, reject) =>
+            listenOnFirst(server, SRT_WIN_PROXY_PORTS, reject, () => {
+              const address = server.address();
+              forward.port = typeof address === "object" && address !== null ? address.port : 0;
+              resolve(forward.port);
+            }),
+          ),
+          users: 0,
+        };
+        held = forward;
         sharedForwards.set(port, held);
       }
       held.users += 1;
@@ -2176,6 +2272,51 @@ const make = Effect.gen(function* () {
         Effect.onError(() => Effect.sync(() => releaseSharedPort(port))),
       );
     });
+  // A thread's own servers listen on the fence ports nothing of the server holds at its launch.
+  const freeFencePorts = () =>
+    SRT_WIN_PROXY_PORTS.filter(
+      (port) =>
+        port !== proxy?.port &&
+        ![...sharedForwards.values()].some((forward) => forward.port === port),
+    );
+
+  // Only for the hosts Settings lists: Git then asks a helper answering from the thread's
+  // environment, instead of this machine's credential store, which the sandbox cannot reach.
+  const gitCredentialVariables = Effect.fn("ThreadIsolation.gitCredentialVariables")(function* (
+    hosts: ReadonlyArray<string>,
+  ) {
+    const signIns: Array<GitSignIn> = [];
+    for (const host of hosts) {
+      const result = yield* runner
+        .run({
+          command: "git",
+          args: ["credential", "fill"],
+          stdin: `protocol=https\nhost=${host}\n\n`,
+          env: { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" },
+          timeout: "10 seconds",
+          timeoutBehavior: "timedOutResult",
+        })
+        .pipe(Effect.option);
+      const fields = new Map(
+        Option.isSome(result) && result.value.code === 0 && !result.value.timedOut
+          ? result.value.stdout.split(/\r?\n/).flatMap((line) => {
+              const at = line.indexOf("=");
+              return at > 0 ? [[line.slice(0, at), line.slice(at + 1)] as const] : [];
+            })
+          : [],
+      );
+      const password = fields.get("password");
+      if (!password) {
+        yield* Effect.logWarning("Thread isolation found no Git sign-in for a listed host", {
+          host,
+        });
+        continue;
+      }
+      signIns.push({ host, username: fields.get("username") || "x-access-token", password });
+    }
+    return gitSignInVariables(signIns);
+  });
+
   const proxyLock = yield* Semaphore.make(1);
   let proxy: { readonly socket: string | undefined; readonly port: number } | undefined;
   // A Unix socket path holds at most 107 bytes; a long state folder gets one in /tmp instead.
@@ -2984,66 +3125,108 @@ const make = Effect.gen(function* () {
   const launches = new Map<string, Launched>();
 
   /**
-   * One sign-in copy per provider account, linked into every live isolated session, so one
-   * session's refresh reaches the others. It returns to the host only while the host's file is
-   * as seeded, else the host's wins. Threads write only `share/`, not what the server compares.
+   * One sign-in copy per provider account, given to every live isolated session without its
+   * refresh token: T3 Code alone renews, on the host, and sessions get each renewal.
    */
   interface Account {
     readonly provider: IsolatedProvider;
     readonly real: string;
     readonly folder: string;
     readonly file: string;
-    seeded: string | undefined;
+    /** What threads were last given. */
+    given: string | undefined;
+    /**
+     * Live sessions' own copies on Windows, by the file id each had when the server made it: a
+     * renewal goes only into that same file, so a link a thread puts in its place leads nowhere.
+     */
+    readonly copies: Map<string, bigint>;
+    /** A renewal the host's file did not take yet; it is the only valid one, so it is kept. */
+    pending: { readonly from: unknown; readonly renewed: string } | undefined;
+    /** Claude's CLI from the latest launch, which renews the host's sign-in. */
+    renewer: { readonly command: string; readonly env: NodeJS.ProcessEnv } | undefined;
     users: number;
   }
   const accounts = new Map<string, Account>();
-  // A refreshed sign-in has the seeded one's fields with new token values: twice its size
-  // leaves room for longer tokens, and anything larger is not a refresh of it.
-  const threadWrittenLimit = (seeded: string) => 2 * Buffer.byteLength(seeded);
   const credentialsRoot = path.join(root, "credentials");
-  const AccountSource = Schema.Struct({
-    provider: Schema.Literals(["claude", "codex"]),
-    real: Schema.String,
+
+  /** A thread may have put links in place of its folders: a copy goes only through real ones. */
+  const writeCopy = Effect.fn("ThreadIsolation.writeCopy")(function* (
+    target: string,
+    text: string,
+  ) {
+    const folder = path.dirname(target);
+    if ((yield* isLink(folder)) || (yield* isLink(path.dirname(folder)))) return;
+    const stat = yield* fs.stat(target).pipe(Effect.option);
+    if ((yield* isLink(target)) || (stat._tag === "Some" && stat.value.type !== "File")) {
+      yield* fs.remove(target, { recursive: true, force: true });
+    }
+    yield* writeAtomically(target, text);
   });
-  const decodeAccountSource = Schema.decodeOption(Schema.fromJsonString(AccountSource));
 
   /**
-   * Brings the shared copy and the host's file together by the rule above. Whatever else the
-   * thread left in share/ (a folder, a link, an incomplete or other sign-in) is replaced from
-   * the host's copy. It never fails: one thread's damage must not stop another's launch.
+   * Gives the account's sessions the host's sign-in, without its refresh token. It never fails:
+   * one thread's damage must not stop another's launch.
    */
   const syncAccount = Effect.fn("ThreadIsolation.syncAccount")(
     function* (account: Account) {
       const real = readRegularFile(account.real);
-      const shared =
-        account.seeded === undefined
-          ? undefined
-          : readRegularFile(account.file, threadWrittenLimit(account.seeded));
-      // A rename replaces a regular file at once, so a live session never finds it missing;
-      // only a folder or link the thread put there is removed first.
-      const replaceShared = Effect.fn("ThreadIsolation.replaceShared")(function* (text: string) {
-        const stat = yield* fs.stat(account.file).pipe(Effect.option);
-        if ((yield* isLink(account.file)) || (stat._tag === "Some" && stat.value.type !== "File")) {
-          yield* fs.remove(account.file, { recursive: true, force: true });
-        }
-        yield* writeAtomically(account.file, text);
-      });
-      if (real !== undefined && real !== account.seeded && isCredential(real)) {
-        yield* replaceShared(real);
-        account.seeded = real;
-      } else if (
-        shared !== undefined &&
-        mayCopyBack({ provider: account.provider, copy: shared, real, seeded: account.seeded })
-      ) {
-        yield* writeAtomically(account.real, shared);
-        account.seeded = shared;
-      } else {
-        if (shared !== account.seeded && account.seeded !== undefined) {
-          yield* replaceShared(account.seeded);
-        }
+      const given = real === undefined ? undefined : threadCredential(account.provider, real);
+      // A signed-out host leaves threads what they have, which works until it expires.
+      if (given === undefined) return;
+      if (readRegularFile(account.file) !== given) {
+        yield* writeCopy(account.file, given).pipe(Effect.ignore);
+      }
+      for (const [copy, id] of account.copies) writeInPlace(copy, id, given);
+      account.given = given;
+    },
+    (effect) => Effect.ignore(effect),
+  );
+
+  /**
+   * Renews a Claude sign-in ahead of its expiry, in a folder of the server's own, and writes it
+   * to the host's file, from where every session gets it: no thread can renew.
+   */
+  const renewClaude = Effect.fn("ThreadIsolation.renewClaude")(
+    function* (account: Account) {
+      const host = readRegularFile(account.real);
+      if (host === undefined) return;
+      if (account.pending === undefined) {
+        const renewer = account.renewer;
+        const now = yield* Clock.currentTimeMillis;
+        if (renewer === undefined || !claudeRenewalDue(host, now)) return;
+        const scratch = path.join(account.folder, "renew");
+        const file = path.join(scratch, ".credentials.json");
+        const script = /\.(c|m)?js$/u.test(renewer.command);
+        const renewed = yield* Effect.gen(function* () {
+          yield* ownFolder(scratch);
+          yield* writeAtomically(file, expiredClaude(host));
+          yield* runner
+            .run({
+              command: script ? process.execPath : renewer.command,
+              args: [...(script ? [renewer.command] : []), "auth", "status"],
+              env: { ...renewer.env, CLAUDE_CONFIG_DIR: scratch },
+              timeoutBehavior: "timedOutResult",
+            })
+            .pipe(Effect.ignore);
+          return readRegularFile(file);
+        }).pipe(
+          Effect.ensuring(fs.remove(scratch, { recursive: true, force: true }).pipe(Effect.ignore)),
+        );
+        // The renewal retired the host's refresh token: from here it is the only valid sign-in.
+        const next = renewed === undefined ? undefined : withRenewedClaude(host, renewed);
+        if (next === undefined) return;
+        account.pending = { from: claudeOauth(host)?.refreshToken, renewed: next };
+      }
+      // Into the host's file as it is now, unless its own CLI renewed meanwhile; a failed write
+      // is tried again at the next round.
+      const current = readRegularFile(account.real) ?? host;
+      const next = withRenewedClaude(current, account.pending.renewed);
+      if (next === undefined || claudeOauth(current)?.refreshToken !== account.pending.from) {
+        account.pending = undefined;
         return;
       }
-      yield* writeAtomically(path.join(account.folder, "seeded"), account.seeded);
+      yield* writeAtomically(account.real, next);
+      account.pending = undefined;
     },
     (effect) => Effect.ignore(effect),
   );
@@ -3056,6 +3239,7 @@ const make = Effect.gen(function* () {
     provider: IsolatedProvider,
     real: string,
     name: string,
+    renewer: NonNullable<Account["renewer"]>,
   ) {
     const key = keyOf(`${provider}:${real}`);
     let account = accounts.get(key);
@@ -3066,43 +3250,32 @@ const make = Effect.gen(function* () {
         real,
         folder,
         file: path.join(folder, "share", name),
-        seeded: undefined,
+        given: undefined,
+        copies: new Map(),
+        pending: undefined,
+        renewer: undefined,
         users: 0,
       };
       yield* fs.makeDirectory(path.join(folder, "share"), { recursive: true });
-      yield* writeAtomically(path.join(folder, "source"), encodeJson({ provider, real }));
       accounts.set(key, account);
     }
     account.users += 1;
+    if (provider === "claude") {
+      account.renewer = renewer;
+      // A sign-in that expired with no session live is renewed before this one gets it.
+      yield* renewClaude(account);
+    }
     yield* syncAccount(account);
     return key;
   }, accountLock.withPermits(1));
 
-  /** A sign-in the session's CLI wrote in place of the link (on Windows, its copy) counts. */
-  const returnCopy = Effect.fn("ThreadIsolation.returnCopy")(function* (
-    credential: NonNullable<Launched["credential"]>,
-  ) {
-    const account = accounts.get(credential.account);
-    if (account === undefined) return;
-    const limit = account.seeded === undefined ? 0 : threadWrittenLimit(account.seeded);
-    const own = readRegularFile(credential.copy, limit);
-    const shared = readRegularFile(account.file, limit);
-    if (
-      own !== undefined &&
-      mayCopyBack({ provider: account.provider, copy: own, real: shared, seeded: shared })
-    ) {
-      yield* writeAtomically(account.file, own).pipe(Effect.ignore);
-    }
-  });
-
-  /** A session ends: its own sign-in counts, then the host syncs. */
+  /** A session ends; the last one out removes the account's folder. */
   const leaveAccount = Effect.fn("ThreadIsolation.leaveAccount")(function* (
     credential: NonNullable<Launched["credential"]>,
   ) {
     const account = accounts.get(credential.account);
     if (account === undefined) return;
-    yield* returnCopy(credential);
-    yield* syncAccount(account);
+    account.copies.delete(credential.copy);
     account.users -= 1;
     if (account.users <= 0) {
       accounts.delete(credential.account);
@@ -3121,6 +3294,23 @@ const make = Effect.gen(function* () {
     }
     yield* fs.makeDirectory(folder, { recursive: true });
   });
+
+  // Each minute, as the 10-minute renewal lead needs: a due Claude sign-in is renewed, and every
+  // session gets what the host holds, renewed by T3 Code or by any program on the host.
+  yield* Effect.suspend(() =>
+    Effect.forEach(
+      [...accounts.values()],
+      (account) =>
+        // Under the lock a launch renews under too: two renewals from one refresh token would
+        // retire each other's.
+        accountLock.withPermits(1)(
+          (account.provider === "claude" ? renewClaude(account) : Effect.void).pipe(
+            Effect.andThen(syncAccount(account)),
+          ),
+        ),
+      { discard: true },
+    ),
+  ).pipe(Effect.repeat(Schedule.spaced(Duration.minutes(1))), Effect.forkIn(layerScope));
 
   /**
    * `link` names `target`. An ordinary Windows user can make a junction but no symbolic link,
@@ -3183,6 +3373,8 @@ const make = Effect.gen(function* () {
     const exposed = [resolved];
     // Skills, commands and the like are often links to the owner's own checkouts.
     const stat = yield* fs.stat(resolved).pipe(Effect.option);
+    // Windows copies files. A grant on the original blocks later launches if it is replaced.
+    if (platform === "win32" && stat._tag === "Some" && stat.value.type === "File") return [];
     if (stat._tag === "Some" && stat.value.type === "Directory") {
       for (const name of yield* fs.readDirectory(resolved).pipe(Effect.orElseSucceed(() => []))) {
         const entry = path.join(resolved, name);
@@ -3270,17 +3462,20 @@ const make = Effect.gen(function* () {
         input.provider,
         path.join(layout.real, layout.credential),
         layout.credential,
+        { command: input.command, env: input.env },
       );
       launched.credential = { account, copy: copyCredential };
     } else {
-      // Before the private copy is made again from the shared one.
-      yield* returnCopy(launched.credential);
       yield* syncAccount(accounts.get(launched.credential.account)!);
     }
-    const shareFolder = path.dirname(accounts.get(launched.credential.account)!.file);
+    const account = accounts.get(launched.credential.account)!;
+    const shareFolder = path.dirname(account.file);
     yield* fs.remove(copyCredential, { force: true });
-    // A copy on Windows: it returns at release by the rule a sign-in written in its place does.
     yield* linkTo(path.join(shareFolder, layout.credential), copyCredential);
+    // A copy on Windows, given each renewal through its own file id.
+    const id = platform === "win32" ? fileId(copyCredential) : undefined;
+    if (id === undefined) account.copies.delete(copyCredential);
+    else account.copies.set(copyCredential, id);
     // The owner's configuration, through links to the real entries, read-only.
     const settingsRead: Array<string> = [];
     for (const name of yield* fs.readDirectory(layout.real).pipe(Effect.orElseSucceed(() => []))) {
@@ -3437,27 +3632,6 @@ const make = Effect.gen(function* () {
   const sweep = yield* Effect.cached(
     Effect.gen(function* () {
       if (!(yield* exists(root))) return;
-      for (const key of yield* fs
-        .readDirectory(credentialsRoot)
-        .pipe(Effect.orElseSucceed(() => []))) {
-        const folder = path.join(credentialsRoot, key);
-        const source = Option.getOrUndefined(
-          Option.flatMap(
-            Option.fromNullishOr(readRegularFile(path.join(folder, "source"))),
-            decodeAccountSource,
-          ),
-        );
-        if (source === undefined || accounts.has(key)) continue;
-        const name = providerLayout(path, source.provider, {}, home).credential;
-        yield* syncAccount({
-          provider: source.provider,
-          real: source.real,
-          folder,
-          file: path.join(folder, "share", name),
-          seeded: readRegularFile(path.join(folder, "seeded")),
-          users: 0,
-        }).pipe(Effect.ignore);
-      }
       for (const entry of yield* fs.readDirectory(root).pipe(Effect.orElseSucceed(() => []))) {
         if (entry !== "rootfs" && entry !== "folders") {
           yield* fs
@@ -3844,10 +4018,17 @@ const make = Effect.gen(function* () {
     }
     const place = placeOf(own);
     const detection = chooseBackend(yield* current, platform, policy.backend);
+    // Whole drives are held by Maintenance's drive protection, which only srt-win checks.
+    const denied = driveRoots(policy.deniedPaths ?? []);
+    if (denied.length && (platform !== "win32" || detection.backend !== "srt"))
+      return yield* fail(
+        "This sandbox cannot enforce the configured blocked paths. Check Settings → Maintenance.",
+      );
     const launch = yield* launchOn(input, detection, policy, place).pipe(
       Effect.scoped,
       Effect.catchTags({
-        NotIsolated: ({ reason }) => notIsolated(input, reason, policy, place),
+        NotIsolated: ({ reason }) =>
+          denied.length ? fail(reason) : notIsolated(input, reason, policy, place),
       }),
       // A session that did not start, or started isolated, is not one without isolation.
       Effect.tapError(() => mark(input.key, undefined, undefined)),
@@ -4111,6 +4292,7 @@ const make = Effect.gen(function* () {
     const gitconfig = Option.getOrUndefined(yield* identity);
     const folders = yield* ownerFolders(chosen, place, git.writable);
     const policy: IsolationPolicy = {
+      blockedDrives: driveRoots(chosen.deniedPaths ?? []),
       cwd,
       ...(workdir === cwd ? {} : { workdir }),
       writable: [
@@ -4194,6 +4376,7 @@ const make = Effect.gen(function* () {
       stateKey,
       launched,
       sharedPorts: chosen.sharedPorts,
+      gitCredentialHosts: chosen.gitCredentialHosts,
     });
     return detection.backend === "srt" ? { ...launch, thisMachine: THIS_MACHINE } : launch;
   });
@@ -4277,6 +4460,7 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
     const policy: IsolationPolicy = {
+      blockedDrives: driveRoots(chosen.deniedPaths ?? []),
       cwd,
       ...(workdir === cwd ? {} : { workdir }),
       writable: [
@@ -4346,6 +4530,7 @@ const make = Effect.gen(function* () {
       stateKey,
       launched,
       sharedPorts: chosen.sharedPorts,
+      gitCredentialHosts: chosen.gitCredentialHosts,
     });
   });
 
@@ -4402,6 +4587,26 @@ const make = Effect.gen(function* () {
     },
   ) {
     const { policy, launched } = input;
+    const blocked = policy.blockedDrives ?? [];
+    if (blocked.length) {
+      const grants = [
+        policy.cwd,
+        ...policy.readable,
+        ...policy.writable,
+        ...(policy.examine ?? []),
+      ];
+      if (grants.some((folder) => blocked.some((root) => folder.toUpperCase().startsWith(root))))
+        return yield* fail("A sandbox grant overlaps a blocked drive.");
+      yield* checkDrives(blocked, false, windows.account).pipe(
+        Effect.provide(NodeServices.layer),
+        Effect.mapError(
+          (cause) =>
+            new ThreadIsolationError({
+              detail: "Drive protection failed. Check Settings → Maintenance. " + cause.message,
+            }),
+        ),
+      );
+    }
     // srt-win refuses a path whose file was replaced while another command still denies it, and
     // git replaces its configuration on every write, as T3 Code does for each thread's branch:
     // the files are denied below, by their own entry, and only folders are left to srt-win.
@@ -4672,6 +4877,7 @@ const make = Effect.gen(function* () {
     stateKey,
     launched,
     sharedPorts,
+    gitCredentialHosts,
   }: {
     readonly detection: Extract<Detection, { readonly backend: "srt" | "docker" }>;
     readonly policy: IsolationPolicy;
@@ -4688,6 +4894,7 @@ const make = Effect.gen(function* () {
     readonly stateKey: string;
     readonly launched: Launched;
     readonly sharedPorts: ReadonlyArray<string>;
+    readonly gitCredentialHosts: ReadonlyArray<string>;
   }) {
     // Only what is there: srt would hold an absent path with an empty file of that name. By the
     // file each names, as grants are, so a link or another spelling is the same path.
@@ -4754,16 +4961,25 @@ const make = Effect.gen(function* () {
       proxyId,
       [...new Set([...inside.keys(), ...inside.values()])].map(sharedTarget),
     );
-    const env = { ...givenEnv, ...sharedPortVariables(inside) };
+    const env = {
+      ...givenEnv,
+      ...sharedPortVariables(inside),
+      ...(yield* gitCredentialVariables(gitCredentialHosts)),
+    };
     // A sandbox client needs the forwarded address, not the host's listening port.
-    for (const [port, name, suffix] of [
-      [11434, "OLLAMA_HOST", ""],
-      [1234, "LM_STUDIO_BASE_URL", "/v1"],
-    ] as const) {
-      const mapped = inside.get(port);
-      if (mapped !== undefined && !Object.keys(env).some((key) => key.toUpperCase() === name)) {
+    for (const entry of platform === "darwin" ? [] : sharedPorts) {
+      const shared = sharedPortEntry(entry);
+      const mapped = shared === undefined ? undefined : inside.get(shared.port);
+      if (shared?.variable === undefined || mapped === undefined) continue;
+      const [name, suffix] = shared.variable;
+      if (!Object.keys(env).some((key) => key.toUpperCase() === name.toUpperCase())) {
         env[name] = "http://" + sharedTarget(mapped) + suffix;
       }
+    }
+    // Every sandbox reaches the fence ports, so only a thread already reaching every host is told
+    // where to listen: another thread could not get more through its listener than it has.
+    if (platform === "win32" && detection.backend === "srt" && hosts === "any") {
+      env[SANDBOX_LISTEN_PORTS_VARIABLE] = freeFencePorts().join(",");
     }
     if (detection.backend === "srt") {
       const wrapped = yield* sandboxLock

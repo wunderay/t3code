@@ -17022,5 +17022,11 @@
   "943c62fb37558697": "Uruchamianie piaskownicy",
   "cdf238be8a698782": "Uruchamianie lokalnego serwera modeli",
   "606bd18680c2bdbb": ["Ładowanie lokalnego modelu ", ["model"]],
-  "a84ed1e5d638bde1": ["Oczekiwanie na lokalny model ", ["model"]]
+  "a84ed1e5d638bde1": ["Oczekiwanie na lokalny model ", ["model"]],
+  "0c7701ead08126c0": "Uruchom w chmurze Claude Code",
+  "39774e6748f9205c": "Wątki w tej instancji działają w sesji w chmurze Claude Code na maszynach Anthropic, z wypchniętej gałęzi projektu. Używa Twojego logowania Claude.",
+  "18f6bcde45f9d7c2": "Uruchom w chmurze Codex",
+  "a89e05f45262cdc5": "Wątki w tej instancji działają w chmurze Codex na maszynach OpenAI, w środowisku chmurowym repozytorium GitHub projektu. Wymaga Codex CLI 0.175 lub nowszego.",
+  "561cb4cf6a2a82eb": "Logowanie Git",
+  "5718190a8be9d5e5": "Wątki mogą wypychać zmiany do tych hostów za pomocą logowania Git tego komputera i mogą odczytać ten token."
 }

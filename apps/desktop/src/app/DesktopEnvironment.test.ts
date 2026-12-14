@@ -60,6 +60,35 @@ describe("DesktopEnvironment", () => {
     }),
   );
 
+  it.effect("runs a server patch for this version instead of the installed server", () =>
+    Effect.gen(function* () {
+      const patch = "/Users/alice/.t3/userdata/patches/0.0.22/server.asar";
+      const packaged = {
+        platform: "win32",
+        isPackaged: true,
+        appPath: "/install/resources/app.asar",
+        resourcesPath: "/install/resources",
+      } as const;
+      const patched = yield* makeEnvironment({
+        ...packaged,
+        fileExists: (file) => file === `${patch}/apps/server/dist/bin.mjs`,
+      });
+      assert.equal(patched.backendEntryPath, `${patch}/apps/server/dist/bin.mjs`);
+      assert.equal(patched.clientAssetsDir, `${patch}/apps/server/dist/client`);
+      const otherVersion = yield* makeEnvironment({
+        ...packaged,
+        appVersion: "0.0.23",
+        fileExists: (file) => file === `${patch}/apps/server/dist/bin.mjs`,
+      });
+      assert.equal(otherVersion.serverRoot, "/install/resources/server.asar");
+      const failed = yield* makeEnvironment({
+        ...packaged,
+        fileExists: (file) => file.startsWith(patch),
+      });
+      assert.equal(failed.serverRoot, "/install/resources/server.asar");
+    }),
+  );
+
   it.effect("keeps implicit development state separate from production state", () =>
     Effect.gen(function* () {
       const development = yield* makeEnvironment(

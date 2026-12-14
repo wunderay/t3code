@@ -177,6 +177,9 @@ export function historicalMessage(
     case "file_change":
       text = `File change: ${item.changes?.length ? item.changes.map((change) => change.path).join(", ") : item.fileName}`;
       break;
+    case "todo_list":
+      text = item.steps.map((step) => "[" + step.status + "] " + step.text).join("\n");
+      break;
     case "proposed_plan":
       text = item.markdown;
       break;

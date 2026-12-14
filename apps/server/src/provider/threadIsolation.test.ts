@@ -9,6 +9,8 @@ import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -55,13 +57,20 @@ import {
   layer,
   listenOnFirst,
   lookupElsewhere,
-  mayCopyBack,
+  claudeRenewalDue,
+  expiredClaude,
+  fileId,
+  threadCredential,
+  withRenewedClaude,
+  writeInPlace,
   namedTarget,
   PROVIDER_PROFILES,
   providerAccess,
   reachableHosts,
   refusesTunnel,
   sharedPortVariables,
+  sharedPortEntry,
+  gitSignInVariables,
   type SandboxRuntime,
   SandboxRuntimeSource,
   WINDOWS_FENCE_INACTIVE,
@@ -465,26 +474,34 @@ it.effect("grants srt-win's account the launcher's Node, never a home folder or 
     const path = yield* Path.Path;
     const grants = (runtime: string) =>
       srtWinReadGrants(path, {
-        readable: ["/home/ada/.local/bin", "/opt/tools", "/srv/t3/userdata/isolation/x"],
-        launcher: "/srv/t3/userdata/isolation/server/srt-win-launcher.cjs",
+        readable: [
+          path.normalize("/home/ada/.local/bin"),
+          path.normalize("/opt/tools"),
+          path.normalize("/srv/t3/userdata/isolation/x"),
+        ],
+        launcher: path.normalize("/srv/t3/userdata/isolation/server/srt-win-launcher.cjs"),
         runtime,
         // The server's home and the account's own profile, as in a test of the server.
-        homes: ["/home/ada", "/Users/runner"],
-        data: ["/srv/t3", "/srv/t3/userdata"],
+        homes: [path.normalize("/home/ada"), path.normalize("/Users/runner")],
+        data: [path.normalize("/srv/t3"), path.normalize("/srv/t3/userdata")],
       });
     // Node in the account's profile, as a per-user install is, is granted with the launcher;
     // a folder every account reads already is not.
-    assert.deepEqual(grants("/Users/runner/.vite-plus/node/26/node.exe"), [
-      "/home/ada/.local/bin",
-      "/srv/t3/userdata/isolation/x",
-      "/srv/t3/userdata/isolation/server/srt-win-launcher.cjs",
-      "/Users/runner/.vite-plus/node/26",
+    assert.deepEqual(grants(path.normalize("/Users/runner/.vite-plus/node/26/node.exe")), [
+      path.normalize("/home/ada/.local/bin"),
+      path.normalize("/srv/t3/userdata/isolation/x"),
+      path.normalize("/srv/t3/userdata/isolation/server/srt-win-launcher.cjs"),
+      path.normalize("/Users/runner/.vite-plus/node/26"),
     ]);
     // Never the home folder itself, nor a folder above either home.
-    for (const runtime of ["/home/ada/node.exe", "/Users/runner/node.exe", "/node.exe"]) {
+    for (const runtime of [
+      path.normalize("/home/ada/node.exe"),
+      path.normalize("/Users/runner/node.exe"),
+      path.normalize("/node.exe"),
+    ]) {
       assert.notInclude(grants(runtime), path.dirname(runtime));
     }
-    assert.notInclude(grants("/opt/node/node.exe"), "/opt/node");
+    assert.notInclude(grants(path.normalize("/opt/node/node.exe")), path.normalize("/opt/node"));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -505,32 +522,68 @@ it.effect("never exposes the home folder or a folder above it as an install fold
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it("copies a credential back only complete and for the same login", () => {
-  const codexAuth = (account: string | undefined, token: string) =>
-    `{"tokens":{"access_token":"${token}","refresh_token":"r-${token}"${account ? `,"account_id":"${account}"` : ""}}}`;
-  const real = codexAuth("acct-1", "old");
-  const copy = (provider: "claude" | "codex", text: string, host: string, seeded?: string) =>
-    mayCopyBack({ provider, copy: text, real: host, seeded });
-  assert.isTrue(copy("codex", codexAuth("acct-1", "new"), real, real));
-  assert.isFalse(copy("codex", codexAuth("acct-2", "x"), real, real));
-  assert.isFalse(copy("codex", codexAuth(undefined, "x"), codexAuth(undefined, "old")));
-  // Without a refresh token the host CLI could not refresh it again: the owner is signed out.
-  assert.isFalse(
-    copy("codex", '{"tokens":{"access_token":"x","account_id":"acct-1"}}', real, real),
+it("gives threads a sign-in they cannot renew, and nothing from a signed-out host", () => {
+  const codex = JSON.parse(threadCredential("codex", codexSignIn("t"))!);
+  assert.strictEqual(codex.tokens.access_token, "t");
+  assert.strictEqual(codex.tokens.refresh_token, "");
+  assert.isUndefined(
+    threadCredential("codex", '{"tokens":{"access_token":"t","refresh_token":""}}'),
   );
-  const claudeAuth = (token: string, plan = "max") =>
-    `{"claudeAiOauth":{"accessToken":"${token}","refreshToken":"r","expiresAt":1,"scopes":["a"],"subscriptionType":"${plan}"}}`;
-  const seeded = claudeAuth("old");
-  assert.isTrue(copy("claude", claudeAuth("new"), seeded, seeded));
-  assert.isFalse(copy("claude", claudeAuth("new", "pro"), seeded, seeded));
-  assert.isFalse(copy("claude", claudeAuth("new"), claudeAuth("host"), seeded));
-  assert.isFalse(copy("claude", claudeAuth("new"), seeded));
-  assert.isFalse(
-    copy(
-      "claude",
-      '{"claudeAiOauth":{"accessToken":"x","scopes":["a"],"subscriptionType":"max"}}',
-      seeded,
-      seeded,
+  const key = '{"OPENAI_API_KEY":"k"}';
+  assert.strictEqual(threadCredential("codex", key), key);
+  const claude = (access: string, refresh: string, expiresAt = 1) =>
+    `{"mcpOAuth":{},"claudeAiOauth":{"accessToken":"${access}","refreshToken":"${refresh}","expiresAt":${expiresAt},"accountUuid":"u"}}`;
+  const given = JSON.parse(threadCredential("claude", claude("a", "r"))!);
+  assert.deepStrictEqual(given.claudeAiOauth, {
+    accessToken: "a",
+    refreshToken: "",
+    expiresAt: 1,
+    accountUuid: "u",
+  });
+  assert.deepStrictEqual(given.mcpOAuth, {});
+  // What Claude's CLI leaves after a refused renewal.
+  assert.isUndefined(threadCredential("claude", claude("", "", 0)));
+  assert.isUndefined(threadCredential("claude", "not json"));
+});
+
+it("renews a thread's copy only in the file the server made", () => {
+  const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-copy-"));
+  try {
+    const copy = NodePath.join(folder, "copy.json");
+    NodeFS.writeFileSync(copy, "old");
+    const id = fileId(copy)!;
+    writeInPlace(copy, id, "new");
+    assert.strictEqual(NodeFS.readFileSync(copy, "utf8"), "new");
+    // The thread put another file in its place: the renewal does not go there.
+    // Made while the copy still exists, so it cannot reuse its id.
+    const other = NodePath.join(folder, "other.json");
+    NodeFS.writeFileSync(other, "other");
+    NodeFS.renameSync(other, copy);
+    writeInPlace(copy, id, "newer");
+    assert.strictEqual(NodeFS.readFileSync(copy, "utf8"), "other");
+  } finally {
+    NodeFS.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+it("renews a Claude sign-in ahead of Claude's own deadline, only into a newer one", () => {
+  const claude = (refresh: string, expiresAt: number, account = "u") =>
+    `{"other":1,"claudeAiOauth":{"accessToken":"a-${refresh}","refreshToken":"${refresh}","expiresAt":${expiresAt},"accountUuid":"${account}"}}`;
+  const now = 1_000_000_000;
+  assert.isFalse(claudeRenewalDue(claude("r", now + 11 * 60_000), now));
+  assert.isTrue(claudeRenewalDue(claude("r", now + 9 * 60_000), now));
+  assert.isFalse(claudeRenewalDue(claude("", now), now));
+  assert.strictEqual(JSON.parse(expiredClaude(claude("r", now))).claudeAiOauth.expiresAt, 0);
+  const host = claude("r", now);
+  const next = withRenewedClaude(host, claude("r2", now + 8 * 3_600_000));
+  assert.strictEqual(JSON.parse(next!).claudeAiOauth.refreshToken, "r2");
+  assert.strictEqual(JSON.parse(next!).other, 1);
+  assert.isUndefined(withRenewedClaude(host, claude("r", now)));
+  assert.isUndefined(withRenewedClaude(host, claude("r2", now, "other")));
+  assert.isUndefined(
+    withRenewedClaude(
+      host,
+      '{"claudeAiOauth":{"accessToken":"","refreshToken":"","expiresAt":0,"accountUuid":"u"}}',
     ),
   );
 });
@@ -538,6 +591,8 @@ it("copies a credential back only complete and for the same login", () => {
 /** A complete Codex sign-in, as `codex login` writes it. */
 const codexSignIn = (token: string, account = "acct-1") =>
   `{"tokens":{"access_token":"${token}","refresh_token":"r-${token}","account_id":"${account}"}}`;
+/** What a thread is given of it. */
+const givenSignIn = (token: string) => threadCredential("codex", codexSignIn(token))!;
 
 const ok = (stdout = "", code = 0) => ({
   stdout,
@@ -1315,7 +1370,7 @@ it.effect("carries Codex's API-key sign-in into the thread", () =>
   ),
 );
 
-it.effect("never writes through a link the thread made, nor takes another login's credential", () =>
+it.effect("never writes through a link the thread made, nor takes a thread's credential", () =>
   live(
     Effect.gen(function* () {
       const { wrap, service, home, stateDir, fs, path, realCodex } = yield* isolation({
@@ -1336,15 +1391,16 @@ it.effect("never writes through a link the thread made, nor takes another login'
       assert.include(yield* fs.readFileString(path.join(realCodex, "auth.json")), "real");
       const again = (yield* wrap())?.env.CODEX_HOME ?? "";
       const fresh = yield* fs.readLink(path.join(again, "auth.json"));
+      // Only T3 Code renews on the host: a sign-in a thread writes never reaches it.
       yield* fs.writeFileString(fresh, codexSignIn("fresh"));
       yield* service.release("session-1");
-      assert.include(yield* fs.readFileString(path.join(realCodex, "auth.json")), "fresh");
+      assert.include(yield* fs.readFileString(path.join(realCodex, "auth.json")), "real");
       assert.isFalse(yield* fs.exists(again));
     }),
   ),
 );
 
-it.effect("keeps a sign-in the CLI wrote over its link when the session starts again", () =>
+it.effect("gives a session starting again the host's sign-in, not what its CLI wrote", () =>
   live(
     Effect.gen(function* () {
       const { wrap, fs, path, stateDir } = yield* isolation({ enabled: true, tools: [] });
@@ -1354,13 +1410,13 @@ it.effect("keeps a sign-in the CLI wrote over its link when the session starts a
       yield* fs.remove(own);
       yield* fs.writeFileString(own, codexSignIn("refreshed"));
       yield* wrap();
-      assert.strictEqual(yield* fs.readFileString(shared), codexSignIn("refreshed"));
+      assert.strictEqual(yield* fs.readFileString(shared), givenSignIn("real"));
       assert.isTrue(shared.startsWith(path.join(stateDir, "isolation", "credentials")));
     }),
   ),
 );
 
-it.effect("shares one sign-in between live sessions, and the host's own refresh wins", () =>
+it.effect("shares one sign-in between live sessions, and gives them the host's renewals", () =>
   live(
     Effect.gen(function* () {
       const { wrap, service, fs, path, realCodex } = yield* isolation({ enabled: true, tools: [] });
@@ -1372,20 +1428,18 @@ it.effect("shares one sign-in between live sessions, and the host's own refresh 
         (yield* wrap({ key: "session-2" }))?.env.CODEX_HOME ?? "",
         "auth.json",
       );
-      // One session's refresh is what the other reads next, as outside isolation.
-      yield* fs.writeFileString(first, codexSignIn("rotated"));
-      assert.include(yield* fs.readFileString(second), "rotated");
-      // The host's own Codex refreshed meanwhile: its file stays, and the sessions take it.
+      assert.strictEqual(yield* fs.readFileString(first), givenSignIn("real"));
+      // The host's Codex renewed: its file stays, and the sessions take it.
       const host = codexSignIn("host-new");
       yield* fs.writeFileString(path.join(realCodex, "auth.json"), host);
       yield* service.release("session-1");
       assert.strictEqual(yield* fs.readFileString(path.join(realCodex, "auth.json")), host);
-      assert.include(yield* fs.readFileString(second), "host-new");
+      assert.strictEqual(yield* fs.readFileString(second), givenSignIn("host-new"));
     }),
   ),
 );
 
-it.effect("returns a crashed run's refreshed sign-in to the host before sweeping it", () =>
+it.effect("sweeps a crashed run's sign-in without touching the host's", () =>
   live(
     Effect.gen(function* () {
       const { service, stateDir, fs, path, realCodex } = yield* isolation({
@@ -1406,13 +1460,13 @@ it.effect("returns a crashed run's refreshed sign-in to the host before sweeping
         });
       yield* leftover("crashed", yield* fs.readFileString(real), codexSignIn("refreshed"));
       yield* service.status;
-      assert.include(yield* fs.readFileString(real), "refreshed");
+      assert.strictEqual(yield* fs.readFileString(real), codexSignIn("real"));
       assert.isFalse(yield* fs.exists(path.join(stateDir, "isolation", "credentials", "crashed")));
     }),
   ),
 );
 
-it.effect("copies back no incomplete sign-in, and puts the host's back in its place", () =>
+it.effect("puts the host's sign-in back in place of what a thread wrote", () =>
   live(
     Effect.gen(function* () {
       const { wrap, service, fs, path, realCodex } = yield* isolation({ enabled: true, tools: [] });
@@ -1420,7 +1474,7 @@ it.effect("copies back no incomplete sign-in, and puts the host's back in its pl
       const shared = yield* fs.readLink(path.join(first, "auth.json"));
       yield* fs.writeFileString(shared, '{"tokens":{"access_token":"x","account_id":"acct-1"}}');
       yield* wrap({ key: "session-2" });
-      assert.strictEqual(yield* fs.readFileString(shared), codexSignIn("real"));
+      assert.strictEqual(yield* fs.readFileString(shared), givenSignIn("real"));
       yield* service.release("session-1");
       assert.strictEqual(
         yield* fs.readFileString(path.join(realCodex, "auth.json")),
@@ -1441,7 +1495,7 @@ it.effect("keeps launching and releasing other sessions when a thread wrecks the
       const second = (yield* wrap({ key: "session-2" }))?.env.CODEX_HOME ?? "";
       assert.strictEqual(
         yield* fs.readFileString(path.join(second, "auth.json")),
-        codexSignIn("real"),
+        givenSignIn("real"),
       );
       yield* fs.remove(shared, { recursive: true });
       yield* fs.makeDirectory(path.join(shared, "inside"), { recursive: true });
@@ -1515,7 +1569,7 @@ it.effect("keeps launching and releasing when a thread leaves a FIFO for a sign-
       const second = (yield* wrap({ key: "session-2" }))?.env.CODEX_HOME ?? "";
       assert.strictEqual(
         yield* fs.readFileString(path.join(second, "auth.json")),
-        codexSignIn("real"),
+        givenSignIn("real"),
       );
       yield* service.release("session-1");
       yield* service.release("session-2");
@@ -1565,29 +1619,7 @@ it.effect("gives sessions of one account that start together the one shared copy
       const shared = yield* fs.readLink(link(first));
       assert.strictEqual(yield* fs.readLink(link(second)), shared);
       yield* service.release("session-1");
-      assert.strictEqual(yield* fs.readFileString(link(second)), codexSignIn("real"));
-    }),
-  ),
-);
-
-it.effect("copies a refreshed credential back to the folder it was seeded from", () =>
-  live(
-    Effect.gen(function* () {
-      const { wrap, service, bin, home, fs, path, realCodex } = yield* isolation({
-        enabled: true,
-        tools: [],
-      });
-      const other = path.join(home, "work-codex");
-      yield* fs.makeDirectory(other);
-      yield* fs.writeFileString(path.join(other, "auth.json"), codexSignIn("work"));
-      const privateCodex = (yield* wrap({ env: { PATH: bin, CODEX_HOME: other } }))?.env.CODEX_HOME;
-      yield* fs.writeFileString(
-        path.join(privateCodex ?? "", "auth.json"),
-        codexSignIn("work-fresh"),
-      );
-      yield* service.release("session-1");
-      assert.include(yield* fs.readFileString(path.join(other, "auth.json")), "work-fresh");
-      assert.include(yield* fs.readFileString(path.join(realCodex, "auth.json")), "real");
+      assert.strictEqual(yield* fs.readFileString(link(second)), givenSignIn("real"));
     }),
   ),
 );
@@ -2280,23 +2312,6 @@ it.effect("reads the owner's own large files whole: Claude's state and Codex's c
   ),
 );
 
-it.effect("reads a sign-in a thread wrote only up to twice the seeded one's size", () =>
-  live(
-    Effect.gen(function* () {
-      const { wrap, service, fs, path, realCodex } = yield* isolation({ enabled: true, tools: [] });
-      const first = (yield* wrap({ key: "session-1" }))?.env.CODEX_HOME ?? "";
-      const shared = yield* fs.readLink(path.join(first, "auth.json"));
-      const huge = codexSignIn("y".repeat(4 * codexSignIn("real").length));
-      yield* fs.writeFileString(shared, huge);
-      yield* service.release("session-1");
-      assert.strictEqual(
-        yield* fs.readFileString(path.join(realCodex, "auth.json")),
-        codexSignIn("real"),
-      );
-    }),
-  ),
-);
-
 it.effect("leaves time limits to the process runner, and says when a command ran out of time", () =>
   live(
     Effect.gen(function* () {
@@ -2327,7 +2342,7 @@ it.effect("registers an account only once its folder is made, so a failed first 
       const privateCodex = (yield* wrap({ key: "session-2" }))?.env.CODEX_HOME ?? "";
       assert.strictEqual(
         yield* fs.readFileString(path.join(privateCodex, "auth.json")),
-        codexSignIn("real"),
+        givenSignIn("real"),
       );
     }),
   ),
@@ -2368,7 +2383,7 @@ it.effect("replaces the shared sign-in in place, so a live session never finds i
       yield* fs.writeFileString(path.join(realCodex, "auth.json"), codexSignIn("host-new"));
       recorded.removed.length = 0;
       yield* wrap({ key: "session-2" });
-      assert.strictEqual(yield* fs.readFileString(shared), codexSignIn("host-new"));
+      assert.strictEqual(yield* fs.readFileString(shared), givenSignIn("host-new"));
       // Written beside it and renamed over it: never removed first.
       assert.notInclude(recorded.removed, shared);
     }),
@@ -2622,6 +2637,11 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
         launcherFileId,
       );
       const codexHome = codexParts.env.CODEX_HOME!;
+      assert.notInclude(recorded.grants.at(-1)!.read, path.join(home, ".codex", "config.toml"));
+      assert.strictEqual(
+        yield* fs.readFileString(path.join(codexHome, "config.toml")),
+        'model = "x"\n',
+      );
       assert.isFalse(yield* fs.exists(path.join(codexHome, "thread-writer-locks")));
       assert.notInclude(recorded.grants.at(-1)!.read, ownerLocks);
       assert.isFalse(yield* fs.exists(path.join(codexHome, guardName)));
@@ -2638,7 +2658,7 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       }
       assert.strictEqual(
         yield* fs.readFileString(path.join(codexHome, "auth.json")),
-        codexSignIn("real"),
+        givenSignIn("real"),
       );
       assert.deepEqual(srtWinParts(codex!.args).argv, [
         path.join(bin, "node.exe"),
@@ -3578,7 +3598,7 @@ it.effect("refuses a shared port that is not a port number, or this server's own
         tools: [],
         settings: { threadIsolationPolicy: { refuseUnisolated: true, sharedPorts: ["99999"] } },
       });
-      assert.include((yield* Effect.flip(claude())).message, "not a port number");
+      assert.include((yield* Effect.flip(claude())).message, "not written as PORT");
       yield* settings.updateSettings({
         threadIsolationPolicy: { sharedPorts: [mcp!.split(":").at(-1)!] },
       });
@@ -3701,6 +3721,35 @@ it.effect("starts a Windows thread without a shared port no spare fence port can
     }),
   ),
 );
+
+it("reads a shared port as PORT or PORT=VARIABLE/path, with variables for known local servers", () => {
+  assert.deepEqual(sharedPortEntry("8080"), { port: 8080, variable: undefined });
+  assert.deepEqual(sharedPortEntry("8080=LLAMA_URL/v1"), {
+    port: 8080,
+    variable: ["LLAMA_URL", "/v1"],
+  });
+  assert.deepEqual(sharedPortEntry("11434"), { port: 11434, variable: ["OLLAMA_HOST", ""] });
+  assert.deepEqual(sharedPortEntry("1234=MY_LM"), { port: 1234, variable: ["MY_LM", ""] });
+  for (const entry of ["99999", "0", "8080=", "8080=1X", "8080 = X", "x"]) {
+    assert.isUndefined(sharedPortEntry(entry), entry);
+  }
+});
+
+it("answers Git sign-in only for the listed hosts, dropping this machine's helper first", () => {
+  assert.deepEqual(gitSignInVariables([]), {});
+  const env = gitSignInVariables([
+    { host: "github.com", username: "me", password: "fixture-token" },
+    { host: "git.example:8443", username: "x-access-token", password: "fixture-two" },
+  ]);
+  assert.strictEqual(env.GIT_CONFIG_COUNT, "4");
+  assert.strictEqual(env.GIT_CONFIG_KEY_0, "credential.https://github.com.helper");
+  assert.strictEqual(env.GIT_CONFIG_VALUE_0, "");
+  assert.include(env.GIT_CONFIG_VALUE_1, "$T3CODE_GIT_PASSWORD_0");
+  assert.notInclude(env.GIT_CONFIG_VALUE_1, "fixture-token");
+  assert.strictEqual(env.GIT_CONFIG_KEY_2, "credential.https://git.example:8443.helper");
+  assert.strictEqual(env.T3CODE_GIT_PASSWORD_1, "fixture-two");
+  assert.strictEqual(env.GH_TOKEN, "fixture-token");
+});
 
 it("names where a sandbox reaches each shared port, and adb's server by its own variable", () => {
   assert.deepEqual(
@@ -3857,6 +3906,7 @@ it("decides network access: the list, the provider alone, or every host but this
     writableFolders: [],
     readableFolders: [],
     keptFolders: [],
+    gitCredentialHosts: [],
   });
   assert.includeMembers(reachableHosts(policy("listed"), codexHosts, signIn) as Array<string>, [
     ...ISOLATED_HOSTS,

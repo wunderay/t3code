@@ -1,3 +1,4 @@
+import { RepairSettings } from "./RepairSettings";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
@@ -2678,6 +2679,11 @@ export function MaintenanceSettingsPanel() {
 
       <StorageCleanupSections />
 
+      {window.desktopBridge?.repairAgent && (
+        <SettingsSection id="error-repairs" title={gt`Error diagnostics`}>
+          <RepairSettings />
+        </SettingsSection>
+      )}
       <SettingsSection id="diagnostics-section" title={gt`Diagnostics`}>
         <SettingsRow
           {...setting("diagnostics")}

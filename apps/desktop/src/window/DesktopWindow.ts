@@ -1,3 +1,4 @@
+import { installRepairs } from "./DesktopRepairs.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -437,6 +438,7 @@ export const make = Effect.gen(function* () {
   );
   // Read once: the marker is the update's, and only the first window after it is its restart's.
   const fileSystem = yield* FileSystem.FileSystem;
+  const repairClock = yield* Clock.Clock;
   let startsMinimized = yield* fileSystem
     .exists(updateMinimizedMarker)
     .pipe(Effect.orElseSucceed(() => false));
@@ -890,6 +892,9 @@ export const make = Effect.gen(function* () {
       }
     });
 
+    void installRepairs(window, environment, applicationUrl, fileSystem, () =>
+      repairClock.currentTimeMillisUnsafe(),
+    ).catch(() => runPromise(Effect.logWarning("T3 diagnostics unavailable")));
     const quitShortcutHandler = makeQuitShortcutHandler({
       platform: environment.platform,
       getMode: () =>

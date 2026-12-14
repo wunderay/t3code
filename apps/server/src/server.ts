@@ -2,6 +2,7 @@ import { disableOptionalEgress } from "./optionalEgress.ts";
 import * as Coordinator from "./coordinator/Coordinator.ts";
 import * as CoordinatorSupervisor from "./coordinator/Supervisor.ts";
 import * as CoordinatorCloudRuns from "./coordinator/cloud/CloudRuns.ts";
+import * as CloudSessions from "./cloudSessions/CloudSessions.ts";
 import * as CloudDelegation from "./coordinator/cloud/CloudDelegation.ts";
 import * as CoordinatorMerges from "./coordinator/Merges.ts";
 import * as CoordinatorAdmission from "./coordinator/Admission.ts";
@@ -1075,6 +1076,8 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provide(
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
     ),
+    // Cloud sessions the person starts and follows from the app.
+    Layer.provide(CloudSessions.layer),
     // delegate_task to a linked environment, from /mcp and the follower above.
     Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
     // delegate_task to a provider cloud, as the Coordinator's cloud runs are sent and collected.

@@ -497,6 +497,13 @@ import {
   ScheduledTaskUpsertInput,
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
+import {
+  CloudSession,
+  CloudSessionError,
+  CloudSessionForgetInput,
+  CloudSessionListResult,
+  CloudSessionStartInput,
+} from "./cloudSession.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
@@ -712,6 +719,10 @@ export const WS_METHODS = {
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
+  cloudSessionsSubscribe: "cloudSessions.subscribe",
+  cloudSessionsRefresh: "cloudSessions.refresh",
+  cloudSessionsStart: "cloudSessions.start",
+  cloudSessionsForget: "cloudSessions.forget",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
@@ -2652,6 +2663,31 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   error: EnvironmentAuthorizationError,
 });
 
+const WsCloudSessionsSubscribeRpc = Rpc.make(WS_METHODS.cloudSessionsSubscribe, {
+  payload: Schema.Struct({}),
+  success: CloudSessionListResult,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsCloudSessionsRefreshRpc = Rpc.make(WS_METHODS.cloudSessionsRefresh, {
+  payload: Schema.Struct({}),
+  success: CloudSessionListResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsCloudSessionsStartRpc = Rpc.make(WS_METHODS.cloudSessionsStart, {
+  payload: CloudSessionStartInput,
+  success: CloudSession,
+  error: Schema.Union([CloudSessionError, EnvironmentAuthorizationError]),
+});
+
+const WsCloudSessionsForgetRpc = Rpc.make(WS_METHODS.cloudSessionsForget, {
+  payload: CloudSessionForgetInput,
+  success: Schema.Void,
+  error: Schema.Union([CloudSessionError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2869,6 +2905,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
+  WsCloudSessionsSubscribeRpc,
+  WsCloudSessionsRefreshRpc,
+  WsCloudSessionsStartRpc,
+  WsCloudSessionsForgetRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

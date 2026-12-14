@@ -17,6 +17,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
+import { MaintenanceAgentPanel } from "../components/maintenance/MaintenanceAgentPanel";
 import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
@@ -162,6 +163,8 @@ function RootRouteView() {
             thread, panel or message pay for tooltips nobody hovers. */}
         <SharedTooltipProvider>
           <RootRouteBranch />
+          {/* Beside every branch, so the agent fixing T3 stays in view wherever the user is. */}
+          {window.desktopBridge?.repairAgent ? <MaintenanceAgentPanel /> : null}
         </SharedTooltipProvider>
       </AnchoredToastProvider>
     </ToastProvider>

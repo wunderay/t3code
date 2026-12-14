@@ -127,11 +127,14 @@ const submission = {
   login: null,
 };
 const HEAD = "c".repeat(40);
+const THREAD = "6b1cd40b-1ca0-83ea-a66a-5eb312c331a9";
+const ENDED = (end: "ready" | "failed") =>
+  [["git", "for-each-ref"], { stdout: `refs/t3/codex-cloud/${THREAD}/${end}\n` }] as const;
 const READY = [
-  [["codex", "cloud", "status"], { stdout: "ready" }],
-  [["codex", "cloud", "diff"], { stdout: "diff --git a/x b/x\n" }],
+  ENDED("ready"),
+  [["git", "cat-file"], { stdout: "diff --git a/x b/x\n" }],
   [["git", "rev-parse"], { stdout: `${HEAD}\n` }],
-  [["codex"], { stdout: "task_abc" }],
+  [["codex"], { stdout: `${JSON.stringify({ type: "thread.started", thread_id: THREAD })}\n` }],
 ] as const;
 
 it.effect("a run is reserved before its cloud is called and collected after a restart", () =>
@@ -140,7 +143,7 @@ it.effect("a run is reserved before its cloud is called and collected after a re
     const calls: Array<Call> = [];
     const before = yield* cloudRuns(rows, READY, calls);
     const run = yield* before.submit(submission);
-    assert.deepEqual([run.state, run.handle, run.branch], ["out", "task_abc", "coordinator/a-1"]);
+    assert.deepEqual([run.state, run.handle, run.branch], ["out", THREAD, "coordinator/a-1"]);
     // The branch was checked absent before the cloud was called.
     assert.deepEqual(calls[0]!.args, ["ls-remote", "origin", "refs/heads/coordinator/a-1"]);
     const after = yield* cloudRuns(rows, READY);
@@ -218,7 +221,7 @@ it.effect("with optional egress disabled no cloud command runs", () =>
 
 it.effect("an unknown Codex status is still out, even past the deadline", () =>
   Effect.gen(function* () {
-    const rows = [remoteRun({})];
+    const rows = [remoteRun({ handle: THREAD })];
     const runs = yield* cloudRuns(rows, [], [], {
       runner: (runner) => ({
         run: (input) =>
@@ -275,11 +278,8 @@ it.effect(
 
 it.effect("an unanswered collection is retried only until the run's deadline", () =>
   Effect.gen(function* () {
-    const rows = [remoteRun({})];
-    const runs = yield* cloudRuns(rows, [
-      [["codex", "cloud", "status"], { stdout: "ready" }],
-      [["codex", "cloud", "diff"], { stderr: "timeout", code: 1 }],
-    ]);
+    const rows = [remoteRun({ handle: THREAD })];
+    const runs = yield* cloudRuns(rows, [ENDED("ready"), [["git", "cat-file"], { code: 1 }]]);
     assert.equal((yield* runs.poll("assignment-1").pipe(Effect.result))._tag, "Failure");
     assert.equal(rows[0]!.state, "out");
     yield* TestClock.adjust("61 minutes");
@@ -292,7 +292,7 @@ it.effect(
   "a run cancelled while it is collected is not reported as completed, and is pushed once",
   () =>
     Effect.gen(function* () {
-      const rows = [remoteRun({})];
+      const rows = [remoteRun({ handle: THREAD })];
       const calls: Array<Call> = [];
       const runs = yield* cloudRuns(rows, READY, calls, {
         runner: (runner) => ({
@@ -319,8 +319,8 @@ it.effect(
 
 it.effect("a run that failed or vanished in its cloud is closed without a head", () =>
   Effect.gen(function* () {
-    const rows = [remoteRun({})];
-    const runs = yield* cloudRuns(rows, [[["codex", "cloud", "status"], { stdout: "failed" }]]);
+    const rows = [remoteRun({ handle: THREAD })];
+    const runs = yield* cloudRuns(rows, [ENDED("failed")]);
     assert.equal((yield* runs.poll("assignment-1")).status, "failed");
     assert.deepEqual([rows[0]!.state, rows[0]!.head], ["collected", null]);
   }),
