@@ -5,6 +5,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAuth } from "@clerk/expo";
+import { requireOptionalNativeModule } from "expo";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import {
@@ -40,6 +41,10 @@ import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { m } from "../../i18n/messages";
+
+const controls = requireOptionalNativeModule<{ openTailscale?: () => Promise<void> }>(
+  "T3NativeControls",
+);
 
 type ConnectionsNewRouteParams = {
   readonly mode?: string;
@@ -110,7 +115,9 @@ function PairingForm({
     ownAttempt,
   );
   const connecting = isSubmitting || autoConnect.connecting;
-  const pairingConnectionError = submitError ?? autoConnect.error;
+  const [wrongKey, setWrongKey] = useState(false);
+  const tailscaleHelp = gt`Use your auth key in Tailscale’s sign-in menu. Then enter a T3 Code pairing code here.`;
+  const pairingConnectionError = wrongKey ? tailscaleHelp : (submitError ?? autoConnect.error);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const screenFocused = useIsFocused();
   const mountedRef = useRef(true);
@@ -130,26 +137,32 @@ function PairingForm({
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
-  const connectDisabled = connecting || hostInput.trim().length === 0;
+  const connectDisabled = connecting || wrongKey || hostInput.trim().length === 0;
 
   const clearError = () => {
+    setWrongKey(false);
     setSubmitError(null);
     setOwnAttempt(true);
   };
 
-  const handleHostChange = (value: string) => {
-    const pairing = parsePairingUrl(value);
-    if (pairing.code) {
+  const handleInput = (value: string, field: "host" | "code" | "scan") => {
+    const pairing = field === "scan" || /[?#]/.test(value) ? parsePairingUrl(value) : null;
+    if (/tskey-/i.test(value) || /^tskey-/i.test(pairing?.code ?? "")) {
+      setWrongKey(true);
+      setCodeInput("");
+      return;
+    }
+    if (pairing?.code) {
       setHostInput(pairing.host);
       setCodeInput(pairing.code);
+      setScannerPaused(true);
+    } else if (field === "scan") {
+      throw new Error(gt`Scanned QR code did not contain a pairing URL.`);
+    } else if (field === "code") {
+      setCodeInput(value);
     } else {
       setHostInput(value);
     }
-    clearError();
-  };
-
-  const handleCodeChange = (value: string) => {
-    setCodeInput(value);
     clearError();
   };
 
@@ -179,10 +192,7 @@ function PairingForm({
 
     try {
       const pairingUrl = extractPairingUrlFromQrPayload(data);
-      const { host, code } = parsePairingUrl(pairingUrl);
-      setHostInput(host);
-      setCodeInput(code);
-      onChangeConnectionPairingUrl(pairingUrl);
+      handleInput(pairingUrl, "scan");
       setScannerPaused(true);
       setScannerLocked(false);
     } catch (error) {
@@ -297,7 +307,7 @@ function PairingForm({
                 keyboardType="url"
                 placeholder="192.168.1.100:3773"
                 value={hostInput}
-                onChangeText={handleHostChange}
+                onChangeText={(value) => handleInput(value, "host")}
               />
               <View className="ml-4 border-t border-border-subtle" />
               <PairingInputRow
@@ -305,7 +315,7 @@ function PairingForm({
                 placeholder={gt`Pairing code`}
                 returnKeyType="go"
                 value={codeInput}
-                onChangeText={handleCodeChange}
+                onChangeText={(value) => handleInput(value, "code")}
                 onSubmitEditing={() => {
                   if (!connectDisabled) void handleSubmit();
                 }}
@@ -325,6 +335,19 @@ function PairingForm({
             </Text>
           </View>
 
+          {controls?.openTailscale ? (
+            <View className="overflow-hidden rounded-[26px] border-continuous">
+              <ListRow
+                label={gt`Open Tailscale`}
+                description={wrongKey ? undefined : tailscaleHelp}
+                onPress={() => {
+                  void controls
+                    .openTailscale?.()
+                    .catch(() => Dialog.alert("Tailscale", tailscaleHelp));
+                }}
+              />
+            </View>
+          ) : null}
           {account === "signed-in" ? <T3ConnectSection /> : null}
           {!signInFirst ? signIn : null}
         </View>

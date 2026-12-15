@@ -42,6 +42,14 @@ describe("extractPairingUrlFromQrPayload", () => {
 });
 
 describe("parsePairingUrl", () => {
+  it.each([
+    ["s23-host.example.ts.net/pair#token=abc", "https://s23-host.example.ts.net"],
+    ["100.64.0.7:3773/pair?token=abc", "http://100.64.0.7:3773"],
+    ["[fd7a:115c:a1e0::a]:3773/#token=abc", "http://[fd7a:115c:a1e0::a]:3773"],
+  ])("accepts an address copied without its scheme from %s", (input, host) => {
+    expect(parsePairingUrl(input)).toEqual({ host, code: "abc" });
+  });
+
   it("reads hosted pairing links into backend host fields", () => {
     expect(
       parsePairingUrl(

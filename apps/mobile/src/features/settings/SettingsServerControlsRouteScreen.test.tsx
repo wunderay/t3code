@@ -46,6 +46,13 @@ vi.mock("../../state/preferences", () => ({
   saveMobilePreferences: {},
 }));
 vi.mock("./components/AutoSettleDaysField", () => ({ AutoSettleDaysField: () => null }));
+vi.mock("./components/CloudSessionsSection", () => ({
+  CloudSessionsSection: ({ environmentId, label }: { environmentId: string; label: string }) => (
+    <div>
+      Cloud sessions for {label} ({environmentId})
+    </div>
+  ),
+}));
 vi.mock("./CoordinatorSection", () => ({
   CoordinatorSection: ({ environmentId }: { environmentId: string }) => (
     <p>
@@ -286,5 +293,10 @@ describe("SettingsServerControlsRouteScreen", () => {
       (button) => button.textContent === "Auto-settle merged threads",
     )!;
     expect(autoSettle.disabled).toBe(true);
+    expect(container.textContent).toContain("Cloud sessions for Local (local)");
+    expect(container.textContent).toContain("Cloud sessions for Remote (remote)");
+    mocks.projectSelected = true;
+    act(() => root.render(<SettingsThreadsRouteScreen key="project" />));
+    expect(container.textContent).not.toContain("Cloud sessions for ");
   });
 });

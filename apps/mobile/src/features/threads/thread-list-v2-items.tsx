@@ -1,6 +1,7 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import type { ThreadGroupRow } from "@t3tools/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
+import { serverEnvironment } from "../../state/server";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
 import {
@@ -1573,6 +1574,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const { canOperateThread, triageOnly, canShareWithGuest } = props;
+  const canEditFolders =
+    useAtomValue(serverEnvironment.updateSettings.permissionAtom(thread.environmentId)) &&
+    thread.lineage.relationshipToParent !== "subagent" &&
+    thread.archivedAt === null;
   const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
@@ -1804,6 +1809,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             },
           ]
         : []),
+      ...(canEditFolders
+        ? [{ id: "sandbox-folders", title: gt`Sandbox folders`, image: "folder" }]
+        : []),
       {
         id: "rename",
         title: gt({ context: "verb, thread action" })`Rename`,
@@ -1939,6 +1947,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   }, [
     autoSettleMenuItems,
     canShareWithGuest,
+    canEditFolders,
     canContinueElsewhere,
     canMoveWorkspace,
     canTurnIntoProject,
@@ -2007,6 +2016,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       }
       if (nativeEvent.event === "share-guest") {
         navigation.navigate("ThreadGuestShare", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+        });
+      }
+      if (nativeEvent.event === "sandbox-folders") {
+        navigation.navigate("ThreadFolders", {
           environmentId: thread.environmentId,
           threadId: thread.id,
         });

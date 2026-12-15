@@ -307,6 +307,9 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
+  const canEditFolders = useAtomValue(
+    serverEnvironment.updateSettings.permissionAtom(activeThreadRef?.environmentId ?? null),
+  );
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = useMemo(
@@ -452,6 +455,19 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
+      if (
+        canEditFolders &&
+        activeThread?.archivedAt === null &&
+        activeThread.lineage.relationshipToParent !== "subagent"
+      ) {
+        actions.push({
+          key: "sandboxFolders",
+          kind: "action",
+          title: gt`Sandbox folders`,
+          searchTerms: ["sandbox", "isolation", "folders", "access"],
+          run: () => navigation.navigate("ThreadFolders", activeThreadRef),
+        });
+      }
       if (canShareWithGuest) {
         actions.push({
           key: "shareWithGuest",
@@ -557,6 +573,7 @@ export function CommandPalette(props: {
     environments.length,
     canTriage,
     canShareWithGuest,
+    canEditFolders,
     canMoveThreads,
     canMoveWorkspace,
     navigation,

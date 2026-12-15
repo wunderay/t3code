@@ -1,10 +1,22 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   isServerNetworkAccessible,
+  parsePairingUrlFields,
   resolveCurrentOriginPairingUrl,
   selectQrEndpointOption,
   togglePairingScopeSelection,
 } from "./ConnectionsSettings.logic";
+
+it("uses the nested server and code when pasting a mobile pairing link", () => {
+  vi.stubGlobal("window", { location: { origin: "https://client.example" } });
+  try {
+    const address = "https://host.example";
+    const link = "t3code://pair?pairingUrl=" + encodeURIComponent(address + "/#token=one-use");
+    expect(parsePairingUrlFields(link)).toEqual({ host: address, pairingCode: "one-use" });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("togglePairingScopeSelection", () => {
   it.each([

@@ -615,3 +615,86 @@ describe("local project navigation", () => {
     },
   );
 });
+
+describe("local folder path", () => {
+  function findPathInput(
+    node: ReactNode,
+  ): { value: string; onChangeText: (value: string) => void } | null {
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const input = findPathInput(child);
+        if (input) return input;
+      }
+      return null;
+    }
+    if (
+      !isValidElement<{
+        value?: string;
+        onChangeText?: (value: string) => void;
+        onSubmit?: () => void;
+        children?: ReactNode;
+      }>(node)
+    ) {
+      return null;
+    }
+    const { value, onChangeText, onSubmit } = node.props;
+    if (typeof value === "string" && onChangeText && onSubmit) return { value, onChangeText };
+    return findPathInput(node.props.children);
+  }
+
+  function mountLocalFolder() {
+    state.scopes = new Set([AuthOrchestrationOperateScope]);
+    state.baseDirectory = "/work";
+    state.connectionStates = {};
+    state.environments = [
+      { environmentId: "environment", environmentLabel: "Environment" },
+      { environmentId: "another-environment", environmentLabel: "Another environment" },
+    ];
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const root = createRoot(document.createElement("div"));
+    const renderedPaths: string[] = [];
+    let input: ReturnType<typeof findPathInput> = null;
+    let browse: (() => unknown) | null = null;
+    function LocalFolderObserver(props: { environmentId?: string }) {
+      const screen = AddProjectLocalFolderScreen(props);
+      input = findPathInput(screen);
+      browse = findAction(screen, "Browse folders");
+      if (input) renderedPaths.push(input.value);
+      return null;
+    }
+    return {
+      renderedPaths,
+      get browse() {
+        return browse;
+      },
+      get path() {
+        return input?.value;
+      },
+      type: (value: string) => act(() => input!.onChangeText(value)),
+      render: (environmentId?: string) =>
+        act(() => root.render(createElement(LocalFolderObserver, { environmentId }))),
+      [Symbol.asyncDispose]: async () => {
+        await act(() => root.unmount());
+        state.connectionStates = {};
+        state.environments = [{ environmentId: "environment", environmentLabel: "Environment" }];
+      },
+    };
+  }
+
+  it("requires a fresh browse request after editing the address or changing hosts", async () => {
+    await using screen = mountLocalFolder();
+    state.scopes.add(AuthFilesystemReadScope);
+    await screen.render("environment");
+    await act(() => {
+      screen.browse!();
+    });
+    expect(screen.browse).toBeNull();
+    await screen.type("/work/edited");
+    expect(screen.browse).toBeTypeOf("function");
+    await act(() => {
+      screen.browse!();
+    });
+    await screen.render("another-environment");
+    expect(screen.browse).toBeTypeOf("function");
+  });
+});

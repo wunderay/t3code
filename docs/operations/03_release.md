@@ -38,6 +38,18 @@ Labeling a same-repo PR `relay:preview` deploys stage `pr-<number>` (cleaned up 
 
 ## Mobile releases
 
+### Fork Android release test
+
+The fork's Android release workflow runs this scenario before signing and uploading the APKs. For a local run, start a clean, English-language x86_64 emulator named `T3_S23_36` or `T3_S23_37` with the S23 Ultra profile (1440 × 3088, effective density 600). Unlock it and put `adb` on PATH. From the repository root with dependencies installed, run
+
+```sh
+node scripts/scenarios/android-release.ts emulator-5554 /path/to/T3-Code-VERSION-x86_64.apk
+```
+
+Use the emulator serial from `adb devices`. Add `--before-apk /path/to/previous.apk --screenshots ./proof` to compare the previous and candidate builds. The screenshots show only the empty pairing forms. When both APKs share a signing certificate, add `--upgrade` to update in place, verify the version increased, and require a new thread to arrive without re-pairing. The candidate also runs on a clean installation. The test refuses physical devices and existing installations. It installs the APK, pairs with a temporary loopback server over an ADB reverse port, restarts offline, verifies a newly created thread after reconnection, and checks read, write and removal against the server's per-thread policy. It removes the installation and fixture on exit. It uses no model, device auth key or live tailnet.
+
+### Store builds
+
 - **iOS TestFlight / App Store:** Merges to `main` publish compatible OTAs and build TestFlight prereleases (`testflight` profile at `3.0.0`). To cut an App Store build, dispatch **Mobile EAS Production** (`mode=build`, `profile=production`, `platform=ios`, explicit version). Before shipping `3.0.0` to the App Store, advance `build.testflight.env.T3CODE_MOBILE_VERSION` in `apps/mobile/eas.json` to the next unreleased major.
 - **Android APK mirror:** `.github/workflows/mobile-android-apk.yml` polls Google Play Alpha hourly and mirrors new Play-signed universal APKs to `android-beta-<build-number>` prereleases (`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`). Nightlies attach the latest internal-testing APK when available.
 

@@ -49,6 +49,7 @@ import {
 } from "@t3tools/client-runtime/state/filesystem";
 import {
   appendBrowsePathSegment,
+  ensureBrowseDirectoryPath,
   inferProjectTitleFromPath,
   isExplicitRelativeProjectPath,
   isWindowsPlatform,
@@ -341,7 +342,7 @@ function PrimaryActionButton(props: {
   return <Button {...props} tone="primary" fullWidth />;
 }
 
-function ProjectPathInput(props: {
+export function ProjectPathInput(props: {
   readonly value: string;
   readonly onChangeText: (value: string) => void;
   readonly onSubmit: () => void;
@@ -355,6 +356,8 @@ function ProjectPathInput(props: {
       onChangeText={(text) => props.onChangeText(resolvePastedPath(props.value, text))}
       autoCapitalize="none"
       autoCorrect={false}
+      autoComplete="off"
+      importantForAutofill="no"
       placeholder="~/projects/my-app"
       returnKeyType="done"
       onSubmitEditing={props.onSubmit}
@@ -402,7 +405,9 @@ function useBrowsePathInput(
     EnvironmentId | null | undefined
   >(undefined);
   const isBrowseNavigating = navigatingEnvironmentId === environmentId;
+  const [browsingHost, setBrowsingHost] = useState<EnvironmentId | null>(null);
   const setPathInput = (path: string) => {
+    setBrowsingHost(null);
     browseNavigation.invalidate();
     setNavigatingEnvironmentId(undefined);
     commitPathInput(path);
@@ -472,7 +477,27 @@ function useBrowsePathInput(
       : path;
   };
 
-  return { isBrowseNavigating, pathInput, setPathInput, navigateToBrowsePath, resolveHomePath };
+  const gt = useGT();
+  const browser =
+    environment && browsingHost === environmentId ? (
+      <FolderBrowser
+        environment={environment}
+        navigateToBrowsePath={navigateToBrowsePath}
+        pathInput={pinnedDirectoryName ? pathInput : ensureBrowseDirectoryPath(pathInput)}
+        pinnedDirectoryName={pinnedDirectoryName}
+        cloning={Boolean(pinnedDirectoryName)}
+        onClose={() => setBrowsingHost(null)}
+      />
+    ) : (
+      <Button
+        label={gt`Browse folders`}
+        icon="folder"
+        fullWidth
+        disabled={!pathInput.trim()}
+        onPress={() => setBrowsingHost(environmentId)}
+      />
+    );
+  return { isBrowseNavigating, pathInput, setPathInput, browser, resolveHomePath };
 }
 
 function useEnvironmentOptions(
@@ -1118,14 +1143,14 @@ export function AddProjectRepositoryScreen(props: {
   );
 }
 
-function FolderBrowser(props: {
-  readonly environment: EnvironmentOption;
+export function FolderBrowser(props: {
+  readonly environment: Pick<EnvironmentOption, "environmentId" | "platform">;
   readonly pathInput: string;
-  readonly setPathInput: (path: string) => void;
+  readonly onClose: () => void;
   readonly navigateToBrowsePath: (input: {
     readonly browseDirectoryPath: string;
     readonly selectedDirectoryName?: string;
-  }) => Promise<boolean>;
+  }) => Promise<boolean> | void;
   readonly pinnedDirectoryName?: string;
   readonly cloning?: boolean;
 }) {
@@ -1159,7 +1184,8 @@ function FolderBrowser(props: {
   const pinnedDirectoryMatches = isWindowsPlatform(props.environment.platform)
     ? browsePath.filterQuery.toLowerCase() === pinnedDirectoryName.toLowerCase()
     : browsePath.filterQuery === pinnedDirectoryName;
-  const browseFilterQuery = pinnedDirectoryMatches ? "" : browsePath.filterQuery;
+  const [filter, setFilter] = useState("");
+  const browseFilterQuery = filter || (pinnedDirectoryMatches ? "" : browsePath.filterQuery);
   const { visibleEntries: visibleBrowseEntries } = filterFilesystemBrowseEntries(
     browseState.data?.entries ?? [],
     browseFilterQuery,
@@ -1168,7 +1194,18 @@ function FolderBrowser(props: {
 
   return (
     <>
-      <SectionTitle>{gt`Browse folders`}</SectionTitle>
+      <View className="flex-row items-center gap-2">
+        <TextInput
+          accessibilityLabel={gt`Filter folders`}
+          placeholder={gt`Filter folders`}
+          className="min-h-12 flex-1 rounded-2xl px-3"
+          autoCorrect={false}
+          autoCapitalize="none"
+          value={filter}
+          onChangeText={setFilter}
+        />
+        <Button label={gt`Close`} tone="text" onPress={props.onClose} />
+      </View>
       {!canReadFiles && !fileAccess.isPending ? (
         <ErrorBanner
           message={fileAccess.error ?? gt`This connection cannot browse host folders.`}
@@ -1192,7 +1229,7 @@ function FolderBrowser(props: {
         ) : null}
         {browsePath.canBrowseUp ? (
           <ListRow
-            title=".."
+            title={gt`Up one folder`}
             icon={
               <SymbolView
                 name="arrow.turn.left.up"
@@ -1205,6 +1242,7 @@ function FolderBrowser(props: {
             right={null}
             onPress={() => {
               if (browsePath.parentPath) {
+                setFilter("");
                 void props.navigateToBrowsePath({
                   browseDirectoryPath: browsePath.parentPath,
                 });
@@ -1227,6 +1265,7 @@ function FolderBrowser(props: {
             isFirst={index === 0 && !browsePath.canBrowseUp}
             right={null}
             onPress={() => {
+              setFilter("");
               void props.navigateToBrowsePath({
                 browseDirectoryPath: browsePath.directoryPath,
                 selectedDirectoryName: entry.name,
@@ -1535,7 +1574,7 @@ export function AddProjectLocalFolderScreen(props: {
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
   });
-  const { isBrowseNavigating, navigateToBrowsePath, pathInput, setPathInput, resolveHomePath } =
+  const { isBrowseNavigating, browser, pathInput, setPathInput, resolveHomePath } =
     useBrowsePathInput(environment);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1624,12 +1663,7 @@ export function AddProjectLocalFolderScreen(props: {
             onPress={submitPath}
             loading={isSubmitting}
           />
-          <FolderBrowser
-            environment={environment}
-            navigateToBrowsePath={navigateToBrowsePath}
-            pathInput={pathInput}
-            setPathInput={setPathInput}
-          />
+          {browser}
         </>
       ) : (
         <EmptyEnvironmentState />
@@ -1679,7 +1713,7 @@ export function AddProjectDestinationScreen(props: {
       ? getCloneDirectoryPath(remoteUrl, true, repositoryName)
       : null;
   const cloneDirectoryName = ghqDirectoryPath?.split("/").at(-1) ?? repositoryName;
-  const { isBrowseNavigating, navigateToBrowsePath, pathInput, setPathInput, resolveHomePath } =
+  const { isBrowseNavigating, browser, pathInput, setPathInput, resolveHomePath } =
     useBrowsePathInput(environment, cloneDirectoryName, ghqDirectoryPath ?? repositoryName);
   const openExistingProject = useOpenExistingProject(environment);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1866,16 +1900,7 @@ export function AddProjectDestinationScreen(props: {
               {gt`This connection cannot clone projects.`}
             </Text>
           ) : null}
-          {!clonedProject ? (
-            <FolderBrowser
-              environment={environment}
-              navigateToBrowsePath={navigateToBrowsePath}
-              pathInput={pathInput}
-              setPathInput={setPathInput}
-              pinnedDirectoryName={cloneDirectoryName}
-              cloning={Boolean(remoteUrl)}
-            />
-          ) : null}
+          {!clonedProject ? browser : null}
         </>
       ) : (
         <EmptyEnvironmentState />

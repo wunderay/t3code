@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { buildPairingAppLink } from "@t3tools/shared/remote";
 
 const { Children, harness } = vi.hoisted(() => ({
   Children: ({ children }: { children?: ReactNode }) => <>{children}</>,
@@ -28,6 +29,7 @@ vi.mock("react-native", () => ({
   Linking: { openSettings: vi.fn() },
   StyleSheet: { absoluteFill: {} },
 }));
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("react-native-svg", () => ({
   default: Children,
   Defs: Children,
@@ -153,6 +155,13 @@ it("splits a pasted pairing link and preserves the code during address edits", (
     };
 
     enter(code, "manual-code");
+    const link = buildPairingAppLink("https://s23-host.example.ts.net/pair#token=phone-code");
+    for (const field of [address, code]) {
+      enter(field, link);
+      expect(address.value).toBe("https://s23-host.example.ts.net");
+      expect(code.value).toBe("phone-code");
+      enter(code, "manual-code");
+    }
     enter(address, "  http://100.82.53.91:3773/pair#token=test-pairing-code\n");
     expect(address.value).toBe("http://100.82.53.91:3773");
     expect(code.value).toBe("test-pairing-code");
@@ -167,3 +176,41 @@ it("splits a pasted pairing link and preserves the code during address edits", (
     act(() => root.unmount());
   }
 });
+
+it("keeps a Tailscale device key out of pairing and lets the user correct it", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("__DEV__", false);
+  vi.clearAllMocks();
+  const form = mountForm();
+  try {
+    form.setAddress("s23-host.example.ts.net");
+    form.setCode(" tskey-auth-example ");
+    expect(form.code().value).toBe("");
+    expect(form.submit().disabled).toBe(true);
+    expect(harness.connectPress).not.toHaveBeenCalled();
+    form.setCode("phone-code");
+    expect(form.submit().disabled).toBe(false);
+    form.setAddress("tskey-auth-example");
+    expect(form.address().value).not.toContain("tskey-");
+    expect(form.submit().disabled).toBe(true);
+  } finally {
+    form.unmount();
+  }
+});
+
+function mountForm() {
+  const el = document.createElement("div");
+  const root = createRoot(el);
+  act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+  const address = () => el.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
+  const submit = () => el.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!;
+  const code = () => el.querySelector<HTMLInputElement>('input[aria-label="Code"]')!;
+  const enter = (input: HTMLInputElement, v: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, v);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const setAddress = (v: string) => enter(address(), v);
+  const setCode = (v: string) => enter(code(), v);
+  return { address, code, submit, setAddress, setCode, unmount: () => act(() => root.unmount()) };
+}

@@ -1,5 +1,6 @@
 package expo.modules.t3nativecontrols
 
+import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -27,6 +28,21 @@ class T3NativeControlsModule : Module() {
   @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
   override fun definition() = ModuleDefinition {
     Name("T3NativeControls")
+
+    AsyncFunction("openTailscale") {
+      val activity = appContext.currentActivity ?: error("The app is not active.")
+      val intent = Intent(Intent.ACTION_MAIN).apply {
+        addCategory(Intent.CATEGORY_LAUNCHER)
+        setPackage("com.tailscale.ipn")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      try {
+        activity.startActivity(intent)
+      } catch (_: ActivityNotFoundException) {
+        val store = Uri.parse("https://play.google.com/store/apps/details?id=com.tailscale.ipn")
+        activity.startActivity(Intent(Intent.ACTION_VIEW, store))
+      }
+    }.runOnQueue(Queues.MAIN)
 
     // React Native sets this once, at launch, from the system theme rather than the app's.
     AsyncFunction("setNavigationBarStyle") { light: Boolean ->

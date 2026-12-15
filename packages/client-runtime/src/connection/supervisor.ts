@@ -413,8 +413,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const routeCooldowns = yield* Ref.make<ReadonlyMap<string, bigint>>(new Map());
   // Outlives sessions so a reconnect shows a refusal seen earlier; a route leaves once it connects.
   const refusedRoutes = yield* Ref.make(NO_REFUSED_ROUTES);
-  // The generation keeps a check that started before a reset from recording
-  // its stale failures after it.
+  // A preflight from the previous network must neither delay a fresh check
+  // nor move a healthy session to a route that may have disappeared.
   const silentRoutes = yield* Ref.make({
     generation: 0,
     routes: new Map<string, SilentRoute>() as ReadonlyMap<string, SilentRoute>,
@@ -640,17 +640,17 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       (route: ConnectionRoute) => driver.preflight(latest, route),
       { concurrency: "unbounded" },
     );
-    yield* Ref.update(silentRoutes, (previous) => {
-      if (previous.generation !== silent.generation) return previous;
+    const stillCurrent = yield* Ref.modify(silentRoutes, (previous) => {
+      if (previous.generation !== silent.generation) return [false, previous] as const;
       const routes = new Map(previous.routes);
       for (const [position, route] of better.entries()) {
         const id = connectionRouteId(route.target);
         if (results[position] !== "silent") routes.delete(id);
         else routes.set(id, backOffSilentRoute(previous.routes.get(id), now));
       }
-      return { generation: previous.generation, routes };
+      return [true, { generation: previous.generation, routes }] as const;
     });
-    if (!(yield* isLiveLease(lease))) return;
+    if (!stillCurrent || !(yield* isLiveLease(lease))) return;
     yield* recordRefusedRoutes(lease, better, results);
     const index = results.indexOf("ready");
     if (index === -1) return;
@@ -1071,9 +1071,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const isRelayLease = (lease: ConnectionDriver.EnvironmentConnectionLease) =>
     lease.prepared.target._tag === "RelayConnectionTarget";
 
-  const connectedLeaseEnd = Effect.fnUntraced(function* (
+  const handleConnectedSignal = Effect.fnUntraced(function* (
     next: ConnectedLeaseSignal,
-    lease: ConnectionDriver.EnvironmentConnectionLease,
+    lease: ConnectedLease,
   ) {
     if (next._tag === "DisconnectRequested") {
       return "end" as const;
@@ -1090,6 +1090,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     if (next._tag === "Wakeup" && next.reason === "credentials-changed" && isRelayLease(lease)) {
       yield* logManagedRelayAccountChange;
       return "end" as const;
+    }
+    if (
+      (next._tag === "NetworkChanged" && next.network !== "offline") ||
+      (next._tag === "Wakeup" && ConnectionWakeups.resetsRetryBackoff(next.reason))
+    ) {
+      yield* requestBetterRouteCheck(lease);
     }
     return undefined;
   });
@@ -1240,15 +1246,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     });
     for (;;) {
       const next: ConnectedLeaseSignal = yield* Effect.raceFirst(takeSignal, requestUnanswered);
-      const end = yield* connectedLeaseEnd(next, lease);
+      const end = yield* handleConnectedSignal(next, lease);
       if (end !== undefined) {
         return end === "reset";
-      }
-      if (
-        (next._tag === "NetworkChanged" && next.network !== "offline") ||
-        (next._tag === "Wakeup" && ConnectionWakeups.resetsRetryBackoff(next.reason))
-      ) {
-        yield* requestBetterRouteCheck(lease);
       }
       const probeTimeout = probeTimeoutFor(next, routeKind);
       if (probeTimeout === undefined) {
@@ -1386,7 +1386,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           yield* probeEvent.exit;
           break;
         }
-        const endDuringProbe = yield* connectedLeaseEnd(probeEvent.signal, lease);
+        const endDuringProbe = yield* handleConnectedSignal(probeEvent.signal, lease);
         if (endDuringProbe !== undefined) {
           // The lease ends on request, and a replacement would carry its route and credential.
           yield* dropReplacement;

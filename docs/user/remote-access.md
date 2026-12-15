@@ -54,6 +54,14 @@ Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://ta
 - **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**. In WSL-only mode, sign in to Tailscale on Windows and keep WSL localhost forwarding enabled.
 - **CLI**: Run `t3 serve --tailscale-serve` or `t3 pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
 
+On Android, choose **Open Tailscale** in **Add environment**. If you have a [Tailscale auth key](https://tailscale.com/docs/features/access-control/auth-keys), choose **⋯ → Use an auth key** on Tailscale’s sign-in screen. Return to T3 Code and scan a fresh pairing QR code for **Tailscale HTTPS**, or enter the host’s `https://…ts.net` address and a T3 Code pairing code. Pair each device separately. Try opening a thread over mobile data before leaving the host.
+
+### Choose sandbox folders on mobile
+
+With thread isolation enabled on the host, long-press a thread and choose **Sandbox folders**. Enter an absolute host path, or tap **Browse folders** to request the immediate subfolders. Filter the list locally, tap a folder to open it, or go up one level. Confirm **Read only** or **Read and write** for the selected path. Browsing does not attach anything to a message.
+
+These are extra grants for that thread. Removing a grant does not block access through a project or another shared parent folder. Changes take effect at the next session. Adding a grant also requires isolation for the thread, so a session that cannot be sandboxed will not start. **Use default folders** restores the host’s folder lists and keeps that isolation requirement.
+
 ### Balance new threads across machines
 
 On web and desktop with 2+ connected machines, enable **Settings → Environments → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.

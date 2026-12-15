@@ -7,6 +7,13 @@ import { MaintenanceAgentPanel } from "../maintenance/MaintenanceAgentPanel";
 import { RepairSettings } from "./RepairSettings";
 import { SettingsSection } from "./settingsLayout";
 
+// The panel records its opening time at module load and hides earlier repairs.
+const clock = vi.hoisted(() => {
+  const openedAt = 1_750_000_000_000;
+  return { openedAt, now: vi.spyOn(Date, "now").mockReturnValue(openedAt) };
+});
+clock.now.mockRestore();
+
 const agent: MaintenanceAgentConfig = {
   enabled: true,
   cli: "codex",
@@ -23,8 +30,8 @@ const status = (running: boolean, config = agent) => ({
   activity: "",
   recent: [
     {
-      attempt: Date.now() + "-1",
-      timeMs: Date.now() + 1000,
+      attempt: "repair-1",
+      timeMs: clock.openedAt + 1000,
       state: running ? ("running" as const) : ("fixed" as const),
       label: "T3 server failed to start",
       message: running ? "The maintenance agent is working on it." : "Restored the setting.",

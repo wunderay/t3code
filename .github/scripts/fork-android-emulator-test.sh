@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Smoke-tests a fork release APK on the Android emulator (fork-android-apk.yml),
-# before the APKs are signed and uploaded: installs it, starts its launcher
+# Tests pairing, reconnection, sandbox grants and startup on a disposable emulator
+# before signing and upload. The final smoke test installs the APK, starts its launcher
 # activity and checks that the app is still running, in front, with no crash or
 # ANR in the log. The package and activity are read from the APK itself.
 #
@@ -34,6 +34,9 @@ fail() {
 }
 
 adb wait-for-device
+node scripts/scenarios/android-release.ts "$(adb get-serialno)" "$apk" --screenshots "$out"
+
+# The scenario removed its installation. Check another fresh launch for crashes and ANRs.
 # -g grants runtime permissions, so no permission dialog stands in front of the app.
 adb install -r -g "$apk"
 adb logcat -c

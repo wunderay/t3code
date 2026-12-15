@@ -3280,6 +3280,8 @@ const make = Effect.gen(function* () {
     if (account.users <= 0) {
       accounts.delete(credential.account);
       yield* fs.remove(account.folder, { recursive: true, force: true }).pipe(Effect.ignore);
+    } else {
+      yield* syncAccount(account);
     }
   }, accountLock.withPermits(1));
 

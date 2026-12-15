@@ -105,7 +105,7 @@ jobs:
         if: steps.release.outputs.tag
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=@t3tools/mobile...
+          install-args: --filter=@t3tools/mobile... --filter=@t3tools/scripts... --filter=t3...
 
       - name: Setup Java
         if: steps.release.outputs.tag
@@ -194,6 +194,7 @@ jobs:
           height=$(setting 'hw\.lcd\.height')
           {
             echo "api-level=${api:-35}"
+            echo "avd-name=T3_S23_${api:-35}"
             echo "target=${target:-google_apis}"
             echo "cores=${cores:-2}"
             echo "density=$density"
@@ -213,6 +214,7 @@ jobs:
           APK: ${{ runner.temp }}/apk/unsigned-x86_64.apk
           OUT: ${{ runner.temp }}/emulator
           TEST: ${{ vars.FORK_ANDROID_EMULATOR_TEST || 'bash .github/scripts/fork-android-emulator-test.sh' }}
+          TEST_AVD: ${{ steps.emulator.outputs.avd-name }}
           HW: ${{ steps.emulator.outputs.hw }}
           DENSITY: ${{ steps.emulator.outputs.density }}
           SIZE: ${{ steps.emulator.outputs.size }}
@@ -225,6 +227,7 @@ jobs:
             [ -z "$SIZE" ] || [ "$size" = "$SIZE" ] || { echo "::error::The emulator screen is $size, not the profile's $SIZE."; exit 1; }
             [ -z "$DENSITY" ] || [ "$density" = "$DENSITY" ] || { echo "::error::The emulator density is $density, not the profile's $DENSITY."; exit 1; }
         with:
+          avd-name: ${{ steps.emulator.outputs.avd-name }}
           api-level: ${{ steps.emulator.outputs.api-level }}
           target: ${{ steps.emulator.outputs.target }}
           arch: x86_64
@@ -233,7 +236,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           # The profile's hw.* lines replace the AVD's own (one sh -c per line).
           pre-emulator-launch-script: |
-            [ -s "$HW" ] || exit 0; cfg="${ANDROID_AVD_HOME:-$HOME/.android/avd}/test.avd/config.ini"; awk -F= 'NR==FNR { k[$1]; next } { key = $1; sub(/ +$/, "", key) } !(key in k)' "$HW" "$cfg" > "$cfg.new" && cat "$HW" >> "$cfg.new" && mv "$cfg.new" "$cfg"
+            [ -s "$HW" ] || exit 0; cfg="${ANDROID_AVD_HOME:-$HOME/.android/avd}/$TEST_AVD.avd/config.ini"; awk -F= 'NR==FNR { k[$1]; next } { key = $1; sub(/ +$/, "", key) } !(key in k)' "$HW" "$cfg" > "$cfg.new" && cat "$HW" >> "$cfg.new" && mv "$cfg.new" "$cfg"
           # The profile's screen is set, then read back, so a profile the emulator
           # ignored fails here rather than passing as the wrong device.
           script: |

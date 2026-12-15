@@ -1906,19 +1906,99 @@ describe("EnvironmentSupervisor routes", () => {
     }),
   );
 
-  it.effect.each(["network-changed"] as const)("checks a silent LAN route again on %s", (reason) =>
+  it.effect.each([
+    { reason: "network-changed", probing: false },
+    { reason: "network-changed", probing: true },
+  ] as const)(
+    "checks a silent LAN route again on $reason (probe in flight: $probing)",
+    ({ reason, probing }) =>
+      Effect.gen(function* () {
+        const lanReachable = yield* Ref.make(false);
+        const lanChecks = yield* Ref.make(0);
+        const probeStarted = yield* Deferred.make<void>();
+        const harness = yield* makeHarness({
+          probe: () =>
+            probing
+              ? Deferred.succeed(probeStarted, undefined).pipe(Effect.andThen(Effect.never))
+              : Effect.void,
+          checkRoute: (route) =>
+            route.target._tag === "BearerConnectionTarget"
+              ? Ref.update(lanChecks, (count) => count + 1).pipe(
+                  Effect.andThen(Ref.get(lanReachable)),
+                  Effect.map((reachable) => (reachable ? "answered" : "silent")),
+                )
+              : Effect.succeed("unchecked"),
+          prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
+
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 1,
+        );
+        yield* Ref.set(lanChecks, 0);
+
+        // Checked at 1, 3 and 7 minutes instead of every minute.
+        for (let minute = 0; minute < 10; minute += 1) {
+          yield* TestClock.adjust("60 seconds");
+        }
+        expect(yield* Ref.get(lanChecks)).toBe(3);
+
+        if (probing) {
+          yield* supervisor.retryNow;
+          yield* Deferred.await(probeStarted);
+        }
+        yield* Ref.set(lanReachable, true);
+        yield* harness.wake(reason);
+        if (probing) {
+          yield* TestClock.adjust("1 second");
+          expect(yield* Ref.get(lanChecks)).toBeGreaterThan(3);
+        }
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 2,
+        );
+        expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target._tag).toBe(
+          "BearerConnectionTarget",
+        );
+      }),
+  );
+
+  it.effect.each(["silent", "answered"] as const)("ignores a stale %s LAN check", (stale) =>
     Effect.gen(function* () {
-      const lanReachable = yield* Ref.make(false);
+      const fresh = stale === "silent" ? "answered" : "silent";
       const lanChecks = yield* Ref.make(0);
+      const checkStarted = yield* Deferred.make<void>();
+      const finishCheck = yield* Deferred.make<void>();
+      const woke = yield* Ref.make(false);
+      const wakeupHandled = yield* Deferred.make<void>();
       const harness = yield* makeHarness({
         checkRoute: (route) =>
           route.target._tag === "BearerConnectionTarget"
-            ? Ref.update(lanChecks, (count) => count + 1).pipe(
-                Effect.andThen(Ref.get(lanReachable)),
-                Effect.map((reachable) => (reachable ? "answered" : "silent")),
+            ? Ref.updateAndGet(lanChecks, (count) => count + 1).pipe(
+                Effect.flatMap((check) =>
+                  check === 1
+                    ? Effect.succeed("silent" as const)
+                    : check === 2
+                      ? Deferred.succeed(checkStarted, undefined).pipe(
+                          Effect.andThen(Deferred.await(finishCheck)),
+                          Effect.as(stale),
+                        )
+                      : Effect.succeed(fresh),
+                ),
               )
             : Effect.succeed("unchecked"),
         prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
+        // The wakeup probes the session only after it forgets the silent routes.
+        probe: () =>
+          Ref.get(woke).pipe(
+            Effect.flatMap((afterWake) =>
+              afterWake ? Deferred.succeed(wakeupHandled, undefined) : Effect.void,
+            ),
+            Effect.asVoid,
+          ),
       });
       const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
         initiallyDesired: true,
@@ -1928,16 +2008,19 @@ describe("EnvironmentSupervisor routes", () => {
         supervisor.state,
         (state) => state.phase === "connected" && state.generation === 1,
       );
-      yield* Ref.set(lanChecks, 0);
+      yield* TestClock.adjust("60 seconds");
+      yield* Deferred.await(checkStarted);
+      yield* Ref.set(woke, true);
+      yield* harness.wake("network-changed");
+      yield* Deferred.await(wakeupHandled);
+      yield* Deferred.succeed(finishCheck, undefined);
 
-      // Checked at 1, 3 and 7 minutes instead of every minute.
-      for (let minute = 0; minute < 10; minute += 1) {
-        yield* TestClock.adjust("60 seconds");
+      if (stale === "answered") {
+        yield* TestClock.adjust("1 second");
+        expect(yield* Ref.get(harness.releaseCount)).toBe(0);
+        expect(yield* Ref.get(lanChecks)).toBe(3);
+        return;
       }
-      expect(yield* Ref.get(lanChecks)).toBe(3);
-
-      yield* Ref.set(lanReachable, true);
-      yield* harness.wake(reason);
       yield* awaitState(
         supervisor.state,
         (state) => state.phase === "connected" && state.generation === 2,

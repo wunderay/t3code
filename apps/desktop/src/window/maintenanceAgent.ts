@@ -5,13 +5,8 @@ import * as NodePath from "node:path";
 import type { RuntimeMode } from "@t3tools/contracts";
 import { buildServerPatch } from "./serverPatch.ts";
 
-export const agentClis = ["codex", "claude"] as const;
-export const agentModes = [
-  "full-access",
-  "auto",
-  "auto-accept-edits",
-  "approval-required",
-] as const;
+const agentClis = ["codex", "claude"] as const;
+const agentModes = ["full-access", "auto", "auto-accept-edits", "approval-required"] as const;
 export type AgentConfig = {
   enabled: boolean;
   cli: (typeof agentClis)[number];
@@ -21,7 +16,7 @@ export type AgentConfig = {
   command: string;
   mode: RuntimeMode;
 };
-export const defaultAgentConfig: AgentConfig = {
+const defaultAgentConfig: AgentConfig = {
   enabled: true,
   cli: "codex",
   model: "",

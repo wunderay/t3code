@@ -33,6 +33,7 @@ import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilt
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { StorageCleanupSection } from "./components/StorageCleanupSection";
+import { CloudSessionsSection } from "./components/CloudSessionsSection";
 import { ThreadIsolationSection } from "./components/ThreadIsolationSection";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -531,6 +532,14 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 </SettingsSection>
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
+                {!projectSelected &&
+                  selectedTargets.map((item) => (
+                    <CloudSessionsSection
+                      key={item.environmentId}
+                      environmentId={item.environmentId}
+                      label={item.label}
+                    />
+                  ))}
                 {projectSelected
                   ? null
                   : selectedTargets.map((target) => (
