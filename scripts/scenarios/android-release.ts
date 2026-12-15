@@ -374,7 +374,7 @@ if (import.meta.main) {
       serial: Argument.String("serial"),
       apk: Argument.String("apk"),
       before: Flag.String("before-apk").pipe(Flag.optional),
-      upgrade: Flag.Boolean("upgrade"),
+      upgrade: Flag.Boolean("upgrade").pipe(Flag.withDefault(false)),
       screenshots: Flag.String("screenshots").pipe(Flag.optional),
     },
     androidRelease,
