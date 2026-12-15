@@ -29,29 +29,9 @@ class T3NativeControlsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("T3NativeControls")
 
-    AsyncFunction("openTailscale") {
-      val activity = appContext.currentActivity ?: error("The app is not active.")
-      val intent = Intent(Intent.ACTION_MAIN).apply {
-        addCategory(Intent.CATEGORY_LAUNCHER)
-        setPackage("com.tailscale.ipn")
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      }
-      try {
-        activity.startActivity(intent)
-      } catch (_: ActivityNotFoundException) {
-        val store = Uri.parse("https://play.google.com/store/apps/details?id=com.tailscale.ipn")
-        activity.startActivity(Intent(Intent.ACTION_VIEW, store))
-      }
-    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("openTailscale") { openTailscale() }.runOnQueue(Queues.MAIN)
 
-    // React Native sets this once, at launch, from the system theme rather than the app's.
-    AsyncFunction("setNavigationBarStyle") { light: Boolean ->
-      // Below Android 10, React Native paints the navigation bar color itself.
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@AsyncFunction
-      val window = appContext.currentActivity?.window ?: return@AsyncFunction
-      val controller = WindowCompat.getInsetsController(window, window.decorView)
-      controller.isAppearanceLightNavigationBars = light
-    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("setNavigationBarStyle", ::setNavigationBarStyle).runOnQueue(Queues.MAIN)
 
     Function("is24HourFormat") {
       val context = appContext.reactContext ?: error("The app is not active.")
@@ -138,6 +118,30 @@ class T3NativeControlsModule : Module() {
         ?.filesDir
         ?.resolve("t3-showcase-ready")
         ?.writeText(scene)
+    }
+  }
+
+  // React Native sets this once, at launch, from the system theme rather than the app's.
+  private fun setNavigationBarStyle(light: Boolean) {
+    // Below Android 10, React Native paints the navigation bar color itself.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    val window = appContext.currentActivity?.window ?: return
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    controller.isAppearanceLightNavigationBars = light
+  }
+
+  private fun openTailscale() {
+    val activity = appContext.currentActivity ?: error("The app is not active.")
+    val intent = Intent(Intent.ACTION_MAIN).apply {
+      addCategory(Intent.CATEGORY_LAUNCHER)
+      setPackage("com.tailscale.ipn")
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+      activity.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+      val store = Uri.parse("https://play.google.com/store/apps/details?id=com.tailscale.ipn")
+      activity.startActivity(Intent(Intent.ACTION_VIEW, store))
     }
   }
 

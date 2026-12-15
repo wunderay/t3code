@@ -15,8 +15,8 @@ concurrency:
 
 jobs:
   # Skips jobs a pull request cannot affect: a web change does not run the
-  # server shards, a server change does not run the mobile tests, and the macOS
-  # lint (~6.7x a Linux minute) runs only for native mobile sources.
+  # server shards, a server change does not run the mobile tests, and native
+  # mobile lint runs only for changes that can affect it.
   # .github/scripts/ci-changes.cjs maps changed files to workspace packages and
   # their dependents. Pushes to main still run every Linux job, except in a copy
   # published from Avalon, which checks what it adds to upstream. Detection
@@ -663,7 +663,7 @@ jobs:
     name: Mobile Native Static Analysis
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -684,7 +684,29 @@ jobs:
               - --filter=@t3tools/scripts...
 
       - name: Install mobile native static analysis tools
-        run: brew bundle install --file apps/mobile/Brewfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/mobile-lint"
+          mkdir -p "$tools"
+          cd "$tools"
+          curl -fsSL --retry 3 https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip -o swiftlint.zip
+          curl -fsSL --retry 3 https://github.com/pinterest/ktlint/releases/download/2.0.0/ktlint -o ktlint
+          curl -fsSL --retry 3 https://github.com/detekt/detekt/releases/download/v1.23.8/detekt-cli-1.23.8-all.jar -o detekt.jar
+          sha256sum --check <<'SUMS'
+          caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d  swiftlint.zip
+          863fb449dff3d682a28eef9d00efec86e7da80228a413a11d235eda7472478e5  ktlint
+          2ce2ff952e150baf28a29cda70a363b0340b3e81a55f43e51ec5edffc3d066c1  detekt.jar
+          SUMS
+          unzip -p swiftlint.zip swiftlint-static > swiftlint
+          cat > detekt <<'SCRIPT'
+          #!/bin/sh
+          exec java -jar "$(dirname "$0")/detekt.jar" "$@"
+          SCRIPT
+          chmod +x swiftlint ktlint detekt
+          echo "$tools" >> "$GITHUB_PATH"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
 
       - name: Lint mobile native sources
         run: vp run lint:mobile
@@ -746,7 +768,7 @@ jobs:
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           # A job may skip only when `changes` said every gate it represents was
           # not needed. Gates are keyed by job name, except merged Build and the
-          # macOS lint.
+          # native mobile lint.
           echo "$RESULTS" | jq -e '.changes.outputs as $gates
             | {build: ["build", "desktop_launch"], mobile_native_static_analysis: ["mobile_native"]} as $renamed
             | all(to_entries[];
