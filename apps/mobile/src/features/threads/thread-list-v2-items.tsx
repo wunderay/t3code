@@ -100,6 +100,8 @@ import {
 import { useThreadPr } from "../../state/use-thread-pr";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
+import { ThreadDetailsDrawer } from "../home/ThreadDrawer";
+import { RUNTIME_MODE_CHOICES } from "./thread-settings-options";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
@@ -1536,10 +1538,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     },
     m,
   );
-  const rowAccessibilityLabel =
-    hostPressure === null
-      ? baseAccessibilityLabel
-      : `${baseAccessibilityLabel}, ${hostPressure.title}`;
+  const runtimeChoice = RUNTIME_MODE_CHOICES.find((choice) => choice.mode === thread.runtimeMode);
+  const permission = runtimeChoice ? m(runtimeChoice.label) : thread.runtimeMode;
+  const rowAccessibilityLabel = [baseAccessibilityLabel, permission, hostPressure?.title]
+    .filter(Boolean)
+    .join(", ");
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
@@ -1607,11 +1610,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   );
   const handleSettle = useCallback(() => onSettleThread(thread), [onSettleThread, thread]);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // Recycling changes identity without remounting; clear local UI directly because equality may skip the render closure.
   const rowIdentity = `${thread.environmentId}:${thread.id}`;
   const [boundIdentity, setBoundIdentity] = useState(rowIdentity);
   if (boundIdentity !== rowIdentity) {
     setBoundIdentity(rowIdentity);
+    setDetailsOpen(false);
     setCustomSnoozeOpen(false);
   }
   const handleSnooze = useCallback(
@@ -2238,6 +2243,20 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       }}
     />
   ) : undefined;
+  const permissionLabel = (
+    <Text
+      className={cn(
+        "text-xs font-t3-medium",
+        selected
+          ? selectedThreadRowColors.mutedForegroundClassName
+          : thread.runtimeMode === "full-access"
+            ? "text-warning-foreground"
+            : rowAppearance.mutedForegroundClassName,
+      )}
+    >
+      {permission}
+    </Text>
+  );
   const cardContent = (
     <ThreadRowLines
       content={rowItemContent}
@@ -2283,14 +2302,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       }
       status={statusNode}
       belowTitle={
-        props.searchMatch ? (
-          <ThreadSearchMatchExcerpt
-            sidebar={sidebarPane}
-            match={props.searchMatch}
-            query={props.searchQuery ?? ""}
-            selected={selected}
-          />
-        ) : null
+        <>
+          {permissionLabel}
+          {props.searchMatch ? (
+            <ThreadSearchMatchExcerpt
+              sidebar={sidebarPane}
+              match={props.searchMatch}
+              query={props.searchQuery ?? ""}
+              selected={selected}
+            />
+          ) : null}
+        </>
       }
     />
   );
@@ -2536,6 +2558,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             >
               {thread.title}
             </Text>
+            {permissionLabel}
             {!inFolder && providerNameLabel ? (
               <Text
                 className={cn(
@@ -2628,17 +2651,27 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       </RowPressable>
     );
 
-  if (props.preview || selectionMode || !canSwipe)
+  if (props.preview || selectionMode)
     return <View style={swipeContainerStyle}>{rowContent(() => {})}</View>;
 
   return (
     <View collapsable={false}>
+      {detailsOpen ? (
+        <ThreadDetailsDrawer
+          thread={thread}
+          project={props.project?.title ?? gt`No project`}
+          environment={props.environmentLabel}
+          onClose={() => setDetailsOpen(false)}
+        />
+      ) : null}
       {customSnoozeOpen && (
         <CustomSnoozeSheet onClose={() => setCustomSnoozeOpen(false)} onSnooze={handleSnooze} />
       )}
       <ThreadSwipeable
         dormant={dormant}
         threadKey={`${thread.environmentId}:${thread.id}`}
+        onShowDetails={() => setDetailsOpen(true)}
+        disableTrailingActions={!canSwipe}
         backgroundColor={rowAppearance.swipeBackgroundColor}
         compactActions={variant !== "card"}
         containerStyle={swipeContainerStyle}
@@ -2658,12 +2691,18 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         {(close) => (
           <Menu
             accessibilityLabel={rowAccessibilityLabel}
-            actions={
-              triageOnly
-                ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
-                : menuActions
-            }
-            onPressAction={handleMenuAction}
+            actions={[
+              { id: "details", title: gt`Details`, image: "info.circle" },
+              ...(!canSwipe
+                ? []
+                : triageOnly
+                  ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
+                  : menuActions),
+            ]}
+            onPressAction={(event) => {
+              if (event.nativeEvent.event === "details") setDetailsOpen(true);
+              else handleMenuAction(event);
+            }}
             shouldOpenOnLongPress
           >
             {rowContent(close)}

@@ -140,6 +140,60 @@ it.effect("checks capability through the production registration", () =>
   ),
 );
 
+it.effect("usage is bound to the live caller and cannot be set by a background child", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (subagent: boolean, name = "t3_usage_stop") =>
+      server
+        .callTool({ name, arguments: name === "t3_usage" ? {} : { stopAtRemainingPercent: 29 } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            thread: {
+              threadId,
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              providerSessionId: "mcp-core-session",
+              subagent,
+            },
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    expect((yield* call(true)).isError).toBe(true);
+    const read = (yield* call(false, "t3_usage")).structuredContent;
+    expect(read).toMatchObject({ status: "available" });
+    expect(read).not.toHaveProperty("stopAtRemainingPercent");
+    expect((yield* call(false)).structuredContent).toMatchObject({
+      status: "available",
+      stopAtRemainingPercent: 29,
+    });
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+            runUsage: (owner, _registry, input) => {
+              expect(owner.id).toBe(threadId);
+              return Effect.succeed({
+                status: "available" as const,
+                windows: [],
+                ...(input.stopAtRemainingPercent === undefined
+                  ? {}
+                  : {
+                      stopAtRemainingPercent: input.stopAtRemainingPercent,
+                      window: "weekly" as const,
+                    }),
+              });
+            },
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
 it("bounds public command rejections and redacts internal dispatch causes", () => {
   const command = { commandId: CommandId.make("mcp-core-command"), commandType: "thread.settle" };
   expect(

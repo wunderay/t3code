@@ -21,6 +21,7 @@ import {
   type ThreadSelectionState,
 } from "@t3tools/client-runtime/state/thread-selection";
 import { useThreadSearchHistory } from "./useThreadSearchHistory";
+import { ThreadFilterDrawer } from "./ThreadFilterDrawer";
 
 import { useProjects } from "../../state/entities";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
@@ -308,56 +309,66 @@ export function HomeRouteScreen() {
         }}
       />
 
-      <HomeScreen
-        bulkActions={threadListActions}
-        catalogState={catalogState}
+      <ThreadFilterDrawer
         environments={environments}
-        onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
-        onArchiveThread={archiveThread}
-        onDeleteThread={confirmDeleteThread}
-        onSettleThread={settleThread}
-        onSnoozeThread={snoozeThread}
-        onUnsnoozeThread={unsnoozeThread}
-        onUnsettleThread={unsettleThread}
-        onPinThread={pinThread}
-        onUnpinThread={unpinThread}
-        onSetThreadAutoSettle={setThreadAutoSettle}
-        onMoveThread={moveThread}
-        onRenameThread={renameThread}
-        onRegenerateThreadTitle={regenerateThreadTitle}
-        onEnvironmentChange={setSelectedEnvironmentId}
-        onProjectChange={setSelectedProjectKey}
-        onOpenSettings={() => selectTab("settings")}
-        onOpenThread={selectThreadRoute}
-        onSearchQueryChange={setSearchQuery}
-        onSelectThread={handleSelectThread}
-        onSelectPendingTask={openPendingTask}
-        onDeletePendingTask={confirmDeletePendingTask}
-        onNewThreadOnBranch={handleNewThreadOnBranch}
-        onNewThreadInProject={(project) => {
-          selectThreadRoute({
-            draft: {
-              requestId: uuidv4(),
-              environmentId: String(project.environmentId),
-              projectId: String(project.id),
-              title: project.title,
-            },
-          });
-        }}
-        onSelectionChange={setSelection}
-        onHasSelectableThreadsChange={setHasSelectableThreads}
-        onStartNewTask={startNewTask}
-        pendingTasks={pendingTasks}
-        projectGroupingMode={listOptions.projectGroupingMode}
-        projects={projects}
-        projectSortOrder={listOptions.projectSortOrder}
-        searchQuery={searchQuery}
+        projects={projectFilterOptions}
         selectedEnvironmentId={selectedEnvironmentId}
         selectedProjectKey={selectedProjectKey}
-        selection={effectiveSelection}
-        threads={threads}
-        visible={visible}
-      />
+        onEnvironmentChange={setSelectedEnvironmentId}
+        onProjectChange={setSelectedProjectKey}
+        enabled={visible && !effectiveSelection.active}
+      >
+        <HomeScreen
+          bulkActions={threadListActions}
+          catalogState={catalogState}
+          environments={environments}
+          onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+          onArchiveThread={archiveThread}
+          onDeleteThread={confirmDeleteThread}
+          onSettleThread={settleThread}
+          onSnoozeThread={snoozeThread}
+          onUnsnoozeThread={unsnoozeThread}
+          onUnsettleThread={unsettleThread}
+          onPinThread={pinThread}
+          onUnpinThread={unpinThread}
+          onSetThreadAutoSettle={setThreadAutoSettle}
+          onMoveThread={moveThread}
+          onRenameThread={renameThread}
+          onRegenerateThreadTitle={regenerateThreadTitle}
+          onEnvironmentChange={setSelectedEnvironmentId}
+          onProjectChange={setSelectedProjectKey}
+          onOpenSettings={() => selectTab("settings")}
+          onOpenThread={selectThreadRoute}
+          onSearchQueryChange={setSearchQuery}
+          onSelectThread={handleSelectThread}
+          onSelectPendingTask={openPendingTask}
+          onDeletePendingTask={confirmDeletePendingTask}
+          onNewThreadOnBranch={handleNewThreadOnBranch}
+          onNewThreadInProject={(project) => {
+            selectThreadRoute({
+              draft: {
+                requestId: uuidv4(),
+                environmentId: String(project.environmentId),
+                projectId: String(project.id),
+                title: project.title,
+              },
+            });
+          }}
+          onSelectionChange={setSelection}
+          onHasSelectableThreadsChange={setHasSelectableThreads}
+          onStartNewTask={startNewTask}
+          pendingTasks={pendingTasks}
+          projectGroupingMode={listOptions.projectGroupingMode}
+          projects={projects}
+          projectSortOrder={listOptions.projectSortOrder}
+          searchQuery={searchQuery}
+          selectedEnvironmentId={selectedEnvironmentId}
+          selectedProjectKey={selectedProjectKey}
+          selection={effectiveSelection}
+          threads={threads}
+          visible={visible}
+        />
+      </ThreadFilterDrawer>
     </>
   );
 }

@@ -10,7 +10,7 @@ import { cn } from "~/lib/utils";
 import type { MessageResolver } from "../../i18n/messages";
 import {
   isProviderInstancePickerReady,
-  shouldShowInstanceBadge,
+  providerIconAccount,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
 
@@ -72,7 +72,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   const unavailableSelectionIsReachable =
     props.selectableUnavailableInstanceIds?.has(props.entry.instanceId) ?? false;
   const isDisabled = (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
-  const showInstanceBadge = shouldShowInstanceBadge(props.entry, props.instanceEntries);
+
   const tooltip = isUnavailable
     ? describeUnavailableInstance(props.entry, props.messageResolver)
     : isContextDisabled
@@ -109,11 +109,9 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     >
       <ProviderInstanceIcon
         driverKind={props.entry.driverKind}
-        displayName={props.entry.displayName}
-        accentColor={props.entry.accentColor}
+        {...providerIconAccount(props.entry, props.instanceEntries)}
         acpRegistryAgentId={props.entry.acpRegistryAgentId}
         acpRegistryIconUrl={props.entry.acpRegistryIconUrl}
-        showBadge={showInstanceBadge}
         className="size-6 z-30"
         iconClassName="size-5"
         indicatorBackground={

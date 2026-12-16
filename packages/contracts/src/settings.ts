@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
+import * as Hash from "effect/Hash";
 import * as SchemaGetter from "effect/SchemaGetter";
 import * as Struct from "effect/Struct";
 import * as SchemaTransformation from "effect/SchemaTransformation";
@@ -225,6 +226,61 @@ export const EnvironmentIdentificationMode = Schema.Literals([
 ]);
 export type EnvironmentIdentificationMode = typeof EnvironmentIdentificationMode.Type;
 export const DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE: EnvironmentIdentificationMode = "artwork";
+
+export const BillingPriorityEntry = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  credential: Schema.Literals(["apiKey", "subscription"]),
+  limitCents: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000_000 })),
+  ),
+  model: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+}).check(
+  Schema.makeFilter(
+    (entry) =>
+      (entry.credential === "apiKey") === (entry.limitCents !== undefined) ||
+      "Set a positive budget for each API key, and no budget for a subscription.",
+  ),
+);
+export type BillingPriorityEntry = typeof BillingPriorityEntry.Type;
+
+const billingPrefix = "t3billing_";
+export const isBillingAccountId = (id: string) => id.startsWith(billingPrefix);
+export function billingAliasId(entry: BillingPriorityEntry) {
+  const id = entry.instanceId;
+  const stem = billingPrefix + (entry.credential === "apiKey" ? "k_" : "s_");
+  const suffix =
+    id.length + stem.length <= 64
+      ? id
+      : id.slice(0, 38) + "_" + (Hash.string(id) >>> 0).toString(36);
+  return ProviderInstanceId.make(stem + suffix);
+}
+
+export const BillingPriority = Schema.Struct({
+  enabled: Schema.Boolean,
+  reset: Schema.Literals(["manual", "monthly"]),
+  entries: Schema.Array(BillingPriorityEntry).check(Schema.isMaxLength(32)),
+}).check(
+  Schema.makeFilter(
+    ({ enabled, entries }) =>
+      ((!enabled || entries.length > 0) &&
+        new Set(entries.map((entry) => entry.instanceId + ":" + entry.credential)).size ===
+          entries.length) ||
+      "Choose at least one account to enable priority and use each billing method only once per account.",
+  ),
+);
+export type BillingPriority = typeof BillingPriority.Type;
+
+export const BillingPriorityStatus = Schema.Struct({
+  activeIndex: Schema.NullOr(Schema.Int),
+  periodStart: Schema.String,
+  entries: Schema.Array(
+    Schema.Struct({
+      spentMicros: Schema.Int,
+      state: Schema.Literals(["ready", "exhausted", "unavailable", "unpriced", "busy"]),
+    }),
+  ),
+});
+export type BillingPriorityStatus = typeof BillingPriorityStatus.Type;
 
 export const SnapShotKeyChord = KeybindingShortcut.check(
   Schema.makeFilter(
@@ -1857,6 +1913,9 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
 
+  billingPriority: Schema.optionalKey(BillingPriority),
+  // A client may request a reset but cannot choose its timestamp.
+  billingPrioritySince: Schema.optionalKey(Schema.Int),
   // Schema.Unknown preserves unknown-driver configs across versions; see providerInstance.ts.
   providerInstances: Schema.Record(ProviderInstanceId, ProviderInstanceConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -2191,7 +2250,10 @@ export const resolveProviderInstanceEnabled = (
 };
 
 export const resolveProjectProviderInstanceEnabled = (
-  settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">,
+  settings: Pick<
+    ServerSettings,
+    "providerInstances" | "projectSettingsOverrides" | "billingPriority"
+  >,
   projectId: ProjectId | null,
   instanceId: ProviderInstanceId,
 ): boolean => {
@@ -2199,6 +2261,17 @@ export const resolveProjectProviderInstanceEnabled = (
     ? settings.providerInstances[instanceId]
     : undefined;
   if (instanceConfig?.driver === "grok") return false;
+  // The server creates separate process identities for key and subscription turns.
+  // A follow-up to one must honor the original account's project permissions.
+  if (!instanceConfig && isBillingAccountId(instanceId)) {
+    const plan = settings.billingPriority;
+    const entry = plan?.enabled && plan.entries.find((row) => billingAliasId(row) === instanceId);
+    return (
+      !!entry &&
+      !isBillingAccountId(entry.instanceId) &&
+      resolveProjectProviderInstanceEnabled(settings, projectId, entry.instanceId)
+    );
+  }
   const override =
     projectId === null
       ? undefined
@@ -2350,6 +2423,8 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  billingPriority: Schema.optionalKey(BillingPriority),
+  resetBillingPriority: Schema.optionalKey(Schema.Boolean),
   privacy: Schema.optionalKey(PrivacyPreferences),
   setModelFavorites: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
@@ -2618,6 +2693,8 @@ export function requiredScopesForServerSettingsPatch(
     ) {
       changesProviders = true;
     } else if (
+      key === "billingPriority" ||
+      key === "resetBillingPriority" ||
       key === "threadIsolation" ||
       key === "threadIsolationPolicy" ||
       key === "threadIsolationOverrides"

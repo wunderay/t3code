@@ -1,4 +1,6 @@
 import {
+  type CloudEnvironmentListInput,
+  type CloudEnvironmentListResult,
   type CloudSession,
   CloudSessionError,
   type CloudSessionForgetInput,
@@ -10,7 +12,6 @@ import {
   type CloudSessionStatus as Status,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
@@ -27,6 +28,7 @@ import * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import { HttpClient } from "effect/http";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { ServerConfig } from "../config.ts";
@@ -37,12 +39,14 @@ import {
 } from "../coordinator/cloud/claudeCloud.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
+import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ClaudeCloudClient from "./claudeCloudClient.ts";
+import * as CloudEnvironments from "./cloudEnvironments.ts";
 import * as CloudThreads from "./cloudThreads.ts";
-import { CODEX_CLOUD_URL, runTurn as runCodexTurn } from "./codexCloudExec.ts";
+import { CODEX_CLOUD_URL, makeRunTurn } from "./codexCloudExec.ts";
 
 const POLL_INTERVAL = "1 minute";
 const STORE_FILE = "cloud-sessions.json";
@@ -95,6 +99,10 @@ export class CloudSessions extends Context.Service<
       input: CloudSessionStartInput,
     ) => Effect.Effect<CloudSession, CloudSessionError>;
     readonly forget: (input: CloudSessionForgetInput) => Effect.Effect<void, CloudSessionError>;
+    /** The cloud environments Claude Code and Codex list for their sign-ins. */
+    readonly environments: (
+      input: CloudEnvironmentListInput,
+    ) => Effect.Effect<CloudEnvironmentListResult>;
   }
 >()("t3/cloudSessions/CloudSessions") {}
 
@@ -109,8 +117,10 @@ const make = Effect.gen(function* () {
   const home = yield* HostProcess.HomeDirectory;
   const platform = yield* HostProcess.Platform;
   const reader = yield* makeSessionReader;
+  const http = yield* HttpClient.HttpClient;
   const claude = yield* ClaudeCloudClient.make;
   const claudeThreads = yield* CloudThreads.make(config.stateDir, "claude");
+  const runCodexTurn = yield* makeRunTurn;
   const codexThreads = yield* CloudThreads.make(config.stateDir, "codex");
   const scope = yield* Scope.Scope;
   const storePath = path.join(config.stateDir, STORE_FILE);
@@ -169,6 +179,8 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => failure("Settings could not be read.", cause)),
     )).providerInstances[instanceId];
     const driver = cloud === "claude" ? "claudeAgent" : "codex";
+    // The built-in instance shares its driver's id and has no saved entry.
+    if (!instance && instanceId === driver) return fallback;
     if (!instance || instance.driver !== driver)
       return yield* failure(
         `${instanceId} is not a ${cloud === "claude" ? "Claude" : "Codex"} provider.`,
@@ -187,8 +199,10 @@ const make = Effect.gen(function* () {
     }
     const decoded = decodeCodexSettings(instance.config ?? {});
     if (Option.isNone(decoded)) return fallback;
-    // Spawn passes a literal ~ that Codex rejects.
-    const homePath = decoded.value.homePath ? expandHomePath(decoded.value.homePath, home) : null;
+    const layout = yield* resolveCodexHomeLayout(decoded.value).pipe(
+      Effect.provideService(Path.Path, path),
+    );
+    const homePath = layout.effectiveHomePath ?? null;
     return {
       binary: decoded.value.binaryPath || "codex",
       env: homePath ? { ...environment, CODEX_HOME: homePath } : environment,
@@ -366,6 +380,40 @@ const make = Effect.gen(function* () {
     }));
   });
 
+  const environments = Effect.fn("CloudSessions.environments")(
+    function* (input: CloudEnvironmentListInput) {
+      const claudeList = Effect.gen(function* () {
+        const launch = yield* instanceLaunch("claude", input.providerInstanceId).pipe(
+          Effect.mapError((error) => error.message),
+        );
+        const configDir =
+          launch.home ?? environment.CLAUDE_CONFIG_DIR ?? path.join(home, ".claude");
+        return yield* CloudEnvironments.listClaude({
+          configDir,
+          token: yield* reader.readToken(configDir),
+        });
+      });
+      const codexList = Effect.gen(function* () {
+        const launch = yield* instanceLaunch("codex", input.providerInstanceId).pipe(
+          Effect.mapError((error) => error.message),
+        );
+        return yield* CloudEnvironments.listCodex(
+          launch.home ?? environment.CODEX_HOME ?? path.join(home, ".codex"),
+        );
+      });
+      const result = yield* Effect.result(input.cloud === "claude" ? claudeList : codexList);
+      return result._tag === "Success"
+        ? { environments: result.success, problems: [] }
+        : { environments: [], problems: [{ cloud: input.cloud, message: result.failure }] };
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.provideService(HttpClient.HttpClient, http),
+      ),
+  );
+
   const watch = Stream.unwrap(
     Effect.gen(function* () {
       watchers += 1;
@@ -392,6 +440,7 @@ const make = Effect.gen(function* () {
     refresh,
     start,
     forget,
+    environments,
   });
 });
 

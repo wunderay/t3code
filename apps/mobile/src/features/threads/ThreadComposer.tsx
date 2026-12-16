@@ -123,13 +123,14 @@ import {
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
+import { ThreadIsolationButton, type ThreadIsolationTarget } from "./ThreadIsolationEditor";
 import { perfProbe } from "../development/perf-probe-hooks";
 import {
   useThreadSettingsSheetPresentation,
   type NavigationWithFinishTransitioning,
 } from "./use-thread-settings-sheet-presentation";
 
-export const COMPOSER_COLLAPSED_CHROME = 60;
+export const COMPOSER_COLLAPSED_CHROME = 108;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
 
 const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
@@ -277,11 +278,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const [pendingNativeImageCount, setPendingNativeImageCount] = useState(0);
   const [pendingPastedTextAttachmentCount, setPendingPastedTextAttachmentCount] = useState(0);
   const settingsRoutePresentedRef = useRef(false);
+  const isolationTarget: ThreadIsolationTarget = {
+    environmentId: props.environmentId,
+    threadId: props.isDraft ? null : props.selectedThread.id,
+  };
   const settingsSheetPresentation = useThreadSettingsSheetPresentation({
     editorRef: inputRef,
-    onPresent: () => {
+    onPresent: (page) => {
       if (settingsRoutePresentedRef.current) return;
       settingsRoutePresentedRef.current = true;
+      if (page === "isolation") {
+        navigation.dispatch(StackActions.push("ThreadIsolationSheet", isolationTarget));
+        return;
+      }
       // The draft composer edits the new-task flow, which owns its own settings route.
       navigation.dispatch(
         props.isDraft
@@ -800,8 +809,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   ) : null;
 
   const modelControl = (
-    // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
-    <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
+    <View className="flex-row items-center pl-2 pr-1">
       <ComposerModelControl
         size={usesLargeControls ? "large" : "regular"}
         modelOption={currentModelOption}
@@ -810,8 +818,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         reportedSelection={props.reportedModelSelection}
         prompt={draftMessage}
         surfaceColor={composerPanel}
-        iconOnly={!compactEditor.isExpanded}
+        runtimeMode={props.selectedThread.runtimeMode}
         onPress={openSettings}
+      />
+      <ThreadIsolationButton
+        {...isolationTarget}
+        onPress={() => settingsSheetPresentation.open("isolation")}
       />
     </View>
   );
@@ -957,6 +969,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           }}
         >
           {showsCommandMenu ? dictationError : null}
+          {modelControl}
           {isExpanded ? editingAttachments : null}
           {attachmentBlockReason !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">
@@ -1228,7 +1241,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   entering={compactEditor.toolbarControlsEntering}
                 >
                   {compactControl}
-                  {modelControl}
                 </Animated.View>
                 <ComposerDictationButton
                   size={usesLargeControls ? "large" : "regular"}

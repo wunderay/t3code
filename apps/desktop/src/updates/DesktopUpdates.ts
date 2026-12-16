@@ -28,6 +28,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { msg } from "gt-i18n";
 
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
@@ -38,6 +40,8 @@ import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { m } from "../i18n/messages.ts";
+import { idleServer } from "../window/idleRestart.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
@@ -1048,6 +1052,20 @@ export const make = Effect.gen(function* () {
           const runningInstances = yield* Effect.filter(instances, (instance) =>
             instance.snapshot.pipe(Effect.map((snapshot) => snapshot.desiredRunning)),
           );
+          // A feed refresh or a replacement download can outlast the idle check in the window.
+          if (
+            environment.platform === "win32" &&
+            (yield* SubscriptionRef.get(desktopState.primaryBackendStartup))._tag === "Ready" &&
+            !idleServer(environment.path.join(environment.stateDir, "statev2.sqlite"))
+          ) {
+            yield* resetInstallAction;
+            return {
+              accepted: true,
+              completed: false,
+              failed: true,
+              deferred: true,
+            };
+          }
           yield* Ref.set(installRunningBackendsRef, runningInstances);
           yield* Effect.all(
             [
@@ -1183,11 +1201,18 @@ export const make = Effect.gen(function* () {
       }
     }
     const result = yield* installDownloadedUpdate(installVersion);
+    const state = yield* Ref.get(updateStateRef);
     return {
       accepted: result.accepted,
       completed: result.completed,
       failed: result.failed,
-      state: yield* Ref.get(updateStateRef),
+      state:
+        "deferred" in result
+          ? reduceDesktopUpdateStateOnInstallFailure(
+              state,
+              m(msg("T3 Code could not confirm that local work has finished. Retry when idle.")),
+            )
+          : state,
     };
   });
 
@@ -1616,6 +1641,17 @@ export const make = Effect.gen(function* () {
         };
       }
       const checked = yield* checkForUpdates(reason, "acquire", options?.allowDowngrade === true);
+      // Only a local button press opts into the transfer. Reuse this check's offer so a
+      // transient mirror cannot replace it between the click and the download.
+      if (
+        checked &&
+        environment.platform === "win32" &&
+        (reason === "web-ui" || reason === "menu") &&
+        !(yield* Ref.get(lastCheckFailedRef)) &&
+        (yield* Ref.get(updateStateRef)).status === "available"
+      ) {
+        yield* downloadAvailableUpdate(false);
+      }
       return {
         checked,
         state: yield* Ref.get(updateStateRef),

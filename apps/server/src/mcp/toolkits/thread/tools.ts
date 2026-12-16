@@ -31,6 +31,7 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import { UsageRequest, UsageResult } from "../../../orchestration-v2/RunUsage.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
@@ -262,6 +263,32 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
 
+const usageTool = {
+  ...commandTool,
+  dependencies: [...commandTool.dependencies, ProviderRegistry.ProviderRegistry],
+  success: UsageResult,
+};
+const UsageTool = Tool.make("t3_usage", {
+  ...usageTool,
+  description:
+    "Read this account's usage windows, remaining percentages and the current turn's stop. To set a reserve, call t3_usage_stop.",
+  parameters: Tool.EmptyParams,
+})
+  .annotate(Tool.Title, "Check usage")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const UsageStopTool = Tool.make("t3_usage_stop", {
+  ...usageTool,
+  description:
+    "When asked to stop at a usage reserve, call immediately with stopAtRemainingPercent (29 for 29% left, 71 for 29% used). Default window is weekly. The host interrupts this turn and holds its queue at or below the reported reserve or if readings disappear. Verify the returned window and stopAtRemainingPercent. If unavailable, tell the user and pause. Set cancelStop only if asked to remove the stop.",
+  parameters: UsageRequest,
+})
+  .annotate(Tool.Title, "Set a usage stop for this turn")
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const SubmitOutputTool = Tool.make("t3_submit_output", {
   ...commandTool,
   description:
@@ -284,5 +311,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadGroupTool,
   PendingRequestTool,
   QueueTool,
+  UsageTool,
+  UsageStopTool,
   SubmitOutputTool,
 );

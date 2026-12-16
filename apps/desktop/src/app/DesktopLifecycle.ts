@@ -331,7 +331,10 @@ export const make = DesktopLifecycle.of({
             iconPath: Option.getOrNull(icon),
             tooltip: appName,
             openLabel: m(msg`Open ${{ appName }}`),
-            quitLabel: m(msg`Quit ${{ appName }}`),
+            quitLabel:
+              environment.platform === "win32"
+                ? m(msg("Quit and stop all"))
+                : m(msg`Quit ${{ appName }}`),
             onOpen: () => void runEffect(tray.hide.pipe(Effect.andThen(desktopWindow.activate))),
             onQuit: () => void runEffect(app.quit),
           });

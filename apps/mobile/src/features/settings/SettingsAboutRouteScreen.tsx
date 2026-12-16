@@ -5,7 +5,7 @@ import * as Application from "expo-application";
 import Constants from "expo-constants";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -17,6 +17,7 @@ import {
   registerHiddenUpdateTap,
   runAppUpdateCheck,
 } from "../updates/app-updates";
+import { downloadForkUpdate } from "../updates/fork-android";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -53,7 +54,11 @@ function AppSettingsSection() {
   const updateInFlight = useRef(false);
   const hiddenUpdateTapCount = useRef(0);
 
-  const version = Constants.expoConfig?.version ?? "0.0.0";
+  const abi: unknown =
+    Platform.OS === "android" ? Constants.expoConfig?.extra?.forkAndroidAbi : undefined;
+  const forkAbi = abi === "arm64-v8a" || abi === "x86_64" ? abi : undefined;
+  const version =
+    (forkAbi && Application.nativeApplicationVersion) || Constants.expoConfig?.version || "0.0.0";
   // Match app.config.ts's production fallback to avoid mislabeling builds as development.
   const variant = (Constants.expoConfig?.extra?.appVariant as string | undefined) ?? "production";
   const variantLabel = variant === "production" ? "" : capitalize(variant);
@@ -69,6 +74,26 @@ function AppSettingsSection() {
     // disabled updates next render; the ref blocks same-frame double taps.
     if (updateInFlight.current) return;
     updateInFlight.current = true;
+    if (forkAbi) {
+      setCheckState({ state: "checking", settledUntil: null });
+      const result = await settlePromise(() => downloadForkUpdate(version, forkAbi));
+      updateInFlight.current = false;
+      const current = result._tag === "Success" && result.value === "current";
+      setCheckState({
+        state: current ? "current" : "idle",
+        settledUntil: current ? Date.now() + 3000 : null,
+      });
+      if (result._tag === "Failure")
+        Dialog.alert(gt`Update failed`, gt`Could not check for updates.`);
+      else if (result.value === "pending")
+        Dialog.alert(gt`Update`, gt`The Android build is still being published. Try again later.`);
+      else if (result.value === "queued")
+        Dialog.alert(
+          gt`Downloading update…`,
+          gt`Open the APK in Downloads when it finishes to install the update.`,
+        );
+      return;
+    }
     // Failures arrive through onFailure; the settled result only matters for unlocking.
     await settlePromise(() =>
       runAppUpdateCheck({
@@ -137,6 +162,14 @@ function AppSettingsSection() {
         target="SettingsOpenSourceLicenses"
       />
       <SettingsRow icon="doc.text" label={gt`Legal`} fullScreenTarget="SettingsLegal" />
+      {forkAbi ? (
+        <SettingsRow
+          icon="arrow.clockwise"
+          label={gt`Check for updates`}
+          disabled={busy}
+          onPress={() => void checkForUpdate()}
+        />
+      ) : null}
       {updateCheckAvailable ? (
         <Pressable
           accessibilityLabel={gt`Version ${{ version: versionLabel }}`}

@@ -15,6 +15,7 @@ import {
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
+import { ToolCallsAppearanceSection } from "./appearance/sections/ToolCallsAppearanceSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 
@@ -84,6 +85,7 @@ export function SettingsFollowUpRouteScreen() {
           </T>
         </Text>
       </View>
+      <ToolCallsAppearanceSection />
       <SettingsSection title={gt`Attachments`}>
         <SettingsSwitchRow
           label={gt`Resize image attachments`}

@@ -243,7 +243,7 @@ const config: ExpoConfig = {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
   },
-  orientation: "portrait",
+  orientation: "default",
   icon: variant.assets.appIcon,
   userInterfaceStyle: "automatic",
   updates: {
@@ -479,6 +479,10 @@ const config: ExpoConfig = {
   ],
   extra: {
     appVariant: APP_VARIANT,
+    forkAndroidAbi:
+      repoEnv.GITHUB_REPOSITORY === "wunderay/t3code"
+        ? repoEnv.T3CODE_FORK_ANDROID_ABIS
+        : undefined,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,

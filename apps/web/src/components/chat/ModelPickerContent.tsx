@@ -30,6 +30,7 @@ import {
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
+import { ModelPickerBilling } from "./ModelPickerBilling";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
@@ -71,7 +72,7 @@ import { Badge } from "../ui/badge";
 import {
   isProviderInstancePickerReady,
   isProviderInstancePickerVisible,
-  shouldShowInstanceBadge,
+  providerIconAccount,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
 import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
@@ -366,6 +367,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   ) => void;
   terminalOpen: boolean;
   onRequestClose?: () => void;
+  onOpenBillingPriority: () => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
@@ -818,6 +820,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const selectedEntry =
     selectedInstanceId === "favorites" ? undefined : entryByInstanceId.get(selectedInstanceId);
+  const billingEntry =
+    selectedEntry ?? (selectedInstanceId === "favorites" ? activeEntry : undefined);
   const providerSetupEntries =
     !isSearching && canOpenProviderSetup
       ? instanceEntries.filter(
@@ -895,13 +899,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     keybindings,
     props.terminalOpen,
   );
-  const badgedInstanceIds = new Set(
-    instanceEntries
-      .filter((entry) => shouldShowInstanceBadge(entry, instanceEntries))
-      .map((entry) => entry.instanceId),
+  const iconAccounts = new Map(
+    instanceEntries.map((entry) => [entry.instanceId, providerIconAccount(entry, instanceEntries)]),
   );
   const modelListExtraData = {
-    badgedInstanceIds,
+    iconAccounts,
     favoritesSet,
     modelJumpLabelByKey,
     activeModelKey,
@@ -1161,6 +1163,25 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onTouchStart={(e) => e.stopPropagation()}
             />
 
+            {props.environmentId && props.onSelectAccount && (
+              <ModelPickerBilling
+                environmentId={props.environmentId}
+                onOpenPriority={props.onOpenBillingPriority}
+                provider={billingEntry}
+                canSelect={(account) =>
+                  matchesLockedProvider(account) && isProviderInstancePickerReady(account)
+                }
+                onSelect={(account) => {
+                  if (!billingEntry) return;
+                  if (
+                    billingEntry.balancedAccounts ||
+                    account.instanceId !== props.activeInstanceId
+                  ) {
+                    props.onSelectAccount?.(billingEntry, account);
+                  }
+                }}
+              />
+            )}
             <ModelPickerList
               listRef={modelListRef}
               itemKeys={filteredItemKeys}
@@ -1232,6 +1253,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 if (!model) {
                   return null;
                 }
+                const iconAccount = iconAccounts.get(model.instanceId);
                 const disabledReason =
                   getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
                 return (
@@ -1243,8 +1265,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     subProvider={model.subProvider}
                     instanceId={model.instanceId}
                     driverKind={model.driverKind}
-                    providerDisplayName={model.instanceDisplayName}
-                    providerAccentColor={model.instanceAccentColor}
+                    providerDisplayName={iconAccount?.displayName ?? model.instanceDisplayName}
+                    providerAccentColor={iconAccount?.accentColor ?? model.instanceAccentColor}
                     acpRegistryAgentId={model.acpRegistryAgentId}
                     acpRegistryIconUrl={model.acpRegistryIconUrl}
                     isFavorite={favoritesSet.has(providerModelKey(model.instanceId, model.slug))}
@@ -1254,7 +1276,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                         : modelKey === activeModelKey
                     }
                     favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
-                    showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
+                    showInstanceBadge={iconAccount?.showBadge ?? false}
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}

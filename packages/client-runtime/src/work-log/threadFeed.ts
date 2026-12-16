@@ -71,6 +71,7 @@ import type {
 import { idleCompactionOf, isCompactionCommandMessage, RunId, ThreadId } from "@t3tools/contracts";
 import {
   classifyToolActivity,
+  visibleReviewItem,
   collectToolFilePaths,
   isJavaScriptReplTool,
 } from "@t3tools/shared/toolActivity";
@@ -3407,7 +3408,13 @@ export function buildThreadFeed(
       entryRows.push(index);
       continue;
     }
-    const activity = toFeedActivity(row, attemptId, resolve);
+    const visibleItem = visibleReviewItem(item);
+    if (!visibleItem) continue;
+    const activity = toFeedActivity(
+      visibleItem === item ? row : { ...row, item: visibleItem },
+      attemptId,
+      resolve,
+    );
     const rowEntries: RawThreadFeedEntry[] = [
       { type: "activity", id: activity.id, createdAt, runId: item.runId, activity },
     ];

@@ -1,4 +1,5 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { billingChoices, billingEntryKey } from "@t3tools/client-runtime/billing-priority";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -8,18 +9,22 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   isManagedDriverAllowed,
+  isManagedSettingPath,
   PROVIDER_DISPLAY_NAMES,
+  type BillingPriority,
   type EnvironmentId,
   type ProviderAuthResponse,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { formatUsd } from "@t3tools/shared/usageFormat";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
-import { useMessages } from "../../i18n/messages.ts";
+import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -67,6 +72,8 @@ function EnvironmentProviders(props: {
 }) {
   const m = useMessages();
   const canManage = useEnvironmentScope(props.target.environmentId, AuthProvidersManageScope);
+  const canWrite = useEnvironmentScope(props.target.environmentId, AuthSettingsWriteScope);
+  const { billingPriority, billingPrioritySince } = props.target.serverConfig.settings;
   const accounts = props.providers.filter(canManageProvider);
   // Claude on an older server has no in-app sign-in; each account is its own instance on a signed-in config folder.
   const claudeAccounts = props.providers.filter(
@@ -92,6 +99,14 @@ function EnvironmentProviders(props: {
   }
   return (
     <GroupedSection title={props.target.label}>
+      {canWrite && billingPriority ? (
+        <BillingSummary
+          key={JSON.stringify([billingPriority, billingPrioritySince])}
+          target={props.target}
+          providers={props.providers}
+          plan={billingPriority}
+        />
+      ) : null}
       {accounts.map((provider) => (
         <ProviderAccount
           key={provider.instanceId}
@@ -110,6 +125,88 @@ function EnvironmentProviders(props: {
       ))}
       {canAddClaude ? <AddClaudeAccount key="add-claude" environment={props.target} /> : null}
     </GroupedSection>
+  );
+}
+
+function BillingSummary(props: {
+  readonly target: SettingsTarget;
+  readonly providers: readonly ServerProvider[];
+  readonly plan: BillingPriority;
+}) {
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const {
+    plan,
+    target: { environmentId, serverConfig },
+  } = props;
+  const [statusAtom] = useState(() =>
+    Atom.make((get) =>
+      serverEnvironment.billingPriorityStatus.run(get.registry, { environmentId, input: {} }),
+    ),
+  );
+  const result = useAtomValue(statusAtom);
+  const status = AsyncResult.getOrElse(result, () => null);
+  const refresh = useAtomRefresh(statusAtom);
+  const [pending, setPending] = useState(false);
+  const choices = billingChoices(serverConfig.settings, props.providers);
+  const pause = async () => {
+    setPending(true);
+    await runAtomCommand(appAtomRegistry, serverEnvironment.updateSettings, {
+      environmentId,
+      input: { patch: { billingPriority: { ...plan, enabled: false } } },
+    });
+    setPending(false);
+  };
+  return (
+    <View>
+      <TextBlock
+        title={m(msg("Billing priority"))}
+        lines={[
+          plan.enabled ? m(msg("Enabled")) : m(msg("Paused")),
+          result._tag === "Failure"
+            ? m(msg("Could not read estimates. Check the connection and server version."))
+            : null,
+          ...plan.entries.map((entry, index) => {
+            const account =
+              choices.find((choice) => billingEntryKey(choice) === billingEntryKey(entry))?.label ??
+              entry.instanceId;
+            const label =
+              entry.credential === "apiKey"
+                ? m(msg`${{ account }} · API key`)
+                : m(msg`${{ account }} · Subscription`);
+            const usage = status?.entries[index];
+            const spent = (usage?.spentMicros ?? 0) / 1_000_000;
+            const budget = entry.limitCents === undefined ? null : entry.limitCents / 100;
+            return [
+              `${index + 1}. ${plan.enabled && status?.activeIndex === index ? m(msg`Active · ${{ account: label }}`) : label}`,
+              budget === null ? null : formatUsd(budget, locale),
+              budget !== null && usage
+                ? m(
+                    msg`${{ used: formatUsd(spent, locale) }} used · ${{ remaining: formatUsd(Math.max(0, budget - spent), locale) }} remaining`,
+                  )
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+          }),
+          m(msg("Edit billing priority in the web or desktop model picker.")),
+        ]}
+      />
+      <ActionRow
+        icon="arrow.triangle.2.circlepath"
+        title={m(msg("Refresh estimates"))}
+        disabled={pending || result.waiting}
+        onPress={refresh}
+      />
+      {plan.enabled && !isManagedSettingPath(serverConfig.managedPolicy, "billingPriority") ? (
+        <ActionRow
+          icon="pause"
+          title={m(msg("Pause billing priority"))}
+          disabled={pending}
+          onPress={() => void pause()}
+        />
+      ) : null}
+    </View>
   );
 }
 

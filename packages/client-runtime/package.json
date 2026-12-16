@@ -838,6 +838,10 @@
       "types": "./src/usageLimitSources.ts",
       "default": "./src/usageLimitSources.ts"
     },
+    "./billing-priority": {
+      "types": "./src/billingPriority.ts",
+      "default": "./src/billingPriority.ts"
+    },
     "./provider-accounts": {
       "types": "./src/providerAccounts.ts",
       "default": "./src/providerAccounts.ts"

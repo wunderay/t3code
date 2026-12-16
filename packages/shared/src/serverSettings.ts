@@ -404,6 +404,8 @@ export function applyServerSettingsPatch(
   const patch = translateLegacyProjectOverridePatch(current, rawPatch);
   const selectionPatch = patch.textGenerationModelSelection;
   const {
+    resetBillingPriority: _resetBillingPriority,
+    billingPriority,
     migrateModelPreferences,
     setModelFavorites,
     setModelsHidden,
@@ -569,6 +571,7 @@ export function applyServerSettingsPatch(
     ...(backgroundActivity === undefined && backgroundActivityPatch !== undefined
       ? { backgroundActivity: backgroundActivityPatch }
       : {}),
+    ...(billingPriority !== undefined ? { billingPriority } : {}),
     ...(patch.providerInstances !== undefined
       ? { providerInstances: patch.providerInstances }
       : {}),

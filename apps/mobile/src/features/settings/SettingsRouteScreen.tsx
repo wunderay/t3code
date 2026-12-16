@@ -108,6 +108,7 @@ type SettingsListRow = ComponentProps<typeof SettingsRow> & { readonly id: strin
 
 interface SettingsListSection {
   readonly title?: string;
+  readonly footer?: string;
   readonly rows: readonly SettingsListRow[];
 }
 
@@ -206,7 +207,11 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
       >
         {sections.length ? (
           sections.map((section, index) => (
-            <SettingsSection key={section.title ?? `untitled-${index}`} title={section.title}>
+            <SettingsSection
+              key={section.title ?? `untitled-${index}`}
+              title={section.title}
+              footer={"footer" in section ? section.footer : undefined}
+            >
               {section.rows.map(({ id, ...row }) => (
                 <SettingsRow key={id} {...row} />
               ))}
@@ -226,7 +231,8 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
 
 function useSettingsIndexSections(): SettingsListSection[] {
   const gt = useGT();
-  const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
+  const { availableTargets, selectedTargets, projectGroups, selectedProjectKey } =
+    useSettingsEnvironmentFilter();
   const noServerTargets = selectedTargets.length === 0;
   const coordinatorLabel = useSeenCoordinatorLabels(
     selectedTargets[0]?.environmentId ?? null,
@@ -269,6 +275,10 @@ function useSettingsIndexSections(): SettingsListSection[] {
     },
     {
       title: gt`Agents`,
+      footer:
+        availableTargets.length === 0
+          ? gt`Connect an environment to change its settings.`
+          : undefined,
       rows: [
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),

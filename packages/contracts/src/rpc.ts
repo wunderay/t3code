@@ -454,6 +454,7 @@ import {
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
+  BillingPriorityStatus,
   ServerSettings,
   ServerSettingsError,
   ServerSettingsUpdateResult,
@@ -503,6 +504,8 @@ import {
   CloudSessionForgetInput,
   CloudSessionListResult,
   CloudSessionStartInput,
+  CloudEnvironmentListInput,
+  CloudEnvironmentListResult,
 } from "./cloudSession.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
@@ -677,6 +680,7 @@ export const WS_METHODS = {
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
+  serverBillingPriorityStatus: "server.billingPriorityStatus",
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
@@ -723,6 +727,7 @@ export const WS_METHODS = {
   cloudSessionsRefresh: "cloudSessions.refresh",
   cloudSessionsStart: "cloudSessions.start",
   cloudSessionsForget: "cloudSessions.forget",
+  cloudSessionsEnvironments: "cloudSessions.environments",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
@@ -1197,6 +1202,12 @@ const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, 
 const WsServerGetSettingsRpc = Rpc.make(WS_METHODS.serverGetSettings, {
   payload: Schema.Struct({}),
   success: ServerSettings,
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+const WsServerBillingPriorityStatusRpc = Rpc.make(WS_METHODS.serverBillingPriorityStatus, {
+  payload: Schema.Struct({}),
+  success: BillingPriorityStatus,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
@@ -2682,6 +2693,12 @@ const WsCloudSessionsStartRpc = Rpc.make(WS_METHODS.cloudSessionsStart, {
   error: Schema.Union([CloudSessionError, EnvironmentAuthorizationError]),
 });
 
+const WsCloudSessionsEnvironmentsRpc = Rpc.make(WS_METHODS.cloudSessionsEnvironments, {
+  payload: CloudEnvironmentListInput,
+  success: CloudEnvironmentListResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsCloudSessionsForgetRpc = Rpc.make(WS_METHODS.cloudSessionsForget, {
   payload: CloudSessionForgetInput,
   success: Schema.Void,
@@ -2851,6 +2868,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetStorageCleanupReportRpc,
   WsServerGetDatabaseStorageRpc,
   WsServerGetSettingsRpc,
+  WsServerBillingPriorityStatusRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
@@ -2909,6 +2927,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsCloudSessionsRefreshRpc,
   WsCloudSessionsStartRpc,
   WsCloudSessionsForgetRpc,
+  WsCloudSessionsEnvironmentsRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

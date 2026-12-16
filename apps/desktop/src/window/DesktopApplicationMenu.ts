@@ -135,7 +135,16 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       defaultId: 0,
       cancelId: 1,
     });
-    if (response === 0) yield* updates.install;
+    if (response === 0) {
+      const result = yield* updates.install;
+      if (result.accepted && result.state.errorContext === "install" && result.state.message) {
+        yield* electronDialog.showMessageBox({
+          type: "warning",
+          message: result.state.message,
+          buttons: [m(msg("OK"))],
+        });
+      }
+    }
   } else if (updateState.status === "error") {
     yield* electronDialog.showMessageBox({
       type: "warning",
@@ -304,9 +313,7 @@ export const make = Effect.gen(function* () {
             : {
                 role: "quit",
                 label:
-                  environment.platform === "win32"
-                    ? m(msg({ context: "File menu item, quits the app" })`Exit`)
-                    : m(msg("Quit")),
+                  environment.platform === "win32" ? m(msg("Quit and stop all")) : m(msg("Quit")),
               },
         ],
       },

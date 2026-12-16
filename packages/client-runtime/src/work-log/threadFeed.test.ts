@@ -63,6 +63,68 @@ it.each(["info", "warning", "error", undefined] as const)(
   },
 );
 
+it.each([
+  [
+    "Automatic approval review approved (risk: low, authorization: high): Verified.",
+    "Action approved",
+    "info",
+  ],
+  [
+    "Automatic approval review approved (risk: low, authorization: unknown): Allowed.",
+    "Action approved",
+    "info",
+  ],
+  [
+    "Automatic approval review approved (risk: high, authorization: high): Allowed.",
+    "Action approved",
+    "warning",
+  ],
+  ["Automatic approval review denied: Blocked.", "Action denied", "warning"],
+  [
+    "Unexpected operation. Automatic approval review approved earlier.",
+    "Safety warning",
+    "warning",
+  ],
+] as const)(
+  "labels a saved Codex notice without changing its text: %s",
+  (message, title, level) => {
+    const item = {
+      ...base("guardian", "2026-08-29T00:00:00.000Z", 1),
+      type: "system_notice" as const,
+      title: "Safety warning",
+      level: "warning" as const,
+      providerCard: { kind: "notice" as const },
+      message,
+    };
+    const activity = buildThreadFeed([projected(item, 0)]).flatMap((entry) =>
+      entry.type === "activity-group" ? entry.activities : [],
+    )[0];
+    if (title === "Action approved") {
+      expect(activity).toBeUndefined();
+      return;
+    }
+    expect(activity?.workEntry.structuredPayload).toMatchObject({ title, level, message });
+    expect(activity?.projectedItem.item).toMatchObject({ title, level, message });
+    expect(item.title).toBe("Safety warning");
+  },
+);
+
+it("hides automatic approvals without a provider card and preserves errors and manual notices", () => {
+  const notice = {
+    ...base("approval", "2026-08-29T00:00:00.000Z", 1),
+    type: "system_notice" as const,
+    title: "Action approved",
+    message: "Automatic approval review approved: Verified.",
+  };
+  const activities = (message: string, level: "info" | "error") =>
+    buildThreadFeed([projected({ ...notice, message, level }, 0)]).flatMap((entry) =>
+      entry.type === "activity-group" ? entry.activities : [],
+    );
+  expect(activities(notice.message, "info")).toHaveLength(0);
+  expect(activities(notice.message, "error")).toHaveLength(1);
+  expect(activities("Approved by the user.", "info")).toHaveLength(1);
+});
+
 it("drops a grouped sign-in notice once none of its servers needs one", () => {
   const notice = {
     ...base("plugin-sign-ins", "2026-08-29T00:00:00.000Z", 1),

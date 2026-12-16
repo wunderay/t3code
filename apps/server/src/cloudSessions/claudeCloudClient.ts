@@ -8,6 +8,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { SESSION_URL, TRUST_PROMPT } from "../coordinator/cloud/claudeCloud.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { isSelfHostedClaudeKind } from "./cloudEnvironments.ts";
 
 const ONBOARDING = "Choose the text style";
 const MAX_EVENTS_BYTES = 8 * 1024 * 1024;
@@ -45,6 +46,19 @@ const launchEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
 };
 
 /**
+ * A self-hosted environment is named with `--environment`; an Anthropic-hosted one becomes
+ * this session's default, as `/remote-env` would set it.
+ */
+export const environmentArgs = (
+  environment: { readonly id: string; readonly kind?: string | null | undefined } | undefined,
+): ReadonlyArray<string> =>
+  environment === undefined
+    ? []
+    : isSelfHostedClaudeKind(environment.kind)
+      ? ["--environment", environment.id]
+      : ["--settings", JSON.stringify({ remote: { defaultEnvironmentId: environment.id } })];
+
+/**
  * Claude Code cloud through the official CLI: `claude --cloud <description>` creates a
  * session (it needs a terminal) and `claude -p --cloud <id>` sends to one. The CLI cannot
  * stream a cloud session's replies, so they are read from the session's events, which are
@@ -62,6 +76,8 @@ export const make = Effect.gen(function* () {
     readonly name: string;
     readonly model?: string | undefined;
     readonly effort?: string | undefined;
+    /** The environment to run in; Claude Code's own default without one. */
+    readonly environment?: { readonly id: string; readonly kind?: string | null | undefined };
   }) {
     // A prompt that starts with "-" would otherwise parse as an option.
     const prompt = input.prompt.startsWith("-") ? `Task:\n${input.prompt}` : input.prompt;
@@ -71,6 +87,7 @@ export const make = Effect.gen(function* () {
         args: [
           ...(input.model ? ["--model", input.model] : []),
           ...(input.effort ? ["--effort", input.effort] : []),
+          ...environmentArgs(input.environment),
           "--name",
           input.name,
           "--cloud",

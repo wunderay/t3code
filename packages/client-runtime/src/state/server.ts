@@ -1982,6 +1982,11 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    billingPriorityStatus: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:billing-priority-status",
+      tag: WS_METHODS.serverBillingPriorityStatus,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     setUpThreadIsolation: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:set-up-thread-isolation",
       tag: WS_METHODS.serverSetUpThreadIsolation,
@@ -2603,6 +2608,10 @@ export function createServerEnvironmentAtoms<R, E>(
     startCloudSession: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:cloud-session:start",
       tag: WS_METHODS.cloudSessionsStart,
+    }),
+    listCloudEnvironments: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:cloud-session:environments",
+      tag: WS_METHODS.cloudSessionsEnvironments,
     }),
     refreshCloudSessions: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:cloud-session:refresh",

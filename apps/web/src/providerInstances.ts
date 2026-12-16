@@ -46,6 +46,19 @@ export interface ProviderInstanceEntry {
   readonly models: ReadonlyArray<ServerProviderModel>;
 }
 
+export function providerIconAccount(
+  entry: ProviderInstanceEntry,
+  entries: readonly ProviderInstanceEntry[],
+) {
+  const account =
+    entry.balancedAccounts?.find((candidate) => candidate.instanceId === entry.instanceId) ?? entry;
+  return {
+    displayName: account.displayName,
+    accentColor: account.accentColor,
+    showBadge: shouldShowInstanceBadge(account, entry.balancedAccounts ?? entries),
+  };
+}
+
 /** Status dots share one corner per user, so a badge on one row can't move only that row's dot. */
 export function hasInstanceBadge(entries: ReadonlyArray<ProviderInstanceEntry>): boolean {
   return entries.some((entry) => shouldShowInstanceBadge(entry, entries));

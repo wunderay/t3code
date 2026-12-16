@@ -1,5 +1,6 @@
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
+import { AddEnvironmentEmptyState } from "../connection/AddEnvironmentEmptyState";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts";
 import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
@@ -275,7 +276,11 @@ function UsageScreen(props: {
       trailing={props.headerTrailing}
       workspaceRoot={props.workspace}
     >
-      {headerOnly ? null : (
+      {headerOnly ? null : environments.length === 0 ? (
+        <ScrollView contentInsetAdjustmentBehavior="automatic">
+          <AddEnvironmentEmptyState detail={gt`Connect an environment to see usage.`} />
+        </ScrollView>
+      ) : (
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
@@ -369,9 +374,7 @@ function UsageScreen(props: {
                     </Text>
                   ) : selectedEnvironments.length === 0 ? (
                     <Text className="py-16 text-center text-base text-foreground-muted">
-                      {environments.length === 0
-                        ? gt`Connect an environment to see usage.`
-                        : gt`Select an environment to see usage.`}
+                      {gt`Select an environment to see usage.`}
                     </Text>
                   ) : !canReadDiagnostics ? (
                     <View className="gap-2 py-16">

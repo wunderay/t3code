@@ -1,3 +1,8 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import { FetchHttpClient } from "effect/http";
+import { codexRepository } from "./cloudEnvironments.ts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -94,3 +99,46 @@ export const runTurn = (
       })),
     );
 };
+
+/** Codex CLI 0.177 rejects saved web environment IDs. Let it infer the repository
+ * from an isolated origin without changing the user's checkout or retrying a prompt. */
+export const makeRunTurnWith = Effect.fn("CodexCloud.makeRunTurn")(function* (
+  resolve: typeof codexRepository,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  return (runner: ProcessRunner.ProcessRunner["Service"], input: CodexCloudTurnInput) => {
+    if (!input.environment || input.resume !== undefined) return runTurn(runner, input);
+    const id = input.environment;
+    const codexHome = input.launch.env.CODEX_HOME || path.join(home, ".codex");
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const repo = yield* resolve(codexHome, id).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+          Effect.provide(FetchHttpClient.layer),
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (!repo) return yield* runTurn(runner, input);
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-cloud-" });
+        const git = path.join(cwd, ".git");
+        yield* fs.makeDirectory(path.join(git, "objects"), { recursive: true });
+        yield* fs.makeDirectory(path.join(git, "refs"));
+        yield* fs.writeFileString(path.join(git, "HEAD"), "ref: refs/heads/main\n");
+        yield* fs.writeFileString(
+          path.join(git, "config"),
+          '[remote "origin"]\n\turl = https://github.com/' + repo + ".git\n",
+        );
+        return yield* runTurn(runner, { ...input, cwd, environment: undefined });
+      }),
+    ).pipe(
+      Effect.catchTags({
+        PlatformError: () =>
+          Effect.succeed({ code: 1, problem: "Could not prepare the Codex cloud repository." }),
+      }),
+    );
+  };
+});
+
+export const makeRunTurn = makeRunTurnWith(codexRepository);

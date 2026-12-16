@@ -2278,6 +2278,13 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       type: Schema.Literal("system_notice"),
       message: Schema.String,
       level: Schema.optional(OrchestrationV2SystemNoticeLevel),
+      providerCard: Schema.optional(
+        Schema.Struct({
+          kind: Schema.Literals(["prompt", "notice", "refusal", "activity"]),
+          details: Schema.optional(Schema.String),
+          claudeSessionId: Schema.optional(Schema.String),
+        }),
+      ),
       mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
       /** Several servers in one notice, such as those an installed plugin ships. */
       mcpSignIns: Schema.optional(Schema.Array(OrchestrationV2McpSignIn)),

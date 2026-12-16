@@ -65,3 +65,28 @@ export class CloudSessionError extends Schema.TaggedError<CloudSessionError>()(
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
+
+/** A cloud environment as Claude Code or Codex lists it for the signed-in account. */
+export const CloudEnvironment = Schema.Struct({
+  cloud: CloudSessionCloud,
+  id: Schema.String,
+  name: Schema.String,
+  /** Claude: the environment's kind as Claude lists it (Anthropic-hosted or self-hosted). */
+  kind: Schema.NullOr(Schema.String),
+  /** Codex: whether the environment is pinned in Codex. */
+  pinned: Schema.Boolean,
+});
+export type CloudEnvironment = typeof CloudEnvironment.Type;
+
+export const CloudEnvironmentListInput = Schema.Struct({
+  cloud: CloudSessionCloud,
+  providerInstanceId: Schema.optional(ProviderInstanceId),
+});
+export type CloudEnvironmentListInput = typeof CloudEnvironmentListInput.Type;
+
+export const CloudEnvironmentListResult = Schema.Struct({
+  environments: Schema.Array(CloudEnvironment),
+  /** Why a cloud's environments could not be listed, per cloud. */
+  problems: Schema.Array(Schema.Struct({ cloud: CloudSessionCloud, message: Schema.String })),
+});
+export type CloudEnvironmentListResult = typeof CloudEnvironmentListResult.Type;

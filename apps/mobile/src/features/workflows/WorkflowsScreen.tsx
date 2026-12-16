@@ -26,6 +26,7 @@ import { RelativeTime } from "../../components/RelativeTime";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Chip } from "../../components/ui/Chip";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { AddEnvironmentEmptyState } from "../connection/AddEnvironmentEmptyState";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { cn } from "../../lib/cn";
@@ -235,15 +236,6 @@ export function WorkflowsScreen() {
   );
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
-  if (isReady && environments.length === 0) {
-    return (
-      <EmptyState
-        variant="plain"
-        title={gt`No environment connected`}
-        detail={gt`Connect an environment to see its workflow runs.`}
-      />
-    );
-  }
   const sections = environments.map((environment) => {
     const result = live.find((entry) => entry.environmentId === environment.environmentId)?.result;
     return {
@@ -320,7 +312,9 @@ export function WorkflowsScreen() {
             ]
           : [],
       )}
-      {withRuns.length === 0 ? (
+      {isReady && environments.length === 0 ? (
+        <AddEnvironmentEmptyState detail={gt`Connect an environment to see its workflow runs.`} />
+      ) : withRuns.length === 0 ? (
         settled ? (
           <EmptyState
             variant="plain"

@@ -9,6 +9,7 @@ import {
   type ServerSettings as ServerSettingsContract,
 } from "@t3tools/contracts";
 import { balanceAccount, windowLimitsModel } from "@t3tools/shared/usageLimits";
+import { isBillingInstance } from "../provider/billingAccounts.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -203,6 +204,15 @@ const makeSweep = Effect.gen(function* () {
     }
     let acted = false;
     for (const thread of candidates) {
+      // A priority change applies to the next turn. Replaying a failed one can repeat a tool.
+      if (
+        preferences.billingPriority?.enabled &&
+        (isBillingInstance(thread.providerInstanceId) ||
+          preferences.billingPriority.entries.some(
+            (entry) => entry.instanceId === thread.providerInstanceId,
+          ))
+      )
+        continue;
       const move = limitSwitchCommand(
         thread,
         providers,

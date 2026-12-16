@@ -48,7 +48,10 @@ it("offers Automatic and each account on a pooled provider's hover menu", async 
       onSelectAccount={onSelectAccount}
     />,
   );
-  await screen.getByRole("button", { name: "Sample model" }).click();
+  const trigger = screen.getByRole("button", { name: "Sample model" });
+  await expect.element(trigger.getByText("PE", { exact: true })).toBeVisible();
+  await expect.element(trigger).toHaveAttribute("aria-description", "Personal");
+  await trigger.click();
   await userEvent.hover(page.getByRole("button", { name: "ChatGPT", exact: true }));
   await expect.element(page.getByRole("menuitemradio", { name: "Automatic" })).toBeVisible();
   await expect.element(page.getByRole("menuitemradio", { name: "Personal" })).toBeVisible();

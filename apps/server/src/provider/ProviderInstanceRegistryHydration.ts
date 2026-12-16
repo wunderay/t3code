@@ -9,6 +9,7 @@ import {
   ServerSettings,
 } from "@t3tools/contracts";
 import * as NodeUtil from "node:util";
+import { addBillingInstances } from "./billingAccounts.ts";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
@@ -83,6 +84,7 @@ export const deriveProviderInstanceConfigMap = (
     }
   }
 
+  addBillingInstances(settings, merged);
   return merged as ProviderInstanceConfigMap;
 };
 

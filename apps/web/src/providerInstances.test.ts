@@ -5,6 +5,7 @@ import {
   collapseBalancedAccounts,
   deriveProviderInstanceEntries,
   getDefaultProviderInstanceModel,
+  providerIconAccount,
   isProviderInstancePickerReady,
   resolveDefaultProviderModelSelection,
   resolveSelectableProviderInstance,
@@ -362,6 +363,18 @@ describe("collapseBalancedAccounts", () => {
     expect(ids(collapsed)).toEqual(["codex", "claudeAgent", "claudeAgent_api"]);
     expect(collapsed[0]?.displayName).toBe("ChatGPT");
     expect(collapsed[0]?.models.map((entry) => entry.slug)).toEqual(["a", "b"]);
+  });
+
+  it("badges the account in use even when balancing leaves just one picker entry", () => {
+    const accounts = entries.filter((entry) => entry.driverKind === codex);
+    const work = accounts[1]!;
+    const pooled = collapseBalancedAccounts(accounts, on, [work.instanceId]);
+    expect(providerIconAccount(pooled[0]!, pooled)).toEqual({
+      displayName: work.displayName,
+      accentColor: work.accentColor,
+      showBadge: true,
+    });
+    expect(providerIconAccount(work, [work]).showBadge).toBe(false);
   });
 
   it("stands on the account in use", () => {

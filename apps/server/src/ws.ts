@@ -117,6 +117,7 @@ import {
   type ServerDirectEndpoint,
   type ServerLifecycleStreamEvent,
   type ServerProvider,
+  ServerSettingsError,
   type ServerSettings as ContractServerSettings,
   compactProviderModelCapabilities,
   diffServerSettingsWire,
@@ -311,6 +312,7 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import { inspectPriority } from "./orchestration-v2/BillingPriority.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -910,6 +912,9 @@ const withCompactServerConfigStream = (options: {
                 version: 1,
                 type: "settingsPatched",
                 payload: diffServerSettingsWire(lastSentSettings, nextSettings),
+                ...(event.payload.threadIsolation === undefined
+                  ? {}
+                  : { threadIsolation: event.payload.threadIsolation }),
               },
             ],
           ];
@@ -3261,6 +3266,7 @@ export const layerWsRpc = (
         [WS_METHODS.cloudSessionsRefresh]: (_input) => cloudSessions.refresh,
         [WS_METHODS.cloudSessionsStart]: (input) => cloudSessions.start(input),
         [WS_METHODS.cloudSessionsForget]: (input) => cloudSessions.forget(input),
+        [WS_METHODS.cloudSessionsEnvironments]: (input) => cloudSessions.environments(input),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
@@ -3809,6 +3815,28 @@ export const layerWsRpc = (
           processResourceMonitor.readHistory(input),
         [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>
           resourceTelemetry.readHistory(input),
+        [WS_METHODS.serverBillingPriorityStatus]: Effect.fn("ws.billingPriorityStatus")(
+          function* () {
+            const settings = yield* serverSettings.getSettings;
+            const report = yield* inspectPriority(
+              settings,
+              yield* providerRegistry.getProviders,
+              sql,
+              usage.priceTokens,
+              null,
+            ).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ServerSettingsError({
+                    operation: "read-provider-history",
+                    settingsPath: "billing priority",
+                    cause,
+                  }),
+              ),
+            );
+            return report.status;
+          },
+        ),
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,

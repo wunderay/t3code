@@ -32,6 +32,7 @@ import {
 } from "@t3tools/shared/model";
 import {
   useNavigation,
+  usePreventRemove,
   useRoute,
   type RouteProp,
   type StaticScreenProps,
@@ -51,12 +52,7 @@ import {
 import { Pressable, ScrollView, View } from "react-native";
 import { READABLE_WIDTH_STYLE, ROW_MIN_HEIGHT } from "../../components/ui/listMetrics";
 import { RefreshControl } from "../../components/ui/RefreshControl";
-import Animated, {
-  FadeIn,
-  FadeOut,
-  LinearTransition,
-  useReducedMotion,
-} from "react-native-reanimated";
+import { LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -65,7 +61,6 @@ import { AppBar } from "../../components/ui/AppBar";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
-import { useReduceMotionEnabled } from "../../lib/appState";
 import {
   buildModelOptions,
   groupByProvider,
@@ -100,7 +95,7 @@ import { useSelectedThreadWorktree } from "../../state/use-selected-thread-workt
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
 import { threadAllowsProviderSwitch } from "../../state/thread-provider-switching";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
-import { ThreadIsolationEditor } from "./ThreadIsolationEditor";
+import { BillingPriorityEditor, useBillingPriorityAccess } from "../settings/BillingPriorityEditor";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useNewTaskFlow } from "./new-task-flow-provider";
@@ -143,9 +138,6 @@ const THREAD_SETTINGS_MAINTAIN_VISIBLE_CONTENT_POSITION = {
   size: true,
 } as const;
 const THREAD_SETTINGS_CATALOG_LAYOUT_TRANSITION = LinearTransition.duration(180);
-const THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION = LinearTransition.duration(180);
-const THREAD_SETTINGS_OPTION_ENTER_TRANSITION = FadeIn.duration(140);
-const THREAD_SETTINGS_OPTION_EXIT_TRANSITION = FadeOut.duration(100);
 const EMPTY_MODEL_FAVORITES: ReadonlyArray<{
   readonly provider: ProviderInstanceId;
   readonly model: string;
@@ -249,10 +241,12 @@ function DisclosureRow(props: {
       )}
       style={{ minHeight: ROW_MIN_HEIGHT.item }}
     >
-      <Text className="text-sm font-t3-medium text-foreground">{props.label}</Text>
-      <View className="flex-1" />
+      <Text className="min-w-0 flex-1 text-sm font-t3-medium text-foreground">{props.label}</Text>
       {props.value ? (
-        <Text className="text-sm text-foreground-muted" numberOfLines={1}>
+        <Text
+          className="max-w-[55%] shrink text-right text-sm text-foreground-muted"
+          numberOfLines={2}
+        >
           {props.value}
         </Text>
       ) : null}
@@ -279,7 +273,7 @@ function SwitchRow(props: {
         !props.isLast && "border-b border-border-subtle",
       )}
     >
-      <Text className="text-sm font-t3-medium text-foreground">{props.label}</Text>
+      <Text className="min-w-0 flex-1 text-sm font-t3-medium text-foreground">{props.label}</Text>
       <ThemedSwitch
         accessibilityLabel={props.label}
         onValueChange={props.onValueChange}
@@ -290,12 +284,11 @@ function SwitchRow(props: {
 }
 
 type ThreadSettingsSubmenuPage =
-  | { readonly kind: "isolation" }
+  | { readonly kind: "billing" }
   | { readonly kind: "descriptor"; readonly id: string }
   | { readonly kind: "runtime" };
 
 type ThreadSettingsSessionProps = {
-  readonly threadId?: ThreadId;
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
@@ -322,9 +315,9 @@ export type ExistingThreadSettingsRouteParams = {
 };
 
 type ThreadSettingsSessionValue = {
-  readonly threadId: ThreadId | null;
   readonly environmentId: EnvironmentId | null;
-  readonly providerInstanceId?: ProviderInstanceId;
+  readonly displayedModel: ModelOption | null;
+  readonly hasChanges: boolean;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
   readonly favoritesLoaded: boolean;
@@ -342,7 +335,6 @@ type ThreadSettingsSessionValue = {
   readonly reportedModelSelection: ModelSelection | null;
   readonly providerExpansionOverrides: ReadonlySet<string>;
   readonly hasLegacyModels: boolean;
-  readonly pendingModel: ModelOption | null;
   readonly favoritesOnly: boolean;
   readonly providerFilter: string | null;
   readonly searchQuery: string;
@@ -523,6 +515,7 @@ function ThreadSettingsSessionProvider(
     () => new Set(),
   );
   const [pendingModel, setPendingModel] = useState<ModelOption | null>(null);
+  const [pendingRuntime, setPendingRuntime] = useState<RuntimeMode | null>(null);
   // A staged prompt rewrites the draft text it was made from; if that text changes while the
   // sheet is open (outbox recovery appends a message), the rewrite is dropped, not saved over it.
   const [stagedPrompt, setStagedPrompt] = useState<{
@@ -582,7 +575,7 @@ function ThreadSettingsSessionProvider(
       )
     : appliedRuntimeModeChoices;
   const compatibleRuntimeMode = compatibleRuntimeModeForChoices(
-    props.runtimeMode,
+    pendingRuntime ?? props.runtimeMode,
     runtimeModeChoices,
   );
 
@@ -599,14 +592,17 @@ function ThreadSettingsSessionProvider(
         return false;
       }
       void Haptics.selectionAsync();
-      props.onSelectModel(pendingModel);
+      if (isApplied(pendingModel)) {
+        props.onUpdateOptionSelections(pendingModel.selection.options ?? []);
+      } else {
+        props.onSelectModel(pendingModel);
+      }
       if (pendingPrompt !== null && pendingPrompt !== props.prompt) {
         props.onPromptChange(pendingPrompt);
       }
-      // The sheet previews the staged model's runtime; Save keeps what it showed.
-      if (compatibleRuntimeMode !== props.runtimeMode) {
-        props.onUpdateRuntimeMode(compatibleRuntimeMode);
-      }
+    }
+    if ((pendingModel || pendingRuntime !== null) && compatibleRuntimeMode !== props.runtimeMode) {
+      props.onUpdateRuntimeMode(compatibleRuntimeMode);
     }
     return true;
   };
@@ -625,7 +621,7 @@ function ThreadSettingsSessionProvider(
     if (descriptor?.type === "select") {
       if (!change) return;
       if (change.prompt !== displayedPrompt) {
-        if (pendingModel) {
+        if (pendingModel || appliedModel) {
           setStagedPrompt({ source: props.prompt, prompt: change.prompt });
         } else {
           props.onPromptChange(change.prompt);
@@ -638,10 +634,14 @@ function ThreadSettingsSessionProvider(
     if (!next) {
       return;
     }
-    if (pendingModel) {
+    const model = pendingModel ?? appliedModel;
+    if (model) {
       setPendingModel({
-        ...pendingModel,
-        selection: { ...pendingModel.selection, options: next },
+        ...model,
+        selection: {
+          ...(pendingModel?.selection ?? props.selectedModel ?? model.selection),
+          options: next,
+        },
       });
     } else {
       props.onUpdateOptionSelections(next);
@@ -660,9 +660,9 @@ function ThreadSettingsSessionProvider(
 
   const pressModel = (option: ModelOption) => {
     void Haptics.selectionAsync();
-    if (isApplied(option) || option.key !== pendingModel?.key) {
-      setStagedPrompt(null);
-    }
+    if (option.key === pendingModel?.key) return;
+    setStagedPrompt(null);
+    setPendingRuntime(null);
     setPendingModel((current) =>
       pendingModelAfterPress({
         current,
@@ -682,8 +682,9 @@ function ThreadSettingsSessionProvider(
 
   const value = {
     environmentId,
-    threadId: props.threadId ?? null,
-    providerInstanceId: props.providerInstanceId,
+    displayedModel: pendingModel ?? appliedModel,
+    hasChanges:
+      pendingModel !== null || (pendingRuntime !== null && pendingRuntime !== props.runtimeMode),
     providerGroups,
     manageHidden,
     setManageHidden,
@@ -691,7 +692,7 @@ function ThreadSettingsSessionProvider(
     pendingHiddenKeys,
     runtimeMode: compatibleRuntimeMode,
     runtimeModeChoices,
-    onUpdateRuntimeMode: props.onUpdateRuntimeMode,
+    onUpdateRuntimeMode: setPendingRuntime,
     displayedDescriptors,
     promptTraits,
     displayedModelSelection: pendingModel?.selection ?? props.selectedModel,
@@ -700,7 +701,6 @@ function ThreadSettingsSessionProvider(
     favoritesLoaded,
     providerExpansionOverrides,
     hasLegacyModels,
-    pendingModel,
     favoritesOnly,
     providerFilter,
     searchQuery,
@@ -803,8 +803,8 @@ type ThreadSettingsCatalogItem =
       readonly key: "empty";
     }
   | {
-      readonly kind: "options";
-      readonly key: "options";
+      readonly kind: "catalog";
+      readonly key: "catalog";
     };
 
 function ThreadSettingsModelListRow(props: {
@@ -814,7 +814,11 @@ function ThreadSettingsModelListRow(props: {
   readonly isLast: boolean;
 }) {
   const session = useThreadSettingsSession();
-  const onPress = () => session.pressModel(props.option);
+  const navigation = useNavigation<NativeStackNavigationProp<ThreadSettingsPickerStackParams>>();
+  const onPress = () => {
+    session.pressModel(props.option);
+    navigation.navigate("ThreadSettingsOptions");
+  };
 
   return (
     <ModelRow
@@ -1071,44 +1075,53 @@ function buildThreadSettingsCatalogItems(
   ];
 }
 
-function ThreadSettingsOptionsItem(props: {
-  readonly animationsReady: boolean;
-  readonly bottomInset: number;
-  readonly onOpenSubmenu: (submenu: ThreadSettingsSubmenuPage) => void;
-}) {
+function ThreadSettingsOptionsScreen() {
   const insets = useSafeAreaInsets();
   const gt = useGT();
   const m = useMessages();
   const session = useThreadSettingsSession();
+  const presentation = useThreadSettingsPickerPresentation();
+  const navigation = useNavigation<NativeStackNavigationProp<ThreadSettingsPickerStackParams>>();
   const configs = useAtomValue(environmentServerConfigsAtom);
   const selectedProvider = session.environmentId
-    ? (configs
+    ? configs
         .get(session.environmentId)
-        ?.providers.find((provider) => provider.instanceId === session.providerInstanceId) ?? null)
-    : null;
-
+        ?.providers.find(
+          (provider) => provider.instanceId === session.displayedModelSelection?.instanceId,
+        )
+    : undefined;
+  const runtimeLabel = session.runtimeModeChoices.find(
+    (choice) => choice.mode === session.runtimeMode,
+  )?.label;
+  const runtimeTitle = gt`Permissions`;
   return (
-    <View style={{ paddingBottom: insets.bottom + props.bottomInset + 12 }}>
-      <ChatGptSharingStatus provider={selectedProvider} />
-      <Text className="px-5 pb-2 pt-2 text-sm font-t3-medium text-foreground-muted">
-        <T>Options</T>
-      </Text>
-      <Animated.View
-        className="mx-4 overflow-hidden rounded-2xl bg-grouped-card"
-        layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
-      >
-        {session.displayedDescriptors.map((descriptor) => {
-          if (descriptor.type === "select") {
-            return (
-              <Animated.View
-                key={descriptor.id}
-                entering={
-                  props.animationsReady ? THREAD_SETTINGS_OPTION_ENTER_TRANSITION : undefined
-                }
-                exiting={props.animationsReady ? THREAD_SETTINGS_OPTION_EXIT_TRANSITION : undefined}
-                layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
-              >
+    <>
+      <AppBar
+        title={
+          session.displayedModel?.label ??
+          session.displayedModelSelection?.model ??
+          gt`Thread settings`
+        }
+        onBack={() => navigation.goBack()}
+        confirm={presentation.confirm}
+        hideBottomBorder
+      />
+      <ScreenContent>
+        <ScrollView
+          className="flex-1 bg-sheet"
+          style={READABLE_WIDTH_STYLE}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 24, paddingTop: 12 }}
+          contentInsetAdjustmentBehavior="automatic"
+        >
+          <ChatGptSharingStatus provider={selectedProvider ?? null} />
+          <Text className="px-5 pb-2 pt-2 text-sm font-t3-medium text-foreground-muted">
+            {session.displayedModel?.providerLabel ?? <T>Options</T>}
+          </Text>
+          <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
+            {session.displayedDescriptors.map((descriptor) =>
+              descriptor.type === "select" ? (
                 <DisclosureRow
+                  key={descriptor.id}
                   label={descriptor.label}
                   value={
                     session.promptTraits.ultrathinkPromptControlled &&
@@ -1120,48 +1133,47 @@ function ThreadSettingsOptionsItem(props: {
                           session.reportedModelSelection,
                         )
                   }
-                  onPress={() => props.onOpenSubmenu({ kind: "descriptor", id: descriptor.id })}
+                  onPress={() =>
+                    navigation.navigate("ThreadSettingsChoice", {
+                      kind: "descriptor",
+                      id: descriptor.id,
+                      title: descriptor.label,
+                    })
+                  }
                 />
-              </Animated.View>
-            );
-          }
-          return (
-            <Animated.View
-              key={descriptor.id}
-              entering={props.animationsReady ? THREAD_SETTINGS_OPTION_ENTER_TRANSITION : undefined}
-              exiting={props.animationsReady ? THREAD_SETTINGS_OPTION_EXIT_TRANSITION : undefined}
-              layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
-            >
-              <SwitchRow
-                label={descriptor.label}
-                value={descriptor.currentValue ?? false}
-                onValueChange={(value) => session.applyOptionChange(descriptor.id, value)}
-              />
-            </Animated.View>
-          );
-        })}
-        <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
-          {session.environmentId && configs.get(session.environmentId)?.settings.threadIsolation ? (
+              ) : (
+                <SwitchRow
+                  key={descriptor.id}
+                  label={descriptor.label}
+                  value={descriptor.currentValue ?? false}
+                  onValueChange={(value) => session.applyOptionChange(descriptor.id, value)}
+                />
+              ),
+            )}
             <DisclosureRow
-              label={gt`Thread isolation`}
-              value={undefined}
-              onPress={() => props.onOpenSubmenu({ kind: "isolation" })}
+              isLast
+              label={runtimeTitle}
+              value={runtimeLabel === undefined ? undefined : m(runtimeLabel)}
+              onPress={() =>
+                navigation.navigate("ThreadSettingsChoice", {
+                  kind: "runtime",
+                  title: runtimeTitle,
+                })
+              }
             />
-          ) : null}
-          <DisclosureRow
-            isLast
-            label={gt({ context: "agent permission mode setting" })`Runtime`}
-            value={(() => {
-              const label = session.runtimeModeChoices.find(
-                (choice) => choice.mode === session.runtimeMode,
-              )?.label;
-              return label === undefined ? undefined : m(label);
-            })()}
-            onPress={() => props.onOpenSubmenu({ kind: "runtime" })}
-          />
-        </Animated.View>
-      </Animated.View>
+          </View>
+        </ScrollView>
+      </ScreenContent>
+    </>
+  );
+}
 
+function ThreadSettingsCatalogFooter(props: { readonly bottomInset: number }) {
+  const gt = useGT();
+  const session = useThreadSettingsSession();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={{ paddingBottom: insets.bottom + props.bottomInset + 12 }}>
       <Text className="px-5 pb-2 pt-7 text-sm font-t3-medium text-foreground-muted">
         {gt({ context: "section heading for the model catalog" })`Catalog`}
       </Text>
@@ -1177,14 +1189,18 @@ function ThreadSettingsOptionsItem(props: {
   );
 }
 
-function ThreadSettingsMainContent(props: {
-  readonly bottomInset: number;
-  readonly onOpenSubmenu: (submenu: ThreadSettingsSubmenuPage) => void;
-}) {
+function ThreadSettingsMainContent(props: { readonly bottomInset: number }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const session = useThreadSettingsSession();
+  const navigation = useNavigation<NativeStackNavigationProp<ThreadSettingsPickerStackParams>>();
+  const canEditBilling = useBillingPriorityAccess(session.environmentId);
+  const billingEnabled = useAtomValue(environmentServerConfigsAtom, (configs) =>
+    session.environmentId
+      ? configs.get(session.environmentId)?.settings.billingPriority?.enabled
+      : false,
+  );
   const refreshProvidersCommand = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -1226,11 +1242,6 @@ function ThreadSettingsMainContent(props: {
         if (error) Dialog.alert(gt`Could not refresh models`, error);
       });
   };
-  const [listLoaded, setListLoaded] = useState(false);
-  // Android can drop the first frame of a reduced-motion fade, leaving rows invisible.
-  const reducedMotion = useReducedMotion();
-  const reduceMotionEnabled = useReduceMotionEnabled();
-  const animationsReady = listLoaded && !reducedMotion && !reduceMotionEnabled;
   const catalogItems = buildThreadSettingsCatalogItems(session, m, locale);
   const hasActiveCatalogFilter =
     session.favoritesOnly ||
@@ -1238,7 +1249,7 @@ function ThreadSettingsMainContent(props: {
     session.searchQuery.trim().length > 0;
   const listItems = [
     ...(catalogItems.length === 0 ? ([{ kind: "empty", key: "empty" }] as const) : catalogItems),
-    { kind: "options", key: "options" },
+    { kind: "catalog", key: "catalog" },
   ] satisfies ReadonlyArray<ThreadSettingsCatalogItem>;
   // Rows recycle without an entering fade: keyed fades remounted every row scrolled into view and
   // showed it half transparent. The list's item layout animation still moves rows on filter changes.
@@ -1281,13 +1292,7 @@ function ThreadSettingsMainContent(props: {
         </View>
       );
     }
-    return (
-      <ThreadSettingsOptionsItem
-        animationsReady={animationsReady}
-        bottomInset={props.bottomInset}
-        onOpenSubmenu={props.onOpenSubmenu}
-      />
-    );
+    return <ThreadSettingsCatalogFooter bottomInset={props.bottomInset} />;
   };
 
   return (
@@ -1300,8 +1305,24 @@ function ThreadSettingsMainContent(props: {
       contentContainerStyle={{ paddingTop: 4 }}
       contentInsetAdjustmentBehavior="automatic"
       data={listItems}
+      ListHeaderComponent={
+        session.environmentId && canEditBilling ? (
+          <View className="mx-4 mt-2 overflow-hidden rounded-2xl">
+            <DisclosureRow
+              isLast
+              label={gt`Billing priority`}
+              value={billingEnabled ? gt`Enabled` : gt`Paused`}
+              onPress={() =>
+                navigation.navigate("ThreadSettingsChoice", {
+                  kind: "billing",
+                  title: gt`Billing priority`,
+                })
+              }
+            />
+          </View>
+        ) : null
+      }
       estimatedItemSize={ROW_MIN_HEIGHT.item}
-      extraData={animationsReady}
       getItemType={(item) =>
         item.kind === "model" && item.showProvider ? "favoriteModel" : item.kind
       }
@@ -1316,7 +1337,6 @@ function ThreadSettingsMainContent(props: {
           <RefreshControl refreshing={isRefreshingProviders} onRefresh={refreshProviders} />
         ) : undefined
       }
-      onLoad={() => setListLoaded(true)}
       renderItem={renderCatalogItem}
       showsVerticalScrollIndicator={false}
     />
@@ -1392,14 +1412,8 @@ function ThreadSettingsChoiceContent(props: {
           }
         : null;
 
-  if (props.submenu.kind === "isolation" && session.environmentId)
-    return (
-      <ThreadIsolationEditor
-        key={JSON.stringify([session.environmentId, session.threadId])}
-        environmentId={session.environmentId}
-        threadId={session.threadId}
-      />
-    );
+  if (props.submenu.kind === "billing" && session.environmentId)
+    return <BillingPriorityEditor environmentId={session.environmentId} />;
   if (!submenuContent) {
     return <View className="flex-1 bg-sheet" />;
   }
@@ -1435,11 +1449,13 @@ function ThreadSettingsChoiceContent(props: {
 
 type ThreadSettingsPickerStackParams = {
   ThreadSettingsModels: undefined;
+  ThreadSettingsOptions: undefined;
   ThreadSettingsChoice: ThreadSettingsSubmenuPage & { readonly title: string };
 };
 
 type ThreadSettingsPickerPresentation = {
   readonly onClose: () => void;
+  readonly confirm: { readonly label: string; readonly onPress: () => void };
 };
 
 const ThreadSettingsPickerStack = createNativeStackNavigator<ThreadSettingsPickerStackParams>();
@@ -1463,10 +1479,6 @@ function ThreadSettingsModelsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<ThreadSettingsPickerStackParams>>();
   const hasCustomCatalogFilter =
     session.favoritesOnly || session.providerFilter !== null || session.showLegacy;
-  const commitAndClose = useEffectEvent(() => {
-    if (!session.commitPendingModel()) return;
-    presentation.onClose();
-  });
   const search: AppBarSearch = {
     value: session.searchQuery,
     onChangeText: session.setSearchQuery,
@@ -1535,29 +1547,21 @@ function ThreadSettingsModelsScreen() {
           session.showLegacy,
           session.hasLegacyModels,
         ]}
-        confirm={{
-          label: session.pendingModel
-            ? gt({ context: "verb, button" })`Save`
-            : gt({ context: "button that closes the sheet" })`Done`,
-          onPress: commitAndClose,
-        }}
+        confirm={presentation.confirm}
         hideBottomBorder
       />
       <ScreenContent>
-        <ThreadSettingsMainContent
-          bottomInset={searchToolbarInset}
-          onOpenSubmenu={(submenu) => {
-            const title =
-              submenu.kind === "isolation"
-                ? gt`Thread isolation`
-                : submenu.kind === "runtime"
-                  ? gt({ context: "agent permission mode setting" })`Runtime`
-                  : (session.displayedDescriptors.find(
-                      (descriptor) => descriptor.type === "select" && descriptor.id === submenu.id,
-                    )?.label ?? gt`Option`);
-            navigation.navigate("ThreadSettingsChoice", { ...submenu, title });
-          }}
-        />
+        {session.displayedModelSelection ? (
+          <View className="mx-4 mt-2 overflow-hidden rounded-2xl">
+            <DisclosureRow
+              label={gt`Thread settings`}
+              value={session.displayedModel?.label ?? session.displayedModelSelection.model}
+              onPress={() => navigation.navigate("ThreadSettingsOptions")}
+              isLast
+            />
+          </View>
+        ) : null}
+        <ThreadSettingsMainContent bottomInset={searchToolbarInset} />
       </ScreenContent>
     </>
   );
@@ -1580,11 +1584,38 @@ function ThreadSettingsChoiceScreen() {
   );
 }
 
-function ThreadSettingsPickerNavigator(props: ThreadSettingsPickerPresentation) {
+function ThreadSettingsPickerNavigator(props: { readonly onClose: () => void }) {
   const screenOptions = useSheetStackOptions();
   const gt = useGT();
+  const navigation = useNavigation();
+  const session = useThreadSettingsSession();
+  const saved = useRef(false);
+  usePreventRemove(session.hasChanges, ({ data }) => {
+    if (saved.current) {
+      navigation.dispatch(data.action);
+      return;
+    }
+    Dialog.alert(gt`Discard changes?`, gt`Your unsaved changes will be lost.`, [
+      { text: gt`Keep editing`, style: "cancel" },
+      {
+        text: gt`Discard changes`,
+        style: "destructive",
+        onPress: () => navigation.dispatch(data.action),
+      },
+    ]);
+  });
   const presentation = {
     onClose: props.onClose,
+    confirm: {
+      label: session.hasChanges
+        ? gt({ context: "verb, button" })`Save`
+        : gt({ context: "button that closes the sheet" })`Done`,
+      onPress: () => {
+        if (!session.commitPendingModel()) return;
+        saved.current = true;
+        props.onClose();
+      },
+    },
   };
 
   return (
@@ -1597,6 +1628,11 @@ function ThreadSettingsPickerNavigator(props: ThreadSettingsPickerPresentation) 
           name="ThreadSettingsModels"
           component={ThreadSettingsModelsScreen}
           options={{ headerBackVisible: false, title: gt`Thread settings` }}
+        />
+        <ThreadSettingsPickerStack.Screen
+          name="ThreadSettingsOptions"
+          component={ThreadSettingsOptionsScreen}
+          options={{ title: gt`Thread settings` }}
         />
         <ThreadSettingsPickerStack.Screen
           name="ThreadSettingsChoice"
@@ -1669,7 +1705,6 @@ export function ExistingThreadSettingsRouteScreen({
 
   return (
     <ThreadSettingsPickerScreen
-      threadId={selectedThread.id}
       // A pick staged for a queued edit that has since ended must not land on the thread's draft.
       key={draftKey}
       environmentId={selectedThread.environmentId}

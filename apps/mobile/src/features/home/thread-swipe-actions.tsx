@@ -27,6 +27,7 @@ import type {
 } from "react-native";
 import { Platform, Pressable, View, useWindowDimensions } from "react-native";
 import ReanimatedSwipeable, {
+  SwipeDirection,
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 import Animated, {
@@ -276,6 +277,8 @@ interface ThreadSwipeableProps {
   readonly onDelete: () => void;
   readonly onSwipeableClose?: (methods: SwipeableMethods) => void;
   readonly onSwipeableWillOpen?: (methods: SwipeableMethods) => void;
+  readonly onShowDetails?: () => void;
+  readonly disableTrailingActions?: boolean;
   readonly primaryAction: ThreadSwipeAction;
   readonly threadKey: string;
   /** Omitted defaults to Delete; null removes it so gated Snooze cannot fall back to Delete. */
@@ -469,17 +472,18 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
       onDelete();
     }
   }, [commitPrimaryAction, content, fullSwipeAction, onDelete]);
+  const { disableTrailingActions } = props;
   const handleRelease = useCallback(
     (translation: SharedValue<number>, canceled: boolean) => {
       "worklet";
       if (dismissing.value) return true;
-      if (!canceled && -translation.value >= fullSwipeThreshold) {
+      if (!disableTrailingActions && !canceled && -translation.value >= fullSwipeThreshold) {
         runOnJS(commitFullSwipe)();
         return true;
       }
       return false;
     },
-    [commitFullSwipe, dismissing, fullSwipeThreshold],
+    [commitFullSwipe, disableTrailingActions, dismissing, fullSwipeThreshold],
   );
   const handleFullSwipeArmedChange = useCallback(
     (armed: boolean) => {
@@ -585,10 +589,26 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
             onSwipeableClose={handleSwipeableClose}
             onSwipeableRelease={handleRelease}
             onSwipeableOpenStartDrag={handleWillOpen}
-            onSwipeableWillOpen={handleWillOpen}
+            onSwipeableWillOpen={(direction) => {
+              if (direction === SwipeDirection.RIGHT && props.onShowDetails) {
+                close();
+                props.onShowDetails();
+              } else handleWillOpen();
+            }}
+            renderLeftActions={
+              props.onShowDetails
+                ? () => (
+                    <View className="w-[84px] items-center justify-center bg-subtle">
+                      <SymbolView name="info.circle" size={22} tintColorClassName="accent-icon" />
+                    </View>
+                  )
+                : undefined
+            }
+            overshootLeft={false}
+            leftThreshold={44}
             overshootFriction={1}
-            overshootRight
-            renderRightActions={renderRightActions}
+            overshootRight={!props.disableTrailingActions}
+            renderRightActions={props.disableTrailingActions ? undefined : renderRightActions}
             rightThreshold={actionsWidth * 0.42}
             // Only iPad trackpad pans need rows to swipe while the list scrolls; on Android touch it
             // lets a diagonal swipe scroll the list, which the scroll gate turns into a closed row.

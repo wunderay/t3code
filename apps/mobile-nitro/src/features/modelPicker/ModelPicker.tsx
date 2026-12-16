@@ -3,6 +3,8 @@ import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import {
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
   managedRuntimeModeDenial,
   type EnvironmentId,
@@ -52,7 +54,7 @@ import {
   defaultNewThreadRuntimeMode,
   newChatDraftAtom,
 } from "../../state/newChat.ts";
-import { serverEnvironment } from "../../state/server.ts";
+import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import {
   type ComposerSettings,
   composerSettingsAtom,
@@ -237,6 +239,7 @@ type PickerActions = {
 let sheetActions: RefObject<PickerActions> | undefined;
 
 type OptionsState = {
+  readonly billingEnabled: boolean;
   readonly descriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly selection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
@@ -598,6 +601,11 @@ function OptionsCardView(props: { readonly state: OptionsState; readonly bottomI
           </Text>
         ) : null}
       </View>
+      {state.billingEnabled ? (
+        <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
+          {m(msg("Billing priority is on. See Settings → Providers."))}
+        </Text>
+      ) : null}
       <View
         style={{
           background: theme.groupedCard,
@@ -663,6 +671,10 @@ function ModelPickerContent() {
     ? findModelOption(draftConfig, draftOptions, draftTarget.selection)
     : null;
   const config = draftTarget ? draftConfig : threadPicks.config;
+  const canManage = useEnvironmentScope(target?.environmentId ?? null, AuthProvidersManageScope);
+  const canWrite = useEnvironmentScope(target?.environmentId ?? null, AuthSettingsWriteScope);
+  const billingEnabled =
+    canManage && canWrite && config?.settings.billingPriority?.enabled === true;
   const options = draftTarget ? draftOptions : threadPicks.options;
   const appliedSelection = draftTarget ? draftTarget.selection : threadPicks.selection;
   const applied = draftTarget ? draftCurrent : threadPicks.current;
@@ -863,6 +875,7 @@ function ModelPickerContent() {
   const currentInVisibleRail =
     current !== null && visible.some((option) => option.key === current.key);
   const optionsSignature = [
+    String(billingEnabled),
     current?.key ?? "",
     currentInVisibleRail ? "1" : "0",
     runtimeMode,
@@ -875,6 +888,7 @@ function ModelPickerContent() {
     !searching && sheetSize.height - insets.top - insets.bottom >= PINNED_OPTIONS_MIN_HEIGHT;
 
   const optionsState: OptionsState = {
+    billingEnabled,
     descriptors,
     selection,
     runtimeMode,

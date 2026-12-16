@@ -10,6 +10,7 @@ import * as References from "effect/References";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
@@ -546,6 +547,62 @@ describe("DesktopUpdates", () => {
         yield* updates.configure;
         assert.isUndefined((yield* updates.getState).notAppliedVersion);
         assert.isUndefined(harness.previousInstallRecord());
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect(
+    "downloads a Windows offer on a manual check without installing or fetching twice",
+    () => {
+      let offer = () => {};
+      const harness = makeHarness({
+        platform: "win32",
+        checkForUpdates: Effect.sync(() => offer()),
+      });
+      offer = () => harness.emit("update-available", { version: "1.2.4" });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* updates.check("poll");
+          yield* flushCallbacks;
+          assert.equal(harness.downloadCount(), 0);
+          yield* updates.check("web-ui");
+          yield* flushCallbacks;
+          assert.equal(harness.checkCount(), 2);
+          assert.equal(harness.downloadCount(), 1);
+          assert.deepEqual(harness.installSteps, []);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
+
+  it.effect("leaves a live Windows backend alone if idle cannot be confirmed at install", () => {
+    let stopped = false;
+    const harness = makeHarness({
+      platform: "win32",
+      env: { T3CODE_HOME: import.meta.dirname + "/missing-test-state" },
+      stopBackend: Effect.sync(() => {
+        stopped = true;
+      }),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const desktop = yield* DesktopState.DesktopState;
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+        yield* SubscriptionRef.set(desktop.primaryBackendStartup, { _tag: "Ready" });
+        const result = yield* updates.installPrepared("1.2.4");
+        assert.isTrue(result.failed);
+        assert.isFalse(stopped);
+        assert.isFalse(yield* Ref.get(desktop.quitting));
+        assert.isFalse(yield* updates.isInstallActive);
+        assert.deepEqual(harness.installSteps, []);
+        assert.equal(harness.updateRestartMarkers.size, 0);
+        assert.equal(harness.installRecords.size, 0);
+        assert.equal((yield* updates.getState).status, "downloaded");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });

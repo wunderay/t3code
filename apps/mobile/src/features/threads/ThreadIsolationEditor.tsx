@@ -1,4 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useEnvironments } from "../../state/environments";
+import { ThreadIsolationSection } from "../settings/components/ThreadIsolationSection";
 import {
   BACKEND_CHOICES,
   NETWORK_CHOICES,
@@ -18,9 +21,12 @@ import {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { ScrollView } from "react-native";
+import { Pressable, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { ScreenContent } from "../../components/ui/ScreenContent";
 import { Button } from "../../components/ui/Button";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { rememberIsolation } from "../../lib/newThreadIsolation";
@@ -33,32 +39,109 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsError, useEnvironmentSettingsWrite } from "../settings/ProviderSettingsPage";
 import { isolationMode } from "../settings/thread-isolation-settings";
 
-export function ThreadIsolationEditor({
-  environmentId,
-  threadId,
-}: {
+export type ThreadIsolationTarget = {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId | null;
-}) {
-  const gt = useGT();
-  const messages = useMessages();
-  const insets = useSafeAreaInsets();
+};
+
+function useThreadIsolation({ environmentId, threadId }: ThreadIsolationTarget) {
   const config = useEnvironmentServerConfig(environmentId);
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const remember = useAtomCommand(saveMobilePreferences);
-  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const { write, pending, error } = useEnvironmentSettingsWrite(environmentId);
-  if (!config || !config.settings.threadIsolation)
-    return <Text className="p-4 text-foreground">{gt`New sessions run without isolation.`}</Text>;
-  const status = config.threadIsolation;
-  const policy = config.settings.threadIsolationPolicy;
   const stored = AsyncResult.isSuccess(preferences)
     ? preferences.value.newThreadIsolation?.[environmentId]
     : undefined;
   const value: ThreadIsolationOverride =
-    (threadId === null ? stored?.choices : config.settings.threadIsolationOverrides[threadId]) ??
+    (threadId === null ? stored?.choices : config?.settings.threadIsolationOverrides[threadId]) ??
     {};
+  const canOptOut =
+    config?.threadIsolation?.supportsOptOut === true &&
+    !isThreadIsolationRequired(config.managedPolicy);
+  const enabled = config?.settings.threadIsolation === true && !(canOptOut && value.disabled);
+  const reason = threadId ? config?.threadIsolation?.threads?.[threadId] : undefined;
+  return { config, preferences, stored, value, canOptOut, enabled, reason };
+}
+
+export function ThreadIsolationButton(
+  props: ThreadIsolationTarget & { readonly onPress: () => void },
+) {
+  const gt = useGT();
+  const { config, value, enabled, reason } = useThreadIsolation(props);
+  const canWrite = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
+  const canManage = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  if (!config || !canWrite || !canManage) return null;
+  const requireIsolation =
+    value.refuseUnisolated ?? config.settings.threadIsolationPolicy.refuseUnisolated;
+  const mode = enabled ? (requireIsolation ? gt`Require` : gt`Prefer`) : gt`Off`;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={gt`Thread isolation`}
+      accessibilityValue={{ text: mode }}
+      accessibilityHint={
+        reason
+          ? gt`This thread's last session started without isolation: ${{ reason }}.`
+          : undefined
+      }
+      className="size-[48px] shrink-0 items-center justify-center rounded-full active:bg-subtle"
+      onPress={props.onPress}
+    >
+      <SymbolView
+        name={reason ? "exclamationmark.shield" : enabled ? "shield" : "shield.slash"}
+        size={21}
+        tintColorClassName={reason || !enabled ? "accent-warning-foreground" : "accent-primary"}
+        type="monochrome"
+      />
+    </Pressable>
+  );
+}
+
+export function ThreadIsolationRouteScreen({ route }: StaticScreenProps<ThreadIsolationTarget>) {
+  const navigation = useNavigation();
+  const gt = useGT();
+  return (
+    <>
+      <AppBar title={gt`Thread isolation`} onClose={() => navigation.goBack()} />
+      <ScreenContent>
+        <ThreadIsolationEditor {...route.params} />
+      </ScreenContent>
+    </>
+  );
+}
+
+export function ThreadIsolationEditor({ environmentId, threadId }: ThreadIsolationTarget) {
+  const gt = useGT();
+  const messages = useMessages();
+  const { environments } = useEnvironments();
+  const insets = useSafeAreaInsets();
+  const { config, preferences, stored, value, canOptOut, enabled, reason } = useThreadIsolation({
+    environmentId,
+    threadId,
+  });
+  const remember = useAtomCommand(saveMobilePreferences);
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const { write, pending, error } = useEnvironmentSettingsWrite(environmentId);
+  if (!config) return <Text className="p-4 text-foreground">{gt`Disconnected`}</Text>;
+  if (!config.settings.threadIsolation) {
+    const environment = environments.find((item) => item.environmentId === environmentId);
+    if (!environment || environment.connection.phase !== "connected")
+      return <Text className="p-4 text-foreground">{gt`Disconnected`}</Text>;
+    return (
+      <ScrollView
+        contentContainerClassName="gap-3 p-4"
+        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+      >
+        <Text className="text-foreground">{gt`This changes the default for new sessions across all threads on ${{ environment: environment.label }}. Prefer allows a session to run without isolation if needed. Require blocks it.`}</Text>
+        <ThreadIsolationSection
+          target={{ ...environment, serverConfig: config }}
+          showLabel
+          confirmEnvironmentChange
+        />
+      </ScrollView>
+    );
+  }
+  const status = config.threadIsolation;
+  const policy = config.settings.threadIsolationPolicy;
   const recent = threadId === null || stored?.recent.includes(threadId);
   const disabled =
     pending ||
@@ -66,9 +149,6 @@ export function ThreadIsolationEditor({
     !canManage ||
     !AsyncResult.isSuccess(preferences) ||
     isManagedSettingPath(config.managedPolicy, "threadIsolationOverrides");
-  const canOptOut =
-    status?.supportsOptOut === true && !isThreadIsolationRequired(config.managedPolicy);
-  const enabled = !(canOptOut && value.disabled);
   const rules = { ...policy, ...value };
   const mode = isolationMode(enabled, rules.refuseUnisolated);
   const save = async (next: ThreadIsolationOverride) => {
@@ -106,7 +186,6 @@ export function ThreadIsolationEditor({
         onPress={() => reset(...keys)}
       />
     ) : null;
-  const reason = threadId ? status?.threads?.[threadId] : undefined;
   return (
     <ScrollView
       className="flex-1 bg-sheet"

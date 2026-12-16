@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers -- The maintenance host also starts from a backend failure, before any window or Effect service it could use exists.
-import { idleDatabase, idleProcesses, idleWindow } from "./idleRestart.ts";
+import { idleDatabase, idleProcesses, idleServer, idleWindow } from "./idleRestart.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { checkDrives, driveRoots } from "@t3tools/shared/windowsDriveProtection";
 import * as Effect from "effect/Effect";
@@ -11,6 +11,8 @@ import * as Electron from "electron";
 import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
 import type { RepairActivity } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 import {
   trace,
   previousFailure,
@@ -92,7 +94,18 @@ function makeHost(environment: HostEnvironment) {
     else timer = setTimeout(send, wait);
   };
   let serial = 0;
-  let patchReady = false;
+  const next = paths.join(stateDir, "patches", environment.appVersion, "server.asar.next");
+  const started = now() - process.uptime() * 1000;
+  const stagedPatch = () => {
+    if (environment.platform !== "win32") return;
+    try {
+      const file = NodeFS.statSync(next, { throwIfNoEntry: false });
+      // A patch left over from a failed startup promotion must not trigger a relaunch loop.
+      if (file?.isFile() && file.ctimeMs >= started) return "patch-" + file.ctimeMs;
+    } catch {
+      return;
+    }
+  };
   let backendDown = false;
   let fallingBack = false;
   let heldBack = false;
@@ -111,12 +124,11 @@ function makeHost(environment: HostEnvironment) {
     platform: environment.platform,
     now,
     onChange: publish,
-    onFinish: (attempt, outcome, summary, patched) => {
+    onFinish: (attempt, outcome, summary) => {
       const item = active.get(attempt);
       const run = pending.get(attempt);
       active.delete(attempt);
       pending.delete(attempt);
-      if (patched) patchReady = true;
       if (item) {
         item.state = outcome;
         item.message = summary || outcomes[outcome];
@@ -126,7 +138,10 @@ function makeHost(environment: HostEnvironment) {
         publish(item.label + ". " + item.message);
       }
       // With the server down nothing else will restart T3; a drill restarts to prove it can.
-      if (outcome === "fixed" && (backendDown || run?.drill)) {
+      if (
+        outcome === "fixed" &&
+        (backendDown || (run?.drill && idleServer(paths.join(stateDir, "statev2.sqlite"))))
+      ) {
         if (backendDown) NodeFS.writeFileSync(unheld, "", { mode: 0o600 });
         Electron.app.relaunch();
         Electron.app.quit();
@@ -176,7 +191,7 @@ function makeHost(environment: HostEnvironment) {
     home,
     available,
     busy: () => agent.status().running,
-    patchReady: () => patchReady,
+    stagedPatch,
     backendFailed(failure: { reason: string; kind: string; output: string }) {
       backendDown = true;
       if (agent.status().running || fallingBack) return;
@@ -242,7 +257,7 @@ function makeHost(environment: HostEnvironment) {
         activity,
         recent: [...active.values(), ...recent],
         canRetry: !!last && !status.running && status.runs < 3,
-        patchReady,
+        patchReady: !!stagedPatch(),
       };
     },
   };
@@ -353,15 +368,18 @@ export async function installRepairs(
   const trusted = (frame: Electron.WebFrameMain | null) =>
     frame === parent.webContents.mainFrame && frame.url.startsWith(applicationUrl);
   const preference = paths.join(home, "restart-when-idle");
-  const localRequest = paths.join(process.resourcesPath, "restart-" + process.pid + ".pending");
+  const localRequest = paths.join(environment.resourcesPath, "restart-" + process.pid + ".pending");
   const supported = environment.platform === "win32";
   let automatic = supported && (await exists(preference));
+  let requested: string | undefined;
   const quiet = idleWindow();
   let inspecting = false;
+  let prompting = false;
   let attempted: string | undefined;
   const reset = () => quiet(undefined, now());
   const background = () =>
-    automatic &&
+    (automatic || !!requested) &&
+    !prompting &&
     !checking &&
     !shared.busy() &&
     !parent.isDestroyed() &&
@@ -370,46 +388,84 @@ export async function installRepairs(
     Electron.BrowserWindow.getAllWindows().length === 1 &&
     trusted(parent.webContents.mainFrame);
   const idle = () => background() && !!db && idleDatabase(db);
-  const staged = async () => {
-    if (!(await exists(localRequest))) return false;
-    const modified = (await runIO(fs.stat(localRequest))).mtime;
-    return modified._tag === "Some" && Math.abs(now() - modified.value.getTime()) < 15000;
+  const staged = () => {
+    try {
+      const request = NodeFS.statSync(localRequest, { throwIfNoEntry: false });
+      if (request?.isFile() && Math.abs(now() - request.mtimeMs) < 15000)
+        return "local-" + request.birthtimeMs;
+      return shared.stagedPatch();
+    } catch {
+      return;
+    }
   };
+  if (supported) {
+    parent.on("close", (event) => {
+      const candidate = staged();
+      if (!candidate || attempted === candidate) return;
+      event.preventDefault();
+      if (prompting) return;
+      prompting = true;
+      void Electron.dialog
+        .showMessageBox(parent, {
+          type: "question",
+          message: m(msg("A desktop update is waiting.")),
+          detail: m(
+            msg(
+              "Minimize T3 Code to let tools finish. It will restart after a minute of inactivity. Quitting now stops local work.",
+            ),
+          ),
+          buttons: [m(msg("Restart when idle")), m(msg("Quit and stop all")), m(msg("Cancel"))],
+          defaultId: 0,
+          cancelId: 2,
+        })
+        .then(({ response }) => {
+          if (parent.isDestroyed()) return;
+          requested = undefined;
+          if (response === 0 && candidate === staged()) {
+            requested = candidate;
+            reset();
+            parent.minimize();
+          } else if (response === 1) Electron.app.quit();
+        })
+        .catch(() => shared.log({ restart: "dialog unavailable" }))
+        .finally(() => {
+          prompting = false;
+        });
+    });
+  }
   parent.on("focus", reset);
   parent.webContents.on("did-start-loading", reset);
   parent.webContents.ipc.handle("t3:idle-update", async (event, version: unknown) => {
-    if (!trusted(event.senderFrame) || !automatic || inspecting) return false;
+    if (!trusted(event.senderFrame) || (!automatic && !requested) || inspecting) return false;
     inspecting = true;
     try {
-      const local = await staged();
-      const candidate = local
-        ? "local"
-        : shared.patchReady()
-          ? "patch"
-          : typeof version === "string" && version
-            ? "release-" + version
-            : undefined;
+      const pending = staged();
+      if (pending !== requested) requested = undefined;
+      const candidate =
+        pending ?? (typeof version === "string" && version ? "release-" + version : undefined);
       if (!candidate || attempted === candidate || !idle()) {
         reset();
         return false;
       }
       const ready = quiet(candidate, now());
-      if (!(await idleProcesses()) || local !== (await staged()) || !idle()) {
+      if (!(await idleProcesses()) || pending !== staged() || !idle()) {
         reset();
         return false;
       }
       if (!ready || !quiet(candidate, now())) return false;
-      attempted = candidate;
-      if (local) {
-        await runIO(fs.rename(localRequest, localRequest + ".accepted"));
-        if (idle()) Electron.app.quit();
+      if (pending?.startsWith("local-")) {
+        NodeFS.renameSync(localRequest, localRequest + ".accepted");
+        attempted = candidate;
+        Electron.app.quit();
         return false;
       }
-      if (candidate === "patch") {
+      if (pending) {
+        attempted = candidate;
         Electron.app.relaunch();
         Electron.app.quit();
         return false;
       }
+      reset();
       return true;
     } catch {
       reset();
@@ -430,6 +486,7 @@ export async function installRepairs(
     else if (supported && (action === "enableIdleRestart" || action === "disableIdleRestart")) {
       reset();
       attempted = undefined;
+      requested = undefined;
       if (action === "enableIdleRestart") {
         await runIO(fs.writeFileString(preference, "enabled", { mode: 0o600 }));
         automatic = true;

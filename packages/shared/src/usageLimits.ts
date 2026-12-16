@@ -9,6 +9,7 @@ import {
   type ProviderConsumeResetCreditInput,
   type ServerProviderSlashCommand,
   isProviderAvailable,
+  isBillingAccountId,
   PROVIDER_DISPLAY_NAMES,
   type ServerProvider,
   type ServerProviderUsageLimits,
@@ -212,6 +213,7 @@ export function balanceAccount(input: {
     .filter(
       (provider) =>
         provider.driver === from.driver &&
+        !isBillingAccountId(provider.instanceId) &&
         !limited?.has(provider.instanceId) &&
         (!input.sameConversation || provider.continuation?.groupKey === conversation) &&
         provider.enabled &&

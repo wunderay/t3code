@@ -23,6 +23,7 @@ import { msg, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { Button } from "../../components/ui/Button";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironmentScope } from "../../state/session";
 import { useProjects } from "../../state/entities";
@@ -276,22 +277,26 @@ export function ProjectActionsSection({
           </>
         ) : (
           <>
-            {scripts.map((script) => (
-              <Button
-                key={script.id}
-                label={script.name}
-                disabled={disabled}
-                onPress={() => edit(actionDraft(script))}
-              />
-            ))}
-            <View className="flex-row flex-wrap gap-2">
-              <Button
+            <View className="-mx-4 -mb-2">
+              {scripts.map((script) => (
+                <ListActionRow
+                  icon="chevron.right"
+                  key={script.id}
+                  label={script.name}
+                  disabled={disabled}
+                  onPress={() => edit(actionDraft(script))}
+                />
+              ))}
+
+              <ListActionRow
+                icon="plus"
                 label={gt`Add action`}
                 disabled={disabled}
                 onPress={() => edit(actionDraft())}
               />
               {canRead && project ? (
-                <Button
+                <ListActionRow
+                  icon={importing ? "xmark" : "doc.text"}
                   label={importing ? gt`Cancel` : gt`Import from t3.json`}
                   disabled={disabled}
                   onPress={() => {
@@ -301,7 +306,8 @@ export function ProjectActionsSection({
                 />
               ) : null}
               {project && !inherited && !scripts.some(bound) ? (
-                <Button
+                <ListActionRow
+                  icon="arrow.clockwise"
                   disabled={disabled}
                   label={confirm ? gt`Confirm` : gt`Reset to default`}
                   onPress={() => (confirm ? void persist(null) : setConfirm(true))}

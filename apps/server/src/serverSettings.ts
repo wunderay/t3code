@@ -31,6 +31,7 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Exit from "effect/Exit";
@@ -1555,7 +1556,18 @@ const make = Effect.gen(function* () {
           ),
         );
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
-        const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
+        const resetBilling =
+          updated.billingPriority &&
+          (patch.resetBillingPriority === true ||
+            (updated.billingPriority.enabled && current.billingPrioritySince === undefined));
+        const withBillingPeriod = resetBilling
+          ? { ...updated, billingPrioritySince: yield* Clock.currentTimeMillis }
+          : updated;
+        const vetted = managed.vetWrite(
+          current,
+          yield* normalizeServerSettings(withBillingPeriod),
+          patch,
+        );
         if (vetted._tag === "Locked") {
           return yield* new ServerSettingsError({
             settingsPath,

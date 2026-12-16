@@ -1,5 +1,6 @@
 package expo.modules.t3nativecontrols
 
+import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
@@ -30,6 +31,33 @@ class T3NativeControlsModule : Module() {
     Name("T3NativeControls")
 
     AsyncFunction("openTailscale") { openTailscale() }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("downloadForkUpdate") { version: String, abi: String ->
+      val context = appContext.reactContext ?: error("The app is not active.")
+      require(version.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+")))
+      require(abi in Build.SUPPORTED_ABIS && abi in listOf("arm64-v8a", "x86_64"))
+      val suffix = if (abi == "x86_64") "-x86_64" else ""
+      val name = "T3-Code-$version$suffix.apk"
+      // Keep the source fixed even if release metadata contains an external download URL.
+      val uri = Uri.parse("https://github.com/wunderay/t3code/releases/download/v$version/$name")
+      val manager = context.getSystemService(DownloadManager::class.java) ?: error("Downloads unavailable.")
+      val active = DownloadManager.STATUS_PENDING or DownloadManager.STATUS_RUNNING or DownloadManager.STATUS_PAUSED
+      val queued = manager.query(DownloadManager.Query().setFilterByStatus(active))?.use { cursor ->
+        val column = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)
+        var found = false
+        while (!found && cursor.moveToNext()) found = cursor.getString(column) == uri.toString()
+        found
+      }
+      if (queued != true) {
+        manager.enqueue(
+          DownloadManager.Request(uri)
+            .setTitle(name)
+            .setMimeType("application/vnd.android.package-archive")
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED),
+        )
+      }
+    }
 
     AsyncFunction("setNavigationBarStyle", ::setNavigationBarStyle).runOnQueue(Queues.MAIN)
 

@@ -43,6 +43,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { ProjectActionsSection } from "./ProjectActionsSection";
+import { ProjectCloudSessions } from "./ProjectCloudSessions";
 import { SettingsSection } from "./components/SettingsSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -556,6 +557,20 @@ function ProjectOverviewContent(props: {
           />
         ) : null;
       })}
+      {props.members
+        .filter((project) => !project.isScratch)
+        .map((project) => (
+          <ProjectCloudSessions
+            key={JSON.stringify([project.environmentId, project.id])}
+            environmentId={project.environmentId}
+            projectId={project.id}
+            projectTitle={project.title}
+            environmentLabel={
+              props.environments.find((item) => item.environmentId === project.environmentId)
+                ?.label ?? project.title
+            }
+          />
+        ))}
       {providerEnvironmentIds.map((environmentId) => {
         const environment = props.environments.find(
           (entry) => entry.environmentId === environmentId,

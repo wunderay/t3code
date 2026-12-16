@@ -1,5 +1,5 @@
 # Updates an installed T3 Code desktop app on Windows with nobody at the keyboard: records the
-# threads at work, closes the app, installs a server.asar patch or a full installer, starts the app
+# threads at work, waits for an idle shutdown, installs a server.asar patch or a full installer, starts the app
 # again, puts the old build back if the new one does not come up, and records which threads the
 # server continued. It sends threads nothing: a message would race the server's own continuation and
 # could queue a second turn. Windows PowerShell 5.1.
@@ -9,6 +9,8 @@
 #
 # -Detach is for a caller that runs inside the app, such as an agent in a thread: the update then
 # runs hidden, outside the app's process tree, and survives the app closing.
+# Enable Restart when idle under Maintenance and leave one window unfocused. A timeout defers
+# the update without closing a window, killing a process or changing the install.
 
 [CmdletBinding()]
 param(
@@ -20,7 +22,7 @@ param(
   [string[]]$Cli,
   # Arguments the app is started with. Tests start a stand-in.
   [string[]]$AppArguments = @(),
-  [int]$StopTimeoutSec = 60,
+  [int]$StopTimeoutSec = 3600,
   [int]$StartTimeoutSec = 180,
   [int]$ResumeWaitSec = 120,
   [int]$KeepBackups = 2,
@@ -35,7 +37,7 @@ if ($parametersFile -and (Test-Path -LiteralPath $parametersFile)) {
   $saved = Get-Content -LiteralPath $parametersFile -Raw | ConvertFrom-Json
   foreach ($property in $saved.PSObject.Properties) { Set-Variable -Name $property.Name -Value $property.Value }
 }
-$WorkingStatuses = @("preparing", "queued", "starting", "running")
+$WorkingStatuses = @("preparing", "queued", "starting", "running", "waiting")
 
 if ([bool]$ServerAsar -eq [bool]$Installer) { throw "Pass exactly one of -ServerAsar or -Installer." }
 $payload = (Resolve-Path -LiteralPath $(if ($ServerAsar) { $ServerAsar } else { $Installer })).Path
@@ -112,7 +114,8 @@ function Get-Threads([string[]]$Statuses) {
 }
 
 function Get-AppProcesses {
-  @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $appExe })
+  $name = [IO.Path]::GetFileName($appExe).Replace("'", "''")
+  Get-CimInstance Win32_Process -Filter "Name='$name'" | Where-Object { $_.ExecutablePath -eq $appExe }
 }
 
 function Read-Runtime {
@@ -121,23 +124,42 @@ function Read-Runtime {
 }
 
 function Stop-App {
-  $processes = Get-AppProcesses
-  if ($processes.Count -eq 0) { Write-Log "The app is not running."; return }
+  $processes = @(Get-AppProcesses)
+  if ($processes.Count -eq 0) { Write-Log "The app is not running."; return $true }
   $ids = @($processes | ForEach-Object { $_.ProcessId })
-  # Closing its windows makes the app quit as it does for a person, so the server shuts down in order.
-  foreach ($root in $processes | Where-Object { $ids -notcontains $_.ParentProcessId }) {
-    $process = Get-Process -Id $root.ProcessId -ErrorAction SilentlyContinue
-    if ($process) { [void]$process.CloseMainWindow() }
+  $roots = @($processes | Where-Object { $ids -notcontains $_.ParentProcessId })
+  if ($roots.Count -ne 1) { return $false }
+  $rootId = $roots[0].ProcessId
+  $pending = Join-Path $resources "restart-$rootId.pending"
+  $accepted = "$pending.accepted"
+  if (Test-Path -LiteralPath $accepted) { return $false }
+  try { [IO.File]::Open($pending, 'CreateNew', 'Write', 'ReadWrite, Delete').Dispose() }
+  catch { return $false }
+  try {
+    Write-Log "Waiting for T3 to finish work and accept an idle restart (up to $StopTimeoutSec seconds)."
+    $deadline = (Get-Date).AddSeconds($StopTimeoutSec)
+    while ((Get-Date) -lt $deadline -and (Test-Path -LiteralPath $pending)) {
+      if (-not (Get-Process -Id $rootId -ErrorAction SilentlyContinue)) { break }
+      # Desktop ignores requests older than 15 seconds if this updater goes away.
+      try { [IO.File]::SetLastWriteTimeUtc($pending, [DateTime]::UtcNow) }
+      catch { if (-not (Test-Path -LiteralPath $accepted)) { throw } }
+      Start-Sleep -Milliseconds 500
+    }
+  } finally {
+    # Withdraw before checking acceptance so a timeout cannot also win the rename.
+    [IO.File]::Delete($pending)
   }
-  $deadline = (Get-Date).AddSeconds($StopTimeoutSec)
-  while ((Get-Date) -lt $deadline -and (Get-AppProcesses).Count -gt 0) { Start-Sleep -Milliseconds 500 }
-  $left = Get-AppProcesses
-  if ($left.Count -eq 0) { Write-Log "The app closed."; return }
-  Write-Log "The app did not close in $StopTimeoutSec s; ending its $($left.Count) processes."
-  foreach ($process in $left) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
-  $deadline = (Get-Date).AddSeconds(15)
-  while ((Get-Date) -lt $deadline -and (Get-AppProcesses).Count -gt 0) { Start-Sleep -Milliseconds 500 }
-  if ((Get-AppProcesses).Count -gt 0) { throw "The app is still running." }
+  if (-not (Test-Path -LiteralPath $accepted)) { return $false }
+  try {
+    $deadline = (Get-Date).AddSeconds(30)
+    while (@(Get-AppProcesses).Count -gt 0) {
+      if ((Get-Date) -ge $deadline) { return $false }
+      Start-Sleep -Milliseconds 500
+    }
+    return $true
+  } finally {
+    [IO.File]::Delete($accepted)
+  }
 }
 
 # True once a server other than `$PreviousPid` answers.
@@ -235,7 +257,11 @@ $drive = (Get-Item -LiteralPath $T3Home).PSDrive
 if ($drive.Free -lt $needed) { throw "Not enough free space on drive $($drive.Name) for the backup: $needed bytes needed." }
 
 try {
-  Stop-App
+  if (-not (Stop-App)) {
+    Write-Log "Deferred. T3 did not confirm an idle shutdown. The install is unchanged."
+    Save-Result @{ outcome = "deferred" }
+    exit 1
+  }
   Backup-Install
 } catch {
   # Nothing is installed yet: the build in place is started again as it is.
@@ -257,7 +283,11 @@ try {
 }
 if (-not $installed) {
   Write-Log "The new build did not come up; putting the old one back."
-  Stop-App
+  if (-not (Stop-App)) {
+    Write-Log "Rollback deferred. T3 did not confirm an idle shutdown. Backup: $backupDir"
+    Save-Result @{ outcome = "rollback_deferred"; backup = $backupDir }
+    exit 1
+  }
   Restore-Install
   $restored = Start-App $previousPid
   Write-Log $(if ($restored) { "The old build is running again." } else { "The old build did not come up either." })

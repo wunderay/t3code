@@ -13,6 +13,7 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { serverEnvironment } from "../../state/server";
 import { AgentSessionImport } from "./AgentSessionImport";
+import { useBillingPriorityAccess } from "./BillingPriorityEditor";
 import { useProviderInstanceMutation } from "./ClaudeAccounts";
 import { SettingsProviderRow } from "./components/SettingsProviderRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -37,6 +38,7 @@ export function EnvironmentProviderSetup({
   const mutation = useProviderInstanceMutation(environment);
   const { environmentId } = environment;
   const canWrite = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
+  const canEditBilling = useBillingPriorityAccess(environmentId);
   const settings = environment.serverConfig.settings;
   const rows = providerInstanceRows(
     settings.providerInstances,
@@ -122,6 +124,15 @@ export function EnvironmentProviderSetup({
           description={gt`Default, fallback, and text generation models.`}
           onPress={() => navigation.navigate("SettingsDefaultModels", { environmentId })}
         />
+        {canEditBilling ? (
+          <ListActionRow
+            icon="list.number"
+            label={gt`Billing priority`}
+            description={gt`Order Claude and Codex accounts and set API key budgets.`}
+            detail={settings.billingPriority?.enabled ? gt`Enabled` : gt`Paused`}
+            onPress={() => navigation.navigate("SettingsBillingPriority", { environmentId })}
+          />
+        ) : null}
         <ListActionRow
           icon="chart.bar.xaxis"
           label={gt`Usage sources`}

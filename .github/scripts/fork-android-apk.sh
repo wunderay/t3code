@@ -70,6 +70,8 @@ code=$(node -e 'console.log(require(process.argv[1]).androidVersionCode(process.
   "$root/.github/scripts/fork-release-version.cjs" "$version")
 
 export APP_VARIANT=production
+export T3CODE_MOBILE_VERSION="$version"
+export T3CODE_FORK_ANDROID_ABIS="$abis"
 export T3CODE_MOBILE_UPDATES_ENABLED=0
 export EXPO_NO_GIT_STATUS=1
 export EXPO_NO_TELEMETRY=1

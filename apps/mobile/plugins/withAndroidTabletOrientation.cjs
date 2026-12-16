@@ -1,6 +1,6 @@
 const { AndroidConfig, withAndroidManifest, withMainActivity } = require("expo/config-plugins");
 
-// FULL_USER respects rotation lock. Foldables change smallestScreenWidthDp without recreating the activity.
+// Respect rotation lock on phones, tablets and foldables.
 
 const ORIENTATION_METHODS = `
   // Applied in onCreate and re-applied on fold/unfold; added by
@@ -11,11 +11,7 @@ const ORIENTATION_METHODS = `
   }
 
   private fun applyTabletOrientation() {
-    requestedOrientation = if (resources.configuration.smallestScreenWidthDp >= 600) {
-      ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-    } else {
-      ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-    }
+    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
   }
 `;
 
@@ -44,7 +40,12 @@ module.exports = function withAndroidTabletOrientation(config) {
     if (nextConfig.modResults.language !== "kt") {
       throw new Error("withAndroidTabletOrientation: MainActivity must be Kotlin.");
     }
-    if (!contents.includes("SCREEN_ORIENTATION_FULL_USER")) {
+    if (contents.includes("private fun applyTabletOrientation()")) {
+      contents = contents.replace(
+        /private fun applyTabletOrientation\(\) \{[\s\S]*?\n  \}/,
+        "private fun applyTabletOrientation() {\n    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER\n  }",
+      );
+    } else {
       contents = insertAfter(
         contents,
         "import android.os.Bundle",

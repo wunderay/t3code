@@ -189,6 +189,8 @@ import {
   type GuestShareCommand,
 } from "./GuestShareDecider.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import { BillingRouter } from "./BillingPriority.ts";
+import { isBillingInstance } from "../provider/billingAccounts.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import type { OrchestrationEffectRequestV2, PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -1867,6 +1869,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSessions = yield* ProviderSessionManagerV2;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const billing = Option.getOrUndefined(yield* Effect.serviceOption(BillingRouter));
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -2850,7 +2853,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const modelSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      const requestedSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      const routedSelection =
+        billing &&
+        (queuedMessage?.createdBy === "user" || isBillingInstance(requestedSelection.instanceId)) &&
+        queuedMessage &&
+        !isBufferedProviderNotification(queuedMessage)
+          ? yield* billing
+              .route(requestedSelection, projection.thread.projectId)
+              .pipe(Effect.orElseSucceed(() => undefined))
+          : requestedSelection;
+      const modelSelection = routedSelection ?? requestedSelection;
       const queuedRun = {
         ...storedQueuedRun,
         modelSelection,
@@ -2897,7 +2910,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         failureClass !== undefined &&
         failureClass !== "validation_error" &&
         failedRun?.providerInstanceId === queuedRun.providerInstanceId;
-      if (worktreeMissing || instanceDisabled || providerFailed) {
+      if (!routedSelection || worktreeMissing || instanceDisabled || providerFailed) {
         // A buffered wake prompts nothing: it replays output the CLI already produced.
         const wakes =
           worktreeMissing || instanceDisabled
@@ -3713,12 +3726,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   // A provider failure hold leaves buffered wakes unheld, so a second pass starts the first one.
-  const startNextQueuedRun = (...args: Parameters<typeof startNextQueuedRunOnce>) =>
-    startNextQueuedRunOnce(...args).pipe(
+  const startNextQueuedRun = (...args: Parameters<typeof startNextQueuedRunOnce>) => {
+    const start = startNextQueuedRunOnce(...args).pipe(
       Effect.flatMap((wakeLeftUnheld) =>
         wakeLeftUnheld === true ? startNextQueuedRunOnce(args[0]) : Effect.void,
       ),
     );
+
+    return billing ? billing.withLock(start) : start;
+  };
 
   const readContinuationStartRetry = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -8948,6 +8964,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       !isBufferedProviderNotification(incomingMessage)
     ) {
       modelSelection = queueTailModelSelection(projection);
+    }
+    // A queued message is priced at start, after the previous turn reports its use.
+    // A steer stays with the process that already owns its tools.
+    if (
+      billing &&
+      !shouldQueue &&
+      startsOrQueuesRun &&
+      (command.createdBy === "user" || isBillingInstance(modelSelection.instanceId)) &&
+      !isBufferedProviderNotification(incomingMessage)
+    ) {
+      const selection = yield* billing
+        .route(modelSelection, projection.thread.projectId)
+        .pipe(mapDispatchError(command));
+      if (!selection)
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause:
+            "Billing priority is paused. Check the account limits, pricing and running turns in the model picker.",
+        });
+      modelSelection = selection;
     }
     yield* ensureGoalCommandSupported(command, command, modelSelection.instanceId);
     // Client messages resume held queues; server continuations and scheduled tasks do not.
@@ -18846,6 +18883,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const dispatchWithReceiptEffect: typeof dispatchCommandWithReceipt = (...args) => {
     const [command] = args;
     const dispatch = dispatchCommandWithReceipt(...args);
+    if (billing && command.type === "message.dispatch") return billing.withLock(dispatch);
     if (command.type !== "thread.stop") return dispatch;
     return dispatch.pipe(
       Effect.tap((result) =>

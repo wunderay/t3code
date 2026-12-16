@@ -21,6 +21,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { AddEnvironmentEmptyState } from "../connection/AddEnvironmentEmptyState";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useWorkspaceState } from "../../state/workspace";
@@ -346,55 +347,57 @@ export function PullRequestsScreen(
         // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
         ListHeaderComponentStyle={{ zIndex: 1 }}
         ListHeaderComponent={
-          <>
-            <PullRequestListFilters
-              sidebar={sidebar}
-              savedViewsMenu={
-                <SavedViewsMenu
-                  read={(preferences) => preferences.pullRequestSavedViews}
-                  write={(pullRequestSavedViews) => ({ pullRequestSavedViews })}
-                  list="pullRequest"
-                  suggestedName={
-                    controls.involvement === "reviewing" ? gt`PRs Requesting My Review` : ""
-                  }
-                  matches={pullRequestViewMatches}
-                  scope={{
-                    environmentId,
-                    controls,
-                    query: tab.searchMode === "resting" ? "" : tab.query,
-                  }}
-                  onApply={async (view) => {
-                    await listControls.applyView(view);
-                    workspace.dispatch(
-                      view.query.trim()
-                        ? { type: "search", tab: "pullRequests" }
-                        : { type: "cancel", tab: "pullRequests", scrollToTop: true },
-                    );
-                    workspace.dispatch({
-                      type: "query",
-                      tab: "pullRequests",
-                      query: view.query.trim(),
-                    });
-                    void listRef.current?.scrollToOffset({
-                      offset: Platform.OS === "ios" ? -insets.top : 0,
-                      animated: false,
-                    });
-                  }}
-                />
-              }
-              filters={filters}
-            />
-            {result.data?.errors.length ? (
-              <View key={JSON.stringify(targets)}>
-                {result.data.errors.map((error) => (
-                  <PullRequestListError
-                    key={`${error.environmentId} ${error.projectTitle} ${error.message}`}
-                    message={`${error.projectTitle || environments.find((environment) => environment.environmentId === error.environmentId)?.environmentLabel || gt({ context: "fallback name for a server" })`Environment`}: ${error.message}`}
+          environments.length === 0 ? null : (
+            <>
+              <PullRequestListFilters
+                sidebar={sidebar}
+                savedViewsMenu={
+                  <SavedViewsMenu
+                    read={(preferences) => preferences.pullRequestSavedViews}
+                    write={(pullRequestSavedViews) => ({ pullRequestSavedViews })}
+                    list="pullRequest"
+                    suggestedName={
+                      controls.involvement === "reviewing" ? gt`PRs Requesting My Review` : ""
+                    }
+                    matches={pullRequestViewMatches}
+                    scope={{
+                      environmentId,
+                      controls,
+                      query: tab.searchMode === "resting" ? "" : tab.query,
+                    }}
+                    onApply={async (view) => {
+                      await listControls.applyView(view);
+                      workspace.dispatch(
+                        view.query.trim()
+                          ? { type: "search", tab: "pullRequests" }
+                          : { type: "cancel", tab: "pullRequests", scrollToTop: true },
+                      );
+                      workspace.dispatch({
+                        type: "query",
+                        tab: "pullRequests",
+                        query: view.query.trim(),
+                      });
+                      void listRef.current?.scrollToOffset({
+                        offset: Platform.OS === "ios" ? -insets.top : 0,
+                        animated: false,
+                      });
+                    }}
                   />
-                ))}
-              </View>
-            ) : null}
-          </>
+                }
+                filters={filters}
+              />
+              {result.data?.errors.length ? (
+                <View key={JSON.stringify(targets)}>
+                  {result.data.errors.map((error) => (
+                    <PullRequestListError
+                      key={`${error.environmentId} ${error.projectTitle} ${error.message}`}
+                      message={`${error.projectTitle || environments.find((environment) => environment.environmentId === error.environmentId)?.environmentLabel || gt({ context: "fallback name for a server" })`Environment`}: ${error.message}`}
+                    />
+                  ))}
+                </View>
+              ) : null}
+            </>
+          )
         }
         ListFooterComponent={
           result.loadingMore ? (
@@ -425,7 +428,11 @@ export function PullRequestsScreen(
           ) : undefined
         }
         ListEmptyComponent={
-          result.isPending && connectedTargets.length > 0 ? (
+          environments.length === 0 ? (
+            <AddEnvironmentEmptyState
+              detail={gt`Add an environment in Settings to browse its pull requests.`}
+            />
+          ) : result.isPending && connectedTargets.length > 0 ? (
             <View className="items-center py-12">
               <AppActivityIndicator colorClassName="accent-icon" />
             </View>
@@ -459,5 +466,7 @@ export function PullRequestsScreen(
       />
     </View>
   );
-  return props.renderFrame ? props.renderFrame(filters.headerMenu, list) : list;
+  return props.renderFrame
+    ? props.renderFrame(environments.length ? filters.headerMenu : null, list)
+    : list;
 }

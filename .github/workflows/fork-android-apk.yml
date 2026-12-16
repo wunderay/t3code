@@ -10,10 +10,8 @@
 # change. The official repository ships Android
 # through Google Play and never runs this.
 #
-# Signing secrets, optional: ANDROID_KEYSTORE_BASE64 (the keystore file,
-# base64), ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS. With them every
-# release is signed by one key and a phone updates in place; without them each
-# APK has a key of its own (see the script).
+# wunderay/t3code requires ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD.
+# ANDROID_KEY_ALIAS defaults to t3code. Other forks may use one-off builds.
 name: Fork Android APK
 # fork-release.yml cancels this run by its title when it cancels the tag's release.
 run-name: Fork Android APK ${{ inputs.tag }}
@@ -263,6 +261,10 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ABIS: ${{ steps.release.outputs.abis }}
         run: |
+          if [ "$GITHUB_REPOSITORY" = wunderay/t3code ]; then
+            : "${ANDROID_KEYSTORE_BASE64:?Missing release keystore. Refusing a one-off APK.}"
+            : "${ANDROID_KEYSTORE_PASSWORD:?Missing release keystore password.}"
+          fi
           for abi in $ABIS; do
             T3CODE_FORK_ANDROID_ABIS=$abi bash .github/scripts/fork-android-apk.sh sign "${{ steps.release.outputs.version }}" "$RUNNER_TEMP/apk"
           done
@@ -273,6 +275,23 @@ jobs:
             [ "$abi" = arm64-v8a ] || suffix="-$abi"
             [ -f "$RUNNER_TEMP/apk/T3-Code-${{ steps.release.outputs.version }}$suffix.apk" ] ||
               { echo "::error::no T3-Code-${{ steps.release.outputs.version }}$suffix.apk: this tag's script predates per-ABI APK names; only its phone APK can be added."; exit 1; }
+          done
+
+      # Check the finished APKs even when rebuilding an older tag with its own signing script.
+      - name: Verify Android update compatibility
+        if: steps.release.outputs.tag && github.repository == 'wunderay/t3code'
+        shell: bash
+        run: |
+          # 0.1.1606 is the first release signed with the permanent certificate.
+          expected=f6ce2084d21ccc4d65ea907aa60b21dd07995afbabadf48e003d04a72bdd101a
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
+          for apk in "$RUNNER_TEMP"/apk/T3-Code-*.apk; do
+            actual=$("$tools/apksigner" verify --print-certs "$apk" |
+              awk '/certificate SHA-256 digest:/ { print tolower($NF) }' | sort -u)
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::${apk##*/} cannot update the 0.1.1606 install. Check the signing key."
+              exit 1
+            fi
           done
 
       - name: Upload to the release

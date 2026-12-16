@@ -1,4 +1,35 @@
-import type { OrchestrationV2Notification, ToolLifecycleItemType } from "@t3tools/contracts";
+import type {
+  OrchestrationV2TurnItem,
+  OrchestrationV2Notification,
+  ToolLifecycleItemType,
+} from "@t3tools/contracts";
+
+/** Codex uses guardianWarning for review outcomes as well as actual warnings. */
+function codexGuardianNotice(message: string) {
+  const decision = /^Automatic approval review (approved|denied|rejected)(?= \(risk:|:|\.|$)/i
+    .exec(message.trim())?.[1]
+    ?.toLowerCase();
+  if (decision === "approved") {
+    const lowRisk = /^Automatic approval review approved \(risk: low[,)]/i.test(message.trim());
+    return { title: "Action approved", level: lowRisk ? "info" : "warning" } as const;
+  }
+  return { title: decision ? "Action denied" : "Safety warning", level: "warning" } as const;
+}
+
+/** Keep the audit record intact, including for cards saved under the old blanket label. */
+export function visibleReviewItem(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem | null {
+  if (
+    item.type !== "system_notice" ||
+    (item.providerCard != null && item.providerCard.kind !== "notice") ||
+    item.status !== "completed" ||
+    (item.title !== "Safety warning" && item.title !== "Action approved") ||
+    item.level === "error"
+  )
+    return item;
+  const review = codexGuardianNotice(item.message);
+  if (review.title === "Action approved") return null;
+  return review.title === "Action denied" ? { ...item, ...review } : item;
+}
 
 export function truncatedCommandNotificationPrefix(
   notification: Pick<OrchestrationV2Notification, "source" | "summary">,

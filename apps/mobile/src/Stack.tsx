@@ -110,6 +110,7 @@ import {
 import { NewTaskFlowProvider } from "./features/threads/new-task-flow-provider";
 import { newTaskFlowKey } from "./features/threads/new-task-flow-state";
 import { NewTaskRouteScreen } from "./features/threads/NewTaskRouteScreen";
+import { ThreadIsolationRouteScreen } from "./features/threads/ThreadIsolationEditor";
 import { SettingsNavigationRouteScreen } from "./features/settings/SettingsNavigationRouteScreen";
 import { SettingsThreadRowsRouteScreen } from "./features/settings/SettingsThreadRowsRouteScreen";
 import { SettingsAppearanceRouteScreen } from "./features/settings/SettingsAppearanceRouteScreen";
@@ -119,6 +120,7 @@ import { SettingsProviderAccountsRouteScreen } from "./features/settings/Setting
 import { SettingsProviderAddRouteScreen } from "./features/settings/SettingsProviderAddRouteScreen";
 import { SettingsProviderInstanceRouteScreen } from "./features/settings/SettingsProviderInstanceRouteScreen";
 import { SettingsDefaultModelsRouteScreen } from "./features/settings/SettingsDefaultModelsRouteScreen";
+import { SettingsBillingPriorityRouteScreen } from "./features/settings/BillingPriorityEditor";
 import { SettingsProviderUsageRouteScreen } from "./features/settings/SettingsProviderUsageRouteScreen";
 import { SettingsMcpServersRouteScreen } from "./features/settings/SettingsMcpServersRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
@@ -208,6 +210,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsProviderInstance: msg({ context: "settings page of one agent provider" })`Provider`,
   SettingsProviderAdd: msg("Add provider"),
   SettingsDefaultModels: msg("Models"),
+  SettingsBillingPriority: msg("Billing priority"),
   SettingsProviderUsage: msg("Usage sources"),
   SettingsMcpServers: msg("MCP servers"),
   // A name, not copy: the page is called what the user named the Coordinator.
@@ -338,6 +341,10 @@ const SETTINGS_SCREENS = {
   }),
   SettingsDefaultModels: createNativeStackScreen({
     screen: SettingsDefaultModelsRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsBillingPriority: createNativeStackScreen({
+    screen: SettingsBillingPriorityRouteScreen,
     options: settingsPage(),
   }),
   SettingsProviderUsage: createNativeStackScreen({
@@ -867,6 +874,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ThreadSettingsSheet: createNativeStackScreen({
       screen: ExistingThreadSettingsRouteScreen,
+      options: THREAD_SETTINGS_ROUTE,
+    }),
+    ThreadIsolationSheet: createNativeStackScreen({
+      screen: ThreadIsolationRouteScreen,
       options: THREAD_SETTINGS_ROUTE,
     }),
     ThreadQueue: createNativeStackScreen({

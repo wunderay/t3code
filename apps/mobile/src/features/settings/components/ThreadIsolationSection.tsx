@@ -48,6 +48,7 @@ export function ThreadIsolationSection(props: {
   readonly target: SettingsTarget;
   /** Names the environment when several are shown. */
   readonly showLabel: boolean;
+  readonly confirmEnvironmentChange?: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -109,7 +110,17 @@ export function ThreadIsolationSection(props: {
             disabled={disabled || choice.disabled}
             onPress={() => {
               const patch = isolationModePatch(choice.value, enabled, policy.refuseUnisolated);
-              if (patch !== null) void write(patch);
+              if (patch === null) return;
+              if (props.confirmEnvironmentChange) {
+                Dialog.alert(
+                  gt`Change isolation for ${{ environment: label }}?`,
+                  gt`New sessions across all threads will use this default.`,
+                  [
+                    { text: gt`Cancel`, style: "cancel" },
+                    { text: choice.label, onPress: () => void write(patch) },
+                  ],
+                );
+              } else void write(patch);
             }}
           />
         ))}

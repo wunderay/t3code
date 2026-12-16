@@ -10,7 +10,7 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../../../state/
 import { useAtomCommand } from "../../../../state/use-atom-command";
 import { SettingsSection } from "../../components/SettingsSection";
 
-const TOOL_CALL_VISIBILITY_OPTIONS: ReadonlyArray<{
+export const TOOL_CALL_VISIBILITY_OPTIONS: ReadonlyArray<{
   readonly value: ToolCallVisibility;
   readonly label: string | Msg;
 }> = [

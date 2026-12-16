@@ -1,5 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Drives the real PowerShell updater against a stand-in app.
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -12,7 +14,25 @@ const fs = require("node:fs");
 const path = require("node:path");
 const build = fs.readFileSync(path.join(__dirname, "resources", "server.asar"), "utf8").trim();
 if (build === "broken") process.exit(1);
-const server = require("node:http").createServer((_request, response) => response.end("ok"));
+const resources = path.join(__dirname, "resources");
+const pending = path.join(resources, "restart-" + process.pid + ".pending");
+const watcher = fs.watch(resources, () => {
+  if (!fs.existsSync(pending) || process.env.FAKE_T3_BUSY) return;
+  try { fs.renameSync(pending, pending + ".accepted"); }
+  catch (error) {
+    if (error.code === "EBUSY" || error.code === "EPERM") return;
+    throw error;
+  }
+  close();
+});
+function close() {
+  watcher.close();
+  server.close();
+}
+const server = require("node:http").createServer((request, response) => {
+  response.end("ok");
+  if (request.url === "/shutdown") close();
+});
 server.listen(0, "127.0.0.1", () => {
   fs.writeFileSync(
     path.join(process.env.FAKE_T3_HOME, "userdata", "server-runtime.json"),
@@ -43,14 +63,23 @@ const thread = (threadId: string, status: string, latestRunId: string) => ({
   latestRunId,
 });
 
+const callApp = (origin: string, action: "health" | "shutdown") =>
+  (action === "shutdown" ? HttpClient.post(origin + "/shutdown") : HttpClient.get(origin)).pipe(
+    Effect.flatMap((response) => response.text),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.runPromise,
+  );
+
 async function runUpdate(
   build: string,
   {
     blockBackup = false,
+    busy = false,
     // What the new build lists; null fails every list.
     newThreads = [thread("continued", "running", "run-3"), thread("stuck", "interrupted", "run-2")],
   }: {
     blockBackup?: boolean;
+    busy?: boolean;
     newThreads?: ReturnType<typeof thread>[] | null;
   } = {},
 ) {
@@ -82,11 +111,12 @@ async function runUpdate(
     await NodeFSP.mkdir(runDir, { recursive: true });
     await NodeFSP.writeFile(NodePath.join(runDir, "backup"), "");
   }
-  const env = { ...process.env, FAKE_T3_HOME: home };
+  const env = { ...process.env, FAKE_T3_HOME: home, FAKE_T3_BUSY: busy ? "1" : "" };
   const readRuntime = async () =>
     JSON.parse(await NodeFSP.readFile(runtimeFile, "utf8")) as {
       pid: number;
       serverVersion: string;
+      origin: string;
     };
   NodeChildProcess.spawn(appExe, ["app.js"], {
     cwd: install,
@@ -119,20 +149,28 @@ async function runUpdate(
       ).replace(/^﻿/, ""),
     ) as { outcome: string; continued?: string[]; stalled?: string[]; oldBuildRunning?: boolean },
     sent: await NodeFSP.readFile(NodePath.join(home, "sent.log"), "utf8").catch(() => ""),
+    resources: await NodeFSP.readdir(NodePath.join(install, "resources")),
     userData: (await NodeFSP.readdir(NodePath.join(home, "userdata"))).filter((name) =>
       name.startsWith("statev2"),
     ),
     [Symbol.asyncDispose]: async () => {
-      // The pid the stand-in wrote for itself, not a match by name.
-      try {
-        process.kill(runtime.pid);
-      } catch {}
+      await callApp(runtime.origin, "shutdown").catch(() => undefined);
       await NodeFSP.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
   };
 }
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("update-desktop.ps1", () => {
+  it("withdraws a timed-out request and leaves the busy server and its tools alone", async () => {
+    await using update = await runUpdate("new", { busy: true });
+    expect(update.status, update.output).toBe(1);
+    expect(update.outcome).toEqual({ outcome: "deferred" });
+    expect(update.installed).toBe("old");
+    expect(update.resources).toEqual(["server.asar"]);
+    expect(await callApp(update.runtime.origin, "health")).toBe("ok");
+    expect(update.sent).toBe("");
+  });
+
   it("installs a patch, restarts the app and records the thread that did not continue", async () => {
     await using update = await runUpdate("new");
     expect(update.status, update.output).toBe(0);

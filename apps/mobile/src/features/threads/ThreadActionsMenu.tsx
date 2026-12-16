@@ -9,6 +9,10 @@ import {
 import * as Haptics from "expo-haptics";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { TOOL_CALL_VISIBILITY_OPTIONS } from "../settings/appearance/sections/ToolCallsAppearanceSection";
 
 import * as Dialog from "../../components/ui/Dialog";
 import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
@@ -28,6 +32,11 @@ export function useThreadActionsMenu(props: {
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const visibility = AsyncResult.isSuccess(preferences)
+    ? (preferences.value.toolCallVisibility ?? "showAll")
+    : null;
   const thread = useThreadShell(scopeThreadRef(props.environmentId, props.threadId));
   const project = useProject(
     thread ? scopeProjectRef(props.environmentId, thread.projectId) : null,
@@ -72,7 +81,30 @@ export function useThreadActionsMenu(props: {
     }
   };
 
+  const currentVisibility = TOOL_CALL_VISIBILITY_OPTIONS.find(
+    (option) => option.value === visibility,
+  );
   const items: AppBarMenuItem[] = [
+    {
+      id: "thread-tool-calls",
+      icon: "terminal",
+      title: [gt`Tool calls in chat`, currentVisibility ? m(currentVisibility.label) : null]
+        .filter(Boolean)
+        .join(" · "),
+      items: TOOL_CALL_VISIBILITY_OPTIONS.map((option) => ({
+        id: `tool-calls-${option.value}`,
+        title: m(option.label),
+        subtitle: {
+          showAll: gt`Show commands, edits, and searches.`,
+          hideSuccessful: gt`Keep failures visible.`,
+          hideAll: gt`Hide tool calls and keep chat messages.`,
+          zen: gt`Show only final answers and requests for input.`,
+        }[option.value],
+        selected: visibility === option.value,
+        disabled: visibility === null,
+        onPress: () => void savePreferences({ toolCallVisibility: option.value }),
+      })),
+    },
     {
       id: "thread-find",
       title: gt`Find in thread`,

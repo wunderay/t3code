@@ -117,6 +117,20 @@
 !macroend
 
 !macro customInstall
+  # Updates replace this directory. On 1605 and 1606 an inherited package SID
+  # kept Electron's sandbox from reading icudtl.dat, aborting startup.
+  # Limit the grant to the dedicated default path, never a user-selected folder.
+  ${If} $INSTDIR == "$LOCALAPPDATA\Programs\t3code"
+  ${AndIf} ${FileExists} "$INSTDIR\icudtl.dat"
+    Push $0
+    nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$INSTDIR" /grant "*S-1-15-2-1:(OI)(CI)(RX)" /q'
+    Pop $0
+    ${If} $0 != "0"
+      DetailPrint "Could not grant sandbox read access. Restore Read & Execute for ALL APPLICATION PACKAGES on $INSTDIR."
+    ${EndIf}
+    Pop $0
+  ${EndIf}
+
   !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
     ${IfNot} ${FileExists} "$newStartMenuLink"
       !insertmacro createMenuDirectory

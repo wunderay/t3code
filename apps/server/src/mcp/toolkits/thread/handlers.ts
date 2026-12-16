@@ -17,6 +17,7 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
+  assertLiveCaller,
   dispatchFailure,
   newCommandId,
   readCaller,
@@ -26,6 +27,7 @@ import {
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import type { UsageRequest } from "../../../orchestration-v2/RunUsage.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -192,6 +194,15 @@ const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
         ),
   ),
 );
+
+const runUsage = Effect.fn("mcp.runUsage")(function* (input: typeof UsageRequest.Type) {
+  const context = yield* readCaller();
+  const { scope, caller, threads } = context;
+  if (!scope.thread || scope.thread.subagent || !caller?.activeRunId) return yield* unavailable();
+  yield* assertLiveCaller(context);
+  const registry = yield* ProviderRegistry.ProviderRegistry;
+  return yield* threads.runUsage({ ...caller, activeRunId: caller.activeRunId }, registry, input);
+});
 
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
@@ -385,6 +396,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }),
     ),
   ),
+  t3_usage: McpToolAccess.actsAsCaller(() => runUsage({})),
+  t3_usage_stop: McpToolAccess.actsAsCaller((input) => runUsage(input)),
   t3_submit_output: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, threads } = yield* readCaller();

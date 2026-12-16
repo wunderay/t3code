@@ -17,7 +17,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { Linking, Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
@@ -105,6 +105,7 @@ function PairingForm({
   const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
   const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
+  const codeRef = useRef<TextInputInstance>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The user's own edit or submit dismisses the dev auto-connect report.
@@ -285,7 +286,7 @@ function PairingForm({
         <View collapsable={false} className="gap-6.5">
           {signInFirst ? signIn : null}
           <PairingScanCard
-            compact={signInFirst}
+            compact={signInFirst || hostInput.length > 0 || codeInput.length > 0}
             cameraActive={cameraActive}
             onScan={handleQrScan}
             onScanPress={() => void handleScanPress()}
@@ -306,6 +307,9 @@ function PairingForm({
                 label={gt`Address`}
                 keyboardType="url"
                 placeholder="192.168.1.100:3773"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => codeRef.current?.focus()}
                 value={hostInput}
                 onChangeText={(value) => handleInput(value, "host")}
               />
@@ -313,6 +317,7 @@ function PairingForm({
               <PairingInputRow
                 label={gt({ context: "pairing code field" })`Code`}
                 placeholder={gt`Pairing code`}
+                ref={codeRef}
                 returnKeyType="go"
                 value={codeInput}
                 onChangeText={(value) => handleInput(value, "code")}
@@ -321,6 +326,16 @@ function PairingForm({
                 }}
               />
             </View>
+            <Button
+              fullWidth
+              tone="primary"
+              label={
+                connecting ? gt({ context: "connection status" })`Connecting` : gt`Add environment`
+              }
+              disabled={connectDisabled}
+              loading={connecting}
+              onPress={() => void handleSubmit()}
+            />
             <Text
               accessibilityLiveRegion="polite"
               className={cn(
