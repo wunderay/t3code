@@ -7,6 +7,7 @@ import * as Net from "@t3tools/shared/Net";
 import * as Console from "effect/Console";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -119,7 +120,24 @@ const fixture = Effect.fn("android.fixture")(function* () {
       return yield* failure(`Unexpected sandbox policy after ${grant}`);
     }
   });
-  return { port, code, create, verify, folder };
+  const verifyOptOut = Effect.fn("android.verifyOptOut")(function* (expected: boolean) {
+    const settings = yield* client["server.getSettings"]({}).pipe(
+      Effect.repeat({
+        until: (current) =>
+          (current.threadIsolationOverrides[ThreadId.make("After reconnect")]?.disabled ===
+            true) ===
+          expected,
+        schedule: Schedule.spaced("200 millis"),
+      }),
+      Effect.timeout("15 seconds"),
+    );
+    if (
+      !settings.threadIsolation ||
+      settings.threadIsolationOverrides[ThreadId.make("Phone test")]?.disabled
+    )
+      return yield* failure("Sandbox choice changed a different thread or the host default");
+  });
+  return { port, code, create, verify, verifyOptOut, folder };
 });
 
 // Read only this package's accessibility nodes. Never emit a screen dump or pairing credential.
@@ -361,6 +379,19 @@ export const androidRelease = Effect.fn("android.release")(function* ({
       yield* wait("saved policy", find("Saved for the next session."));
       yield* server.verify(grant);
     }
+    yield* Console.log("Checking the sandbox choice on an empty thread before its first message");
+    yield* input("keyevent", "KEYCODE_BACK");
+    yield* tap("After reconnect");
+    const sandboxButton = (label: string) => (screen: Screen) =>
+      screen.find((n) => n.enabled && (n.label === label || n.label.startsWith(label + ",")));
+    yield* tap("Sandbox", sandboxButton("Sandbox"));
+    yield* tap("No sandbox");
+    yield* server.verifyOptOut(true);
+    yield* input("keyevent", "KEYCODE_BACK");
+    yield* tap("No sandbox", sandboxButton("No sandbox"));
+    yield* tap("Use settings defaults");
+    yield* server.verifyOptOut(false);
+    yield* server.verify("none");
   }, Effect.scoped);
   if (Option.isSome(before)) yield* exercise(before.value, "before");
   yield* exercise(apk, "candidate");

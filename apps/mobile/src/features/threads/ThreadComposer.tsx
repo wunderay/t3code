@@ -281,6 +281,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const isolationTarget: ThreadIsolationTarget = {
     environmentId: props.environmentId,
     threadId: props.isDraft ? null : props.selectedThread.id,
+    draftId: props.isDraft ? props.selectedThread.id : undefined,
   };
   const settingsSheetPresentation = useThreadSettingsSheetPresentation({
     editorRef: inputRef,

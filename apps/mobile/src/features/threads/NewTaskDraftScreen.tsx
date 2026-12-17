@@ -221,7 +221,11 @@ export function NewTaskDraftScreen(props: {
     selectedProject &&
     selectedEnvironmentServerConfig?.settings.threadIsolation !== false &&
     AsyncResult.isSuccess(preferencesResult)
-      ? draftIsolation(preferencesResult.value.newThreadIsolation, selectedProject.environmentId)
+      ? draftIsolation(
+          preferencesResult.value.newThreadIsolation,
+          selectedProject.environmentId,
+          ThreadId.make(creationMetadata.threadId),
+        )
       : undefined;
   const canOperate = useEnvironmentScope(
     selectedProject?.environmentId ?? null,
@@ -1209,17 +1213,6 @@ export function NewTaskDraftScreen(props: {
       ) : checkout.error ? (
         <Text className="px-3 text-xs text-danger-foreground" numberOfLines={2}>
           {checkout.error}
-        </Text>
-      ) : null}
-      {isolation ? (
-        <Text
-          className={
-            isolation.disabled
-              ? "px-3 text-xs text-danger-foreground"
-              : "px-3 text-xs text-foreground-muted"
-          }
-        >
-          {isolation.disabled ? gt`No sandbox` : gt`Sandbox options for this thread`}
         </Text>
       ) : null}
       {flow.canChooseWorkspace ? workspaceControls : null}

@@ -29,7 +29,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { Button } from "../../components/ui/Button";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
-import { rememberIsolation } from "../../lib/newThreadIsolation";
+import { draftIsolation, rememberIsolation } from "../../lib/newThreadIsolation";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useEnvironmentScope } from "../../state/session";
@@ -42,17 +42,20 @@ import { isolationMode } from "../settings/thread-isolation-settings";
 export type ThreadIsolationTarget = {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId | null;
+  readonly draftId?: ThreadId | undefined;
 };
 
-function useThreadIsolation({ environmentId, threadId }: ThreadIsolationTarget) {
+function useThreadIsolation({ environmentId, threadId, draftId }: ThreadIsolationTarget) {
   const config = useEnvironmentServerConfig(environmentId);
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const stored = AsyncResult.isSuccess(preferences)
-    ? preferences.value.newThreadIsolation?.[environmentId]
+  const saved = AsyncResult.isSuccess(preferences)
+    ? preferences.value.newThreadIsolation
     : undefined;
+  const stored = saved?.[environmentId];
   const value: ThreadIsolationOverride =
-    (threadId === null ? stored?.choices : config?.settings.threadIsolationOverrides[threadId]) ??
-    {};
+    (threadId === null
+      ? draftIsolation(saved, environmentId, draftId)
+      : config?.settings.threadIsolationOverrides[threadId]) ?? {};
   const canOptOut =
     config?.threadIsolation?.supportsOptOut === true &&
     !isThreadIsolationRequired(config.managedPolicy);
@@ -66,31 +69,38 @@ export function ThreadIsolationButton(
 ) {
   const gt = useGT();
   const { config, value, enabled, reason } = useThreadIsolation(props);
-  const canWrite = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
-  const canManage = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
-  if (!config || !canWrite || !canManage) return null;
+  if (!config) return null;
   const requireIsolation =
     value.refuseUnisolated ?? config.settings.threadIsolationPolicy.refuseUnisolated;
-  const mode = enabled ? (requireIsolation ? gt`Require` : gt`Prefer`) : gt`Off`;
+  const label = enabled ? gt`Sandbox` : gt`No sandbox`;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt`Thread isolation`}
-      accessibilityValue={{ text: mode }}
+      accessibilityLabel={label}
+      accessibilityValue={
+        enabled ? { text: requireIsolation ? gt`Require` : gt`Prefer` } : undefined
+      }
       accessibilityHint={
         reason
           ? gt`This thread's last session started without isolation: ${{ reason }}.`
-          : undefined
+          : gt`Sandbox options for this thread`
       }
-      className="size-[48px] shrink-0 items-center justify-center rounded-full active:bg-subtle"
+      className="min-h-[48px] max-w-[48%] shrink-0 flex-row items-center justify-center gap-1.5 rounded-2xl px-2 active:bg-subtle"
       onPress={props.onPress}
     >
       <SymbolView
         name={reason ? "exclamationmark.shield" : enabled ? "shield" : "shield.slash"}
-        size={21}
+        size={18}
         tintColorClassName={reason || !enabled ? "accent-warning-foreground" : "accent-primary"}
         type="monochrome"
       />
+      <Text
+        numberOfLines={2}
+        className={`min-w-0 shrink text-sm font-t3-medium ${reason || !enabled ? "text-warning-foreground" : "text-foreground"}`}
+      >
+        {label}
+      </Text>
+      <SymbolView name="chevron.down" size={10} tintColorClassName="accent-icon-muted" />
     </Pressable>
   );
 }
@@ -108,7 +118,7 @@ export function ThreadIsolationRouteScreen({ route }: StaticScreenProps<ThreadIs
   );
 }
 
-export function ThreadIsolationEditor({ environmentId, threadId }: ThreadIsolationTarget) {
+export function ThreadIsolationEditor({ environmentId, threadId, draftId }: ThreadIsolationTarget) {
   const gt = useGT();
   const messages = useMessages();
   const { environments } = useEnvironments();
@@ -116,12 +126,17 @@ export function ThreadIsolationEditor({ environmentId, threadId }: ThreadIsolati
   const { config, preferences, stored, value, canOptOut, enabled, reason } = useThreadIsolation({
     environmentId,
     threadId,
+    draftId,
   });
   const remember = useAtomCommand(saveMobilePreferences);
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const { write, pending, error } = useEnvironmentSettingsWrite(environmentId);
   if (!config) return <Text className="p-4 text-foreground">{gt`Disconnected`}</Text>;
+  if (!canWrite || !canManage)
+    return (
+      <Text className="p-4 text-foreground">{gt`Connect with permission to manage providers and settings.`}</Text>
+    );
   if (!config.settings.threadIsolation) {
     const environment = environments.find((item) => item.environmentId === environmentId);
     if (!environment || environment.connection.phase !== "connected")
@@ -145,8 +160,6 @@ export function ThreadIsolationEditor({ environmentId, threadId }: ThreadIsolati
   const recent = threadId === null || stored?.recent.includes(threadId);
   const disabled =
     pending ||
-    !canWrite ||
-    !canManage ||
     !AsyncResult.isSuccess(preferences) ||
     isManagedSettingPath(config.managedPolicy, "threadIsolationOverrides");
   const rules = { ...policy, ...value };
@@ -168,6 +181,7 @@ export function ThreadIsolationEditor({ environmentId, threadId }: ThreadIsolati
             environmentId,
             threadId,
             next,
+            draftId,
           ),
         }),
       });
@@ -195,7 +209,10 @@ export function ThreadIsolationEditor({ environmentId, threadId }: ThreadIsolati
     >
       <Text className="text-sm text-foreground-muted">
         {gt`Changes apply to the next session. Unchanged options follow Settings.`}
-        {recent ? " " + gt`New threads on this machine will use these choices.` : ""}
+        {recent
+          ? " " +
+            gt`No sandbox applies only to this thread. Other choices carry over to new threads on this machine.`
+          : ""}
       </Text>
       {reason ? (
         <Text className="text-sm text-danger-foreground">{gt`This thread's last session started without isolation: ${{ reason }}.`}</Text>
@@ -211,7 +228,7 @@ export function ThreadIsolationEditor({ environmentId, threadId }: ThreadIsolati
       >
         {(
           [
-            ["off", gt`Off`],
+            ["off", gt`No sandbox`],
             ["prefer", gt`Prefer`],
             ["require", gt`Require`],
           ] as const

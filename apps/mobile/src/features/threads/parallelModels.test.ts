@@ -42,6 +42,12 @@ it("gives each model an independent worktree task without changing the original 
     creation: { ...creation, balanceAccount: false },
   });
   expect(creation.balanceAccount).toBe(true);
+  const single = {
+    ...message,
+    creation: { ...creation, isolation: { disabled: true as const, refuseUnisolated: true } },
+  };
+  expect(parallelTask(single, model).creation?.isolation).toEqual({ refuseUnisolated: true });
+  expect(single.creation.isolation.disabled).toBe(true);
   for (const key of ["threadId", "messageId", "commandId"] as const)
     expect(new Set([message[key], a[key], b[key]]).size).toBe(3);
   expect(() =>

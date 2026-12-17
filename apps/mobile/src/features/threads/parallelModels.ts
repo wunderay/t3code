@@ -1,5 +1,6 @@
 import { CommandId, MessageId, ThreadId, type ModelSelection } from "@t3tools/contracts";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
+import { sandboxDefaults } from "../../lib/newThreadIsolation";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import type { ModelOption } from "../../lib/modelOptions";
 
@@ -34,6 +35,8 @@ export function parallelTask(
   )
     throw new Error("Parallel tasks require a new worktree");
   const metadata = makeTurnCommandMetadata();
+  const { isolation, ...creation } = message.creation;
+  const defaults = sandboxDefaults(isolation);
   return {
     ...message,
     commandId: CommandId.make(metadata.commandId),
@@ -41,6 +44,10 @@ export function parallelTask(
     messageId: MessageId.make(metadata.messageId),
     createdAt: metadata.createdAt,
     modelSelection,
-    creation: { ...message.creation, balanceAccount: false },
+    creation: {
+      ...creation,
+      balanceAccount: false,
+      ...(Object.keys(defaults).length ? { isolation: defaults } : {}),
+    },
   };
 }
