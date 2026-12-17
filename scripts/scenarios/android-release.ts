@@ -385,12 +385,18 @@ export const androidRelease = Effect.fn("android.release")(function* ({
     const sandboxButton = (label: string) => (screen: Screen) =>
       screen.find((n) => n.enabled && (n.label === label || n.label.startsWith(label + ",")));
     yield* tap("Sandbox", sandboxButton("Sandbox"));
-    yield* tap("No sandbox");
+    // Android can expose enabled label text inside a disabled option.
+    yield* tap("enabled No sandbox option", (screen: Screen) => {
+      const option = screen.find((n) => n.label === "No sandbox");
+      return option?.enabled ? option : undefined;
+    });
     yield* server.verifyOptOut(true);
     yield* input("keyevent", "KEYCODE_BACK");
     yield* tap("No sandbox", sandboxButton("No sandbox"));
     yield* tap("Use settings defaults");
     yield* server.verifyOptOut(false);
+    yield* input("keyevent", "KEYCODE_BACK");
+    yield* wait("restored sandbox mode", sandboxButton("Sandbox"));
     yield* server.verify("none");
   }, Effect.scoped);
   if (Option.isSome(before)) yield* exercise(before.value, "before");

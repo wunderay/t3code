@@ -6,6 +6,7 @@ import {
   applyUsageLimitSourceCheckStamps,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   type ServerConfig,
+  type ServerConfigSettingsUpdatedPayload,
   type ServerConfigStreamEvent,
   type ServerProvider,
   type UsageLimitSourceSnapshot,
@@ -582,24 +583,21 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
         Stream.unwrap(
           Effect.sync(() => {
             let wireProviders: ReadonlyArray<ServerProvider> = [];
-            let wireSettings: ServerConfig["settings"] | undefined;
+            let wireSettings: ServerConfigSettingsUpdatedPayload | undefined;
             let wireUsageLimitSources: ReadonlyArray<UsageLimitSourceSnapshot> | undefined;
             let needsFullFallback = false;
             const resolved = protocolClient[WS_METHODS.subscribeServerConfig](
               withWireSubscriptionDefaults(requestInput),
             ).pipe(
               Stream.map((wireEvent): ServerConfigStreamEvent | null => {
-                const expanded = expandServerConfigStreamEvent(
-                  wireEvent,
-                  wireSettings === undefined ? undefined : { settings: wireSettings },
-                );
+                const expanded = expandServerConfigStreamEvent(wireEvent, wireSettings);
                 if (expanded.type === "snapshot") {
                   wireProviders = expanded.config.providers;
-                  wireSettings = expanded.config.settings;
+                  wireSettings = expanded.config;
                   return expanded;
                 }
                 if (expanded.type === "settingsUpdated") {
-                  wireSettings = expanded.payload.settings;
+                  wireSettings = expanded.payload;
                   return expanded;
                 }
                 if (expanded.type === "providerStatuses") {

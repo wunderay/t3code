@@ -7,6 +7,7 @@ import {
   expandProviderModelCapabilities,
   worstHostPressureLevel,
   type ServerConfig,
+  type ServerConfigSettingsUpdatedPayload,
   type ServerConfigStreamEvent,
 } from "@t3tools/contracts";
 import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
@@ -112,7 +113,7 @@ function withHeldProviderCatalogs(
 /** Expands compact snapshots, keybinding overrides, capability profiles, and settings patches. */
 export function expandServerConfigStreamEvent(
   event: ServerConfigStreamEvent,
-  currentConfig?: Pick<ServerConfig, "settings">,
+  currentConfig?: ServerConfigSettingsUpdatedPayload,
 ): ServerConfigStreamEvent {
   switch (event.type) {
     case "compactSnapshot": {
@@ -155,16 +156,21 @@ export function expandServerConfigStreamEvent(
             payload: { providers: expandProviderModelCapabilities(providers, profiles) },
           };
     }
-    case "settingsPatched":
-      return currentConfig === undefined
-        ? event
-        : {
-            version: 1,
-            type: "settingsUpdated",
-            payload: {
-              settings: applyServerSettingsWirePatch(currentConfig.settings, event.payload),
-            },
-          };
+    case "settingsPatched": {
+      if (!currentConfig) return event;
+      const settings = applyServerSettingsWirePatch(currentConfig.settings, event.payload);
+      // Older hosts omitted status from patches. Only carry it across uninterrupted isolation.
+      const threadIsolation =
+        event.threadIsolation ??
+        (currentConfig.settings.threadIsolation && settings.threadIsolation
+          ? currentConfig.threadIsolation
+          : undefined);
+      return {
+        version: 1,
+        type: "settingsUpdated",
+        payload: { settings, ...(threadIsolation === undefined ? {} : { threadIsolation }) },
+      };
+    }
     default:
       return event;
   }

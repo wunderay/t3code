@@ -1382,6 +1382,7 @@ export const ServerConfigStreamSettingsPatchedEvent = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("settingsPatched"),
   payload: ServerSettingsWirePatch,
+  threadIsolation: Schema.optionalKey(ThreadIsolationStatus),
 });
 export type ServerConfigStreamSettingsPatchedEvent =
   typeof ServerConfigStreamSettingsPatchedEvent.Type;

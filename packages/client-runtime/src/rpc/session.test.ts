@@ -1343,6 +1343,14 @@ describe("RpcSessionFactory", () => {
         const initialSettings = {
           ...DEFAULT_SERVER_SETTINGS,
           idleCompaction: "onReturn" as const,
+          threadIsolation: true,
+        };
+        const isolation = {
+          supportsOptOut: true,
+          backend: null,
+          detail: "",
+          srt: { notIsolated: {} },
+          docker: { notIsolated: {} },
         };
         const { factory, sockets } = yield* makeFactory({
           keybindingsOverridesOnly: true,
@@ -1379,6 +1387,7 @@ describe("RpcSessionFactory", () => {
                 config: {
                   ...baseServerConfig,
                   keybindingsOverridesOnly: true,
+                  threadIsolation: isolation,
                   providers: compacted.providers,
                   ...(compacted.modelCapabilityProfiles === undefined
                     ? {}
@@ -1409,12 +1418,13 @@ describe("RpcSessionFactory", () => {
           })
           .pipe(
             Stream.tap(() => Deferred.succeed(subscribed, undefined)),
-            Stream.take(3),
+            Stream.take(6),
             Stream.runCollect,
             Effect.forkChild,
           );
         yield* Deferred.await(subscribed);
 
+        const disabled = { ...nextSettings, threadIsolation: false };
         yield* publishConfigEvents(socket, [
           {
             version: 1,
@@ -1426,6 +1436,22 @@ describe("RpcSessionFactory", () => {
             type: "keybindingsUpdated",
             payload: { keybindings: overrideRule, issues: [], overridesOnly: true },
           },
+          {
+            version: 1,
+            type: "settingsPatched",
+            payload: diffServerSettingsWire(nextSettings, nextSettings),
+            threadIsolation: { ...isolation, supportsOptOut: false },
+          },
+          {
+            version: 1,
+            type: "settingsPatched",
+            payload: diffServerSettingsWire(nextSettings, disabled),
+          },
+          {
+            version: 1,
+            type: "settingsPatched",
+            payload: diffServerSettingsWire(disabled, nextSettings),
+          },
         ]);
 
         const received = Array.from(yield* Fiber.join(eventsFiber));
@@ -1436,6 +1462,15 @@ describe("RpcSessionFactory", () => {
         expect(received[1]?.type).toBe("settingsUpdated");
         if (received[1]?.type === "settingsUpdated") {
           expect(received[1].payload.settings).toEqual(nextSettings);
+          expect(received[1].payload.threadIsolation).toEqual(isolation);
+        }
+        expect(received[3]).toMatchObject({
+          type: "settingsUpdated",
+          payload: { threadIsolation: { ...isolation, supportsOptOut: false } },
+        });
+        for (const event of received.slice(4)) {
+          expect(event?.type).toBe("settingsUpdated");
+          expect(event).not.toHaveProperty("payload.threadIsolation");
         }
         expect(received[2]?.type).toBe("keybindingsUpdated");
         if (received[2]?.type === "keybindingsUpdated") {
