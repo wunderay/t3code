@@ -1,6 +1,9 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/shell";
 import {
   listedThreadGroups,
   threadGroupEditTargets,
@@ -16,6 +19,8 @@ import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { readEnvironmentScope } from "../../state/session";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
+import { createNewTaskDraft, waitForComposerDraftsLoaded } from "../../state/use-composer-drafts";
+import type { NewTaskDraftRouteParams } from "./thread-route-state";
 
 // Native menus and prompts call these outside React, as the web dialog's actions do.
 
@@ -150,4 +155,27 @@ export function ungroupThreadGroup(group: ThreadGroup) {
       void setThreadGroups(targets.map((thread) => ({ thread, group: null })));
     },
   });
+}
+
+/** Opens a draft whose first send starts its thread in the group, as web's New thread in group. */
+export function openNewThreadInGroup(
+  project: EnvironmentProject,
+  group: ThreadGroup,
+  open: (draft: NewTaskDraftRouteParams) => void,
+) {
+  void waitForComposerDraftsLoaded().then(
+    () => {
+      const draftId = createNewTaskDraft(
+        { environmentId: project.environmentId, projectId: project.id },
+        group,
+      );
+      open({
+        environmentId: String(project.environmentId),
+        projectId: String(project.id),
+        title: project.title,
+        draftId,
+      });
+    },
+    () => Dialog.alert(m(msg("Could not start thread")), m(msg("Drafts could not be loaded."))),
+  );
 }

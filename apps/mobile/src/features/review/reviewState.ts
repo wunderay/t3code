@@ -28,6 +28,13 @@ const reviewSelectedSectionIdByThreadKeyAtom = Atom.family((threadKey: string) =
   ),
 );
 
+const reviewBranchBaseRefByThreadKeyAtom = Atom.family((threadKey: string) =>
+  Atom.make<string | null>(null).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`mobile:review:branch-base-ref:${threadKey}`),
+  ),
+);
+
 const reviewExpandedFileIdsByThreadKeyAtom = Atom.family((threadKey: string) =>
   Atom.make(EMPTY_REVIEW_SECTION_FILE_IDS).pipe(
     Atom.keepAlive,
@@ -68,6 +75,8 @@ const reviewParsedDiffCacheAtom = Atom.make(() => ({
 export interface ReviewCacheForThread {
   readonly threadKey: string | null;
   readonly selectedSectionId: string | null;
+  /** The base Changes compares against; null lets the server choose. */
+  readonly branchBaseRef: string | null;
   readonly expandedFileIdsBySection: Readonly<Record<string, ReadonlyArray<string> | undefined>>;
   readonly revealedLargeFileIdsBySection: Readonly<
     Record<string, ReadonlyArray<string> | undefined>
@@ -98,6 +107,11 @@ export function useReviewCacheForThread(input: {
       ? reviewSelectedSectionIdByThreadKeyAtom(threadKey)
       : EMPTY_REVIEW_SELECTED_SECTION_ID_ATOM,
   );
+  const branchBaseRef = useAtomValue(
+    threadKey
+      ? reviewBranchBaseRefByThreadKeyAtom(threadKey)
+      : EMPTY_REVIEW_SELECTED_SECTION_ID_ATOM,
+  );
   const expandedFileIdsBySection = useAtomValue(
     threadKey
       ? reviewExpandedFileIdsByThreadKeyAtom(threadKey)
@@ -115,6 +129,7 @@ export function useReviewCacheForThread(input: {
   return {
     threadKey,
     selectedSectionId,
+    branchBaseRef,
     expandedFileIdsBySection,
     revealedLargeFileIdsBySection,
     viewedFileIdsBySection,
@@ -126,6 +141,12 @@ export function setReviewSelectedSectionId(threadKey: string, sectionId: string 
   // switching back does not bring back a range over lines that may have changed.
   clearReviewCommentTarget();
   appAtomRegistry.set(reviewSelectedSectionIdByThreadKeyAtom(threadKey), sectionId);
+}
+
+export function setReviewBranchBaseRef(threadKey: string, baseRef: string | null): void {
+  // The selected lines belong to the comparison being left.
+  clearReviewCommentTarget();
+  appAtomRegistry.set(reviewBranchBaseRefByThreadKeyAtom(threadKey), baseRef);
 }
 
 export function updateReviewExpandedFileIds(

@@ -254,6 +254,24 @@ describe("applyServerConfigProjection compact wire events", () => {
     const afterPatch = Option.getOrThrow(patched);
     expect(afterPatch.latestEvent.type).toBe("settingsUpdated");
     expect(afterPatch.config.settings).toEqual(nextSettings);
+    expect(afterPatch.config.threadIsolation).toBeUndefined();
+
+    // The isolation status rides on the patch; dropping it hid the composer's Sandbox control.
+    const isolation = {
+      backend: "srt",
+      detail: "srt",
+      srt: { available: true, detail: "" },
+      docker: { available: false, detail: "" },
+    } as unknown as NonNullable<ServerConfig["threadIsolation"]>;
+    const isolated = Option.getOrThrow(
+      applyServerConfigProjection(patched, {
+        version: 1,
+        type: "settingsPatched",
+        payload: diffServerSettingsWire(nextSettings, nextSettings),
+        threadIsolation: isolation,
+      }),
+    );
+    expect(isolated.config.threadIsolation).toEqual(isolation);
 
     const overrideRule = compileResolvedKeybindingsConfig([
       { key: "mod+alt+y", command: "terminal.toggle" },

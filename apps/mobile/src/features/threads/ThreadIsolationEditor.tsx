@@ -8,7 +8,6 @@ import {
   NETWORK_DESCRIPTIONS,
   FALLBACK_DESCRIPTION,
   threadIsolationStatusText,
-  unisolatedChoice,
 } from "@t3tools/client-runtime/threadIsolation";
 import {
   AuthProvidersManageScope,
@@ -68,18 +67,13 @@ export function ThreadIsolationButton(
   props: ThreadIsolationTarget & { readonly onPress: () => void },
 ) {
   const gt = useGT();
-  const { config, value, enabled, reason } = useThreadIsolation(props);
+  const { config, enabled, reason } = useThreadIsolation(props);
   if (!config) return null;
-  const requireIsolation =
-    value.refuseUnisolated ?? config.settings.threadIsolationPolicy.refuseUnisolated;
   const label = enabled ? gt`Sandbox` : gt`No sandbox`;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityValue={
-        enabled ? { text: requireIsolation ? gt`Require` : gt`Prefer` } : undefined
-      }
       accessibilityHint={
         reason
           ? gt`This thread's last session started without isolation: ${{ reason }}.`
@@ -146,7 +140,7 @@ export function ThreadIsolationEditor({ environmentId, threadId, draftId }: Thre
         contentContainerClassName="gap-3 p-4"
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
       >
-        <Text className="text-foreground">{gt`This changes the default for new sessions across all threads on ${{ environment: environment.label }}. Prefer allows a session to run without isolation if needed. Require blocks it.`}</Text>
+        <Text className="text-foreground">{gt`This changes the default for every thread on ${{ environment: environment.label }}, from its next message. On refuses a thread it cannot sandbox.`}</Text>
         <ThreadIsolationSection
           target={{ ...environment, serverConfig: config }}
           showLabel
@@ -163,7 +157,7 @@ export function ThreadIsolationEditor({ environmentId, threadId, draftId }: Thre
     !AsyncResult.isSuccess(preferences) ||
     isManagedSettingPath(config.managedPolicy, "threadIsolationOverrides");
   const rules = { ...policy, ...value };
-  const mode = isolationMode(enabled, rules.refuseUnisolated);
+  const mode = isolationMode(enabled);
   const save = async (next: ThreadIsolationOverride) => {
     if (disabled) return;
     if (
@@ -208,7 +202,7 @@ export function ThreadIsolationEditor({ environmentId, threadId, draftId }: Thre
       contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
     >
       <Text className="text-sm text-foreground-muted">
-        {gt`Changes apply to the next session. Unchanged options follow Settings.`}
+        {gt`Changes apply at this thread's next message. Unchanged options follow Settings.`}
         {recent
           ? " " +
             gt`No sandbox applies only to this thread. Other choices carry over to new threads on this machine.`
@@ -221,16 +215,13 @@ export function ThreadIsolationEditor({ environmentId, threadId, draftId }: Thre
       <SettingsSection
         title={gt`Isolation`}
         footer={
-          enabled
-            ? messages(FALLBACK_DESCRIPTION[unisolatedChoice(rules.refuseUnisolated)])
-            : gt`New sessions run without isolation.`
+          enabled ? messages(FALLBACK_DESCRIPTION.refuse) : gt`New sessions run without isolation.`
         }
       >
         {(
           [
             ["off", gt`No sandbox`],
-            ["prefer", gt`Prefer`],
-            ["require", gt`Require`],
+            ["on", gt`Sandbox`],
           ] as const
         ).map(([id, label], i) => (
           <ListChoiceRow
@@ -240,13 +231,11 @@ export function ThreadIsolationEditor({ environmentId, threadId, draftId }: Thre
             label={label}
             disabled={disabled || (!canOptOut && id === "off")}
             onPress={() => {
-              if (id === "off") {
-                void save({ ...value, disabled: true });
-                return;
-              }
-              const next = { ...value, refuseUnisolated: id === "require" };
+              // On or off only: a thread's older Prefer/Require choice goes with it.
+              const next = { ...value };
+              delete next.refuseUnisolated;
               delete next.disabled;
-              void save(next);
+              void save(id === "off" ? { ...next, disabled: true } : next);
             }}
           />
         ))}

@@ -10,6 +10,7 @@ import {
   applyReviewDiffMetadata,
   buildReviewParsedDiff,
   filterReviewParsedDiffToFolder,
+  reviewGitPreviewInput,
   type ReviewParsedDiff,
   type ReviewRenderableFile,
   type ReviewSectionItem,
@@ -150,6 +151,8 @@ export function useReviewDiffData(input: {
   readonly threadKey: string | null;
   readonly environmentId: EnvironmentId | undefined;
   readonly cwd: string | null;
+  /** The chosen base of Changes, which its preview query was read with. */
+  readonly baseRef: string | null;
   readonly selectedSection: ReviewSectionItem | null;
   readonly draftMessage: string;
   readonly draftContext: OrchestrationMessageContext | undefined;
@@ -185,7 +188,7 @@ export function useReviewDiffData(input: {
     [sectionDiff, repositoryFolder, repositoryFolders],
   );
   const registry = useContext(RegistryContext);
-  const { environmentId, cwd, ignoreWhitespace } = input;
+  const { environmentId, cwd, ignoreWhitespace, baseRef } = input;
   const scope = JSON.stringify([
     environmentId,
     cwd,
@@ -223,7 +226,7 @@ export function useReviewDiffData(input: {
                     preview:
                       lazySource.kind === "commit"
                         ? { cwd, commitSha: lazySource.id, ignoreWhitespace }
-                        : { cwd, sourceKind: lazySource.kind, ignoreWhitespace },
+                        : reviewGitPreviewInput(cwd, lazySource.kind, ignoreWhitespace, baseRef),
                     request: {
                       cwd,
                       ignoreWhitespace,
@@ -244,7 +247,7 @@ export function useReviewDiffData(input: {
                 })
               : null,
           ),
-    [environmentId, cwd, lazySource, indices, scope, ignoreWhitespace],
+    [environmentId, cwd, lazySource, indices, scope, ignoreWhitespace, baseRef],
   );
   const parsedQuery = useMemo(
     () =>

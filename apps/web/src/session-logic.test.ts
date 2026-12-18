@@ -613,6 +613,48 @@ describe("V2 session presentation", () => {
     ).toEqual([workspacePreparationItem.id]);
   });
 
+  it("hides successful Codex reviews while retaining denials, required reviews and safety warnings", () => {
+    const now = DateTime.makeUnsafe("2026-09-04T00:00:00.000Z");
+    const notice = {
+      id: TurnItemId.make("plugin-sign-ins"),
+      threadId: ThreadId.make("thread-sign-ins"),
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: "completed",
+      title: "Safety warning",
+      providerCard: { kind: "notice" },
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "system_notice",
+      message: "Automatic approval review approved (risk: low, authorization: unknown): Allowed.",
+    } as const;
+
+    const entries = (title: string, message: string) =>
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          {
+            position: 0,
+            visibility: "local",
+            sourceThreadId: notice.threadId,
+            sourceItemId: notice.id,
+            item: { ...notice, title, message },
+          },
+        ],
+        optimisticMessages: [],
+      });
+    expect(entries(notice.title, notice.message)).toHaveLength(0);
+    expect(entries("Action approved", notice.message)).toHaveLength(0);
+    expect(entries(notice.title, "Automatic approval review denied: Blocked.")).toHaveLength(1);
+    expect(entries("Review required", "Review this action.")).toHaveLength(1);
+    expect(entries(notice.title, "Unexpected access.")).toHaveLength(1);
+  });
+
   it("drops a grouped sign-in notice once none of its servers needs one", () => {
     const now = DateTime.makeUnsafe("2026-09-04T00:00:00.000Z");
     const notice = {

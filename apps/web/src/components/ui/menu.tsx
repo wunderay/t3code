@@ -38,8 +38,10 @@ function MenuPopup({
   anchor,
   keepMounted = false,
   width = "default",
+  variant = "default",
   ...props
 }: MenuPrimitive.Popup.Props & {
+  variant?: "default" | "compact";
   align?: MenuPrimitive.Positioner.Props["align"];
   sideOffset?: MenuPrimitive.Positioner.Props["sideOffset"];
   alignOffset?: MenuPrimitive.Positioner.Props["alignOffset"];
@@ -71,6 +73,8 @@ function MenuPopup({
             // hoverable.
             "[-webkit-app-region:no-drag]",
             "max-w-[calc(100vw-2rem)]",
+            variant === "compact" &&
+              "rounded-2xl p-0.5 [&_[role^=menuitem]]:rounded-xl sm:[&_[role^=menuitem]]:text-xs [&_[role=menuitemradio][data-checked]:not([data-highlighted])]:bg-transparent",
             width === "content" ? "w-max min-w-0" : "min-w-[min(10rem,calc(100vw-2rem))]",
             className,
           )}
@@ -398,6 +402,8 @@ function MenuSubPopup({
   align = "start",
   ...props
 }: MenuPrimitive.Popup.Props & {
+  width?: "default" | "content";
+  variant?: "default" | "compact";
   align?: MenuPrimitive.Positioner.Props["align"];
   sideOffset?: MenuPrimitive.Positioner.Props["sideOffset"];
   alignOffset?: MenuPrimitive.Positioner.Props["alignOffset"];

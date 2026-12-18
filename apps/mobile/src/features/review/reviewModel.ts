@@ -3,7 +3,12 @@ import type { ChangeTypes, FileDiffMetadata } from "@pierre/diffs/types";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { turnChanges, turnHasChanges } from "@t3tools/client-runtime/state/thread-repositories";
 import { diffLines } from "diff";
-import type { ReviewDiffFileContentsResult, ReviewDiffPreviewSource } from "@t3tools/contracts";
+import type {
+  ReviewDiffFileContentsResult,
+  ReviewDiffPreviewInput,
+  ReviewDiffPreviewSource,
+  VcsRef,
+} from "@t3tools/contracts";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import * as Arr from "effect/Array";
 import { pipe } from "effect/Function";
@@ -200,6 +205,49 @@ function gitSubtitle(section: ReviewDiffPreviewSource, resolve: MessageResolver)
     return `${section.baseRef} ... ${section.headRef ?? "HEAD"}`;
   }
   return resolve(msg("Base branch unavailable"));
+}
+
+/** A preview and its file patches build the same input, so they read the same query. */
+export function reviewGitPreviewInput(
+  cwd: string,
+  sourceKind: ReviewGitSectionKind,
+  ignoreWhitespace: boolean,
+  baseRef: string | null,
+): ReviewDiffPreviewInput {
+  return {
+    cwd,
+    sourceKind,
+    ignoreWhitespace,
+    ...(sourceKind === "branch-range" && baseRef !== null ? { baseRef } : {}),
+  };
+}
+
+/** Cached answers shown while live ones load: Changes only from the cache of its own base. */
+export function reviewCachedGitSections(
+  automatic: ReadonlyArray<ReviewDiffPreviewSource>,
+  chosen: ReadonlyArray<ReviewDiffPreviewSource>,
+  baseRef: string | null,
+): ReadonlyArray<ReviewDiffPreviewSource> {
+  return baseRef === null
+    ? automatic
+    : [
+        ...automatic.filter((source) => source.kind !== "branch-range"),
+        ...chosen.filter((source) => source.kind === "branch-range"),
+      ];
+}
+
+/** Bases to compare Changes against: local branches but the checked-out one, then remote ones. */
+export function reviewBaseRefChoices(
+  localRefs: ReadonlyArray<VcsRef>,
+  remoteRefs: ReadonlyArray<VcsRef>,
+  chosen: string | null,
+): { readonly local: ReadonlyArray<string>; readonly remote: ReadonlyArray<string> } {
+  const local = localRefs.filter((ref) => !ref.current).map((ref) => ref.name);
+  const remote = remoteRefs.map((ref) => ref.name);
+  // A chosen base past the listed page stays in the menu, marked.
+  return chosen === null || local.includes(chosen) || remote.includes(chosen)
+    ? { local, remote }
+    : { local: [chosen, ...local], remote };
 }
 
 function stripTrailingNewline(value: string): string {

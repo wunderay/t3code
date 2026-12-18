@@ -21,7 +21,6 @@ export {
   NETWORK_CHOICES,
   NETWORK_DESCRIPTIONS,
   threadIsolationStatusText,
-  unisolatedChoice,
 } from "@t3tools/client-runtime/threadIsolation";
 
 /** Why this thread's last session started without isolation, if it did. */

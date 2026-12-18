@@ -9,25 +9,16 @@ import {
 } from "./thread-isolation-settings";
 
 describe("isolation mode", () => {
-  it("reads Off, Prefer and Require from the two settings", () => {
-    expect(isolationMode(false, true)).toBe("off");
-    expect(isolationMode(true, false)).toBe("prefer");
-    expect(isolationMode(true, true)).toBe("require");
+  it("is on or off", () => {
+    expect(isolationMode(false)).toBe("off");
+    expect(isolationMode(true)).toBe("on");
   });
 
-  it("writes only what a mode changes", () => {
-    expect(isolationModePatch("off", true, false)).toEqual({ threadIsolation: false });
-    expect(isolationModePatch("off", false, false)).toBeNull();
-    expect(isolationModePatch("prefer", true, false)).toBeNull();
-    expect(isolationModePatch("require", true, false)).toEqual({
-      threadIsolationPolicy: { refuseUnisolated: true },
-    });
-    // Turning it on keeps the stored refusal unless the mode says otherwise, as web does.
-    expect(isolationModePatch("require", false, true)).toEqual({ threadIsolation: true });
-    expect(isolationModePatch("prefer", false, true)).toEqual({
-      threadIsolation: true,
-      threadIsolationPolicy: { refuseUnisolated: false },
-    });
+  it("writes only a change", () => {
+    expect(isolationModePatch("off", true)).toEqual({ threadIsolation: false });
+    expect(isolationModePatch("off", false)).toBeNull();
+    expect(isolationModePatch("on", true)).toBeNull();
+    expect(isolationModePatch("on", false)).toEqual({ threadIsolation: true });
   });
 });
 

@@ -396,6 +396,8 @@ interface LiveSessionEntry {
   readonly openGeneration: number;
   readonly preparedFor?: string;
   readonly preparedFirstThreadId?: ThreadId;
+  /** The thread's sandbox settings the session started under; a change restarts it at the next turn. */
+  readonly isolationKey?: string;
   readonly idleGeneration: number;
   readonly busyTurns: ReadonlySet<string>;
   readonly idleFiber: Fiber.Fiber<void, never> | null;
@@ -3603,6 +3605,8 @@ export const layerWithOptions = (
                       input.initialNativeThreadId,
                       settings.threadIsolationPolicy,
                       settings.threadIsolationOverrides[input.threadId],
+                      // A cloud environment chosen after a draft's session was prepared opens anew.
+                      settings.threadCloudRuns[input.threadId],
                       settings.providerInstances[input.modelSelection.instanceId],
                     ])
                   : undefined,
@@ -3610,6 +3614,49 @@ export const layerWithOptions = (
               Effect.orElseSucceed(() => undefined),
             ),
         });
+
+      // The sandbox settings a thread's session starts under: the switch, the policy, and its
+      // own choices or its nearest ancestor's. Off is one key, whatever else is stored.
+      const isolationKey = (threadId: ThreadId, lineage: ReadonlyArray<ThreadId>) =>
+        Option.match(serverSettings, {
+          onNone: () => Effect.undefined,
+          onSome: (service) =>
+            service.getSettings.pipe(
+              Effect.map((settings) => {
+                if (!settings.threadIsolation) return "off";
+                const owner = [threadId, ...lineage].find(
+                  (thread) => settings.threadIsolationOverrides[thread] !== undefined,
+                );
+                return JSON.stringify([
+                  settings.threadIsolationPolicy,
+                  owner === undefined ? null : settings.threadIsolationOverrides[owner],
+                ]);
+              }),
+              Effect.orElseSucceed(() => undefined),
+            ),
+        });
+
+      // Sandbox settings edited since the session started apply at the thread's next turn: the
+      // session restarts and resumes the conversation. One running background work, a dev server,
+      // or another thread's turn keeps its sandbox until it is quiet.
+      const restartsForIsolation = Effect.fn("ProviderSessionManager.restartsForIsolation")(
+        function* (entry: LiveSessionEntry, threadId: ThreadId) {
+          if (entry.isolationKey === undefined) return false;
+          const now = yield* isolationKey(threadId, yield* ancestorsOf(threadId));
+          if (now === undefined || now === entry.isolationKey) return false;
+          if (entry.busyTurns.size > 0) return false;
+          if ([...entry.attachedThreadIds].some((attached) => attached !== threadId)) return false;
+          const runtimeWork =
+            entry.runtime.hasPendingBackgroundWork === undefined
+              ? false
+              : yield* entry.runtime.hasPendingBackgroundWork.pipe(
+                  // A failed probe cannot confirm that the work ended.
+                  Effect.catchCause(() => Effect.succeed(true)),
+                );
+          if (runtimeWork) return false;
+          return !(yield* hasListeningAgentServerFor(entry.attachedThreadIds));
+        },
+      );
 
       const manager = {
         shutdown,
@@ -3672,6 +3719,18 @@ export const layerWithOptions = (
                   });
                   existing = (yield* Ref.get(sessions)).get(key);
                 }
+              }
+              if (
+                existing !== undefined &&
+                preparedFor === undefined &&
+                (yield* restartsForIsolation(existing, input.threadId))
+              ) {
+                yield* releaseEntry({
+                  providerSessionId: input.providerSessionId,
+                  reason: "manual_shutdown",
+                  detail: "Thread isolation settings changed.",
+                });
+                existing = undefined;
               }
               if (existing !== undefined) {
                 yield* checkDriver(target, existing.runtime.driver);
@@ -3753,12 +3812,15 @@ export const layerWithOptions = (
                   }),
                 ),
               );
+              const lineage = yield* ancestorsOf(input.threadId);
+              // Read before the launch reads them, so an edit during it restarts the next turn.
+              const startedIsolationKey = yield* isolationKey(input.threadId, lineage);
               // After the release above is in place, which clears what this marks.
               yield* threadIsolation
                 .check({
                   driver: adapter.driver,
                   thread: input.threadId,
-                  lineage: yield* ancestorsOf(input.threadId),
+                  lineage,
                   key: admissionKey,
                   session: input.providerSessionId,
                 })
@@ -3840,6 +3902,7 @@ export const layerWithOptions = (
                         ? { preparedFirstThreadId: input.threadId }
                         : {}),
                     }),
+                ...(startedIsolationKey === undefined ? {} : { isolationKey: startedIsolationKey }),
                 idleGeneration: 0,
                 busyTurns: new Set(),
                 idleFiber: null,

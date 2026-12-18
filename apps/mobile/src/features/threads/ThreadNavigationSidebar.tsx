@@ -1,4 +1,5 @@
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
+import type { ThreadGroup } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
@@ -79,6 +80,7 @@ import {
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
 import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
 import { useThreadListActions } from "../home/useThreadListActions";
+import { useThreadGroupHeadingProps } from "./useThreadGroupHeadingProps";
 import { useFabScroll } from "../home/FabScrollContext";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColumn";
@@ -134,7 +136,7 @@ interface ThreadNavigationSidebarProps {
   readonly onOpenSettings: () => void;
   readonly onOpenEnvironmentSettings: () => void;
   readonly onNewThreadOnBranch: (thread: EnvironmentThreadShell) => void;
-  readonly onNewThreadInProject: (project: EnvironmentProject) => void;
+  readonly onNewThreadInProject: (project: EnvironmentProject, group?: ThreadGroup) => void;
   readonly onOpenPendingTask: (pendingTask: PendingNewTask) => void;
   readonly onSearchQueryChange: (query: string) => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
@@ -478,6 +480,20 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   };
   // Destructure callback props; capturing all props would invalidate these row-closing handlers on unrelated changes.
   const { onSelectThread, onOpenThreadPullRequests, onNewThreadInProject, searchQuery } = props;
+  const groupHeadingProps = useThreadGroupHeadingProps({
+    threads: launchingThreads,
+    projects,
+    groupMembers: threadListV2Layout.groupMembers,
+    now,
+    environmentLabelsById,
+    rowPermissionsByEnvironmentId,
+    pinningEnvironmentIds,
+    snoozeEnvironmentIds,
+    snoozePresetsByEnvironmentId,
+    resolvedSnoozePresets,
+    actions: threadListActions,
+    onNewThreadInProject,
+  });
   // A row listed for a message match opens the thread at that message, by
   // tap or by shortcut.
   const handleSelectThread = (thread: EnvironmentThreadShell) => {
@@ -686,9 +702,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           <ThreadListV2GroupHeader
             heading={item.heading}
             sharedWakeLabelText={item.sharedWakeLabelText}
-            canEdit={item.heading.environmentIds.every(
-              (id) => rowPermissionsByEnvironmentId.get(id)?.canOperateThread === true,
-            )}
+            {...groupHeadingProps(item.heading)}
             onToggle={toggleThreadGroup}
             pane="sidebar"
           />

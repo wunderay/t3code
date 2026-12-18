@@ -64,6 +64,12 @@ const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
 /** Sessions and pairing links T3 Connect minted for a device signed in to the linked account. */
 export const CLOUD_CONNECT_SUBJECT = "cloud-connect";
+/** Followed by the Tailscale StableID of the node a code-free tailnet pairing was issued to. */
+export const TAILNET_NODE_SUBJECT_PREFIX = "tailnet-node:";
+const TAILNET_BLOCKED_NODES_SECRET = "tailnet-blocked-nodes";
+const TailnetBlockedNodesJson = Schema.fromJsonString(Schema.Array(Schema.String));
+const decodeTailnetBlockedNodes = Schema.decodeEffect(TailnetBlockedNodesJson);
+const encodeTailnetBlockedNodes = Schema.encodeEffect(TailnetBlockedNodesJson);
 
 export interface IssuedPairingLink {
   readonly id: string;
@@ -374,6 +380,26 @@ export class ServerAuthConnectDevicesError extends Schema.TaggedError<ServerAuth
   }
 }
 
+export class ServerAuthTailnetBlocksError extends Schema.TaggedError<ServerAuthTailnetBlocksError>()(
+  "ServerAuthTailnetBlocksError",
+  {
+    ...serverAuthInternalErrorContext,
+  },
+) {
+  override get message(): string {
+    return "Failed to read or update blocked tailnet devices.";
+  }
+}
+
+export class ServerAuthTailnetNodeBlockedError extends Schema.TaggedError<ServerAuthTailnetNodeBlockedError>()(
+  "ServerAuthTailnetNodeBlockedError",
+  {},
+) {
+  override get message(): string {
+    return "This device was revoked here. Pair it with a code.";
+  }
+}
+
 export const ServerAuthInternalError = Schema.Union([
   ServerAuthBootstrapCredentialValidationError,
   ServerAuthSessionCredentialValidationError,
@@ -398,6 +424,7 @@ export const ServerAuthInternalError = Schema.Union([
   ServerAuthCloudHealthJwtSigningError,
   ServerAuthCloudMintJwtSigningError,
   ServerAuthConnectDevicesError,
+  ServerAuthTailnetBlocksError,
 ]);
 export type ServerAuthInternalError = typeof ServerAuthInternalError.Type;
 export const isServerAuthInternalError = Schema.is(ServerAuthInternalError);
@@ -639,6 +666,18 @@ export class EnvironmentAuth extends Context.Service<
     readonly revokeOtherClientSessions: (
       currentSessionId: AuthSessionId,
     ) => Effect.Effect<number, ServerAuthInternalError>;
+    /** A code-free pairing code for a tailnet node, refused while revoking it barred the node. */
+    readonly issueTailnetPairingCredential: (peer: {
+      readonly id: string;
+      readonly name: string;
+    }) => Effect.Effect<
+      AuthPairingCredentialResult,
+      | ServerAuthTailnetNodeBlockedError
+      | ServerAuthInternalError
+      | ManagedLimits.ManagedPolicyRefusedError
+    >;
+    /** Lets every barred tailnet node pair without a code again. */
+    readonly allowTailnetNodes: Effect.Effect<void, ServerAuthInternalError>;
     readonly authenticateHttpRequest: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError>;
@@ -1065,6 +1104,7 @@ export const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause }))),
     );
+    yield* refuseBlockedTailnetSession(grant.subject, session.sessionId);
     return {
       response: {
         authenticated: true,
@@ -1204,7 +1244,8 @@ export const make = Effect.gen(function* () {
               const renewable =
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
-                grant.subject === PAIRING_LINK_SUBJECT;
+                (grant.subject === PAIRING_LINK_SUBJECT ||
+                  grant.subject.startsWith(TAILNET_NODE_SUBJECT_PREFIX));
               if (renewable && input?.consumeProof !== undefined) {
                 yield* input.consumeProof;
               }
@@ -1232,9 +1273,11 @@ export const make = Effect.gen(function* () {
                   ),
                 );
               // A proof-key exchange holds the lock from before it spends its credential.
-              return yield* input?.proofKeyThumbprint
+              const issued = yield* input?.proofKeyThumbprint
                 ? issue
                 : issueUnlessOthersRevokedSince(revocationsAtStart, issue);
+              yield* refuseBlockedTailnetSession(grant.subject, issued.sessionId);
+              return issued;
             }),
           ),
           Effect.flatMap(toAccessTokenResult),
@@ -1535,15 +1578,128 @@ export const make = Effect.gen(function* () {
       .proofKeyThumbprintOf(sessionId)
       .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
 
-  const revokeClient: EnvironmentAuth["Service"]["revokeClient"] = Effect.fn(
-    "EnvironmentAuth.revokeClient",
-  )(function* (sessionId) {
+  const tailnetBlocksLock = yield* Semaphore.make(1);
+  const readTailnetBlocks = secretStore.get(TAILNET_BLOCKED_NODES_SECRET).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed<ReadonlyArray<string>>([]),
+        onSome: (bytes) => decodeTailnetBlockedNodes(new TextDecoder().decode(bytes)),
+      }),
+    ),
+    Effect.mapError((cause) => new ServerAuthTailnetBlocksError({ cause })),
+  );
+  const issueTailnetPairingCredential: EnvironmentAuth["Service"]["issueTailnetPairingCredential"] =
+    Effect.fn("EnvironmentAuth.issueTailnetPairingCredential")(function* (peer) {
+      if ((yield* readTailnetBlocks).includes(peer.id)) {
+        return yield* new ServerAuthTailnetNodeBlockedError({});
+      }
+      const issued = yield* createPairingLink({
+        subject: `${TAILNET_NODE_SUBJECT_PREFIX}${peer.id}`,
+        label: `Tailnet: ${peer.name}`,
+      });
+      return toPairingCredential(issued);
+    }, tailnetBlocksLock.withPermits(1));
+  // Runs under the block's lock once the session exists: a block either came first and is seen
+  // here, or comes after and revokes this session with the node's others.
+  const refuseBlockedTailnetSession = (subject: string, sessionId: AuthSessionId) => {
+    if (!subject.startsWith(TAILNET_NODE_SUBJECT_PREFIX)) return Effect.void;
+    // Ends the session it refuses, so a refusal leaves no session listed.
+    const refuse = <E>(error: E) =>
+      sessions.revoke(sessionId).pipe(
+        Effect.mapError((cause) => new ServerAuthTailnetBlocksError({ cause })),
+        Effect.andThen(Effect.fail(error)),
+      );
+    return readTailnetBlocks.pipe(
+      Effect.matchEffect({
+        onFailure: refuse,
+        onSuccess: (blocked) =>
+          blocked.includes(subject.slice(TAILNET_NODE_SUBJECT_PREFIX.length))
+            ? refuse(
+                new ServerAuthInvalidCredentialError({
+                  diagnostic: "This tailnet device was revoked here.",
+                }),
+              )
+            : Effect.void,
+      }),
+      tailnetBlocksLock.withPermits(1),
+    );
+  };
+  const allowTailnetNodes: EnvironmentAuth["Service"]["allowTailnetNodes"] = secretStore
+    .remove(TAILNET_BLOCKED_NODES_SECRET)
+    .pipe(
+      Effect.mapError((cause) => new ServerAuthTailnetBlocksError({ cause })),
+      tailnetBlocksLock.withPermits(1),
+      Effect.withSpan("EnvironmentAuth.allowTailnetNodes"),
+    );
+  const tailnetNodeOf = (session: AuthClientSession) =>
+    session.subject.startsWith(TAILNET_NODE_SUBJECT_PREFIX)
+      ? [session.subject.slice(TAILNET_NODE_SUBJECT_PREFIX.length)]
+      : [];
+  // Recorded before the sessions go, and every session of the node goes too, so a revoked tailnet
+  // device keeps no way back in. Only the caller's own node is spared.
+  const blockTailnetNodesOf = Effect.fn("EnvironmentAuth.blockTailnetNodesOf")(function* (
+    revoked: (sessionId: AuthSessionId) => boolean,
+    spare?: AuthSessionId,
+  ) {
+    const active = yield* sessions
+      .listActive()
+      .pipe(Effect.mapError((cause) => new ServerAuthTailnetBlocksError({ cause })));
+    const spared = new Set(
+      active.filter((session) => session.sessionId === spare).flatMap(tailnetNodeOf),
+    );
+    const nodeIds = new Set(
+      active
+        .filter((session) => revoked(session.sessionId))
+        .flatMap(tailnetNodeOf)
+        .filter((nodeId) => !spared.has(nodeId)),
+    );
+    if (nodeIds.size === 0) return;
+    const blocked = new Set([...(yield* readTailnetBlocks), ...nodeIds]);
+    yield* encodeTailnetBlockedNodes([...blocked]).pipe(
+      Effect.flatMap((next) =>
+        secretStore.set(TAILNET_BLOCKED_NODES_SECRET, new TextEncoder().encode(next)),
+      ),
+      Effect.mapError((cause) => new ServerAuthTailnetBlocksError({ cause })),
+    );
+    // The caller revokes the sessions it named; the node's other sessions go here.
+    yield* Effect.forEach(
+      active.filter(
+        (session) =>
+          !revoked(session.sessionId) &&
+          tailnetNodeOf(session).some((nodeId) => nodeIds.has(nodeId)),
+      ),
+      (session) => sessions.revoke(session.sessionId),
+      { discard: true },
+    ).pipe(Effect.mapError((cause) => new ServerAuthTailnetBlocksError({ cause })));
+    // A code issued before the block would otherwise still let the node in once.
+    const subjects = new Set(
+      [...nodeIds].map((nodeId) => `${TAILNET_NODE_SUBJECT_PREFIX}${nodeId}`),
+    );
+    yield* bootstrapCredentials.listActive().pipe(
+      Effect.flatMap((links) =>
+        Effect.forEach(
+          links.filter((link) => subjects.has(link.subject)),
+          (link) => bootstrapCredentials.revoke(link.id),
+          { discard: true },
+        ),
+      ),
+      Effect.mapError((cause) => new ServerAuthTailnetBlocksError({ cause })),
+    );
+  }, tailnetBlocksLock.withPermits(1));
+
+  const revokeClientSparing = Effect.fn("EnvironmentAuth.revokeClient")(function* (
+    sessionId: AuthSessionId,
+    spare?: AuthSessionId,
+  ) {
+    yield* blockTailnetNodesOf((id) => id === sessionId, spare);
     // A T3 Connect device would otherwise mint itself a new session right away.
     return yield* Option.match(yield* proofKeyOf(sessionId), {
       onNone: () => revokeSession(sessionId),
       onSome: revokeConnectDevice,
     });
   });
+  const revokeClient: EnvironmentAuth["Service"]["revokeClient"] = (sessionId) =>
+    revokeClientSparing(sessionId);
 
   const revokeClientSession: EnvironmentAuth["Service"]["revokeClientSession"] = Effect.fn(
     "EnvironmentAuth.revokeClientSession",
@@ -1559,7 +1715,7 @@ export const make = Effect.gen(function* () {
     ) {
       return yield* revokeSession(targetSessionId);
     }
-    return yield* revokeClient(targetSessionId);
+    return yield* revokeClientSparing(targetSessionId, currentSessionId);
   });
 
   const revokeOtherClientSessions: EnvironmentAuth["Service"]["revokeOtherClientSessions"] =
@@ -1568,6 +1724,7 @@ export const make = Effect.gen(function* () {
         .proofKeyThumbprintOf(currentSessionId)
         .pipe(Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })));
       return yield* Effect.gen(function* () {
+        yield* blockTailnetNodesOf((id) => id !== currentSessionId, currentSessionId);
         yield* bootstrapCredentials
           .revokeConnectDevicesExcept(Option.getOrNull(currentProofKey))
           .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
@@ -1832,6 +1989,8 @@ export const make = Effect.gen(function* () {
     revokeClient,
     revokeClientSession,
     revokeOtherClientSessions,
+    issueTailnetPairingCredential,
+    allowTailnetNodes,
     authenticateHttpRequest,
     authenticateWebSocketUpgrade,
     issueWebSocketTicket,
@@ -1880,6 +2039,7 @@ const revokePairedClientsThePolicyDisallows = Effect.fn(
   const sessions = (yield* stores.sessions.listActive()).filter(
     (session) =>
       disallowed.has(session.subject) ||
+      (!remoteAllowed && session.subject.startsWith(TAILNET_NODE_SUBJECT_PREFIX)) ||
       // The startup link also pairs browsers on this machine; only a device elsewhere goes.
       (!remoteAllowed &&
         session.subject === INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT &&
@@ -1889,6 +2049,7 @@ const revokePairedClientsThePolicyDisallows = Effect.fn(
   const links = (yield* stores.pairingLinks.listActive()).filter(
     (link) =>
       disallowed.has(link.subject) ||
+      (!remoteAllowed && link.subject.startsWith(TAILNET_NODE_SUBJECT_PREFIX)) ||
       // Approval codes let an agent elsewhere sign in, as plain codes do.
       (!remoteAllowed && link.subject.startsWith(MCP_APPROVAL_SUBJECT_PREFIX)),
   );

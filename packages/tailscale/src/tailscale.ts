@@ -361,6 +361,117 @@ export const readTailscaleExitNode = readTailscaleOutput("status", ["status", "-
   Effect.flatMap(parseTailscaleExitNode),
 );
 
+const TailnetNodeJson = Schema.Struct({
+  ID: Schema.optional(Schema.Unknown),
+  UserID: Schema.optional(Schema.Unknown),
+  HostName: Schema.optional(Schema.Unknown),
+  DNSName: Schema.optional(Schema.Unknown),
+  TailscaleIPs: Schema.optional(Schema.Unknown),
+  Tags: Schema.optional(Schema.Unknown),
+  Online: Schema.optional(Schema.Unknown),
+});
+
+const TailnetStatusJson = Schema.Struct({
+  BackendState: Schema.optional(Schema.Unknown),
+  Self: Schema.optional(TailnetNodeJson),
+  Peer: Schema.optional(Schema.Record(Schema.String, TailnetNodeJson)),
+});
+
+const decodeTailnetStatusJson = Schema.decodeEffect(Schema.fromJsonString(TailnetStatusJson));
+
+/** A device on this tailnet logged in as the same person as this machine. */
+export interface TailnetOwnedPeer {
+  /** Tailscale's StableID for the node, kept across renames and address changes. */
+  readonly id: string;
+  /** The tailnet machine name, falling back to the OS host name. */
+  readonly name: string;
+  readonly addresses: readonly string[];
+  readonly online: boolean;
+}
+
+/**
+ * Tagged devices belong to the tailnet, not to a person, and share a pseudo user, so they never
+ * count as the owner's. A tagged host has no owner to match either.
+ */
+const isTagged = (node: typeof TailnetNodeJson.Type): boolean =>
+  Array.isArray(node.Tags) && node.Tags.length > 0;
+
+const nodeAddresses = (node: typeof TailnetNodeJson.Type): string[] =>
+  Array.isArray(node.TailscaleIPs)
+    ? node.TailscaleIPs.filter((address): address is string => typeof address === "string")
+    : [];
+
+const nodeName = (node: typeof TailnetNodeJson.Type): string => {
+  // The DNS label is the tailnet machine name; HostName is the OS name and ignores renames.
+  const dnsLabel = typeof node.DNSName === "string" ? (node.DNSName.split(".")[0] ?? "") : "";
+  const hostName = typeof node.HostName === "string" ? node.HostName.trim() : "";
+  return dnsLabel || hostName;
+};
+
+/**
+ * The peers logged in as this machine's own Tailscale user, or none while Tailscale is not
+ * running. Tailscale binds each address to its device's WireGuard key, so a request from one of
+ * these addresses on the tailnet interface comes from that device.
+ */
+export interface TailnetOwnership {
+  /** This machine's own tailnet addresses. */
+  readonly selfAddresses: readonly string[];
+  readonly peers: readonly TailnetOwnedPeer[];
+}
+
+const NO_TAILNET_OWNERSHIP: TailnetOwnership = { selfAddresses: [], peers: [] };
+
+export const parseTailnetOwnedPeers = (
+  rawStatusJson: string,
+): Effect.Effect<TailnetOwnership, TailscaleStatusParseError> =>
+  decodeTailnetStatusJson(rawStatusJson).pipe(
+    Effect.mapError((cause) => new TailscaleStatusParseError({ cause })),
+    Effect.map((parsed) => {
+      const self = parsed.Self;
+      if (parsed.BackendState !== "Running" || self === undefined || isTagged(self)) {
+        return NO_TAILNET_OWNERSHIP;
+      }
+      if (typeof self.UserID !== "number") return NO_TAILNET_OWNERSHIP;
+      return {
+        selfAddresses: nodeAddresses(self),
+        peers: Object.values(parsed.Peer ?? {}).flatMap((peer) =>
+          peer.UserID === self.UserID &&
+          !isTagged(peer) &&
+          typeof peer.ID === "string" &&
+          peer.ID !== "" &&
+          nodeAddresses(peer).length > 0
+            ? [
+                {
+                  id: peer.ID,
+                  name: nodeName(peer),
+                  addresses: nodeAddresses(peer),
+                  online: peer.Online === true,
+                },
+              ]
+            : [],
+        ),
+      };
+    }),
+  );
+
+export const readTailnetOwnedPeers = readTailscaleOutput("status", ["status", "--json"]).pipe(
+  Effect.flatMap(parseTailnetOwnedPeers),
+);
+
+/** The owner's peer that holds `address` (plain or IPv4-mapped), if any. */
+const sameAddress = (candidate: string, address: string): boolean =>
+  candidate.toLowerCase() === address.replace(/^::ffff:/i, "").toLowerCase();
+
+export const ownedPeerAt = (
+  peers: readonly TailnetOwnedPeer[],
+  address: string,
+): TailnetOwnedPeer | undefined =>
+  peers.find((peer) => peer.addresses.some((candidate) => sameAddress(candidate, address)));
+
+/** Whether `address` (plain or IPv4-mapped) is one of this machine's tailnet addresses. */
+export const isOwnTailnetAddress = (ownership: TailnetOwnership, address: string): boolean =>
+  ownership.selfAddresses.some((candidate) => sameAddress(candidate, address));
+
 const TailscalePrefsJson = Schema.Struct({
   RunSSH: Schema.optional(Schema.Unknown),
   WantRunning: Schema.optional(Schema.Unknown),

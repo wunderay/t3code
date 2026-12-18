@@ -86,7 +86,7 @@ if ($Detach) {
 }
 
 function Invoke-Cli([string[]]$Arguments) {
-  $command = if ($Cli) { $Cli } else { @($appExe, (Join-Path $resources "server.asar\apps\server\dist\bin.mjs")) }
+  [string[]]$command = if ($Cli) { $Cli } else { @($appExe, (Join-Path $resources "server.asar\apps\server\dist\bin.mjs")) }
   $previous = $env:ELECTRON_RUN_AS_NODE, $env:T3CODE_HOME, $ErrorActionPreference
   $env:ELECTRON_RUN_AS_NODE = "1"
   $env:T3CODE_HOME = $T3Home
@@ -94,7 +94,9 @@ function Invoke-Cli([string[]]$Arguments) {
   $ErrorActionPreference = "Continue"
   try {
     $rest = @($command | Select-Object -Skip 1) + $Arguments
-    $output = & $command[0] @rest 2>$null
+    # Piping makes Windows PowerShell wait for the GUI executable. Otherwise
+    # Stop-App can mistake this short-lived CLI for a second app instance.
+    $output = & $command[0] @rest 2>$null | Out-String -Stream
     if ($LASTEXITCODE -ne 0) { return $null }
     return ($output -join "`n")
   } finally {

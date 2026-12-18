@@ -1,3 +1,4 @@
+import { cloudPrompts } from "./claudeProviderCard.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- workflow fixtures use files and the fake Claude CLI uses Node streams
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
@@ -14486,6 +14487,65 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       );
       yield* harness.awaitTerminal(1);
       assert.equal(harness.terminalEvents()[0]?.status, "completed");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("replays the other client's prompt and flagged-message card on a cloud wake", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const now = yield* DateTime.now;
+      const turn = (ordinal: number) =>
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now,
+          attemptId: RunAttemptId.make("cloud-wake-" + ordinal),
+          text: "ping",
+          attachments: [],
+          providerTurnOrdinal: ordinal,
+          ...(ordinal === 2
+            ? { messageCreatedBy: "agent" as const, messageCreationSource: "provider" as const }
+            : {}),
+        });
+      yield* harness.runtime.startTurn(turn(1));
+      yield* Queue.offer(harness.sdkMessages, turnOneResult);
+      yield* harness.awaitTerminal(1);
+      const question = claudeSdkFrame({
+        type: "user",
+        message: { role: "user", content: "Question from Claude Code" },
+        parent_tool_use_id: null,
+        uuid: "00000000-0000-4000-8000-000000000123",
+        session_id: WAKE_NATIVE_SESSION,
+      });
+      cloudPrompts.set(question, "Question from Claude Code");
+      yield* harness.offerAndWait(question);
+      yield* harness.offerAndWait(wakeTurnInit);
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "system",
+          subtype: "model_refusal_no_fallback",
+          content: "",
+          original_model: "test",
+          api_refusal_category: "category",
+          request_id: null,
+          uuid: "00000000-0000-4000-8000-000000000124",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* harness.offerAndWait(wakeResult);
+      yield* harness.awaitContinuation(1);
+      yield* harness.runtime.startTurn(turn(2));
+      yield* harness.awaitTerminal(2);
+      assert.deepEqual(
+        harness.events.flatMap((e) =>
+          e.type === "turn_item.updated" &&
+          e.turnItem.type === "system_notice" &&
+          e.turnItem.providerCard
+            ? [e.turnItem.providerCard.kind]
+            : [],
+        ),
+        ["prompt", "refusal"],
+      );
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

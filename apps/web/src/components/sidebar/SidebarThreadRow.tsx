@@ -1069,6 +1069,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const modelInstanceId = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
   const providerEntry = props.providerEntryByInstanceId.get(modelInstanceId) ?? null;
+  const cloud = useEnvironmentSettings(
+    thread.environmentId,
+    (settings) => settings.threadCloudRuns[thread.id]?.cloud,
+  );
+  const driver = providerEntry?.driverKind ?? modelInstanceId;
+  const cloudLabel =
+    cloud === "claude" && driver === "claudeAgent"
+      ? gt`Claude Code Cloud`
+      : cloud === "codex" && driver === "codex"
+        ? gt`Codex Cloud`
+        : null;
+  const environmentLabel = cloudLabel ?? props.environmentLabel;
+  const environmentMachine = cloudLabel ? "cloud" : props.environmentMachine;
   const showInstanceBadge =
     providerEntry !== null &&
     shouldShowInstanceBadge(providerEntry, props.providerEntryByInstanceId.values());
@@ -1086,8 +1099,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}
       projectDisplayName={props.projectDisplayName}
-      environmentLabel={props.environmentLabel}
-      environmentMachine={props.environmentMachine}
+      environmentLabel={environmentLabel}
+      environmentMachine={environmentMachine}
       providerEntry={providerEntry}
       providerEntryByInstanceId={props.providerEntryByInstanceId}
       showInstanceBadge={showInstanceBadge}
@@ -1497,7 +1510,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const environmentIcon = (
     <EnvironmentMachineIcon
       aria-hidden
-      kind={props.environmentMachine}
+      kind={environmentMachine}
       className="size-3.5 shrink-0 text-icon-muted"
     />
   );
@@ -1516,17 +1529,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     />
   ) : null;
   const compactEnvironment =
-    props.environmentLabel === null ? null : (
+    environmentLabel === null ? null : (
       <SharedTooltipTrigger
         render={
           <span
             role="img"
-            aria-label={props.environmentLabel}
+            aria-label={environmentLabel}
             className="inline-flex shrink-0 items-center"
           />
         }
         side="top"
-        label={props.environmentLabel}
+        label={environmentLabel}
       >
         {environmentIcon}
       </SharedTooltipTrigger>
@@ -1654,7 +1667,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </span>
         ) : null;
       case "environment":
-        if (props.environmentLabel === null) return null;
+        if (environmentLabel === null) return null;
         return token.form === "compact" ? (
           compactEnvironment
         ) : (
@@ -1665,8 +1678,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
           >
             {environmentIcon}
-            <span className="min-w-0 truncate" dir={textDirection(props.environmentLabel)}>
-              {props.environmentLabel}
+            <span className="min-w-0 truncate" dir={textDirection(environmentLabel)}>
+              {environmentLabel}
             </span>
           </span>
         );

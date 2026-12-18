@@ -24,6 +24,7 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -293,6 +294,16 @@ export function SettingsProviderInstanceRouteScreen({
           )
         }
         removedModelPatch={(slug) => removedCustomModelPatch(preferences, instanceId, slug)}
+        onEditCustomModel={
+          locked
+            ? undefined
+            : (slug) =>
+                navigation.navigate("SettingsProviderCustomModel", {
+                  environmentId,
+                  instanceId,
+                  slug,
+                })
+        }
       />
       {row.instance.driver === "opencode" ? (
         <LocalModels environmentId={environmentId} instanceId={instanceId} />
@@ -410,6 +421,8 @@ function ProviderModels(props: {
     patch?: ServerSettingsPatch,
   ) => Promise<boolean>;
   readonly removedModelPatch: (slug: string) => ServerSettingsPatch;
+  /** Absent where the provider's settings are locked. */
+  readonly onEditCustomModel: ((slug: string) => void) | undefined;
 }) {
   const gt = useGT();
   const [filter, setFilter] = useState("");
@@ -498,22 +511,16 @@ function ProviderModels(props: {
           footer={gt`Model ids this provider accepts but does not list.`}
         >
           {customModels.map((model) => (
-            <ListRowLayout
+            <CustomModelRow
               key={model.slug}
-              label={model.name}
-              accessory={
-                <ControlPill
-                  variant="pill"
-                  label={gt`Remove`}
-                  accessibilityLabel={gt`Remove ${{ model: model.name }}`}
-                  disabled={props.disabled}
-                  onPress={() =>
-                    void props.onSaveCustomModels(
-                      customModels.filter((entry) => entry.slug !== model.slug),
-                      props.removedModelPatch(model.slug),
-                    )
-                  }
-                />
+              model={model}
+              disabled={props.disabled}
+              onEdit={props.onEditCustomModel}
+              onRemove={() =>
+                void props.onSaveCustomModels(
+                  customModels.filter((entry) => entry.slug !== model.slug),
+                  props.removedModelPatch(model.slug),
+                )
               }
             />
           ))}
@@ -542,6 +549,61 @@ function ProviderModels(props: {
         </SettingsSection>
       )}
     </>
+  );
+}
+
+/** Tapping the row opens the model's editor; Remove stays beside it. */
+function CustomModelRow(props: {
+  readonly model: CustomModelDefinition;
+  readonly disabled: boolean;
+  readonly onEdit: ((slug: string) => void) | undefined;
+  readonly onRemove: () => void;
+}) {
+  const gt = useGT();
+  const { model, onEdit } = props;
+  const content = (
+    <ListRowLayout
+      label={model.name}
+      description={model.name === model.slug ? undefined : model.slug}
+    />
+  );
+  return (
+    <View className="flex-row items-center pr-4">
+      {onEdit ? (
+        <Pressable
+          className="min-w-0 flex-1 active:opacity-70"
+          accessibilityRole="button"
+          accessibilityLabel={gt`Edit ${{ model: model.name }}`}
+          onPress={() => onEdit(model.slug)}
+        >
+          {content}
+        </Pressable>
+      ) : (
+        <View className="min-w-0 flex-1">{content}</View>
+      )}
+      <ControlPill
+        variant="pill"
+        label={gt`Remove`}
+        accessibilityLabel={gt`Remove ${{ model: model.name }}`}
+        disabled={props.disabled}
+        onPress={props.onRemove}
+      />
+      {onEdit ? (
+        <Pressable
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          onPress={() => onEdit(model.slug)}
+          style={{ minWidth: 24, minHeight: 44, alignItems: "center", justifyContent: "center" }}
+        >
+          <SymbolView
+            name="chevron.right"
+            size={12}
+            tintColorClassName="accent-icon-subtle"
+            type="monochrome"
+          />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 

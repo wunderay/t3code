@@ -4,6 +4,7 @@ import {
   type CodexSteerUpdate,
 } from "./CodexSteerReceipts.ts";
 import { pipe } from "effect/Function";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
 import {
@@ -68,6 +69,7 @@ import { ThreadIsolation } from "../../provider/threadIsolation.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   COMPUTER_USE_TOOL_SOURCE,
+  codexGuardianNotice,
   dynamicToolSurface,
   dynamicToolTitle,
 } from "@t3tools/shared/toolActivity";
@@ -123,6 +125,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import type { ThreadCloudRun } from "@t3tools/contracts";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -2438,24 +2441,49 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
     config.setupMode === "managed"
       ? mergedEnvironment
       : yield* withVendorCliInstallPath(mergedEnvironment);
-  const cloudFactory = config.cloud
-    ? yield* CodexCloudAppServer.makeFactory({
-        stateDir: serverConfig.stateDir,
-        launch: {
-          binary: settings.binaryPath || "codex",
-          env: {
-            ...codexAppServerEnvironment(processEnvironment),
-            ...(settings.homePath ? { CODEX_HOME: settings.homePath } : {}),
-          },
-        },
-      })
-    : undefined;
+  // Built for every instance: a thread can choose a Codex cloud environment in the composer.
+  const cloudFactory = yield* CodexCloudAppServer.makeFactory({
+    stateDir: serverConfig.stateDir,
+    launch: {
+      binary: settings.binaryPath || "codex",
+      env: {
+        ...codexAppServerEnvironment(processEnvironment),
+        ...(settings.homePath ? { CODEX_HOME: settings.homePath } : {}),
+      },
+    },
+  });
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const threadCloudRun = (threadId: ThreadId): Effect.Effect<ThreadCloudRun | undefined> =>
+    Option.isNone(serverSettings)
+      ? Effect.undefined
+      : serverSettings.value.getSettings.pipe(
+          Effect.map((current) => {
+            const run = current.threadCloudRuns[threadId];
+            return run?.cloud === "codex" ? run : undefined;
+          }),
+          Effect.orElseSucceed(() => undefined),
+        );
+  // A thread runs in Codex cloud when the instance always does or when it chose an environment.
+  const threadClientFactory: CodexAppServerClientFactoryShape = {
+    open: (openInput) =>
+      cloudFactory === undefined
+        ? clientFactory.open(openInput)
+        : threadCloudRun(openInput.threadId).pipe(
+            Effect.flatMap((run) =>
+              run !== undefined
+                ? cloudFactory.open(run.environmentId)
+                : config.cloud
+                  ? cloudFactory.open()
+                  : clientFactory.open(openInput),
+            ),
+          ),
+  };
 
   return yield* makeCodexAdapterV2({
     instanceId,
     settings,
     environment: processEnvironment,
-    clientFactory: cloudFactory ?? clientFactory,
+    clientFactory: threadClientFactory,
     digest,
     fileSystem,
     idAllocator,
@@ -6093,11 +6121,101 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             ),
           ),
         );
+        const emitNotice = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          title: string,
+          message: string,
+          level: "warning" | "info" = "warning",
+        ) {
+          const nativeItemId = `notice:${context.providerTurnId}:${context.itemPositions.size}`;
+          const { ordinal, startedAt } = yield* resolveItemPosition(context, nativeItemId);
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver: CODEX_PROVIDER,
+            turnItem: {
+              id: idAllocator.derive.turnItemFromProviderItem({
+                driver: CODEX_PROVIDER,
+                nativeItemId,
+              }),
+              threadId: context.projectionThreadId,
+              runId: context.projectionRunId,
+              nodeId: context.providerNodeId,
+              providerThreadId: context.providerThread.id,
+              providerTurnId: context.providerTurnId,
+              nativeItemRef: { ...codexNativeItemRef(nativeItemId), strength: "weak" },
+              parentItemId: null,
+              ordinal,
+              type: "system_notice",
+              status: "completed",
+              title,
+              message,
+              level,
+              providerCard: { kind: "notice" },
+              startedAt,
+              completedAt: startedAt,
+              updatedAt: startedAt,
+            },
+          });
+        });
+        // Never attribute a process-wide warning to an arbitrary concurrent thread.
+        const notice = Effect.fnUntraced(function* (
+          threadId: string | null | undefined,
+          title: string,
+          message: string,
+          level: "info" | "warning" = "warning",
+        ) {
+          const targets = [...(yield* Ref.get(activeTurns)).values()].filter(
+            (turn) =>
+              threadId == null || turn.providerThread.nativeThreadRef?.nativeId === threadId,
+          );
+          if (targets.length === 1 && targets[0])
+            yield* emitNotice(targets[0], title, message, level);
+        });
+        yield* client.handleServerNotification("warning", (p) =>
+          notice(p.threadId, "Codex", p.message),
+        );
+        yield* client.handleServerNotification("guardianWarning", (p) => {
+          const { title, level } = codexGuardianNotice(p.message);
+          return notice(p.threadId, title, p.message, level);
+        });
+        yield* client.handleServerNotification("autoApprovalReview/strictReviewRequired", (p) =>
+          notice(p.threadId, "Review required", "Codex requires strict review for this turn."),
+        );
+        yield* client.handleServerNotification("configWarning", (p) =>
+          notice(null, "Configuration warning", [p.summary, p.details].filter(Boolean).join("\n")),
+        );
+        yield* client.handleServerNotification("deprecationNotice", (p) =>
+          notice(null, "Deprecation notice", [p.summary, p.details].filter(Boolean).join("\n")),
+        );
+        yield* client.handleServerNotification("windows/worldWritableWarning", (p) =>
+          notice(
+            null,
+            "Windows sandbox",
+            p.failedScan
+              ? "Codex could not check folder permissions."
+              : "Codex found folders writable by everyone: " +
+                  (p.samplePaths.length + p.extraCount),
+          ),
+        );
         yield* client.handleServerNotification("model/rerouted", (payload) =>
           Effect.sync(() => {
             reroutedTurnModels.set(payload.turnId, payload.toModel);
             reroutedThreads.add(payload.threadId);
-          }).pipe(Effect.andThen(updateSubagentSelection(payload.threadId, payload.toModel))),
+          }).pipe(
+            Effect.andThen(updateSubagentSelection(payload.threadId, payload.toModel)),
+            Effect.andThen(
+              Effect.gen(function* () {
+                const turn = (yield* Ref.get(activeTurns)).get(payload.turnId);
+                if (turn)
+                  yield* emitNotice(
+                    turn,
+                    "Model changed",
+                    payload.fromModel + " to " + payload.toModel,
+                    "info",
+                  );
+              }),
+            ),
+          ),
         );
 
         yield* client.handleServerNotification("mcpServer/startupStatus/updated", (payload) =>
@@ -6152,34 +6270,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const hookLabel = `${payload.run.eventName} hook${source}`;
             const warning = entryText("warning");
             if (warning) {
-              // run.id names the handler, not the run, so a hook firing twice in a turn needs its own item.
-              const nativeItemId = `hook-warning:${context.providerTurnId}:${payload.run.id}:${context.itemPositions.size}`;
-              const { ordinal, startedAt } = yield* resolveItemPosition(context, nativeItemId);
-              yield* emitProviderEvent({
-                type: "turn_item.updated",
-                driver: CODEX_PROVIDER,
-                turnItem: {
-                  id: idAllocator.derive.turnItemFromProviderItem({
-                    driver: CODEX_PROVIDER,
-                    nativeItemId,
-                  }),
-                  threadId: context.projectionThreadId,
-                  runId: context.projectionRunId,
-                  nodeId: context.providerNodeId,
-                  providerThreadId: context.providerThread.id,
-                  providerTurnId: context.providerTurnId,
-                  nativeItemRef: { ...codexNativeItemRef(nativeItemId), strength: "weak" },
-                  parentItemId: null,
-                  ordinal,
-                  type: "system_notice",
-                  status: "completed",
-                  title: hookLabel,
-                  message: warning,
-                  startedAt,
-                  completedAt: startedAt,
-                  updatedAt: startedAt,
-                },
-              });
+              yield* emitNotice(context, hookLabel, warning);
             }
             if (payload.run.status !== "stopped") return;
             const reason = entryText("stop");

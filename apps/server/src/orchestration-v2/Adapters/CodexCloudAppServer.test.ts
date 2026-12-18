@@ -36,6 +36,9 @@ const runOneTurn = (fake: ReturnType<typeof fakes>, threadId?: string) =>
     const completed = yield* Deferred.make<unknown>();
     const messages: Array<string> = [];
     const seen: Array<string> = [];
+    yield* client.handleServerNotification("warning", (payload) =>
+      Effect.sync(() => seen.push(payload.message)),
+    );
     yield* client.handleServerNotification("turn/started", () =>
       Effect.sync(() => seen.push("turn")),
     );
@@ -159,5 +162,50 @@ it.effect("keeps each turn's messages apart though every run numbers its items f
     assert.equal(ids.length, 2);
     assert.notEqual(ids[0], ids[1]);
     assert.equal(fake.turns[1]?.resume, "cloud-1");
+  }),
+);
+
+it.effect("keeps cloud activities and warnings in order", () =>
+  Effect.gen(function* () {
+    const { seen } = yield* runOneTurn(
+      fakes({
+        events: [
+          {
+            type: "item.completed",
+            item: {
+              type: "command_execution",
+              id: "1",
+              command: "pwd",
+              aggregated_output: "/repo",
+              exit_code: 0,
+            },
+          },
+          { type: "item.completed", item: { type: "web_search", id: "2", query: "example" } },
+          {
+            type: "item.completed",
+            item: { type: "mcp_tool_call", id: "3", server: "git", tool: "list_repos" },
+          },
+          {
+            type: "item.completed",
+            item: { type: "file_change", id: "4", changes: [{ kind: "add", path: "example.txt" }] },
+          },
+          {
+            type: "item.completed",
+            item: { type: "todo_list", id: "5", items: [{ text: "verify", completed: true }] },
+          },
+          { type: "warning", message: "Review this" },
+        ],
+      }),
+    );
+    assert.deepEqual(seen, [
+      "turn",
+      "userMessage",
+      "commandExecution",
+      "webSearch",
+      "dynamicToolCall",
+      "dynamicToolCall",
+      "plan",
+      "Review this",
+    ]);
   }),
 );

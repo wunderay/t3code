@@ -1,3 +1,4 @@
+import { ThreadCloudRun } from "./cloudSession.ts";
 import { ReadAloudPreference } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -1697,6 +1698,11 @@ export const ServerSettings = Schema.Struct({
   requireConnectDeviceApproval: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  /**
+   * Devices on this tailnet logged in as this machine's own Tailscale user pair without a code.
+   * Tagged devices never count as the owner's.
+   */
+  trustTailnetDevices: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Agents may hand work to Codex cloud and Claude Code cloud through `delegate_task`. */
@@ -1705,6 +1711,10 @@ export const ServerSettings = Schema.Struct({
   threadIsolationPolicy: ThreadIsolationPolicy.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Per thread; applies from the thread's next launch. */
   threadIsolationOverrides: Schema.Record(ThreadId, ThreadIsolationOverride).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  /** Per thread: the Claude Code or Codex cloud environment it runs in instead of here. */
+  threadCloudRuns: Schema.Record(ThreadId, ThreadCloudRun).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
@@ -2483,6 +2493,7 @@ export const ServerSettingsPatch = Schema.Struct({
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   hideAgentConsoleWindows: Schema.optionalKey(Schema.Boolean),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
+  trustTailnetDevices: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   delegateToCloud: Schema.optionalKey(Schema.Boolean),
   threadIsolation: Schema.optionalKey(Schema.Boolean),
@@ -2492,6 +2503,8 @@ export const ServerSettingsPatch = Schema.Struct({
   threadIsolationOverrides: Schema.optionalKey(
     Schema.Record(ThreadId, Schema.NullOr(ThreadIsolationOverride)),
   ),
+  /** Replaces each thread's cloud environment; null runs it here again. */
+  threadCloudRuns: Schema.optionalKey(Schema.Record(ThreadId, Schema.NullOr(ThreadCloudRun))),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
@@ -2680,7 +2693,11 @@ export function requiredScopesForServerSettingsPatch(
   let changesAccess = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
+    if (
+      key === "requireConnectDeviceApproval" ||
+      key === "trustTailnetDevices" ||
+      key === "enablePreviewTunnel"
+    ) {
       changesAccess = true;
     } else if (
       key === "providers" ||
@@ -2697,7 +2714,9 @@ export function requiredScopesForServerSettingsPatch(
       key === "resetBillingPriority" ||
       key === "threadIsolation" ||
       key === "threadIsolationPolicy" ||
-      key === "threadIsolationOverrides"
+      key === "threadIsolationOverrides" ||
+      // Running a thread in a cloud sends its work to that provider's machines.
+      key === "threadCloudRuns"
     ) {
       // What isolated threads may reach and receive is the owner's to decide, as providers are.
       changesSettings = true;

@@ -14,7 +14,6 @@ import {
   type CustomModelDraft,
   type EditorChoice,
   type EditorDescriptor,
-  choiceFromPreset,
   definitionFromDraft,
   descriptorFromPreset,
   resolveDescriptorPreset,
@@ -22,8 +21,11 @@ import {
   draftFromDefinition,
   emptyEditorChoice,
   emptyEditorDescriptor,
+  patchChoice,
+  patchDescriptor,
+  presetDescriptorPatch,
   validateDraft,
-} from "./customModelEditor.logic";
+} from "@t3tools/client-runtime/custom-model-editor";
 
 const CUSTOM_ID_VALUE = "__custom__";
 const START_FROM_NONE = "__none__";
@@ -65,29 +67,12 @@ export function CustomModelEditor({
 
   const updateDescriptor = (key: string, patch: Partial<EditorDescriptor>) => {
     setError(null);
-    updateDraft((current) => ({
-      ...current,
-      descriptors: current.descriptors.map((descriptor) =>
-        descriptor.key === key ? { ...descriptor, ...patch } : descriptor,
-      ),
-    }));
+    updateDraft((current) => patchDescriptor(current, key, patch));
   };
 
   const updateChoice = (descriptorKey: string, choiceKey: string, patch: Partial<EditorChoice>) => {
     setError(null);
-    updateDraft((current) => ({
-      ...current,
-      descriptors: current.descriptors.map((descriptor) => {
-        if (descriptor.key !== descriptorKey) return descriptor;
-        return {
-          ...descriptor,
-          choices: descriptor.choices.map((choice) => {
-            if (choice.key === choiceKey) return { ...choice, ...patch };
-            return patch.isDefault ? { ...choice, isDefault: false } : choice;
-          }),
-        };
-      }),
-    }));
+    updateDraft((current) => patchChoice(current, descriptorKey, choiceKey, patch));
   };
 
   const removeDescriptor = (key: string) => {
@@ -111,14 +96,7 @@ export function CustomModelEditor({
     }
     const preset = presets.find((candidate) => candidate.id === value);
     if (!preset) return;
-    updateDescriptor(descriptor.key, {
-      id: preset.id,
-      label: preset.label,
-      type: preset.type,
-      choices: (preset.choices ?? []).map(choiceFromPreset),
-      currentBooleanValue: undefined,
-      description: undefined,
-    });
+    updateDescriptor(descriptor.key, presetDescriptorPatch(preset));
   };
 
   const handleStartFrom = (slug: string | null) => {

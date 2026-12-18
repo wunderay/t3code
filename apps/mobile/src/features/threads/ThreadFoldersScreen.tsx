@@ -54,7 +54,6 @@ export function ThreadFoldersScreen({ route }: StaticScreenProps<ScopedThreadRef
     "threadIsolationOverrides",
     "threadIsolationPolicy.readableFolders",
     "threadIsolationPolicy.writableFolders",
-    "threadIsolationPolicy.refuseUnisolated",
   ].some((key) => isManagedSettingPath(config?.managedPolicy, key));
   const unavailable = !thread || !config || !policy || !permitted || !canManage || locked;
   if (

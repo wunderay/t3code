@@ -822,6 +822,10 @@
       "types": "./src/providerClients.ts",
       "default": "./src/providerClients.ts"
     },
+    "./custom-model-editor": {
+      "types": "./src/customModelEditor.ts",
+      "default": "./src/customModelEditor.ts"
+    },
     "./provider-instance-ids": {
       "types": "./src/providerInstanceIds.ts",
       "default": "./src/providerInstanceIds.ts"

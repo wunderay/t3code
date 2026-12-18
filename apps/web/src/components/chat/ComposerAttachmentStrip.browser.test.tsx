@@ -119,14 +119,14 @@ it("places Sandbox after Attach files, toggles isolation, and opens sandbox opti
     expect.anything(),
   );
   await page.getByRole("button", { name: "Reset Allowed hosts" }).click();
-  await clickInPlace("Require");
+  await clickInPlace("On");
   await page.getByText(/^Advanced/).click();
   await clickInPlace("Docker");
   await clickInPlace("Provider only");
   expect(updateSettings).toHaveBeenLastCalledWith(
     {
       threadIsolationOverrides: {
-        [threadRef.threadId]: { refuseUnisolated: true, backend: "docker", network: "provider" },
+        [threadRef.threadId]: { backend: "docker", network: "provider" },
       },
     },
     expect.anything(),

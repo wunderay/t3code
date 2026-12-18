@@ -5,7 +5,7 @@ import type {
 } from "@t3tools/contracts";
 
 /** Codex uses guardianWarning for review outcomes as well as actual warnings. */
-function codexGuardianNotice(message: string) {
+export function codexGuardianNotice(message: string) {
   const decision = /^Automatic approval review (approved|denied|rejected)(?= \(risk:|:|\.|$)/i
     .exec(message.trim())?.[1]
     ?.toLowerCase();

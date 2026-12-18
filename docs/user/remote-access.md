@@ -56,6 +56,21 @@ Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://ta
 
 On Android, choose **Open Tailscale** in **Add environment**. If you have a [Tailscale auth key](https://tailscale.com/docs/features/access-control/auth-keys), choose **⋯ → Use an auth key** on Tailscale’s sign-in screen. Return to T3 Code and scan a fresh pairing QR code for **Tailscale HTTPS**, or enter the host’s `https://…ts.net` address and a T3 Code pairing code. Pair each device separately. Try opening a thread over mobile data before leaving the host.
 
+### Connect your tailnet devices automatically
+
+Each machine can let your other devices on the tailnet connect without a pairing code. Turn on **Settings → Sharing & access → Trust my tailnet devices** on that machine (on a headless host, set `"trustTailnetDevices": true` in its `userdata/settings.json`). The machine also needs network access (`t3 up --lan` or **Network access**), so its server listens on its tailnet address.
+
+Once one device is connected to a machine that trusts its tailnet, it asks that machine for your other tailnet devices and connects to every T3 Code server among them that also trusts its tailnet. It checks again every 5 minutes, so a machine you set up later appears by itself. A phone needs only one machine paired the usual way.
+
+- Only devices signed in to Tailscale as the same user as the machine get in. Tagged devices and other people's devices still need a pairing code.
+- The device must connect straight to the machine's tailnet address. Connections through Tailscale HTTPS (Serve), T3 Connect or another proxy still pair with a code.
+- Servers are found on the port this machine uses and on the default port, 3773.
+- Each device shows up in **Sharing & access** as **Tailnet:** followed by its name. Revoking it there, or with **Revoke all others**, also stops that device connecting without a code again, even after a restart; it can still pair with a code. To let revoked tailnet devices connect by themselves again, turn **Trust my tailnet devices** off and back on in the app.
+- Only the desktop and mobile apps connect this way. A browser, including `app.t3.codes`, still pairs with a code, so a web page can never pair itself.
+- Tailscale in userspace-networking mode hands connections to the machine as local ones, so this does not work there.
+- A proxy you run on one of your own devices that adds no `X-Forwarded-For` or `Forwarded` header looks like that device. Don't trust your tailnet while such a proxy forwards other people's traffic.
+- A device you removed is not added again. Add it by hand to bring it back.
+
 ### Choose sandbox folders on mobile
 
 With thread isolation enabled on the host, long-press a thread and choose **Sandbox folders**. Enter an absolute host path, or tap **Browse folders** to request the immediate subfolders. Filter the list locally, tap a folder to open it, or go up one level. Confirm **Read only** or **Read and write** for the selected path. Browsing does not attach anything to a message.

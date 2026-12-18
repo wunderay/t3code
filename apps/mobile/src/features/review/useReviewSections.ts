@@ -31,6 +31,8 @@ import {
   reviewCommitSection,
   resolveReviewSelectedSectionId,
   reviewDefaultSectionFor,
+  reviewGitPreviewInput,
+  reviewCachedGitSections,
   reviewTurnDiffsBySectionId,
   type ReviewGitSectionKind,
   type ReviewSectionItem,
@@ -83,7 +85,12 @@ export function useReviewSections(input: {
     canReadFiles && enabled && environmentId !== undefined && selectedThreadCwd !== null
       ? reviewEnvironment.diffPreview({
           environmentId,
-          input: { cwd: selectedThreadCwd, sourceKind, ignoreWhitespace },
+          input: reviewGitPreviewInput(
+            selectedThreadCwd,
+            sourceKind,
+            ignoreWhitespace,
+            reviewCache.branchBaseRef,
+          ),
         })
       : null;
   const gitStatus = useEnvironmentQuery(
@@ -114,10 +121,23 @@ export function useReviewSections(input: {
         })
       : null,
   );
-  const lastGitSections = useAtomValue(
-    environmentId !== undefined && selectedThreadCwd !== null
-      ? lastReviewGitSectionsAtom(environmentId, selectedThreadCwd, ignoreWhitespace)
-      : NO_GIT_SECTIONS_ATOM,
+  const lastGitSections = reviewCachedGitSections(
+    useAtomValue(
+      environmentId !== undefined && selectedThreadCwd !== null
+        ? lastReviewGitSectionsAtom(environmentId, selectedThreadCwd, ignoreWhitespace)
+        : NO_GIT_SECTIONS_ATOM,
+    ),
+    useAtomValue(
+      environmentId !== undefined && selectedThreadCwd !== null && reviewCache.branchBaseRef
+        ? lastReviewGitSectionsAtom(
+            environmentId,
+            selectedThreadCwd,
+            ignoreWhitespace,
+            reviewCache.branchBaseRef,
+          )
+        : NO_GIT_SECTIONS_ATOM,
+    ),
+    reviewCache.branchBaseRef,
   );
 
   const gitSections = (
@@ -231,7 +251,12 @@ export function useReviewSections(input: {
       for (const sourceKind of refreshedKinds) {
         reviewEnvironment.markDiffPreviewUserRefresh(atomRegistry, {
           environmentId,
-          input: { cwd: selectedThreadCwd, sourceKind },
+          input: reviewGitPreviewInput(
+            selectedThreadCwd,
+            sourceKind,
+            ignoreWhitespace,
+            reviewCache.branchBaseRef,
+          ),
         });
       }
     }

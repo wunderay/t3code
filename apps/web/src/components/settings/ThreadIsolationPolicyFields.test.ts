@@ -8,7 +8,6 @@ import {
   threadIsolationStatusText,
   threadNotIsolatedReason,
   threadStartedUnisolated,
-  unisolatedChoice,
   withEntries,
 } from "./ThreadIsolationPolicyFields";
 
@@ -74,13 +73,6 @@ describe("thread isolation status", () => {
     expect(threadNotIsolatedReason(status, "docker", "claudeAgent")).toBe(
       "Docker cannot be used here: Docker is not running",
     );
-  });
-});
-
-describe("threads that cannot be sandboxed", () => {
-  it("starts them by default, as stored settings without the choice decode", () => {
-    expect(unisolatedChoice(false)).toBe("start");
-    expect(unisolatedChoice(true)).toBe("refuse");
   });
 });
 

@@ -431,6 +431,7 @@ export function applyServerSettingsPatch(
     // Lists are replaced, not merged by index.
     threadIsolationPolicy: threadIsolationPolicyPatch,
     threadIsolationOverrides: threadIsolationOverridesPatch,
+    threadCloudRuns: threadCloudRunsPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
@@ -646,6 +647,9 @@ export function applyServerSettingsPatch(
             threadIsolationOverridesPatch,
           ),
         }
+      : {}),
+    ...(threadCloudRunsPatch !== undefined
+      ? { threadCloudRuns: mergeSettingsEntries(current.threadCloudRuns, threadCloudRunsPatch) }
       : {}),
     ...(patch.defaultModelSelection !== undefined
       ? { defaultModelSelection: patch.defaultModelSelection }

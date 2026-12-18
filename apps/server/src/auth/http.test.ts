@@ -15,6 +15,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 import * as Etag from "effect/http/Etag";
 import * as HttpClient from "effect/http/HttpClient";
@@ -32,6 +35,7 @@ import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as AuthHttp from "./http.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettings from "../serverSettings.ts";
 
 const DEV_TOKEN = "reusable-dev-auth-token-that-is-long-enough";
 class AuthTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
@@ -301,5 +305,141 @@ it.effect("reports expired and revoked sessions on 401 without revealing unverif
       reason: "invalid_credential",
     });
     expect(forgedReply.body).not.toHaveProperty("credentialFailureReason");
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("refuses code-free tailnet pairing unless the host trusts its tailnet", () =>
+  Effect.gen(function* () {
+    const random = yield* SecureRandom.SecureRandom;
+    const unusedSecretStore = ServerSecretStore.ServerSecretStore.of({
+      get: () => Effect.succeedNone,
+      set: () => Effect.void,
+      create: () => Effect.void,
+      getOrCreateRandom: () => Effect.die("Not used by this route."),
+      remove: () => Effect.void,
+    });
+    const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+      Context.add(ServerSecretStore.ServerSecretStore, unusedSecretStore),
+    );
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
+      (environment) =>
+        Effect.promise(async () => {
+          const response = await environment.handler(
+            new Request("http://127.0.0.1/api/auth/tailnet-pairing", { method: "POST" }),
+            requestContext,
+          );
+          expect(response.status).toBe(403);
+          expect(JSON.stringify(await response.json())).not.toContain("credential");
+        }),
+      (environment) => Effect.promise(() => environment.dispose()),
+    );
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("issues a code-free tailnet code naming the caller's Tailscale node", () =>
+  Effect.gen(function* () {
+    const status = JSON.stringify({
+      BackendState: "Running",
+      Self: { UserID: 7, TailscaleIPs: ["100.64.0.1"] },
+      Peer: {
+        laptop: { ID: "nLaptop", UserID: 7, HostName: "laptop", TailscaleIPs: ["100.64.0.2"] },
+      },
+    });
+    const tailscale = ChildProcessSpawner.make(() =>
+      Effect.succeed(
+        ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(1),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.drain,
+          stdout: Stream.make(new TextEncoder().encode(status)),
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        }),
+      ),
+    );
+    const trusting = ServerSettings.ServerSettingsService.of({
+      getSettings: Effect.succeed({ trustTailnetDevices: true }),
+    } as unknown as ServerSettings.ServerSettingsService["Service"]);
+    let serverAuth: EnvironmentAuth.EnvironmentAuth["Service"] | undefined;
+    const routes = HttpApiBuilder.layer(AuthTestApi).pipe(
+      Layer.provide(
+        AuthHttp.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, tailscale),
+              Layer.succeed(ServerSettings.ServerSettingsService, trusting),
+            ),
+          ),
+        ),
+      ),
+      Layer.provide(AuthHttp.layerAuthenticatedAuth),
+      Layer.provideMerge(
+        layerEnvironmentAuth.pipe(
+          Layer.tap((context) =>
+            Effect.sync(() => {
+              serverAuth = Context.get(context, EnvironmentAuth.EnvironmentAuth);
+            }),
+          ),
+        ),
+      ),
+      Layer.provide(layerConfig),
+      Layer.provideMerge(
+        HttpPlatform.layer.pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          Layer.provideMerge(Etag.layerWeak),
+        ),
+      ),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(routes, { disableLogger: true })),
+      (environment) =>
+        Effect.gen(function* () {
+          const secrets = Context.make(
+            ServerSecretStore.ServerSecretStore,
+            ServerSecretStore.ServerSecretStore.of({
+              get: () => Effect.succeedNone,
+              set: () => Effect.void,
+              create: () => Effect.void,
+              getOrCreateRandom: () => Effect.die("Not used by this route."),
+              remove: () => Effect.void,
+            }),
+          );
+          const pairWithoutCode = () =>
+            Effect.promise(() =>
+              environment.handler(
+                Object.assign(
+                  new Request("http://100.64.0.1/api/auth/tailnet-pairing", { method: "POST" }),
+                  { socket: { localAddress: "100.64.0.1", remoteAddress: "100.64.0.2" } },
+                ),
+                secrets,
+              ),
+            );
+          const response = yield* pairWithoutCode();
+          expect(response.status).toBe(200);
+          const issued = (yield* Effect.promise(() => response.json())) as {
+            id: string;
+            credential: string;
+          };
+          const links = yield* serverAuth!.listPairingLinks();
+          expect(links.find((link) => link.id === issued.id)?.subject).toBe(
+            `${EnvironmentAuth.TAILNET_NODE_SUBJECT_PREFIX}nLaptop`,
+          );
+
+          // The caller still passes every tailnet check, but its revoked node gets no code.
+          const owner = yield* serverAuth!.issueSession();
+          yield* serverAuth!.createBrowserSession(issued.credential, { deviceType: "desktop" });
+          yield* serverAuth!.revokeOtherClientSessions(owner.sessionId);
+          expect((yield* pairWithoutCode()).status).toBe(403);
+        }),
+      (environment) => Effect.promise(() => environment.dispose()),
+    );
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

@@ -215,6 +215,25 @@ it("surfaces Codex managed requirements rejections for simple and compound polic
   );
 });
 
+it("shows Claude cloud setup steps but hides other cloud session text", () => {
+  const cloud = (message: string) => ({
+    _tag: "ProviderAdapterTurnStartError",
+    cause: { _tag: "CloudSessionError", message },
+  });
+  const trust =
+    "Claude Code does not trust C:\\work\\repo yet. Run claude in it once and accept the trust prompt, then try again.";
+  assert.include(makeProviderFailure({ cause: Cause.fail(cloud(trust)) }).message, trust);
+  const onboarding =
+    "Claude Code has not finished its first-run setup. Run claude once in a terminal, then try again.";
+  assert.include(makeProviderFailure({ cause: Cause.fail(cloud(onboarding)) }).message, onboarding);
+  // Other cloud errors carry the CLI's output, which stays hidden.
+  const output = makeProviderFailure({
+    cause: Cause.fail(cloud("Claude Code did not start a cloud session: token=secret")),
+  });
+  assert.include(output.message, "could not start this turn");
+  assert.notInclude(output.message, "token=secret");
+});
+
 it("does not expose defect text nested inside a known error category", () => {
   const failure = makeProviderFailure({
     cause: {

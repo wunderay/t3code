@@ -3116,6 +3116,12 @@ const make = Effect.gen(function* () {
       readonly program: string;
       readonly account: string;
     };
+    /** On Windows: every folder this key's holder has been granted, and each one's identity. */
+    granted?: {
+      readonly read: ReadonlyArray<string>;
+      readonly write: ReadonlyArray<string>;
+      readonly ids: ReadonlyMap<string, string | undefined>;
+    };
     /** On Windows: srt-win's command that hands the owner back what the sandbox left. */
     handBack?: { readonly argv: Array<string>; readonly cwd: string } | undefined;
     /** On Windows: by protected file, the watch that denies it again when it is replaced. */
@@ -3687,6 +3693,72 @@ const make = Effect.gen(function* () {
     yield* writeAtomically(foldersFile, `${[...lines].join("\n")}\n`);
   });
 
+  // A released thread's srt-win holder lingers, its grants with it, until the thread's next
+  // launch, which takes it over: srt-win writes every file's access on each grant and revoke,
+  // held or not, so only a grant left in place spares a resume that walk. No timer (the owner,
+  // 2026-12-17); isolation off or shutdown ends them all.
+  const lingering = new Map<
+    number,
+    {
+      readonly thread: string;
+      readonly holder: NonNullable<Launched["holder"]>;
+      readonly granted: NonNullable<Launched["granted"]>;
+      readonly revoke: Effect.Effect<void>;
+    }
+  >();
+  const revokeHolder = (holder: NonNullable<Launched["holder"]>) =>
+    runner
+      .run({
+        command: holder.program,
+        args: [
+          "acl",
+          "revoke",
+          "--holder-pid",
+          String(holder.pid),
+          "--sandbox-user-sid",
+          holder.account,
+          "--json",
+        ],
+        // As long as it takes, like the grant: cut short, the account keeps the folders.
+        timeout: Duration.infinity,
+        timeoutBehavior: "timedOutResult",
+      })
+      .pipe(Effect.ignore, Effect.ensuring(Effect.sync(() => holder.release())));
+  // Each folder's identity (volume and file ID), or undefined where it cannot be read.
+  const folderIds = (folders: ReadonlyArray<string>) =>
+    Effect.forEach(
+      folders,
+      (folder) =>
+        fs.stat(folder).pipe(
+          Effect.map((info): readonly [string, string | undefined] => [
+            folder,
+            Option.isSome(info.ino) ? `${info.dev}:${info.ino.value}` : undefined,
+          ]),
+          Effect.orElseSucceed((): readonly [string, string | undefined] => [folder, undefined]),
+        ),
+      { concurrency: 8 },
+    ).pipe(Effect.map((pairs) => new Map(pairs)));
+  const endLingering = (pid: number) =>
+    Effect.suspend(() => {
+      const entry = lingering.get(pid);
+      if (entry === undefined) return Effect.void;
+      lingering.delete(pid);
+      return entry.revoke;
+    });
+  const endLingeringWhere = (keep: (thread: string) => boolean) =>
+    Effect.suspend(() => {
+      const ending = [...lingering].filter(([, entry]) => !keep(entry.thread));
+      return Effect.forEach(ending, ([pid]) => endLingering(pid), { discard: true }).pipe(
+        Effect.as(ending.length),
+      );
+    });
+  const endLingeringOf = (thread: string | undefined) =>
+    thread === undefined ? Effect.void : Effect.asVoid(endLingeringWhere((o) => o !== thread));
+  yield* Scope.addFinalizer(
+    layerScope,
+    endLingeringWhere(() => false),
+  );
+
   const handBackNow = (launched: Launched) =>
     launched.handBack === undefined || launched.holder === undefined
       ? Effect.void
@@ -3735,24 +3807,15 @@ const make = Effect.gen(function* () {
     if (holder !== undefined) {
       // While the sandbox account still has its folders: it alone can open what it kept private.
       yield* handBackNow(launched);
-      yield* runner
-        .run({
-          command: holder.program,
-          args: [
-            "acl",
-            "revoke",
-            "--holder-pid",
-            String(holder.pid),
-            "--sandbox-user-sid",
-            holder.account,
-            "--json",
-          ],
-          // As long as it takes, like the grant: cut short, the account keeps the folders.
-          timeout: Duration.infinity,
-          timeoutBehavior: "timedOutResult",
-        })
-        .pipe(Effect.ignore);
-      holder.release();
+      if (launched.thread === undefined || launched.granted === undefined)
+        yield* revokeHolder(holder);
+      else
+        lingering.set(holder.pid, {
+          thread: launched.thread,
+          holder,
+          granted: launched.granted,
+          revoke: revokeHolder(holder),
+        });
     }
     const docker = launched.containers.length > 0 ? yield* which("docker") : null;
     if (docker !== null) yield* run(docker, ["rm", "-f", ...launched.containers]);
@@ -3801,7 +3864,10 @@ const make = Effect.gen(function* () {
     Effect.flatMap((stream) =>
       Stream.runForEach(stream, (current) =>
         Effect.gen(function* () {
-          if (!current.threadIsolation) yield* changing(() => marks.clear());
+          if (!current.threadIsolation) {
+            yield* changing(() => marks.clear());
+            yield* endLingeringWhere(() => false);
+          }
           // A folder taken off the kept list loses the access now, not at some later start. The
           // list is read once the lock is held: a start may have been granting for minutes.
           yield* keptLock
@@ -3919,8 +3985,9 @@ const make = Effect.gen(function* () {
   const placeOf = (own: ThreadIsolationOverride | undefined) => (field: PolicyField) =>
     own?.[field] === undefined ? "Settings" : "this thread's Isolation choices, in its menu";
 
-  // The owner: "It should still start", unless they ask threads not to. Runs outside a thread
-  // (titles, commit messages, probes) start as before.
+  // Isolation is on or off (the owner, 2026-12-17): a thread it is on for runs sandboxed or not
+  // at all, whatever an older `refuseUnisolated: false` says. Runs outside a thread (titles,
+  // commit messages, probes) start as before.
   const notIsolated = (
     input: {
       readonly provider: string;
@@ -3928,12 +3995,10 @@ const make = Effect.gen(function* () {
       readonly thread?: string | undefined;
     },
     reason: string,
-    policy: ThreadIsolationPolicy,
-    place: (field: PolicyField) => string,
   ) =>
-    policy.refuseUnisolated && input.thread !== undefined
+    input.thread !== undefined
       ? fail(
-          `Thread isolation cannot sandbox this thread: ${reason}. Choose another sandbox, or select "Prefer" to allow sessions without isolation in ${place("refuseUnisolated")}, ${TURN_OFF}.`,
+          `Thread isolation cannot sandbox this thread: ${reason}. Choose another sandbox, turn isolation off for this thread in its menu, ${TURN_OFF}.`,
         )
       : Effect.logWarning(`Thread isolation: this ${input.provider} run starts without isolation`, {
           reason,
@@ -3985,7 +4050,7 @@ const make = Effect.gen(function* () {
         : (known ?? notIsolatedReason(driver, detection.backend, platform));
     if (reason === undefined) return;
     if (!released.has(key)) live.add(key);
-    yield* notIsolated({ provider: driver, key, thread }, reason, policy, placeOf(own));
+    yield* notIsolated({ provider: driver, key, thread }, reason);
   });
 
   const isolates: NonNullable<ThreadIsolationShape["isolates"]> = Effect.fn(
@@ -4015,11 +4080,14 @@ const make = Effect.gen(function* () {
       threadsOf(input.thread),
     );
     if (own?.disabled && !isolationRequired) {
+      yield* endLingeringOf(input.thread);
       yield* mark(input.key, input.thread, disabledReason);
       return;
     }
     const place = placeOf(own);
     const detection = chooseBackend(yield* current, platform, policy.backend);
+    // Only a Windows srt launch takes a thread's lingering grants over; any other ends them.
+    if (platform !== "win32" || detection.backend !== "srt") yield* endLingeringOf(input.thread);
     // Whole drives are held by Maintenance's drive protection, which only srt-win checks.
     const denied = driveRoots(policy.deniedPaths ?? []);
     if (denied.length && (platform !== "win32" || detection.backend !== "srt"))
@@ -4029,8 +4097,7 @@ const make = Effect.gen(function* () {
     const launch = yield* launchOn(input, detection, policy, place).pipe(
       Effect.scoped,
       Effect.catchTags({
-        NotIsolated: ({ reason }) =>
-          denied.length ? fail(reason) : notIsolated(input, reason, policy, place),
+        NotIsolated: ({ reason }) => (denied.length ? fail(reason) : notIsolated(input, reason)),
       }),
       // A session that did not start, or started isolated, is not one without isolation.
       Effect.tapError(() => mark(input.key, undefined, undefined)),
@@ -4715,14 +4782,74 @@ const make = Effect.gen(function* () {
     });
     launched.handBack =
       handBack === undefined ? undefined : { argv: handBack, cwd: policy.workdir ?? policy.cwd };
+    const thread = launched.thread;
+    // A resume takes over its thread's last holder, granting only what that lacks (this launch's
+    // own folders), so the project's files are not written again. Only where all it had that
+    // this launch is not given is gone: a folder the settings dropped must not stay reachable.
+    let toGrant: { readonly read: ReadonlyArray<string>; readonly write: ReadonlyArray<string> } = {
+      read,
+      write,
+    };
+    // srt-win refuses a folder held under another file ID: a folder made again at its path is
+    // let go by every lingering holder first, which takes kept access with it, made again below.
+    const ids = yield* folderIds([...read, ...write]);
+    const substituted = [...lingering].filter(([, entry]) =>
+      [...ids].some(
+        ([folder, id]) => entry.granted.ids.has(folder) && entry.granted.ids.get(folder) !== id,
+      ),
+    );
+    yield* Effect.forEach(substituted, ([pid]) => endLingering(pid), { discard: true });
+    let revokedLingering = substituted.length > 0;
+    if (thread !== undefined && launched.holder === undefined && launched.holding === undefined) {
+      const reusable = [...lingering].find(
+        ([, entry]) =>
+          entry.thread === thread &&
+          entry.holder.program === windows.runtime.program &&
+          entry.holder.account === windows.account,
+      );
+      if (reusable !== undefined) {
+        const [pid, entry] = reusable;
+        const reads = new Set(read);
+        const writes = new Set(write);
+        const dropped = [
+          ...entry.granted.read.filter((folder) => !reads.has(folder) && !writes.has(folder)),
+          ...entry.granted.write.filter((folder) => !writes.has(folder)),
+        ];
+        const stillThere = yield* Effect.forEach(dropped, (folder) =>
+          fs.exists(folder).pipe(Effect.orElseSucceed(() => true)),
+        );
+        // Taken only once nothing above, awaited, let another launch of the thread take it first.
+        if (!stillThere.includes(true) && lingering.get(pid) === entry) {
+          lingering.delete(pid);
+          launched.holder = entry.holder;
+          const hadRead = new Set(
+            [...entry.granted.read, ...entry.granted.write].filter(
+              (f) => reads.has(f) || writes.has(f),
+            ),
+          );
+          const hadWrite = new Set(entry.granted.write.filter((folder) => writes.has(folder)));
+          launched.granted = {
+            read: [...hadRead].filter((folder) => !hadWrite.has(folder)),
+            write: [...hadWrite],
+            ids: new Map([...entry.granted.ids].filter(([folder]) => hadRead.has(folder))),
+          };
+          toGrant = {
+            read: read.filter((folder) => !hadRead.has(folder)),
+            write: write.filter((folder) => !hadWrite.has(folder)),
+          };
+        }
+      }
+    }
     // One holder per key: the first launch's start is the one every later launch of it waits
     // for, taken and kept in one step, so two launches of a key at once never start two.
-    launched.holding ??= windows.runtime.hold();
-    const held = yield* Effect.tryPromise({
-      try: () => launched.holding!,
-      catch: failWith("Thread isolation could not start the process its folder grants need."),
-    }).pipe(Effect.tapError(() => Effect.sync(() => (launched.holding = undefined))));
-    launched.holder ??= { ...held, program: windows.runtime.program, account: windows.account };
+    if (launched.holder === undefined) {
+      launched.holding ??= windows.runtime.hold();
+      const held = yield* Effect.tryPromise({
+        try: () => launched.holding!,
+        catch: failWith("Thread isolation could not start the process its folder grants need."),
+      }).pipe(Effect.tapError(() => Effect.sync(() => (launched.holding = undefined))));
+      launched.holder ??= { ...held, program: windows.runtime.program, account: windows.account };
+    }
     const holder = launched.holder;
     const grant = runner
       .run({
@@ -4735,7 +4862,7 @@ const make = Effect.gen(function* () {
           "--sandbox-user-sid",
           windows.account,
         ],
-        stdin: encodeJson({ read, write }),
+        stdin: encodeJson(toGrant),
         // srt-win writes every file's access below a granted folder, so the time grows with the
         // project: a root of 460,000 files never finished inside a limit of 60 seconds, and no
         // thread in it started. The turn's own interruption ends it.
@@ -4744,7 +4871,10 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.option);
     // Concurrent restores can outlast the helper’s 60s initialization lock wait. No ACLs were applied yet.
-    let granted = yield* grant;
+    const nothingToGrant = toGrant.read.length === 0 && toGrant.write.length === 0;
+    let granted = nothingToGrant
+      ? Option.some({ code: 0, timedOut: false, stdout: "", stderr: "" })
+      : yield* grant;
     for (
       let retry = 0;
       retry < 2 &&
@@ -4762,6 +4892,16 @@ const make = Effect.gen(function* () {
         `Thread isolation could not give the sandbox this thread's folders${detail ? `: ${detail}` : ""}. Try again, ${TURN_OFF}.`,
       );
     }
+    launched.granted = {
+      read: [...new Set([...(launched.granted?.read ?? []), ...read])],
+      write: [...new Set([...(launched.granted?.write ?? []), ...write])],
+      ids: new Map([...(launched.granted?.ids ?? []), ...ids]),
+    };
+    // What the thread's last session held and this one did not take over is let go before it
+    // starts. That revoke takes a kept folder's access too, so the kept grant is made again.
+    if (thread !== undefined && (yield* endLingeringWhere((other) => other !== thread)) > 0)
+      revokedLingering = true;
+    if (revokedLingering) yield* keepAccess(windows.account, kept);
     // After the grant, which a file inherits; the entry stays on the file, and harms nothing
     // there, until the file is replaced.
     const icacls = icaclsProgram;

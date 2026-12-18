@@ -7,6 +7,7 @@ import {
   type AuthAccessSnapshot,
   type AuthClientMetadata,
   type AuthClientSession,
+  type AuthConnectDeviceRequest,
   type AuthGrantScope,
   type AuthPairingLink,
 } from "@t3tools/contracts";
@@ -26,6 +27,20 @@ export function openPairingLinks(
       (link) => link.connectDeviceRequest === undefined && link.expiresAt.epochMilliseconds > nowMs,
     )
     .sort((left, right) => right.createdAt.epochMilliseconds - left.createdAt.epochMilliseconds);
+}
+
+/** T3 Connect devices still waiting for approval, oldest first, as the approval prompts show them. */
+export function waitingConnectDevices(
+  links: ReadonlyArray<AuthPairingLink>,
+  nowMs: number,
+): ReadonlyArray<AuthPairingLink & { readonly connectDeviceRequest: AuthConnectDeviceRequest }> {
+  return links
+    .flatMap((link) =>
+      link.connectDeviceRequest !== undefined && link.expiresAt.epochMilliseconds > nowMs
+        ? [{ ...link, connectDeviceRequest: link.connectDeviceRequest }]
+        : [],
+    )
+    .sort((left, right) => left.createdAt.epochMilliseconds - right.createdAt.epochMilliseconds);
 }
 
 /** This device first, then connected clients, then the most recently seen. */

@@ -1469,6 +1469,22 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 }
               />
             ) : null}
+            {accessServerConfig?.environment.capabilities.tailnetPairing ? (
+              <SettingsRow
+                title={searchableSetting("trust-tailnet-devices").title}
+                description={gt`Your other devices on this tailnet, signed in to Tailscale as you, connect without a pairing code. Tagged devices and other people's devices still need one. Turn on network access too.`}
+                control={
+                  <Switch
+                    checked={accessServerConfig.settings.trustTailnetDevices}
+                    disabled={!canWriteAccess}
+                    aria-label={gt`Trust my tailnet devices`}
+                    onCheckedChange={(enabled) =>
+                      void updateAccessSettings({ trustTailnetDevices: enabled })
+                    }
+                  />
+                }
+              />
+            ) : null}
             {accessEnvironment ? (
               <details className="group px-3 sm:px-4">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">

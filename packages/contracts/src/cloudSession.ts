@@ -90,3 +90,13 @@ export const CloudEnvironmentListResult = Schema.Struct({
   problems: Schema.Array(Schema.Struct({ cloud: CloudSessionCloud, message: Schema.String })),
 });
 export type CloudEnvironmentListResult = typeof CloudEnvironmentListResult.Type;
+
+/** Where a thread runs instead of this machine: a Claude Code or Codex cloud environment. */
+export const ThreadCloudRun = Schema.Struct({
+  cloud: CloudSessionCloud,
+  environmentId: Schema.String,
+  environmentName: Schema.String,
+  /** Claude: the environment's kind, which decides how Claude Code is told to use it. */
+  kind: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type ThreadCloudRun = typeof ThreadCloudRun.Type;

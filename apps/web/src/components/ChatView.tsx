@@ -1,4 +1,5 @@
 import { m } from "../i18n/messages";
+import { ComposerRunsOnControl } from "./chat/ComposerRunsOnControl";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
@@ -4465,6 +4466,15 @@ export default function ChatView(props: ChatViewProps) {
                       <ComposerSurface.Shell
                         contextRow={showComposerContextStrip || showPermissionsOnlyStrip}
                       >
+                        {routeKind === "draft" && draftId && !embedded ? (
+                          <ComposerRunsOnControl
+                            key={activeProviderInstanceId}
+                            environmentId={activeThread.environmentId}
+                            threadId={activeThread.id}
+                            selectedDriver={selectedProvider ?? null}
+                            selectedInstanceId={activeProviderInstanceId}
+                          />
+                        ) : null}
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}

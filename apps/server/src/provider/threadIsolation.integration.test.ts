@@ -81,9 +81,11 @@ const stubCli = (file: string, secret: string, conversation: string) => {
       `  if cat ${secret} >/dev/null 2>&1; then echo secret=read; else echo secret=hidden; fi`,
       '  if [ -n "$CODEX_HOME" ]; then',
       '    printf "conversations=%s\\n" "$(find "$CODEX_HOME/sessions/" -name "rollout-*" | wc -l)"',
-      '    printf "credential=%s\\n" "$(cat "$CODEX_HOME/auth.json")"',
-      // A sign-in refresh, written where Codex keeps it.
-      `    printf '{"tokens":{"access_token":"rotated-%s","refresh_token":"r","account_id":"a"}}' "$$" > "$CODEX_HOME/auth.json"`,
+      '    credential=$(cat "$CODEX_HOME/auth.json")',
+      // A sign-in refresh, written where Codex keeps it; reported only once written, so the
+      // host-side checks cannot pass without a renewal to keep out.
+      `    printf '{"tokens":{"access_token":"rotated-%s","refresh_token":"r","account_id":"a"}}' "$$" > "$CODEX_HOME/auth.json" &&`,
+      '      printf "credential=%s\\n" "$credential"',
       '    mkdir -p "$CODEX_HOME/sessions/2026/11/12"',
       `    touch "$CODEX_HOME/sessions/2026/11/12/rollout-2026-11-12T00-00-00-${conversation}.jsonl"`,
       "  fi",
@@ -163,7 +165,9 @@ const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
 /** The real isolation layer on a host with a home folder of its own and the two stand-ins. */
 const sandboxHost = (backend: "srt" | "docker", writableFolders: ReadonlyArray<string> = []) =>
   Effect.gen(function* () {
-    const root = NodeFS.realpathSync(NodeFS.mkdtempSync("/tmp/t3-isolation-e2e-"));
+    // Not under /tmp: Docker mounts the thread's own folder there, and dockerd would make
+    // root-owned mount points in it for every host folder below /tmp, which no one can delete.
+    const root = NodeFS.realpathSync(NodeFS.mkdtempSync("/var/tmp/t3-isolation-e2e-"));
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true })),
     );
@@ -217,7 +221,7 @@ const sandboxHost = (backend: "srt" | "docker", writableFolders: ReadonlyArray<s
               },
             }),
             ProcessRunner.layer,
-            ServerConfig.layerTest(repository, { prefix: "t3-isolation-e2e-" }),
+            ServerConfig.layerTest(repository, NodePath.join(root, "server")),
           ),
         ),
         Layer.provideMerge(NodeHttpServer.layerTest),
@@ -425,11 +429,15 @@ const matrix = (backend: "srt" | "docker", usable: () => boolean) =>
             }
             // The conversation the first session wrote is there for the next one.
             assert.strictEqual(resumed.conversations, "1");
-            // So is the sign-in it refreshed, back in the host's file.
-            assert.include(resumed.credential, '"access_token":"rotated-');
-            assert.include(
+            // Only T3 Code renews a sign-in: each session gets the host's without its refresh
+            // token, and a renewal a thread writes never reaches the host's file.
+            for (const { credential } of [first, resumed]) {
+              assert.include(credential, '"access_token":"t"');
+              assert.include(credential, '"refresh_token":""');
+            }
+            assert.strictEqual(
               NodeFS.readFileSync(NodePath.join(host.home, ".codex", "auth.json"), "utf8"),
-              '"access_token":"rotated-',
+              '{"tokens":{"access_token":"t","refresh_token":"r","account_id":"a"}}',
             );
           }
         }).pipe(Effect.scoped),

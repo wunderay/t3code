@@ -4,9 +4,8 @@ import {
   type ProviderOptionDescriptor,
 } from "@t3tools/contracts";
 import { type CustomModelDefinition, createModelCapabilities } from "@t3tools/shared/model";
-import { mFallback, msg, type M, type Msg } from "gt-react";
-
-import { m, type MessageResolver } from "../../i18n/messages";
+import { mFallback, msg, type Msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export interface EditorChoice {
   readonly key: string;
@@ -149,7 +148,7 @@ export function resolveDescriptorPreset(
   };
 }
 
-export function choiceFromPreset(choice: {
+function choiceFromPreset(choice: {
   id: string;
   label: string;
   isDefault?: boolean;
@@ -164,6 +163,53 @@ export function descriptorFromPreset(preset: DescriptorPreset): EditorDescriptor
     id: preset.id,
     label: preset.label,
     choices: (preset.choices ?? []).map(choiceFromPreset),
+  };
+}
+
+/** What choosing a preset id does to an option: it takes the preset's label, type and choices. */
+export function presetDescriptorPatch(preset: DescriptorPreset): Partial<EditorDescriptor> {
+  return {
+    id: preset.id,
+    label: preset.label,
+    type: preset.type,
+    choices: (preset.choices ?? []).map(choiceFromPreset),
+    currentBooleanValue: undefined,
+    description: undefined,
+  };
+}
+
+export function patchDescriptor(
+  draft: CustomModelDraft,
+  key: string,
+  patch: Partial<EditorDescriptor>,
+): CustomModelDraft {
+  return {
+    ...draft,
+    descriptors: draft.descriptors.map((descriptor) =>
+      descriptor.key === key ? { ...descriptor, ...patch } : descriptor,
+    ),
+  };
+}
+
+/** An option has at most one default choice, so marking one clears the others. */
+export function patchChoice(
+  draft: CustomModelDraft,
+  descriptorKey: string,
+  choiceKey: string,
+  patch: Partial<EditorChoice>,
+): CustomModelDraft {
+  return {
+    ...draft,
+    descriptors: draft.descriptors.map((descriptor) => {
+      if (descriptor.key !== descriptorKey) return descriptor;
+      return {
+        ...descriptor,
+        choices: descriptor.choices.map((choice) => {
+          if (choice.key === choiceKey) return { ...choice, ...patch };
+          return patch.isDefault ? { ...choice, isDefault: false } : choice;
+        }),
+      };
+    }),
   };
 }
 
@@ -225,10 +271,7 @@ export function descriptorsFromCapabilities(
     .map(descriptorToEditor);
 }
 
-export function validateDraft(
-  draft: CustomModelDraft,
-  resolve: MessageResolver = m,
-): string | null {
+export function validateDraft(draft: CustomModelDraft, resolve: M = mFallback): string | null {
   const seenIds = new Set<string>();
   for (const [index, descriptor] of draft.descriptors.entries()) {
     const position = index + 1;

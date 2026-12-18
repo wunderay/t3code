@@ -16,10 +16,17 @@ export const forgetDeletedThreads = Effect.fn("ThreadIsolationOverrideCleanup.fo
       ? Effect.void
       : settings.getSettings.pipe(
           Effect.flatMap((current) =>
-            current.threadIsolationOverrides[event.threadId] === undefined
+            current.threadIsolationOverrides[event.threadId] === undefined &&
+            current.threadCloudRuns[event.threadId] === undefined
               ? Effect.void
               : settings.updateSettings({
-                  threadIsolationOverrides: { [event.threadId]: null },
+                  ...(current.threadIsolationOverrides[event.threadId] === undefined
+                    ? {}
+                    : { threadIsolationOverrides: { [event.threadId]: null } }),
+                  // Its cloud environment goes with it too.
+                  ...(current.threadCloudRuns[event.threadId] === undefined
+                    ? {}
+                    : { threadCloudRuns: { [event.threadId]: null } }),
                 }),
           ),
           Effect.catchCause((cause) =>

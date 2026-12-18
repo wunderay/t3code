@@ -1725,6 +1725,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "trust-tailnet-devices",
+    title: msg("Trust my tailnet devices"),
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [msg("tailscale tailnet pairing automatic connect devices without a code")],
+  },
+  {
     id: "connections-environment",
     title: msg("This machine"),
     to: "/settings/access",

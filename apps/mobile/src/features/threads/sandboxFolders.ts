@@ -31,7 +31,6 @@ export function changeSandboxFolder(
     if (grant === field) next[field] = [...others, path];
     else if (others.length !== current.length) next[field] = others;
   }
-  if (grant !== null) next.refuseUnisolated = true;
   return next;
 }
 

@@ -1004,6 +1004,19 @@ export function NewTaskDraftScreen(props: {
         </View>
       </View>
 
+      {flow.group ? (
+        <View className="max-w-full flex-row items-center gap-1.5">
+          <SymbolView
+            name="list.bullet.indent"
+            size={14}
+            tintColorClassName="accent-foreground-muted"
+            type="monochrome"
+          />
+          <Text className="shrink text-sm text-foreground-muted" numberOfLines={1}>
+            {gt`In group ${{ name: flow.group.name }}`}
+          </Text>
+        </View>
+      ) : null}
       {environmentControl}
       {shareUnavailableNotice}
     </View>

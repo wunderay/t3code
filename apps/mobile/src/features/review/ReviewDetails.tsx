@@ -19,6 +19,7 @@ import { wholeFileLines, type ReviewRenderableFile } from "./reviewModel";
 export function ReviewDetails({
   environmentId,
   cwd,
+  baseRef,
   source,
   files,
   onClose,
@@ -26,6 +27,8 @@ export function ReviewDetails({
 }: {
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
+  /** The chosen base of Changes, whose commits the list shows. */
+  readonly baseRef: string | null;
   readonly source: ReviewDiffPreviewSource | null;
   readonly files: readonly ReviewRenderableFile[];
   readonly onClose: () => void;
@@ -33,7 +36,12 @@ export function ReviewDetails({
 }) {
   const gt = useGT();
   const commits = useEnvironmentQuery(
-    source === null ? reviewEnvironment.branchCommits({ environmentId, input: { cwd } }) : null,
+    source === null
+      ? reviewEnvironment.branchCommits({
+          environmentId,
+          input: { cwd, ...(baseRef === null ? {} : { baseRef }) },
+        })
+      : null,
   );
   const read = useAtomCommand(reviewEnvironment.diffFileContents, { reportFailure: false });
   const [expanded, setExpanded] = useState<{

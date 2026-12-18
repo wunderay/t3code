@@ -12,6 +12,7 @@ import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { cloudPrompts, cloudSessions } from "./claudeProviderCard.ts";
 import * as ClaudeCloudClient from "../../cloudSessions/claudeCloudClient.ts";
 import * as CloudThreads from "../../cloudSessions/cloudThreads.ts";
 import { makeSessionReader } from "../../coordinator/cloud/claudeCloud.ts";
@@ -36,6 +37,7 @@ const FORWARDED = new Set([
   "tool_progress",
   "tool_use_summary",
   "prompt_suggestion",
+  "conversation_reset",
 ]);
 const STOPPED =
   "Stopped here. Claude Code cloud has no stop the CLI can send, so the session may still be working; open it at claude.ai/code to stop it there.";
@@ -95,6 +97,7 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
   readonly nativeThreadId: string;
   readonly title: string;
   readonly options: ClaudeAgentSdkQueryOptions;
+  readonly environment?: { readonly id: string; readonly kind?: string | null | undefined };
   readonly client: ClaudeCloudClient.ClaudeCloudClient;
   readonly threads: CloudThreads.CloudThreads;
   readonly readToken: Effect.Effect<string | undefined>;
@@ -111,7 +114,9 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
   let session = yield* input.threads.get(input.nativeThreadId);
   let poller: Fiber.Fiber<void> | undefined;
   let lastResult: object | undefined;
-  let promptUuid: string | undefined;
+  let pending: { text: string; uuid: string | undefined; cloudUuid?: string } | undefined;
+  let idleTicks = 0;
+  const external = new Set<string>();
 
   const readEvents = Effect.gen(function* () {
     const token = yield* input.readToken;
@@ -131,31 +136,87 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
     for (const event of history) seen.add(event.event_id);
   }
 
-  /** Forwards new events until the turn's result; true once it arrived. */
+  // Track the cloud copy of a local prompt. A result from another client must
+  // never acknowledge a prompt that T3 has just sent.
   const pollOnce = Effect.gen(function* () {
-    let ended = false;
-    for (const event of yield* readEvents) {
+    const page = yield* readEvents;
+    for (const event of page) {
       if (seen.has(event.event_id)) continue;
       seen.add(event.event_id);
-      const message = cloudMessage(event.payload, input.nativeThreadId, promptUuid);
+      const payload = event.payload;
+      if (!payload || typeof payload !== "object") continue;
+      const frame = payload as Payload & {
+        uuid?: string;
+        user_message_uuid?: string;
+        isSynthetic?: boolean;
+        is_virtual?: boolean;
+        parent_tool_use_id?: unknown;
+      };
+      const blocks = frame.message?.content;
+      const content =
+        Array.isArray(blocks) &&
+        blocks.every((b) => b?.type === "text" && typeof b.text === "string")
+          ? blocks.map((b) => b.text).join("\n")
+          : blocks;
+      if (
+        frame.type === "user" &&
+        typeof content === "string" &&
+        !frame.isSynthetic &&
+        !frame.is_virtual &&
+        !frame.parent_tool_use_id
+      ) {
+        if (pending && !pending.cloudUuid && content.trim() === pending.text.trim()) {
+          pending.cloudUuid = frame.uuid ?? event.event_id;
+        } else if (content.trim()) {
+          const remote = {
+            ...frame,
+            session_id: input.nativeThreadId,
+            uuid: frame.uuid ?? event.event_id,
+          } as SDKMessage;
+          external.add(frame.uuid ?? event.event_id);
+          cloudPrompts.set(remote, content);
+          yield* Queue.offer(queue, remote);
+        }
+        idleTicks = 0;
+        continue;
+      }
+      const owner = frame.user_message_uuid;
+      const elsewhere =
+        owner && (external.has(owner) || (pending?.cloudUuid && pending.cloudUuid !== owner));
+      if (frame.type === "result" && owner) external.delete(owner);
+      // Leave foreign result ids intact while idle. During a local turn its
+      // result alone may terminate the turn.
+      if (pending && elsewhere && frame.type === "result") continue;
+      const message = cloudMessage(payload, input.nativeThreadId, pending?.uuid);
       if (!message) continue;
+      if (session && message.type === "system") cloudSessions.set(message, session.sessionId);
+      idleTicks = 0;
       if (message.type === "result") {
         lastResult = message;
-        ended = true;
+        pending = undefined;
       }
       yield* Queue.offer(queue, message);
     }
-    return ended;
+    // The API returns a rolling latest page, so keep memory bounded.
+    if (seen.size > EVENT_PAGE * 3) {
+      seen.clear();
+      for (const event of page) seen.add(event.event_id);
+    }
   });
 
   const follow = Effect.gen(function* () {
     let failures = 0;
     while (true) {
       yield* Effect.sleep(POLL_INTERVAL);
+      // Stay responsive after a turn, then reduce requests for quiet sessions.
+      if (!pending) {
+        idleTicks++;
+        const every = idleTicks <= 80 ? 2 : idleTicks <= 400 ? 10 : 40;
+        if (idleTicks % every !== 0) continue;
+      }
       const looked = yield* pollOnce.pipe(Effect.exit);
-      if (Exit.isSuccess(looked)) {
+      if (Exit.isSuccess(looked) || !pending) {
         failures = 0;
-        if (looked.value) return;
       } else if (++failures >= MAX_POLL_FAILURES) {
         const error = Cause.findErrorOption(looked.cause);
         yield* Queue.fail(
@@ -182,11 +243,16 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
     onQueued?: () => void,
   ) {
     const text = promptText(message);
-    promptUuid = message.uuid;
+    pending = { text, uuid: message.uuid };
     if (session) {
-      yield* input.client
-        .send({ launch, cwd, sessionId: session.sessionId, text })
-        .pipe(Effect.mapError(runnerError("cloudSend")));
+      yield* input.client.send({ launch, cwd, sessionId: session.sessionId, text }).pipe(
+        Effect.onError(() =>
+          Effect.sync(() => {
+            pending = undefined;
+          }),
+        ),
+        Effect.mapError(runnerError("cloudSend")),
+      );
     } else {
       const created = yield* input.client
         .create({
@@ -195,6 +261,7 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
           prompt: text,
           name: input.title,
           model: input.options.model,
+          ...(input.environment === undefined ? {} : { environment: input.environment }),
         })
         .pipe(Effect.mapError(runnerError("cloudCreate")));
       session = {
@@ -236,7 +303,8 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
     callMcpTool: () => unsupported("callMcpTool"),
     listPermissionRules: Effect.succeed([]),
     interrupt: Effect.gen(function* () {
-      if (poller === undefined || poller.pollUnsafe() !== undefined) return;
+      if (!pending || poller === undefined || poller.pollUnsafe() !== undefined) return;
+      pending = undefined;
       yield* Fiber.interrupt(poller);
       yield* Queue.offer(queue, {
         ...lastResult,
@@ -256,6 +324,8 @@ export interface ClaudeCloudOpenInput {
   readonly nativeThreadId: string;
   readonly title: string;
   readonly options: ClaudeAgentSdkQueryOptions;
+  /** The environment a new session runs in; Claude Code's default without one. */
+  readonly environment?: { readonly id: string; readonly kind?: string | null | undefined };
 }
 
 /** Opens cloud queries with the instance's Claude config folder for the sign-in token. */
@@ -267,8 +337,8 @@ export const makeOpener = Effect.fn("ClaudeCloudQuerySession.makeOpener")(functi
   const pty = yield* Effect.serviceOption(PtyAdapter.PtyAdapter);
   const runner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
   const http = yield* Effect.serviceOption(HttpClient.HttpClient);
-  if (Option.isNone(pty) || Option.isNone(runner) || Option.isNone(http))
-    return yield* Effect.die("Claude Code cloud needs a terminal, a process runner and HTTP.");
+  // Without them no thread can run in the cloud, so none is offered.
+  if (Option.isNone(pty) || Option.isNone(runner) || Option.isNone(http)) return undefined;
   const client = yield* ClaudeCloudClient.make.pipe(
     Effect.provideService(PtyAdapter.PtyAdapter, pty.value),
     Effect.provideService(ProcessRunner.ProcessRunner, runner.value),

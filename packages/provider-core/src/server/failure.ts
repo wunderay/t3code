@@ -87,6 +87,10 @@ export function providerProcessExitGuidance(output: unknown): string {
 const CODEX_GOAL_VALIDATION_MESSAGE =
   /^goal objective must (?:not be empty|be at most \d{1,6} characters)$/u;
 
+// Claude Code cloud setup steps only the user can take; T3 writes these, never the CLI's output.
+const CLOUD_SETUP_MESSAGE =
+  /^Claude Code (?:does not trust .{1,1024} yet\. Run claude in it once and accept the trust prompt|has not finished its first-run setup\. Run claude once in a terminal), then try again\.$/u;
+
 // OpenCode's /goal command rejecting an objective longer than it accepts.
 const OPENCODE_GOAL_LENGTH_REJECTION =
   /^A goal objective is limited to \d{1,6} characters \(got \d{1,9}\)\.$/u;
@@ -182,6 +186,13 @@ function curatedCauseMessages(cause: unknown): {
               known: `Codex's managed requirements do not allow the \`${profile[1]}\` permission profile, which this thread's access mode uses. Switch the thread to an access mode the policy allows.`,
               category: categoryMessage(),
             };
+          }
+          break;
+        }
+        case "CloudSessionError": {
+          const setup = stringField(cause, "message");
+          if (setup !== undefined && CLOUD_SETUP_MESSAGE.test(setup)) {
+            return { known: setup, category: categoryMessage() };
           }
           break;
         }

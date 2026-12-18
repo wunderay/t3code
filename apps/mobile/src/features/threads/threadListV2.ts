@@ -398,6 +398,8 @@ export interface ThreadListV2Layout {
   readonly contentOnlyThreadKeys: ReadonlySet<string>;
   /** In list order. */
   readonly groupHeadings?: ReadonlyArray<ThreadListV2GroupHeadingPlacement>;
+  /** The threads under each heading, by heading key, also those a collapsed group hides. */
+  readonly groupMembers?: ReadonlyMap<string, ReadonlyArray<EnvironmentThreadShell>>;
 }
 
 export interface ThreadListV2ThreadListItem {
@@ -870,6 +872,7 @@ export function buildThreadListV2Items(input: {
 
   const items: ThreadListV2Item[] = [];
   const groupHeadings: ThreadListV2GroupHeadingPlacement[] = [];
+  const groupMembers = new Map<string, ReadonlyArray<EnvironmentThreadShell>>();
   const push = (
     section: ThreadListSection,
     listed: ReadonlyArray<EnvironmentThreadShell>,
@@ -889,6 +892,12 @@ export function buildThreadListV2Items(input: {
             selectedThreadKey,
           });
     groupHeadings.push(...grouped.headings);
+    for (const { heading } of grouped.headings) {
+      groupMembers.set(
+        heading.key,
+        listed.filter((thread) => thread.group?.id === heading.group.id),
+      );
+    }
     for (const thread of grouped.threads) {
       items.push({
         thread,
@@ -961,5 +970,25 @@ export function buildThreadListV2Items(input: {
     nextSnoozeWakeAt: partition.nextSnoozeWakeAt,
     contentOnlyThreadKeys: new Set<string>(),
     groupHeadings,
+    groupMembers,
   };
+}
+
+/**
+ * The threads Pin group pins: those under the heading. Under Pinned, Unpin group takes every pinned
+ * member, also ones a filter hides, since any of them would keep the group in Pinned.
+ */
+export function threadGroupPinTargets(
+  heading: Pick<ThreadListV2GroupHeading, "group" | "section">,
+  members: ReadonlyArray<EnvironmentThreadShell>,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+): ReadonlyArray<EnvironmentThreadShell> {
+  return heading.section === "pinned"
+    ? threads.filter(
+        (thread) =>
+          thread.group?.id === heading.group.id &&
+          thread.archivedAt === null &&
+          thread.pinnedAt != null,
+      )
+    : members;
 }

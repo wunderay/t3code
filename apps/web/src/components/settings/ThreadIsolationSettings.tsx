@@ -113,14 +113,7 @@ export function ThreadIsolationSection({
           canOptOut={canOptOut}
           disabled={!canWrite || (!enabled && isolationLocked)}
           backendLocked={backendLocked}
-          onEnabledChange={(threadIsolation, requireIsolation) =>
-            updateSettings({
-              threadIsolation,
-              ...(threadIsolation && requireIsolation !== policy.refuseUnisolated
-                ? { threadIsolationPolicy: { refuseUnisolated: requireIsolation } }
-                : {}),
-            })
-          }
+          onEnabledChange={(threadIsolation) => updateSettings({ threadIsolation })}
           resetDefault={
             canOptOut && enabled !== DEFAULT_UNIFIED_SETTINGS.threadIsolation ? (
               <SettingResetButton

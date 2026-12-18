@@ -52,6 +52,7 @@ import {
   revokeChoices,
   revokingOthersReachesConnectDevices,
   sortClientSessions,
+  waitingConnectDevices,
 } from "./environment-access";
 
 function failureText(result: Parameters<typeof squashAtomCommandFailure>[0], fallback: string) {
@@ -87,6 +88,9 @@ export function EnvironmentAccessSections(props: {
   const revokeOtherClients = useAtomCommand(authEnvironment.revokeOtherClients, {
     reportFailure: false,
   });
+  const approveConnectDevice = useAtomCommand(authEnvironment.approveConnectDevice, {
+    reportFailure: false,
+  });
   const revokeConnectDevice = useAtomCommand(authEnvironment.revokeConnectDevice, {
     reportFailure: false,
   });
@@ -107,6 +111,7 @@ export function EnvironmentAccessSections(props: {
   const clientSessions = snapshot ? sortClientSessions(snapshot.clientSessions) : [];
   const hasOtherClients = clientSessions.some((session) => !session.current);
   const connectDevices = snapshot?.connectDevices ?? [];
+  const waitingDevices = snapshot ? waitingConnectDevices(snapshot.pairingLinks, nowMs) : [];
   const pairingDenial = managedCapabilityDenial(config?.managedPolicy, "remoteClients", messages);
   const approvalOff = config?.settings.requireConnectDeviceApproval === false;
   const policy = config?.managedPolicy;
@@ -139,6 +144,19 @@ export function EnvironmentAccessSections(props: {
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         setError(failureText(result, gt`Could not change the preview tunnel.`));
+      }
+    });
+  }
+
+  function setTrustTailnet(enabled: boolean) {
+    void run("tailnet", async () => {
+      if (!readEnvironmentScope(environmentId, AuthAccessWriteScope)) return;
+      const result = await updateSettings({
+        environmentId,
+        input: { patch: { trustTailnetDevices: enabled } },
+      });
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        setError(failureText(result, gt`Could not change tailnet trust.`));
       }
     });
   }
@@ -225,6 +243,23 @@ export function EnvironmentAccessSections(props: {
       const result = await revokePairingLink({ environmentId, input: { id: link.id } });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         setError(failureText(result, gt`Could not revoke the pairing link.`));
+      }
+    });
+  }
+
+  function answerConnectDevice(link: AuthPairingLink, approve: boolean) {
+    void run(`request:${link.id}`, async () => {
+      if (!readEnvironmentScope(environmentId, AuthAccessWriteScope)) return;
+      const result = approve
+        ? await approveConnectDevice({ environmentId, input: { pairingLinkId: link.id } })
+        : await revokePairingLink({ environmentId, input: { id: link.id } });
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        setError(
+          failureText(
+            result,
+            approve ? gt`Could not approve the device` : gt`Could not deny the device`,
+          ),
+        );
       }
     });
   }
@@ -348,6 +383,16 @@ export function EnvironmentAccessSections(props: {
               onValueChange={setPreviewTunnel}
             />
           ) : null}
+          {config && canWrite && config.environment.capabilities.tailnetPairing === true ? (
+            <SettingsSwitchRow
+              icon="person.fill.checkmark"
+              label={gt`Trust my tailnet devices`}
+              subtitle={gt`Your other devices on this tailnet, signed in to Tailscale as you, connect without a pairing code. Tagged devices and other people's devices still need one.`}
+              value={config.settings.trustTailnetDevices}
+              disabled={pending !== null}
+              onValueChange={setTrustTailnet}
+            />
+          ) : null}
           {canWrite ? (
             <>
               <ListActionRow
@@ -464,6 +509,35 @@ export function EnvironmentAccessSections(props: {
               scopes={session.scopes}
               busy={pending === `client:${session.sessionId}`}
               onAction={() => requestRevokeClient(session)}
+            />
+          ))}
+        </SettingsSection>
+      ) : null}
+      {canRead && waitingDevices.length > 0 ? (
+        <SettingsSection
+          title={gt`Waiting for approval`}
+          footer={gt`Devices signed in to your ${{ product: "T3 Connect" }} account that ask to connect. Approve one only if it shows the same code.`}
+        >
+          {waitingDevices.map((link) => (
+            <AccessRow
+              key={link.id}
+              label={deviceLabel(link.connectDeviceRequest) ?? gt`Unknown device`}
+              detail={gt`Code ${{ code: link.connectDeviceRequest.verificationCode }}`}
+              actions={
+                canWrite
+                  ? [
+                      { id: "approve", title: gt`Approve`, image: "checkmark" },
+                      {
+                        id: "deny",
+                        title: gt`Deny`,
+                        image: "xmark",
+                        attributes: { destructive: true },
+                      },
+                    ]
+                  : []
+              }
+              busy={pending === `request:${link.id}`}
+              onAction={(id) => answerConnectDevice(link, id === "approve")}
             />
           ))}
         </SettingsSection>

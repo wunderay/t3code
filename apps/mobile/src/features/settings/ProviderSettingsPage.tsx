@@ -10,7 +10,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { TextInput, type TextInputProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -55,14 +55,16 @@ export function useProviderEnvironment(environmentId: EnvironmentId) {
   };
 }
 
-export function ProviderSettingsPage(props: {
-  readonly title: string;
-  readonly connected: boolean;
-  readonly children?: ReactNode;
-}) {
+export function ProviderSettingsPage(
+  props: Pick<ComponentProps<typeof SettingsScreen>, "actions" | "guardBack"> & {
+    readonly title: string;
+    readonly connected: boolean;
+    readonly children?: ReactNode;
+  },
+) {
   const insets = useSafeAreaInsets();
   return (
-    <SettingsScreen title={props.title}>
+    <SettingsScreen title={props.title} actions={props.actions} guardBack={props.guardBack}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}

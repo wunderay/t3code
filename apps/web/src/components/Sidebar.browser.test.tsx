@@ -86,7 +86,33 @@ vi.mock(import("../state/server"), async (original) => {
     { key: "mod+2", command: "thread.jump.2" },
     { key: "mod+shift+[", command: "thread.previous" },
   ]);
-  return { ...(await original()), primaryServerKeybindingsAtom: Atom.make(keybindings) };
+  const actual = await original();
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const settings = Atom.make({
+    ...DEFAULT_SERVER_SETTINGS,
+    threadCloudRuns: {
+      "cloud-claude": {
+        cloud: "claude",
+        environmentId: "one",
+        environmentName: "Avalon",
+        kind: "anthropic_cloud",
+      },
+      "cloud-codex": {
+        cloud: "codex",
+        environmentId: "two",
+        environmentName: "Avalon",
+        kind: null,
+      },
+    },
+  });
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      settingsValueAtom: (() => settings) as never,
+    },
+    primaryServerKeybindingsAtom: Atom.make(keybindings),
+  };
 });
 vi.mock("../commandPaletteBus", () => ({
   openCommandPalette: vi.fn(),
@@ -1368,6 +1394,31 @@ describe("sidebar thread group collapse", () => {
 });
 
 describe("sidebar thread hover card", () => {
+  it.each([
+    ["claude", "claudeAgent", "Claude Code Cloud"],
+    ["codex", "codex", "Codex Cloud"],
+  ] as const)("shows the %s cloud location in the hover card", async (cloud, driver, label) => {
+    const activeProject = project("active");
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make("cloud-" + cloud),
+        providerInstanceId: ProviderInstanceId.make(driver),
+        title: "Cloud thread",
+      }),
+    ]);
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </SharedTooltipProvider>,
+    );
+    await userEvent.hover(screen.getByText("Cloud thread").first());
+    await expect.element(screen.getByText(label).first()).toBeVisible();
+  });
   it("lays a right-to-left machine name out right to left", async () => {
     using stack = new DisposableStack();
     const activeProject = project("active");

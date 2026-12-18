@@ -618,6 +618,18 @@ export const AuthOtherClientSessionsRevokeResult = Schema.Struct({
 });
 export type AuthOtherClientSessionsRevokeResult = typeof AuthOtherClientSessionsRevokeResult.Type;
 
+export const AuthTailnetPeer = Schema.Struct({
+  name: Schema.String,
+  /** Addresses where a T3 server on that device may listen, most likely first. */
+  httpBaseUrls: Schema.Array(Schema.String),
+});
+export type AuthTailnetPeer = typeof AuthTailnetPeer.Type;
+
+export const AuthTailnetPeersResult = Schema.Struct({
+  peers: Schema.Array(AuthTailnetPeer),
+});
+export type AuthTailnetPeersResult = typeof AuthTailnetPeersResult.Type;
+
 class EnvironmentMetadataHttpApi extends HttpApiGroup.make("metadata").add(
   HttpApiEndpoint.get("descriptor", "/.well-known/t3/environment", {
     success: ExecutionEnvironmentDescriptor,
@@ -668,6 +680,20 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
       payload: AuthCreatePairingCredentialInput,
       success: AuthPairingCredentialResult,
       error: EnvironmentPairingCredentialErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    // Unauthenticated: the host checks the caller's Tailscale identity instead.
+    HttpApiEndpoint.post("tailnetPairing", "/api/auth/tailnet-pairing", {
+      success: AuthPairingCredentialResult,
+      error: [EnvironmentHttpForbiddenError, EnvironmentInternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("tailnetPeers", "/api/auth/tailnet-peers", {
+      headers: OptionalBearerHeaders,
+      success: AuthTailnetPeersResult,
+      error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(

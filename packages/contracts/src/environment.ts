@@ -165,6 +165,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   localServerStop: Schema.optionalKey(Schema.Boolean),
   /** Honors `enablePreviewTunnel`; hide the switch where absent, since the tunnel stays on there. */
   previewTunnelSetting: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Honors `trustTailnetDevices`, answers `/api/auth/tailnet-pairing` and lists the owner's
+   * tailnet devices at `/api/auth/tailnet-peers`. Absent on older servers.
+   */
+  tailnetPairing: Schema.optionalKey(Schema.Boolean),
   threadPullRequests: Schema.optionalKey(Schema.Boolean),
   threadPullRequestWatch: Schema.optionalKey(Schema.Boolean),
   pullRequestStackActions: Schema.optionalKey(Schema.Boolean),

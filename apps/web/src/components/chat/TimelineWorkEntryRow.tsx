@@ -47,6 +47,7 @@ import * as DateTime from "effect/DateTime";
 import {
   ChevronRightIcon,
   CircleAlertIcon,
+  InfoIcon,
   ExternalLinkIcon,
   XIcon,
   RotateCcwIcon,
@@ -711,6 +712,68 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         },
       }
     : undefined;
+
+  if (payload?.type === "system_notice" && payload.providerCard) {
+    const { kind, details, claudeSessionId } = payload.providerCard;
+    if (kind === "prompt") {
+      return (
+        <div
+          data-work-entry-id={workEntry.id}
+          className="my-3 ml-auto w-fit max-w-[85%] select-text whitespace-pre-wrap break-words rounded-2xl bg-foreground/[0.065] px-4 py-2 text-sm text-foreground"
+        >
+          <div className="mb-1 text-xs text-muted-foreground">{payload.title}</div>
+          {payload.message}
+        </div>
+      );
+    }
+    return (
+      <section
+        data-work-entry-id={workEntry.id}
+        data-v2-item-type="system_notice"
+        className="my-2 w-full max-w-[30rem] select-text space-y-2.5 rounded-xl border border-border/70 bg-card/40 px-4 py-3 text-sm leading-relaxed text-muted-foreground"
+      >
+        <h4 className="flex items-center gap-2 font-medium text-foreground">
+          {payload.level === "info" ? (
+            <InfoIcon className="size-4" />
+          ) : (
+            <CircleAlertIcon className="size-4 text-destructive" />
+          )}
+          {payload.title}
+        </h4>
+        <p className="whitespace-pre-wrap break-words">{payload.message}</p>
+        {kind === "refusal" && (
+          <a
+            href="https://code.claude.com/docs/en/errors#safeguards-flagged-a-request-for-claudes-reasoning"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block text-foreground underline underline-offset-2"
+          >
+            <T>Learn more</T>
+          </a>
+        )}
+        {details && (
+          <details className="group/details">
+            <summary className="flex cursor-pointer list-none items-center gap-1 text-foreground">
+              <T>View details</T>
+              <ChevronRightIcon className="size-3.5 group-open/details:rotate-90" />
+            </summary>
+            <p className="mt-2 whitespace-pre-wrap break-words">{details}</p>
+          </details>
+        )}
+        {claudeSessionId && kind === "refusal" && (
+          <a
+            className="inline-flex items-center gap-1 rounded-lg bg-foreground px-3 py-1 text-background"
+            href={"https://claude.ai/code/" + encodeURIComponent(claudeSessionId)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <T>Open in Claude Code</T>
+            <ExternalLinkIcon className="size-3" />
+          </a>
+        )}
+      </section>
+    );
+  }
 
   return (
     <WorkLogRow

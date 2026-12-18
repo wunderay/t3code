@@ -27,7 +27,6 @@ import {
   ListEditor,
   NETWORK_CHOICES,
   NETWORK_DESCRIPTIONS,
-  unisolatedChoice,
   type useLatestEdit,
   withOverride,
 } from "./ThreadIsolationPolicyFields";
@@ -180,7 +179,7 @@ export function IsolationControls({
   readonly canOptOut: boolean;
   readonly disabled?: boolean;
   readonly backendLocked?: boolean;
-  readonly onEnabledChange?: (enabled: boolean, requireIsolation: boolean) => void;
+  readonly onEnabledChange?: (enabled: boolean) => void;
   readonly notice?: ReactNode;
   readonly runtimeStatus?: ReactNode;
   readonly resetDefault?: ReactNode;
@@ -189,13 +188,12 @@ export function IsolationControls({
   const m = useMessages();
   const browse = useNativeFolderPicker(environmentId);
   const thread = onEnabledChange === undefined;
-  const required = value.refuseUnisolated ?? policy.refuseUnisolated;
   const network = value.network ?? policy.network;
   const backend = value.backend ?? policy.backend;
   const foldersFor = (current: ThreadIsolationOverride) =>
     thread ? sharedFolders(policy, current) : sharedFolders({ ...policy, ...current });
   const folders = foldersFor(value);
-  const mode = !enabled ? "off" : required ? "require" : "prefer";
+  const mode = enabled ? "on" : "off";
   const inheritance = (label: string, ...keys: (keyof ThreadIsolationOverride)[]) => {
     if (!thread) return null;
     return (
@@ -283,33 +281,29 @@ export function IsolationControls({
               choices={
                 [
                   { value: "off", label: gt`Off`, disabled: !canOptOut },
-                  { value: "prefer", label: gt`Prefer` },
-                  { value: "require", label: gt`Require` },
+                  { value: "on", label: gt`On` },
                 ] as const
               }
               onChange={(choice) => {
                 if (choice === "off" && !canOptOut) return;
-                if (onEnabledChange && (choice === "off" || !enabled)) {
-                  onEnabledChange(choice !== "off", choice === "require");
+                if (onEnabledChange) {
+                  onEnabledChange(choice === "on");
                   return;
                 }
+                // On or off only: a thread's older Prefer/Require choice goes with it.
                 edit((current) =>
-                  choice === "off"
-                    ? withOverride(current, "disabled", true)
-                    : withOverride(
-                        withOverride(current, "disabled", undefined),
-                        "refuseUnisolated",
-                        choice === "require",
-                      ),
+                  withOverride(
+                    withOverride(current, "disabled", choice === "off" ? true : undefined),
+                    "refuseUnisolated",
+                    undefined,
+                  ),
                 );
               }}
             />
           </div>
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {enabled
-            ? m(FALLBACK_DESCRIPTION[unisolatedChoice(required)])
-            : gt`New sessions run without isolation.`}
+          {enabled ? m(FALLBACK_DESCRIPTION.refuse) : gt`New sessions run without isolation.`}
         </p>
         {notice}
       </div>

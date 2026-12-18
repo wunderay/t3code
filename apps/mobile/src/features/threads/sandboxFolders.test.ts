@@ -15,7 +15,6 @@ describe("sandbox folder choices", () => {
     );
     expect(write).toEqual({
       network: "provider",
-      refuseUnisolated: true,
       readableFolders: [],
       writableFolders: ["C:\\Projects\\Build", "c:/projects/guide/"],
     });
@@ -24,7 +23,7 @@ describe("sandbox folder choices", () => {
     expect(read.readableFolders).toEqual(defaults.readableFolders);
     const removed = changeSandboxFolder(defaults, read, "c:/projects/guide", null);
     expect(removed.readableFolders).toEqual([]);
-    expect(resetSandboxFolders(removed)).toEqual({ network: "provider", refuseUnisolated: true });
+    expect(resetSandboxFolders(removed)).toEqual({ network: "provider" });
     expect(resetSandboxFolders({ readableFolders: [] })).toBeNull();
     expect(defaults.readableFolders).toEqual(["C:\\Projects\\Guide"]);
   });

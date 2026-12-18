@@ -923,3 +923,183 @@ describe("pairing directly over T3 Connect", () => {
     }),
   );
 });
+
+describe("connecting the owner's tailnet devices", () => {
+  const HOST = new RelayConnectionTarget({
+    environmentId: PAIRED_ENVIRONMENT_ID,
+    label: "Paired environment",
+  });
+  const LAPTOP_ID = EnvironmentId.make("environment-laptop");
+  const descriptor = (environmentId: string, tailnetPairing: boolean) => ({
+    environmentId: EnvironmentId.make(environmentId),
+    label: environmentId,
+    platform: { os: "linux" as const, arch: "x64" as const },
+    serverVersion: "0.0.0-test",
+    orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+    capabilities: {
+      repositoryIdentity: true,
+      accessTokenRenewal: true,
+      ...(tailnetPairing ? { tailnetPairing: true } : {}),
+    },
+  });
+  // Where each candidate address answers, as which environment; absent addresses do not answer.
+  const answers: Record<string, ReturnType<typeof descriptor>> = {
+    "http://100.64.0.2:3773": descriptor("environment-laptop", true),
+    "http://100.64.0.3:3773": descriptor("environment-paired", true),
+    "http://100.64.0.4:3773": descriptor("environment-untrusting", false),
+    "http://100.64.0.5:3773": descriptor("environment-removed", true),
+    "http://100.64.0.6:3773": descriptor("environment-refusing", true),
+  };
+
+  it.effect("pairs each new trusting server once, at the first tailnet address that answers", () =>
+    Effect.gen(function* () {
+      const calls: Array<string> = [];
+      const registered: Array<ConnectionRegistration> = [];
+      const entries = yield* SubscriptionRef.make<
+        ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+      >(
+        new Map([[PAIRED_ENVIRONMENT_ID, { target: HOST, profile: Option.none(), enabled: true }]]),
+      );
+      const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+        target: HOST,
+        state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+        session: yield* SubscriptionRef.make(Option.none<RpcSession.RpcSession>()),
+        prepared: yield* SubscriptionRef.make(
+          Option.some<PreparedConnection>({
+            environmentId: PAIRED_ENVIRONMENT_ID,
+            label: "Paired environment",
+            httpBaseUrl: "https://host.example.test/",
+            socketUrl: "wss://host.example.test/ws",
+            httpAuthorization: null,
+            target: HOST,
+            descriptor: descriptor("environment-paired", true),
+          }),
+        ),
+        connect: Effect.void,
+        disconnect: Effect.void,
+        retryNow: Effect.void,
+      });
+      const fetchFn = ((input) => {
+        const url = String(input);
+        calls.push(url);
+        if (url === "https://host.example.test/api/auth/tailnet-peers") {
+          return Promise.resolve(
+            Response.json({
+              peers: [
+                {
+                  name: "laptop",
+                  httpBaseUrls: ["http://100.64.0.2:4000", "http://100.64.0.2:3773"],
+                },
+                { name: "host itself", httpBaseUrls: ["http://100.64.0.3:3773"] },
+                { name: "untrusting", httpBaseUrls: ["http://100.64.0.4:3773"] },
+                { name: "removed here", httpBaseUrls: ["http://100.64.0.5:3773"] },
+                { name: "setting off", httpBaseUrls: ["http://100.64.0.6:3773"] },
+                { name: "not on the tailnet", httpBaseUrls: ["http://198.51.100.7:3773"] },
+              ],
+            }),
+          );
+        }
+        const origin = new URL(url).origin;
+        if (url.endsWith("/.well-known/t3/environment")) {
+          const answer = answers[origin];
+          return answer === undefined
+            ? Promise.reject(new Error("connection refused"))
+            : Promise.resolve(Response.json(answer));
+        }
+        if (url === "http://100.64.0.2:3773/api/auth/tailnet-pairing") {
+          return Promise.resolve(
+            Response.json({
+              id: "link-1",
+              credential: "tailnet-code",
+              expiresAt: "2030-01-01T00:00:00.000Z",
+            }),
+          );
+        }
+        if (url === "http://100.64.0.6:3773/api/auth/tailnet-pairing") {
+          return Promise.resolve(
+            Response.json(
+              { _tag: "EnvironmentHttpForbiddenError", message: "off" },
+              { status: 403 },
+            ),
+          );
+        }
+        if (url === "http://100.64.0.2:3773/oauth/token") {
+          return Promise.resolve(
+            Response.json({
+              access_token: "laptop-token",
+              issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
+              token_type: "DPoP",
+              expires_in: 3600,
+              scope: AuthStandardClientScopes.join(" "),
+            }),
+          );
+        }
+        return Promise.reject(new Error(`Unexpected request: ${url}`));
+      }) satisfies typeof fetch;
+      const layer = Onboarding.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerClientPresentation,
+            RpcHttp.layerRemoteHttpClient(fetchFn),
+            Layer.mock(EnvironmentRegistry.EnvironmentRegistry)({
+              entries,
+              networkStatus: yield* SubscriptionRef.make<NetworkStatus>("online"),
+              run: (_environmentId, effect) =>
+                effect.pipe(
+                  Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+                ),
+              register: (registration) =>
+                Effect.sync(() => {
+                  registered.push(registration);
+                  return true;
+                }),
+              wasRemoved: (environmentId) =>
+                Effect.succeed(environmentId === "environment-removed"),
+              setCompatibility: () => Effect.void,
+              setEnabled: () => Effect.void,
+            }),
+            Layer.mock(ClientCapabilities.SshEnvironmentGateway)({}),
+            Layer.mock(ConnectionCredentialStore.ConnectionCredentialStore)({}),
+          ),
+        ),
+        Layer.provideMerge(
+          Layer.succeed(
+            ManagedRelay.ManagedRelayDpopSigner,
+            ManagedRelay.ManagedRelayDpopSigner.of({
+              thumbprint: Effect.succeed("device-key"),
+              createProof: (proof) => Effect.succeed(`proof:${proof.url}`),
+            }),
+          ),
+        ),
+      );
+
+      const added = yield* Onboarding.ConnectionOnboarding.pipe(
+        Effect.flatMap((onboarding) => onboarding.connectTailnetPeers()),
+        Effect.provide(layer),
+      );
+
+      expect(added).toEqual([LAPTOP_ID]);
+      expect(calls.filter((url) => url.includes("tailnet-pairing"))).toEqual([
+        "http://100.64.0.2:3773/api/auth/tailnet-pairing",
+        "http://100.64.0.6:3773/api/auth/tailnet-pairing",
+      ]);
+      // Only the answering address of each device is asked, and never one off the tailnet.
+      expect(calls.filter((url) => url.endsWith("/.well-known/t3/environment"))).toEqual([
+        "http://100.64.0.2:4000/.well-known/t3/environment",
+        "http://100.64.0.2:3773/.well-known/t3/environment",
+        // Pairing checks the address again before it spends the code.
+        "http://100.64.0.2:3773/.well-known/t3/environment",
+        "http://100.64.0.3:3773/.well-known/t3/environment",
+        "http://100.64.0.4:3773/.well-known/t3/environment",
+        "http://100.64.0.5:3773/.well-known/t3/environment",
+        "http://100.64.0.6:3773/.well-known/t3/environment",
+      ]);
+      expect(registered).toHaveLength(1);
+      expect(registered[0]).toMatchObject({
+        target: { environmentId: LAPTOP_ID },
+        credential: { _tag: "DpopConnectionCredential", accessToken: "laptop-token" },
+        profile: { httpBaseUrl: "http://100.64.0.2:3773/" },
+      });
+    }),
+  );
+});

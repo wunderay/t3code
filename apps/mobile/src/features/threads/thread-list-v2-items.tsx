@@ -1,5 +1,8 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
-import type { ThreadGroupRow } from "@t3tools/client-runtime/state/thread-groups";
+import type {
+  ThreadGroupDestination,
+  ThreadGroupRow,
+} from "@t3tools/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
 import * as Dialog from "../../components/ui/Dialog";
@@ -37,6 +40,7 @@ import {
 import {
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type ScopedProjectRef,
   type ThreadGroup,
 } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -708,19 +712,51 @@ function ThreadGroupRail(props: {
   );
 }
 
-const GROUP_MENU_ACTION_IDS = { rename: "group:rename", ungroup: "group:ungroup" } as const;
+const GROUP_MENU_ACTION_IDS = {
+  rename: "group:rename",
+  pin: "group:pin",
+  snooze: "group:snooze",
+  wake: "group:wake",
+  ungroup: "group:ungroup",
+} as const;
 
-/** A thread group's heading: toggles its rows, and long press or ⋯ renames or ungroups it. */
+/**
+ * A thread group's heading: toggles its rows, + starts a thread in the group, and long press or ⋯
+ * renames, pins, snoozes or ungroups it.
+ */
 export const ThreadListV2GroupHeader = memo(function ThreadListV2GroupHeader(props: {
   readonly heading: ThreadListV2GroupHeading;
   readonly sharedWakeLabelText: string | undefined;
   /** Every machine under the heading lets this connection change its threads. */
   readonly canEdit: boolean;
+  /** Where + can start a thread in the group; + is hidden when there is none. */
+  readonly newThreadDestinations: ReadonlyArray<ThreadGroupDestination>;
+  readonly onNewThread: (group: ThreadGroup, projectRef: ScopedProjectRef) => void;
+  /** Pin group pins, or under Pinned unpins, the group's threads. */
+  readonly canPin: boolean;
+  /** Snooze group snoozes the threads under the heading, or under Snoozed wakes them. */
+  readonly canSnooze: boolean;
+  readonly snoozePresets: ReadonlyArray<SnoozePreset>;
+  readonly snoozePresetSettings: ReadonlyArray<SnoozePresetSetting> | undefined;
+  readonly onPin: (heading: ThreadListV2GroupHeading) => void;
+  readonly onSnooze: (heading: ThreadListV2GroupHeading, snoozedUntil: string) => void;
+  readonly onWake: (heading: ThreadListV2GroupHeading) => void;
   readonly pane?: "screen" | "sidebar";
   readonly onToggle: (heading: ThreadListV2GroupHeading) => void;
 }) {
   const gt = useGT();
   const { heading } = props;
+  const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
+  // A recycled heading keeps its state; a sheet opened for another group must not stay open.
+  const [boundKey, setBoundKey] = useState(heading.key);
+  if (boundKey !== heading.key) {
+    setBoundKey(heading.key);
+    setCustomSnoozeOpen(false);
+  }
+  const pinned = heading.section === "pinned";
+  const snoozed = heading.section === "snoozed";
+  // Pinning promotes snoozed and settled threads, so those sections do not offer it.
+  const pinnable = !snoozed && heading.section !== "settled";
   const { projectIconSize } = useThreadRowMetrics();
   const sidebarPane = props.pane === "sidebar";
   const mutedText = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-muted";
@@ -742,6 +778,37 @@ export const ThreadListV2GroupHeader = memo(function ThreadListV2GroupHeader(pro
       image: "pencil",
       attributes: { disabled: !props.canEdit },
     },
+    ...(pinnable
+      ? [
+          {
+            id: GROUP_MENU_ACTION_IDS.pin,
+            title: pinned ? gt`Unpin group` : gt`Pin group`,
+            image: pinned ? "pin.slash" : "pin",
+            attributes: { disabled: !props.canPin },
+          },
+        ]
+      : []),
+    snoozed
+      ? {
+          id: GROUP_MENU_ACTION_IDS.wake,
+          title: gt`Wake group`,
+          image: "clock",
+          attributes: { disabled: !props.canSnooze },
+        }
+      : {
+          id: GROUP_MENU_ACTION_IDS.snooze,
+          title: gt`Snooze group`,
+          image: "clock",
+          attributes: { disabled: !props.canSnooze },
+          subactions: [
+            ...props.snoozePresets.map((preset) => ({
+              id: `snooze:${preset.id}`,
+              title: preset.label,
+              subtitle: preset.whenLabel,
+            })),
+            { id: "snooze:custom", title: gt({ context: "custom snooze time" })`Custom…` },
+          ],
+        },
     {
       id: GROUP_MENU_ACTION_IDS.ungroup,
       title: gt`Ungroup threads`,
@@ -750,9 +817,39 @@ export const ThreadListV2GroupHeader = memo(function ThreadListV2GroupHeader(pro
     },
   ];
   const onMenuAction = ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
-    if (nativeEvent.event === GROUP_MENU_ACTION_IDS.rename) renameThreadGroup(heading.group);
-    if (nativeEvent.event === GROUP_MENU_ACTION_IDS.ungroup) ungroupThreadGroup(heading.group);
+    const { event } = nativeEvent;
+    if (event === GROUP_MENU_ACTION_IDS.rename) renameThreadGroup(heading.group);
+    if (event === GROUP_MENU_ACTION_IDS.pin) props.onPin(heading);
+    if (event === GROUP_MENU_ACTION_IDS.wake) props.onWake(heading);
+    if (event === GROUP_MENU_ACTION_IDS.ungroup) ungroupThreadGroup(heading.group);
+    if (event === "snooze:custom") {
+      setCustomSnoozeOpen(true);
+      return;
+    }
+    const selection = resolveThreadListV2SnoozeMenuSelection({
+      event,
+      displayedPresets: props.snoozePresets,
+      now: new Date(),
+      presets: props.snoozePresetSettings,
+    });
+    if (selection._tag === "selected") props.onSnooze(heading, selection.preset.snoozedUntil);
+    else if (selection._tag === "expired")
+      Dialog.alert(
+        gt`Could not snooze thread`,
+        gt`That snooze time has passed. Choose another time.`,
+      );
   };
+  const destinations = props.newThreadDestinations;
+  const newThreadLabel = gt`New thread in group`;
+  const newThreadIcon = (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="h-[44px] w-8 items-center justify-center android:h-[48px]"
+    >
+      <SymbolView name="plus" size={14} tintColorClassName={mutedTint} type="monochrome" />
+    </View>
+  );
   const accessibilityLabel = [
     heading.group.name,
     gt`${plural(
@@ -786,6 +883,12 @@ export const ThreadListV2GroupHeader = memo(function ThreadListV2GroupHeader(pro
         ...(sidebarPane ? { paddingLeft: THREAD_LIST_V2_SIDEBAR_ROW_STYLE.paddingHorizontal } : {}),
       }}
     >
+      {customSnoozeOpen ? (
+        <CustomSnoozeSheet
+          onClose={() => setCustomSnoozeOpen(false)}
+          onSnooze={(snoozedUntil) => props.onSnooze(heading, snoozedUntil)}
+        />
+      ) : null}
       <Menu
         accessibilityLabel={accessibilityLabel}
         actions={menuActions}
@@ -855,6 +958,33 @@ export const ThreadListV2GroupHeader = memo(function ThreadListV2GroupHeader(pro
           </Text>
         </Pressable>
       </Menu>
+      {destinations.length > 1 ? (
+        <Menu
+          accessible
+          accessibilityLabel={newThreadLabel}
+          accessibilityRole="button"
+          actions={destinations.map(({ projectLabel, environmentLabel }, index) => ({
+            id: String(index),
+            title: projectLabel,
+            ...(environmentLabel ? { subtitle: environmentLabel } : {}),
+          }))}
+          onPressAction={({ nativeEvent }) => {
+            const destination = destinations[Number(nativeEvent.event)];
+            if (destination) props.onNewThread(heading.group, destination.projectRef);
+          }}
+        >
+          {newThreadIcon}
+        </Menu>
+      ) : destinations.length === 1 ? (
+        <Pressable
+          accessibilityLabel={newThreadLabel}
+          accessibilityRole="button"
+          onPress={() => props.onNewThread(heading.group, destinations[0]!.projectRef)}
+          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+        >
+          {newThreadIcon}
+        </Pressable>
+      ) : null}
       <Menu
         accessible
         accessibilityLabel={gt`Group actions for ${{ name: heading.group.name }}`}

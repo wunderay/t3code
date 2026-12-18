@@ -766,6 +766,8 @@ const isolation = (options: {
       holders: [],
     };
     const srtWin = options.srtWin ?? { ready: false };
+    // The folders srt-win's grants hold, with the file ID each was granted under.
+    const heldRows = new Map<string, { id: string | undefined; holders: Set<string> }>();
     const srtWinProgram = path.join(root, "srt-win.exe");
     yield* fs.writeFileString(srtWinProgram, "");
     const windows: WindowsSandboxRuntime = {
@@ -891,10 +893,48 @@ const isolation = (options: {
               if (input.command === srtWinProgram && input.args[0] === "wfp") {
                 return ok("{}", srtWin.fence === false ? 3 : 0);
               }
+              const holderPid = input.args[input.args.indexOf("--holder-pid") + 1] ?? "";
               if (input.command === srtWinProgram && input.args[1] === "grant") {
-                recorded.grants.push(JSON.parse(input.stdin ?? "{}"));
+                const granted = JSON.parse(input.stdin ?? "{}") as {
+                  read?: Array<string>;
+                  write?: Array<string>;
+                };
+                recorded.grants.push(granted as (typeof recorded.grants)[number]);
                 const stderr = srtWin.grantErrors?.[recorded.grants.length - 1];
                 if (stderr) return { ...ok("", 1), stderr };
+                // As srt-win: a path held under one file ID is refused under another.
+                const paths = [...(granted.read ?? []), ...(granted.write ?? [])];
+                const idOf = (folder: string) => {
+                  try {
+                    return String(NodeFS.statSync(folder, { bigint: true }).ino);
+                  } catch {
+                    return undefined;
+                  }
+                };
+                if (
+                  paths.some(
+                    (folder) => heldRows.get(folder)?.id !== idOf(folder) && heldRows.has(folder),
+                  )
+                ) {
+                  return {
+                    ...ok("", 1),
+                    stderr: "file_id changed since prior grant — path was substituted (refusing)",
+                  };
+                }
+                for (const folder of paths) {
+                  const row = heldRows.get(folder) ?? {
+                    id: idOf(folder),
+                    holders: new Set<string>(),
+                  };
+                  row.holders.add(holderPid);
+                  heldRows.set(folder, row);
+                }
+              }
+              if (input.command === srtWinProgram && input.args[1] === "revoke") {
+                for (const [folder, row] of heldRows) {
+                  row.holders.delete(holderPid);
+                  if (row.holders.size === 0) heldRows.delete(folder);
+                }
               }
               if (input.command === "git" && input.args.includes("--git-path")) {
                 return options.hooksUnknown ? ok("", 128) : ok(options.hooks ?? defaultHooks);
@@ -1077,31 +1117,29 @@ it.effect("does nothing at all while the setting is off: no process, file, folde
   ),
 );
 
-it.effect("refuses no provider or machine: what cannot be isolated starts as without it", () =>
+it.effect("refuses a thread it cannot sandbox; a run outside a thread starts without it", () =>
   live(
     Effect.gen(function* () {
       const { service, wrap, claude } = yield* isolation({ enabled: true, srt: false, tools: [] });
-      yield* service.check({
+      const cursorCheck = service.check({
         driver: cursor,
         thread: "thread-1",
         key: "cursor-0",
-        session: "session-1",
+        session: "s",
       });
-      yield* service.check({
-        driver: codex,
-        thread: "thread-1",
-        key: "codex-0",
-        session: "session-1",
-      });
+      assert.include((yield* Effect.flip(cursorCheck)).message, "cannot sandbox this thread");
+      // Codex is launched by T3 Code itself: decided where it is wrapped.
+      yield* service.check({ driver: codex, thread: "thread-1", key: "codex-0", session: "s" });
       const status = yield* service.status;
       assert.strictEqual(status?.backend, null);
       assert.include(
         status?.detail,
         "bubblewrap (bwrap) not installed, and Docker is not installed",
       );
-      assert.isUndefined(yield* wrap());
-      assert.isUndefined(yield* claude());
-      assert.isUndefined(yield* wrap({ provider: "cursor", key: "cursor-1" }));
+      assert.include((yield* Effect.flip(wrap())).message, "cannot sandbox this thread");
+      assert.include((yield* Effect.flip(claude())).message, "cannot sandbox this thread");
+      // Titles, commit messages and probes name no thread.
+      assert.isUndefined(yield* wrap({ thread: undefined, key: "title-1" }));
     }),
   ),
 );
@@ -1822,30 +1860,20 @@ it.effect("holds the files a repository's configuration includes from the checko
   ),
 );
 
-it.effect("starts a thread without isolation, marked, where Git cannot be hardened", () =>
+it.effect("refuses a thread where Git cannot be hardened, leaving its Git as is", () =>
   live(
     Effect.gen(function* () {
       const old = { enabled: true, tools: [], gitVersion: "git version 2.30.2" };
       const { service, wrap, cwd } = yield* isolation(old);
-      assert.isUndefined(yield* wrap());
-      assert.include((yield* service.status)?.threads?.["thread-1"], "older than 2.31");
-      assert.deepEqual(yield* isolatedGitConfig(cwd), []);
-      // Its session ends, and is opened again under the same id: marked again.
-      yield* service.release("session-1");
+      assert.include((yield* Effect.flip(wrap())).message, "older than 2.31");
       assert.isUndefined((yield* service.status)?.threads?.["thread-1"]);
-      yield* service.check({
-        driver: codex,
-        thread: "thread-1",
-        key: "session-1:open-2",
-        session: "session-1",
-      });
-      assert.isUndefined(yield* wrap());
-      assert.include((yield* service.status)?.threads?.["thread-1"], "older than 2.31");
-      const strict = yield* isolation({
+      assert.deepEqual(yield* isolatedGitConfig(cwd), []);
+      // An older stored "Prefer" (refuseUnisolated: false) refuses it all the same.
+      const prefer = yield* isolation({
         ...old,
-        settings: { threadIsolationPolicy: { refuseUnisolated: true } },
+        settings: { threadIsolationPolicy: { refuseUnisolated: false } },
       });
-      assert.include((yield* Effect.flip(strict.wrap())).message, "older than 2.31");
+      assert.include((yield* Effect.flip(prefer.wrap())).message, "older than 2.31");
     }),
   ),
 );
@@ -2229,7 +2257,7 @@ it.effect("removes only this server's containers left by an earlier run", () =>
 );
 
 it.effect(
-  "starts Docker on a folder without Git, and Codex's own providers, without isolation",
+  "refuses Docker on a folder without Git, and Codex's own providers, with the reason",
   () =>
     live(
       Effect.gen(function* () {
@@ -2239,21 +2267,19 @@ it.effect(
           tools: ["docker", "socat"],
           git: "none",
         });
-        assert.isUndefined(yield* plain.wrap());
-        // The folder of a thread that runs without a sandbox keeps the server's own git as is.
-        assert.deepEqual(yield* isolatedGitConfig(plain.cwd), []);
-        assert.strictEqual(
-          (yield* plain.service.status)?.threads?.["thread-1"],
+        assert.include(
+          (yield* Effect.flip(plain.wrap())).message,
           "Docker isolation needs the thread's folder to be a Git repository",
         );
+        // The folder of a thread refused keeps the server's own git as is.
+        assert.deepEqual(yield* isolatedGitConfig(plain.cwd), []);
         const custom = yield* isolation({ enabled: true, tools: [] });
         yield* custom.fs.writeFileString(
           custom.path.join(custom.realCodex, "config.toml"),
           '[model_providers.azure]\nbase_url = "https://x"\n',
         );
-        assert.isUndefined(yield* custom.wrap());
         assert.include(
-          (yield* custom.service.status)?.threads?.["thread-1"],
+          (yield* Effect.flip(custom.wrap())).message,
           "Codex's custom model providers",
         );
       }),
@@ -2306,8 +2332,8 @@ it.effect("reads the owner's own large files whole: Claude's state and Codex's c
         path.join(realCodex, "config.toml"),
         `# ${padding}\n[model_providers.azure]\nbase_url = "https://x"\n`,
       );
-      // Found past the first megabyte: Codex then starts without isolation.
-      assert.isUndefined(yield* wrap());
+      // Found past the first megabyte: the thread is refused.
+      assert.include((yield* Effect.flip(wrap())).message, "Codex's custom model providers");
     }),
   ),
 );
@@ -2325,7 +2351,7 @@ it.effect("leaves time limits to the process runner, and says when a command ran
         timesOut: ["info"],
       });
       assert.include((yield* docker.service.status)?.detail, "Docker did not answer in time");
-      assert.isUndefined(yield* docker.wrap());
+      assert.include((yield* Effect.flip(docker.wrap())).message, "Docker did not answer in time");
     }),
   ),
 );
@@ -2468,7 +2494,7 @@ it.effect("launches a thread on Windows exactly as T3 Code's per-provider switch
   ),
 );
 
-it.effect("starts threads on Windows without isolation until srt is set up, and says how", () =>
+it.effect("refuses threads on Windows until srt is set up, and says how", () =>
   live(
     Effect.gen(function* () {
       const { service, wrap, claude } = yield* isolation({
@@ -2486,8 +2512,8 @@ it.effect("starts threads on Windows without isolation until srt is set up, and 
         key: "codex-0",
         session: "session-1",
       });
-      assert.isUndefined(yield* wrap());
-      assert.isUndefined(yield* claude());
+      assert.include((yield* Effect.flip(wrap())).message, WINDOWS_NOT_SET_UP);
+      assert.include((yield* Effect.flip(claude())).message, WINDOWS_NOT_SET_UP);
     }),
   ),
 );
@@ -2533,12 +2559,19 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       yield* hostFs.makeDirectory(hostPath.join(packageStore, "store"), { recursive: true });
       yield* hostFs.makeDirectory(toolBin);
       yield* hostFs.writeFileString(hostPath.join(toolBin, "helper.CMD"), "");
+      let revoked = 0;
+      let everyRevoked = () => {};
+      const allRevoked = new Promise<void>((resolve) => (everyRevoked = resolve));
       const harness = yield* isolation({
         enabled: true,
         tools: [],
         platform: "win32",
         srtWin: { ready: true },
         environment: { PATH: `${packageStore};${toolBin}`, USERPROFILE: userProfile },
+        streamsSettings: true,
+        onCommand: (line) => {
+          if (line.includes("revoke") && ++revoked === 6) everyRevoked();
+        },
         includes: [[".git/config", "../shared-config"]],
       });
       const { service, claude, wrap, recorded, home, cwd, bin, fs, path, srtWinProgram } = harness;
@@ -2667,15 +2700,24 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
         script,
         "app-server",
       ]);
-      // Any other script would be parsed by cmd: it starts without isolation, marked.
+      // Any other script would be parsed by cmd: the thread is refused.
       const other = path.join(bin, "tool.cmd");
       yield* fs.writeFileString(other, "@echo off\r\nnode tool.js %*\r\n");
-      assert.isUndefined(yield* wrap({ command: other, key: "session-3" }));
-      assert.include((yield* service.status)?.threads?.["thread-1"], "Windows command script");
+      assert.include(
+        (yield* Effect.flip(wrap({ command: other, key: "session-3" }))).message,
+        "Windows command script",
+      );
 
-      // Each key's grants have their own holder, and its release revokes only those.
+      // Each key's grants have their own holder. Released, a thread's grants wait for its next
+      // session, whose grant then revokes only those.
       assert.strictEqual(recorded.holders.length, 2);
       yield* service.release("session-1");
+      assert.isUndefined(recorded.commands.find((line) => line.includes("revoke")));
+      assert.deepEqual(
+        recorded.holders.map((holder) => holder.released),
+        [false, false],
+      );
+      yield* wrap({ command: shim, key: "session-4" });
       const revoke = recorded.commands.find((line) => line.includes("revoke"))!;
       assert.deepEqual(revoke, [
         srtWinProgram,
@@ -2689,7 +2731,70 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       ]);
       assert.deepEqual(
         recorded.holders.map((holder) => holder.released),
-        [true, false],
+        [true, false, false],
+      );
+
+      // The same provider's next session takes the last one's holder over: no new holder, no
+      // revoke, and a grant of only its own new folders, never the project's again.
+      const revokes = () => recorded.commands.filter((line) => line.includes("revoke")).length;
+      const grantsBefore = recorded.grants.length;
+      yield* service.release("session-4");
+      yield* wrap({ command: shim, key: "session-5" });
+      assert.strictEqual(recorded.holders.length, 3);
+      assert.strictEqual(revokes(), 1);
+      for (const grant of recorded.grants.slice(grantsBefore)) {
+        assert.notInclude(grant.write, cwd);
+      }
+      // A folder made again at the same path is another folder, which srt-win refuses while a
+      // holder has the old one: that holder is revoked before a new one is granted it. One the
+      // settings dropped that still exists stops the takeover too: a new holder, the old revoked.
+      const extra = path.join(home, "extra-share");
+      yield* fs.makeDirectory(extra, { recursive: true });
+      yield* harness.settings.updateSettings({
+        threadIsolationPolicy: { readableFolders: [extra] },
+      });
+      yield* service.release("session-5");
+      yield* wrap({ command: shim, key: "session-5b" });
+      assert.include(recorded.grants.at(-1)!.read, extra);
+      yield* service.release("session-5b");
+      // Made beside the old one, then moved in: another file ID, whatever the file system reuses.
+      yield* fs.makeDirectory(`${extra}-new`);
+      yield* fs.remove(extra, { recursive: true });
+      yield* fs.rename(`${extra}-new`, extra);
+      yield* wrap({ command: shim, key: "session-5c" });
+      assert.include(recorded.grants.at(-1)!.read, extra);
+      assert.strictEqual(recorded.holders.length, 4);
+      assert.strictEqual(revokes(), 2);
+      assert.isTrue(recorded.holders[2]!.released);
+      const lastGrant = recorded.commands.findLastIndex((line) => line.includes("grant"));
+      const lastRevoke = recorded.commands.findLastIndex((line) => line.includes("revoke"));
+      assert.isBelow(lastRevoke, lastGrant);
+      yield* service.release("session-5c");
+      yield* harness.settings.updateSettings({ threadIsolationPolicy: { readableFolders: [] } });
+      yield* wrap({ command: shim, key: "session-5d" });
+      assert.strictEqual(recorded.holders.length, 5);
+      assert.strictEqual(revokes(), 3);
+      assert.isTrue(recorded.holders[3]!.released);
+      // Another thread's launch leaves it lingering.
+      yield* service.release("session-5d");
+      yield* wrap({ command: shim, key: "other-1", thread: "thread-2" });
+      assert.strictEqual(revokes(), 3);
+      // The thread's sandbox turned off for it: its next launch ends what lingers.
+      yield* harness.settings.updateSettings({
+        threadIsolationOverrides: byThread({ "thread-1": { disabled: true } }),
+      });
+      assert.isUndefined(yield* wrap({ command: shim, key: "session-6" }));
+      assert.strictEqual(revokes(), 4);
+      assert.isTrue(recorded.holders[4]!.released);
+      // Isolation off ends every thread's.
+      yield* service.release("session-2");
+      yield* service.release("other-1");
+      assert.strictEqual(revokes(), 4);
+      yield* harness.settings.updateSettings({ threadIsolation: false });
+      yield* Effect.promise(() => allRevoked);
+      assert.sameMembers(
+        recorded.commands.filter((line) => line.includes("revoke")).map((line) => line[4]),
+        recorded.holders.map((holder) => String(holder.pid)),
       );
     }),
   ),
@@ -2940,17 +3045,9 @@ it.effect("does not reuse srt-win grants for recreated server files or account s
         assert.notStrictEqual(next.env.TEMP, env.TEMP);
         assert.isDefined(share());
         assert.notStrictEqual(share(), first);
-        const reason = "replacement running without isolation";
-        yield* service.check({
-          driver: codex,
-          thread: "thread-1",
-          key: "session-1",
-          session: "session-1",
-          reason,
-        });
-        assert.include((yield* service.status)?.threads?.["thread-1"], reason);
+        // The first open's late release leaves the second's folders.
         yield* release;
-        assert.include((yield* service.status)?.threads?.["thread-1"], reason);
+        assert.isTrue(yield* fs.exists(next.env.HOME!));
         yield* service.release("session-1");
         assert.isFalse(yield* fs.exists(next.env.HOME!));
         return launcher;
@@ -3596,7 +3693,7 @@ it.effect("refuses a shared port that is not a port number, or this server's own
       const { claude, settings, mcp } = yield* isolation({
         enabled: true,
         tools: [],
-        settings: { threadIsolationPolicy: { refuseUnisolated: true, sharedPorts: ["99999"] } },
+        settings: { threadIsolationPolicy: { sharedPorts: ["99999"] } },
       });
       assert.include((yield* Effect.flip(claude())).message, "not written as PORT");
       yield* settings.updateSettings({
@@ -4179,19 +4276,23 @@ it.effect.each(
   ),
 );
 
-it.effect(
-  "starts Cursor, and OpenCode where the sandbox closes the way to its server, without isolation",
-  () =>
-    live(
-      Effect.gen(function* () {
-        const { service, wrap } = yield* isolation({ enabled: true, tools: [] });
-        assert.isUndefined(yield* wrap({ provider: "cursor", key: "c" }));
-        assert.isUndefined(yield* wrap({ provider: "opencode", key: "o" }));
-        const status = yield* service.status;
-        assert.include(status?.srt.notIsolated.cursor, "inside T3 Code's own process");
-        assert.include(status?.srt.notIsolated.opencode, "which this system's sandbox closes");
-      }),
-    ),
+it.effect("refuses Cursor, and OpenCode where the sandbox closes the way to its server", () =>
+  live(
+    Effect.gen(function* () {
+      const { service, wrap } = yield* isolation({ enabled: true, tools: [] });
+      assert.include(
+        (yield* Effect.flip(wrap({ provider: "cursor", key: "c" }))).message,
+        "inside T3 Code's own process",
+      );
+      assert.include(
+        (yield* Effect.flip(wrap({ provider: "opencode", key: "o" }))).message,
+        "which this system's sandbox closes",
+      );
+      const status = yield* service.status;
+      assert.include(status?.srt.notIsolated.cursor, "inside T3 Code's own process");
+      assert.include(status?.srt.notIsolated.opencode, "which this system's sandbox closes");
+    }),
+  ),
 );
 
 it('names each provider\'s own hosts, all it reaches with network access "provider only"', () => {
@@ -4242,22 +4343,26 @@ it.effect('reaches a provider\'s configured host under "provider only", and no o
   ),
 );
 
-it.effect("marks a thread started without isolation until that launch is released", () =>
+it.effect("marks a thread started with its sandbox off until that launch is released", () =>
   live(
     Effect.gen(function* () {
-      const { service, wrap } = yield* isolation({ enabled: true, tools: [] });
+      const { service, wrap } = yield* isolation({
+        enabled: true,
+        tools: [],
+        settings: { threadIsolationOverrides: byThread({ "thread-1": { disabled: true } }) },
+      });
       const changes = yield* service.subscribeChanges;
       const changed = yield* Stream.runHead(changes).pipe(Effect.forkChild);
-      assert.isUndefined(yield* wrap({ provider: "cursor", key: "cursor-1" }));
+      assert.isUndefined(yield* wrap({ key: "off-1" }));
       yield* Fiber.join(changed);
-      assert.include((yield* service.status)?.threads?.["thread-1"], "T3 Code's own process");
-      yield* service.release("cursor-1");
+      assert.include((yield* service.status)?.threads?.["thread-1"], "sandbox disabled");
+      yield* service.release("off-1");
       assert.isUndefined((yield* service.status)?.threads);
     }),
   ),
 );
 
-it.effect("refuses, where set, a thread whose agent is a Windows command script", () =>
+it.effect("refuses a thread whose agent is a Windows command script", () =>
   live(
     Effect.gen(function* () {
       const { wrap, bin, fs, path } = yield* isolation({
@@ -4265,7 +4370,6 @@ it.effect("refuses, where set, a thread whose agent is a Windows command script"
         tools: [],
         platform: "win32",
         srtWin: { ready: true },
-        settings: { threadIsolationPolicy: { refuseUnisolated: true } },
       });
       // As an ACP provider's configured command arrives: a script cmd would parse.
       const script = path.join(bin, "agent.cmd");
@@ -4276,7 +4380,7 @@ it.effect("refuses, where set, a thread whose agent is a Windows command script"
   ),
 );
 
-it.effect("never stops a thread over a policy it will not get, as it starts unisolated", () =>
+it.effect("refuses a thread it cannot sandbox with that reason, not its policy's", () =>
   live(
     Effect.gen(function* () {
       const settings = { threadIsolationPolicy: { hosts: ["github.com"] } };
@@ -4287,9 +4391,15 @@ it.effect("never stops a thread over a policy it will not get, as it starts unis
         settings,
       });
       yield* preparedWindows(windows.fs, windows.path, windows.stateDir);
-      assert.isUndefined(yield* windows.wrap({ provider: "grok", command: "grok", key: "g" }));
+      const grok = yield* Effect.flip(
+        windows.wrap({ provider: "grok", command: "grok", key: "g" }),
+      );
+      assert.include(grok.message, "older Windows sandbox");
+      assert.notInclude(grok.message, "host:port");
       const none = yield* isolation({ enabled: true, srt: false, tools: [], settings });
-      assert.isUndefined(yield* none.wrap());
+      const refused = yield* Effect.flip(none.wrap());
+      assert.include(refused.message, "cannot sandbox this thread");
+      assert.notInclude(refused.message, "host:port");
       // Where it would be isolated, the same policy stops it with the reason.
       const linux = yield* isolation({ enabled: true, tools: [], settings });
       assert.include((yield* Effect.flip(linux.wrap())).message, "not written as host:port");
@@ -4435,50 +4545,42 @@ const notIsolatedCauses: ReadonlyArray<{
   },
 ];
 
-it.effect.each(
-  notIsolatedCauses.flatMap((cause) =>
-    [false, true].map((refuse) => ({ ...cause, refuse, label: `${cause.name}, refuse ${refuse}` })),
-  ),
-)("starts unsandboxed, marked, or refuses as set: $label", (cause) =>
-  live(
-    Effect.gen(function* () {
-      const harness = yield* isolation({
-        enabled: true,
-        ...cause.harness,
-        settings: {
-          threadIsolationPolicy: {
-            refuseUnisolated: cause.refuse,
-            ...(cause.backend ? { backend: cause.backend } : {}),
+// Isolation is on or off: an older stored "Prefer" (refuseUnisolated: false) refuses too.
+it.effect.each(notIsolatedCauses)(
+  "refuses a thread it cannot sandbox, an older Prefer stored: $name",
+  (cause) =>
+    live(
+      Effect.gen(function* () {
+        const harness = yield* isolation({
+          enabled: true,
+          ...cause.harness,
+          settings: {
+            threadIsolationPolicy: {
+              refuseUnisolated: false,
+              ...(cause.backend ? { backend: cause.backend } : {}),
+            },
           },
-        },
-      });
-      if (cause.prepare) yield* cause.prepare(harness);
-      const launch =
-        cause.admitted === undefined
-          ? harness.wrap({ key: "cause", ...cause.input })
-          : harness.service
-              .check({
-                driver: cause.admitted,
-                thread: "thread-1",
-                key: "cause",
-                reason: cause.known,
-                session: "session-1",
-              })
-              .pipe(Effect.as(undefined));
-      if (cause.refuse) {
+        });
+        if (cause.prepare) yield* cause.prepare(harness);
+        const launch =
+          cause.admitted === undefined
+            ? harness.wrap({ key: "cause", ...cause.input })
+            : harness.service
+                .check({
+                  driver: cause.admitted,
+                  thread: "thread-1",
+                  key: "cause",
+                  reason: cause.known,
+                  session: "session-1",
+                })
+                .pipe(Effect.as(undefined));
         const refused = (yield* Effect.flip(launch)).message;
         assert.include(refused, cause.reason);
         assert.include(refused, "Choose another sandbox");
-        assert.include(refused, '"Prefer" to allow sessions without isolation');
+        assert.include(refused, "turn isolation off for this thread");
         assert.isUndefined((yield* harness.service.status)?.threads);
-      } else {
-        assert.isUndefined(yield* launch);
-        assert.include((yield* harness.service.status)?.threads?.["thread-1"], cause.reason);
-        yield* harness.service.release("cause");
-        assert.isUndefined((yield* harness.service.status)?.threads);
-      }
-    }),
-  ),
+      }),
+    ),
 );
 
 it("refuses a provider folder that is the same file as home, data or the system's, however named", () => {
@@ -4511,7 +4613,7 @@ it.effect("refuses a folder named ..x inside T3 Code's data as lying in it", () 
 );
 
 it.effect(
-  "starts a run outside any thread as before, even when unsandboxed threads are refused",
+  "starts a run outside any thread as before, though threads it cannot sandbox are refused",
   () =>
     live(
       Effect.gen(function* () {
@@ -4519,7 +4621,6 @@ it.effect(
           enabled: true,
           srt: false,
           tools: [],
-          settings: { threadIsolationPolicy: { refuseUnisolated: true } },
         });
         assert.isUndefined(yield* wrap({ key: "codex-text:1", thread: undefined }));
         assert.include((yield* Effect.flip(wrap())).message, "cannot sandbox this thread");
@@ -4534,7 +4635,6 @@ it.effect("leaves a provider T3 Code always starts itself to its launch, when ad
         enabled: true,
         srt: false,
         tools: [],
-        settings: { threadIsolationPolicy: { refuseUnisolated: true } },
       });
       yield* service.check({
         driver: ProviderDriverKind.make("grok"),
@@ -4555,7 +4655,6 @@ it.effect("starts only the opted-out thread without a sandbox", () =>
         srt: false,
         tools: [],
         settings: {
-          threadIsolationPolicy: { refuseUnisolated: true },
           threadIsolationOverrides: byThread({ "thread-1": { disabled: true } }),
         },
       });
@@ -4610,7 +4709,6 @@ it.effect("starts a delegated child without a sandbox when its parent opted out"
         srt: false,
         tools: [],
         settings: {
-          threadIsolationPolicy: { refuseUnisolated: true },
           threadIsolationOverrides: byThread({
             parent: { disabled: true },
             "own-choice": { network: "any" },
@@ -4645,15 +4743,18 @@ it.effect("starts a delegated child without a sandbox when its parent opted out"
 it.effect("marks only threads with a launch running unsandboxed while the setting is on", () =>
   live(
     Effect.gen(function* () {
+      const off = { disabled: true } as const;
+      const overrides = (thread2: { readonly hosts: Array<string> } | typeof off) =>
+        byThread({ "thread-1": off, "thread-2": thread2, "thread-3": off, "thread-4": off });
       const { service, wrap, settings } = yield* isolation({
         enabled: true,
         tools: [],
-        settings: { threadIsolationOverrides: byThread({ "thread-2": { hosts: ["bad"] } }) },
+        settings: { threadIsolationOverrides: overrides({ hosts: ["bad"] }) },
       });
       const marked = Effect.map(service.status, (status) => Object.keys(status?.threads ?? {}));
-      const cursor = (thread: string, key: string) => wrap({ provider: "cursor", thread, key });
-      yield* cursor("thread-1", "c1");
-      yield* cursor("thread-3", "c3");
+      const unsandboxed = (thread: string, key: string) => wrap({ thread, key });
+      yield* unsandboxed("thread-1", "c1");
+      yield* unsandboxed("thread-3", "c3");
       assert.deepEqual(yield* marked, ["thread-1", "thread-3"]);
       // Its session released: the thread is no longer running unsandboxed.
       yield* service.release("c1");
@@ -4661,13 +4762,15 @@ it.effect("marks only threads with a launch running unsandboxed while the settin
       // A launch that fails on its policy is not one without isolation, nor clears another's.
       assert.include((yield* Effect.flip(wrap({ thread: "thread-2", key: "x2" }))).message, "bad");
       assert.deepEqual(yield* marked, ["thread-3"]);
-      yield* cursor("thread-2", "c2");
+      yield* settings.updateSettings({ threadIsolationOverrides: overrides(off) });
+      yield* unsandboxed("thread-2", "c2");
+      yield* settings.updateSettings({ threadIsolationOverrides: overrides({ hosts: ["bad"] }) });
       yield* Effect.flip(wrap({ thread: "thread-2", key: "x2" }));
       assert.deepEqual(yield* marked, ["thread-3", "thread-2"]);
       // Off, nothing is marked, and on again nothing stale comes back.
       yield* settings.updateSettings({ threadIsolation: false });
       assert.isUndefined(yield* service.status);
-      assert.isUndefined(yield* wrap({ provider: "cursor", thread: "thread-4", key: "c4" }));
+      assert.isUndefined(yield* unsandboxed("thread-4", "c4"));
       yield* settings.updateSettings({ threadIsolation: true });
       assert.deepEqual(yield* marked, []);
     }),
@@ -4679,10 +4782,12 @@ it.effect(
   () =>
     live(
       Effect.gen(function* () {
-        const { service, wrap } = yield* isolation({
+        const own = (choice: { readonly hosts: Array<string> } | { readonly disabled: true }) =>
+          byThread({ "thread-1": choice });
+        const { service, wrap, settings } = yield* isolation({
           enabled: true,
           tools: [],
-          settings: { threadIsolationOverrides: byThread({ "thread-1": { hosts: [] } }) },
+          settings: { threadIsolationOverrides: own({ disabled: true }) },
         });
         const threads = Effect.map(service.status, (status) => status?.threads ?? {});
         const published: Array<void> = [];
@@ -4690,20 +4795,22 @@ it.effect(
         yield* Stream.runForEach(changes, (change) =>
           Effect.sync(() => published.push(change)),
         ).pipe(Effect.forkChild);
-        // An unsandboxed launch, then another of the same thread that comes up sandboxed.
-        assert.isUndefined(yield* wrap({ provider: "cursor", key: "k1" }));
-        assert.isUndefined(yield* wrap({ provider: "cursor", key: "k1" }));
+        // An unsandboxed launch, then, its sandbox on again, another that comes up sandboxed.
+        assert.isUndefined(yield* wrap({ key: "k1" }));
+        assert.isUndefined(yield* wrap({ key: "k1" }));
+        yield* settings.updateSettings({ threadIsolationOverrides: own({ hosts: [] }) });
         assert.strictEqual((yield* wrap({ key: "k2" }))?.backend, "srt");
-        assert.include((yield* threads)["thread-1"], "T3 Code's own process");
+        assert.include((yield* threads)["thread-1"], "sandbox disabled");
         // A launch of the thread that fails clears only itself.
         yield* Effect.flip(wrap({ key: "k3", command: "missing-cli" }));
-        assert.include((yield* threads)["thread-1"], "T3 Code's own process");
+        assert.include((yield* threads)["thread-1"], "sandbox disabled");
         yield* service.release("k2");
-        assert.include((yield* threads)["thread-1"], "T3 Code's own process");
+        assert.include((yield* threads)["thread-1"], "sandbox disabled");
         yield* service.release("k1");
         assert.deepEqual(yield* threads, {});
         // A wrap arriving after its key's release marks nothing.
-        assert.isUndefined(yield* wrap({ provider: "cursor", key: "k1" }));
+        yield* settings.updateSettings({ threadIsolationOverrides: own({ disabled: true }) });
+        assert.isUndefined(yield* wrap({ key: "k1" }));
         assert.deepEqual(yield* threads, {});
         yield* Effect.yieldNow;
         // Published when the marked set changed only: on, then off.

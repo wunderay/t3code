@@ -157,6 +157,62 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
     const item = (event: CodexExecEvent) => {
       const source = event.item;
       if (source === undefined) return;
+      const id = turnId + ":" + source.id;
+      const status =
+        source.status === "failed" || source.status === "declined" ? "failed" : "completed";
+      if (source.type === "error" || source.type === "warning") {
+        notify("warning", {
+          threadId: state.id,
+          message: source.message ?? source.text ?? source.type,
+        });
+        return;
+      }
+      const activity = () => {
+        switch (source.type) {
+          case "command_execution":
+            return {
+              id,
+              type: "commandExecution",
+              command: source.command ?? "",
+              cwd: state.cwd,
+              commandActions: [],
+              status,
+              aggregatedOutput: source.aggregated_output ?? "",
+              exitCode: source.exit_code ?? null,
+            };
+          case "web_search":
+            return { id, type: "webSearch", query: source.query ?? "" };
+          case "todo_list":
+            return {
+              id,
+              type: "plan",
+              text:
+                source.items
+                  ?.map((task) => (task.completed ? "- [x] " : "- [ ] ") + task.text)
+                  .join("\n") ??
+                source.text ??
+                "",
+            };
+          case "context_compaction":
+            return { id, type: "contextCompaction" };
+          default: {
+            const summary =
+              source.changes?.map((change) => change.kind + " " + change.path).join("\n") ??
+              source.message ??
+              source.text;
+            return {
+              id,
+              type: "dynamicToolCall",
+              tool: source.tool ?? source.type,
+              namespace: source.server ?? "Codex",
+              arguments: {},
+              status,
+              success: status === "completed",
+              contentItems: summary ? [{ type: "inputText", text: summary }] : [],
+            };
+          }
+        }
+      };
       const converted =
         source.type === "agent_message"
           ? {
@@ -172,13 +228,16 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
                 summary: [source.text ?? ""],
                 content: [],
               }
-            : undefined;
-      if (converted === undefined) return;
+            : activity();
       const at = { threadId: state.id, turnId };
       const started =
         converted.type === "agentMessage"
           ? { ...converted, text: "" }
-          : { ...converted, summary: [] };
+          : converted.type === "reasoning"
+            ? { ...converted, summary: [] }
+            : "status" in converted
+              ? { ...converted, status: "inProgress" }
+              : converted;
       const ms = nowMs();
       notify("item/started", { ...at, startedAtMs: ms, item: started });
       notify("item/completed", { ...at, completedAtMs: ms, item: converted });
@@ -203,6 +262,8 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
           ),
         );
       } else if (event.type === "item.completed") item(event);
+      else if (event.type === "warning" && event.message)
+        notify("warning", { threadId: state.id, message: event.message });
       else if (event.type === "turn.failed") failure = event.error?.message;
       else if (event.type === "error") failure = event.message;
     };
@@ -378,14 +439,21 @@ export const makeFactory = Effect.fn("CodexCloudAppServer.makeFactory")(function
   readonly launch: CodexCloudLaunch;
 }) {
   const runner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
-  if (Option.isNone(runner)) return yield* Effect.die("Codex cloud needs a process runner.");
+  // Without one no thread can run in the cloud, so none is offered.
+  if (Option.isNone(runner)) return undefined;
   const threads = yield* CloudThreads.make(input.stateDir, "codex");
   const random = yield* SecureRandom.SecureRandom;
   return {
-    open: () =>
+    /** A new cloud thread starts in `environment`; Codex picks one from the repository without it. */
+    open: (environment?: string) =>
       make({
         threads,
-        runTurn: (turn) => runCloudTurn(runner.value, { ...turn, launch: input.launch }),
+        runTurn: (turn) =>
+          runCloudTurn(runner.value, {
+            ...turn,
+            ...(environment === undefined ? {} : { environment }),
+            launch: input.launch,
+          }),
       }).pipe(Effect.provideService(SecureRandom.SecureRandom, random)),
   };
 });

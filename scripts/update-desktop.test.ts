@@ -75,11 +75,13 @@ async function runUpdate(
   {
     blockBackup = false,
     busy = false,
+    guiCli = false,
     // What the new build lists; null fails every list.
     newThreads = [thread("continued", "running", "run-3"), thread("stuck", "interrupted", "run-2")],
   }: {
     blockBackup?: boolean;
     busy?: boolean;
+    guiCli?: boolean;
     newThreads?: ReturnType<typeof thread>[] | null;
   } = {},
 ) {
@@ -112,6 +114,32 @@ async function runUpdate(
     await NodeFSP.writeFile(NodePath.join(runDir, "backup"), "");
   }
   const env = { ...process.env, FAKE_T3_HOME: home, FAKE_T3_BUSY: busy ? "1" : "" };
+  // Electron remains a Windows GUI executable when invoked as a CLI. A console
+  // binary such as node.exe cannot reproduce PowerShell returning early.
+  const cli = guiCli
+    ? "'" + NodePath.join(home, "GuiCli.exe") + "'"
+    : `'${process.execPath}','${NodePath.join(root, "cli.js")}'`;
+  if (guiCli) {
+    NodeChildProcess.execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `
+      Add-Type -OutputAssembly (Join-Path $env:FAKE_T3_HOME "GuiCli.exe") -OutputType WindowsApplication -TypeDefinition '
+        using System;
+        using System.IO;
+        public class GuiCli {
+          public static void Main() {
+            var home = Environment.GetEnvironmentVariable("T3CODE_HOME");
+            Console.WriteLine(File.ReadAllText(Path.Combine(home, "threads-old.json")));
+          }
+        }'`,
+      ],
+      { env, windowsHide: true },
+    );
+  }
   const readRuntime = async () =>
     JSON.parse(await NodeFSP.readFile(runtimeFile, "utf8")) as {
       pid: number;
@@ -132,7 +160,7 @@ async function runUpdate(
       "-ExecutionPolicy",
       "Bypass",
       "-Command",
-      `& '${NodePath.resolve(import.meta.dirname, "update-desktop.ps1")}' -ServerAsar '${NodePath.join(root, "server.asar")}' -InstallDir '${install}' -T3Home '${home}' -Cli '${process.execPath}','${NodePath.join(root, "cli.js")}' -AppArguments 'app.js' -StopTimeoutSec 2 -StartTimeoutSec 15 -ResumeWaitSec 6${blockBackup ? ` -RunDir '${runDir}'` : ""}; exit $LASTEXITCODE`,
+      `& '${NodePath.resolve(import.meta.dirname, "update-desktop.ps1")}' -ServerAsar '${NodePath.join(root, "server.asar")}' -InstallDir '${install}' -T3Home '${home}' -Cli ${cli} -AppArguments 'app.js' -StopTimeoutSec 2 -StartTimeoutSec 15 -ResumeWaitSec 6${blockBackup ? ` -RunDir '${runDir}'` : ""}; exit $LASTEXITCODE`,
     ],
     { env, encoding: "utf8" },
   );
@@ -161,6 +189,13 @@ async function runUpdate(
 }
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("update-desktop.ps1", () => {
+  it("waits for a single GUI executable to finish listing active threads", async () => {
+    await using update = await runUpdate("new", { guiCli: true });
+    expect(update.status, update.output).toBe(0);
+    expect(update.outcome).toMatchObject({ outcome: "updated", continued: ["continued", "stuck"] });
+    expect(update.sent).toBe("");
+  });
+
   it("withdraws a timed-out request and leaves the busy server and its tools alone", async () => {
     await using update = await runUpdate("new", { busy: true });
     expect(update.status, update.output).toBe(1);

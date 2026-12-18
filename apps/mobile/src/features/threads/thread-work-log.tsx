@@ -1304,6 +1304,36 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const accessiblePreview = [previewText, answerPreview].filter(Boolean).join(": ");
   const displayText =
     readTitle ?? row.groupStandIn?.label ?? workEntryRowLabel(row.workEntry, expanded, messages);
+  if (notice.type === "system_notice" && notice.providerCard) {
+    const prompt = notice.providerCard.kind === "prompt";
+    return (
+      <View
+        className={
+          prompt
+            ? "my-2 max-w-[85%] self-end rounded-2xl bg-muted px-4 py-2"
+            : "my-2 rounded-xl border border-border p-3"
+        }
+      >
+        <Text
+          className={
+            notice.level === "warning" || notice.level === "error"
+              ? "font-medium text-danger-foreground"
+              : "font-medium text-foreground"
+          }
+        >
+          {notice.title}
+        </Text>
+        <Text selectable className="mt-1 text-sm text-foreground">
+          {notice.message}
+        </Text>
+        {notice.providerCard.details ? (
+          <Text selectable className="mt-2 text-xs text-muted-foreground">
+            {notice.providerCard.details}
+          </Text>
+        ) : null}
+      </View>
+    );
+  }
   const isSystemNotice = row.projectedItem.item.type === "system_notice";
   const isUsageLimit =
     row.projectedItem.item.type === "error" &&

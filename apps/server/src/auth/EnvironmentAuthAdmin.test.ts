@@ -46,6 +46,8 @@ const layerEnvironmentAuth = (
     Layer.provide(layerServerConfig(overrides)),
   );
 
+const tailnetSubject = `${EnvironmentAuth.TAILNET_NODE_SUBJECT_PREFIX}nLaptop`;
+
 const desktopAndLocalOnly: ManagedPolicyDocument = {
   schemaVersion: 1,
   organization: "Example Corp",
@@ -76,6 +78,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const pairingLinks = yield* PairingGrantStore.PairingGrantStore;
         const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
         const phone = yield* sessions.issue({ subject: "one-time-token" });
+        const tailnet = yield* sessions.issue({ subject: tailnetSubject });
         const bot = yield* sessions.issue({ subject: "cli-issued-session" });
         const startup = (ipAddress: string) =>
           sessions.issue({
@@ -85,6 +88,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const startupPhone = yield* startup("192.168.1.20");
         const startupBrowser = yield* startup("127.0.0.1");
         yield* environmentAuth.createPairingLink({ subject: "one-time-token" });
+        yield* environmentAuth.createPairingLink({ subject: tailnetSubject });
         yield* environmentAuth.issuePairingCredential({ access: "auto" });
 
         yield* EnvironmentAuth.make.pipe(
@@ -95,6 +99,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
 
         const remaining = (yield* sessions.listActive()).map((session) => session.sessionId);
         assert.notInclude(remaining, phone.sessionId);
+        assert.notInclude(remaining, tailnet.sessionId);
         assert.notInclude(remaining, startupPhone.sessionId);
         assert.include(remaining, startupBrowser.sessionId);
         assert.include(remaining, bot.sessionId);
@@ -106,6 +111,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
       Effect.gen(function* () {
         const sessions = yield* SessionStore.SessionStore;
         const phone = yield* sessions.issue({ subject: "one-time-token" });
+        const tailnet = yield* sessions.issue({ subject: tailnetSubject });
         const connect = yield* sessions.issue({ subject: "cloud-connect" });
 
         yield* EnvironmentAuth.make.pipe(
@@ -123,6 +129,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
 
         const remaining = (yield* sessions.listActive()).map((session) => session.sessionId);
         assert.include(remaining, phone.sessionId);
+        assert.include(remaining, tailnet.sessionId);
         assert.notInclude(remaining, connect.sessionId);
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );

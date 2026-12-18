@@ -1,3 +1,4 @@
+import { claudeProviderCard } from "./claudeProviderCard.ts";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -180,5 +181,115 @@ it.effect("ends an interrupted turn here with a result that says the cloud may g
     const [stopped] = yield* Fiber.join(seen);
     assert.equal(stopped?.type, "result");
     assert.include(JSON.stringify(stopped), "may still be working");
+  }),
+);
+
+it.effect(
+  "follows another client after a result, preserving the prompt and refusal but not synthetic retries",
+  () =>
+    Effect.gen(function* () {
+      const events: Array<CloudEvent> = [];
+      const query = yield* openWith(fakes({ events, calls: [] }));
+      const frames: SDKMessage[] = [];
+      yield* query.messages.pipe(
+        Stream.runForEach((frame) =>
+          Effect.sync(() => {
+            frames.push(frame);
+          }),
+        ),
+        Effect.forkChild,
+      );
+      yield* query.offer(prompt("ping"));
+      events.push(
+        event("1", { type: "user", uuid: "a", message: { content: "ping" } }),
+        event("2", { ...result, user_message_uuid: "a" }),
+      );
+      yield* TestClock.adjust("2 seconds");
+      events.push(
+        event("3", { type: "user", uuid: "b", message: { content: "a question" } }),
+        event("4", { type: "user", isSynthetic: true, message: { content: "retry" } }),
+        event("5", {
+          type: "system",
+          subtype: "model_refusal_no_fallback",
+          uuid: "warning",
+          original_model: "test",
+          api_refusal_category: "category",
+          api_refusal_explanation: "Explanation",
+          content: "",
+        }),
+        event("6", { ...result, user_message_uuid: "b" }),
+      );
+      yield* TestClock.adjust("7 seconds");
+      assert.deepEqual(
+        frames.map((f) => f.type),
+        ["result", "user", "system", "result"],
+      );
+      assert.equal(claudeProviderCard(frames[1]!)?.message, "a question");
+      const warning = claudeProviderCard(frames[2]!);
+      assert.equal(warning?.title, "Message flagged");
+      assert.equal(warning?.providerCard.details, "test\ncategory\nExplanation");
+      assert.equal(warning?.providerCard.claudeSessionId, "session_new");
+      assert.equal(Reflect.get(frames[3]!, "user_message_uuid"), "b");
+      yield* query.close;
+    }),
+);
+
+it("limits fallback cards to visible notice fields", () => {
+  const card = (subtype: string, extra: object) =>
+    claudeProviderCard({ type: "system", subtype, ...extra } as SDKMessage);
+  assert.equal(
+    card("future_warning", { message: "Visible", private: "hidden" })?.message,
+    "Visible",
+  );
+  assert.isUndefined(card("ui_panes", { content: "internal" }));
+  assert.isUndefined(card("task_notification", { summary: "handled elsewhere" }));
+  assert.equal(card("notification", { text: "Ready", priority: "high" })?.level, "warning");
+});
+
+it.effect("does not acknowledge the local prompt with another client's earlier result", () =>
+  Effect.gen(function* () {
+    const events: Array<CloudEvent> = [];
+    const query = yield* openWith(fakes({ events, calls: [] }));
+    const frames: SDKMessage[] = [];
+    yield* query.messages.pipe(
+      Stream.runForEach((frame) =>
+        Effect.sync(() => {
+          frames.push(frame);
+        }),
+      ),
+      Effect.forkChild,
+    );
+    yield* query.offer({
+      type: "user",
+      parent_tool_use_id: null,
+      session_id: "thread-1",
+      message: { role: "user", content: "local" },
+      uuid: "00000000-0000-4000-8000-000000000111",
+    });
+    events.push(
+      event("1", {
+        type: "user",
+        uuid: "b",
+        message: { content: [{ type: "text", text: "remote" }] },
+      }),
+      event("2", { ...result, user_message_uuid: "b" }),
+      event("3", { type: "user", uuid: "a", message: { content: "local" } }),
+    );
+    yield* TestClock.adjust("2 seconds");
+    assert.deepEqual(
+      frames.map((f) => f.type),
+      ["user"],
+    );
+    events.push(event("4", { ...result, user_message_uuid: "a" }));
+    yield* TestClock.adjust("2 seconds");
+    assert.deepEqual(
+      frames.map((f) => f.type),
+      ["user", "result"],
+    );
+    assert.equal(
+      Reflect.get(frames[1]!, "user_message_uuid"),
+      "00000000-0000-4000-8000-000000000111",
+    );
+    yield* query.close;
   }),
 );

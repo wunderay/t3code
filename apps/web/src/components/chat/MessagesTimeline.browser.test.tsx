@@ -400,6 +400,34 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
+  it("shows a provider warning with expandable details and a link to the cloud session", async () => {
+    const projectedItem = v2Item("system_notice", {
+      title: "Message flagged",
+      level: "warning",
+      message: "Try a different request.",
+      providerCard: {
+        kind: "refusal",
+        details: "Provider explanation",
+        claudeSessionId: "session_example",
+      },
+    });
+    await using screen = await renderTimeline([
+      work("warning", {
+        tone: "info",
+        itemType: "system_notice",
+        label: "Try a different request.",
+        projectedItem,
+        structuredPayload: (projectedItem as { item: unknown }).item,
+      }),
+    ]);
+    expect(screen.text()).toContain("Message flagged");
+    const summary = document.querySelector("details summary");
+    expect(summary).toBeTruthy();
+    (summary as HTMLElement).click();
+    expect(document.querySelector("details[open]")?.textContent).toContain("Provider explanation");
+    expect(document.querySelector('a[href="https://claude.ai/code/session_example"]')).toBeTruthy();
+  });
+
   it("opens a grouped sign-in notice into its list of servers", async () => {
     const notice = "2 plugin MCP servers need a sign-in before Claude can use them.";
     const projectedItem = v2Item("system_notice", {

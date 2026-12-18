@@ -3,7 +3,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AuthAdministrativeClientScopes, connectDeviceVerificationCode } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
@@ -41,6 +43,45 @@ const layerEnvironmentAuth = (overrides?: Partial<ServerConfig.ServerConfig["Ser
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(ServerEnvironment.layerIdentity),
     Layer.provide(layerServerConfig(overrides)),
+  );
+
+// Holds a write of the tailnet block list until released, and can serve it corrupt.
+const makeTailnetBlocksGate = () => ({
+  writing: Deferred.makeUnsafe<void>(),
+  release: Deferred.makeUnsafe<void>(),
+  corrupt: false,
+});
+const layerGatedEnvironmentAuth = (gate: ReturnType<typeof makeTailnetBlocksGate>) =>
+  EnvironmentAuth.layer.pipe(
+    Layer.provide(ManagedPolicy.layerTest()),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+    Layer.provide(
+      Layer.effect(
+        ServerSecretStore.ServerSecretStore,
+        Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          const isBlocks = (name: string) => name === "tailnet-blocked-nodes";
+          return ServerSecretStore.ServerSecretStore.of({
+            ...store,
+            get: (name) =>
+              Effect.suspend(() =>
+                isBlocks(name) && gate.corrupt
+                  ? Effect.succeedSome(new TextEncoder().encode("{"))
+                  : store.get(name),
+              ),
+            set: (name, value) =>
+              isBlocks(name)
+                ? Deferred.succeed(gate.writing, undefined).pipe(
+                    Effect.andThen(Deferred.await(gate.release)),
+                    Effect.andThen(store.set(name, value)),
+                  )
+                : store.set(name, value),
+          });
+        }),
+      ).pipe(Layer.provide(ServerSecretStore.layer)),
+    ),
+    Layer.provide(ServerEnvironment.layerIdentity),
+    Layer.provide(layerServerConfig()),
   );
 
 const makeCookieRequest = (
@@ -420,6 +461,137 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(refused._tag).toBe("ServerAuthInvalidCredentialError");
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
+
+    it.effect("bars a revoked tailnet node at every step until trust is reset", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const owner = yield* serverAuth.issueSession({ label: "Owner" });
+        const key = makeDpopKey();
+        const issue = (nodeId: string) =>
+          serverAuth.issueTailnetPairingCredential({ id: nodeId, name: nodeId });
+        const blocked = (nodeId: string) =>
+          issue(nodeId).pipe(
+            Effect.as(false),
+            Effect.catchTags({ ServerAuthTailnetNodeBlockedError: () => Effect.succeed(true) }),
+          );
+        const redeem = (credential: string, proofKeyThumbprint?: string) =>
+          serverAuth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            requestMetadata,
+            proofKeyThumbprint ? { proofKeyThumbprint } : undefined,
+          );
+        const pair = Effect.fn("test.pairTailnetNode")(function* (nodeId: string) {
+          const paired = yield* redeem((yield* issue(nodeId)).credential);
+          return (yield* sessions.verify(paired.access_token)).sessionId;
+        });
+        const renew = (accessToken: string) =>
+          serverAuth.renewAccessToken(accessToken, key.thumbprint, Effect.void);
+        const refusal = <A, E extends { readonly _tag: string }>(effect: Effect.Effect<A, E>) =>
+          Effect.flip(effect).pipe(Effect.map((error) => error._tag));
+
+        // The app pairs with its device key and renews like a device paired with a code.
+        const keyed = yield* redeem((yield* issue("nLaptop")).credential, key.thumbprint);
+        yield* TestClock.adjust("2 hours");
+        const renewed = yield* renew(keyed.access_token);
+        const unspent = yield* issue("nLaptop");
+        const unrelated = yield* serverAuth.issuePairingCredential({ label: "Phone" });
+
+        // Revoking one of the node's sessions bars the node and ends its others and its codes.
+        const second = yield* pair("nLaptop");
+        expect(yield* serverAuth.revokeClientSession(owner.sessionId, second)).toBe(true);
+        expect(yield* blocked("nLaptop")).toBe(true);
+        expect(yield* refusal(renew(renewed.access_token))).toBe(
+          "ServerAuthInvalidCredentialError",
+        );
+        expect(yield* refusal(redeem(unspent.credential))).toBe("ServerAuthInvalidCredentialError");
+        // A code minted past the issuing check still gives the node no session, by either route.
+        const subject = `${EnvironmentAuth.TAILNET_NODE_SUBJECT_PREFIX}nLaptop`;
+        const slipped = yield* serverAuth.createPairingLink({ subject });
+        const slippedBrowser = yield* serverAuth.createPairingLink({ subject });
+        expect(yield* refusal(redeem(slipped.credential))).toBe("ServerAuthInvalidCredentialError");
+        expect(
+          yield* refusal(
+            serverAuth.createBrowserSession(slippedBrowser.credential, requestMetadata),
+          ),
+        ).toBe("ServerAuthInvalidCredentialError");
+        expect(
+          (yield* sessions.listActive()).filter((session) => session.subject === subject),
+        ).toEqual([]);
+        // Codes for other devices are untouched.
+        yield* redeem(unrelated.credential);
+
+        yield* serverAuth.allowTailnetNodes;
+        expect(yield* blocked("nLaptop")).toBe(false);
+
+        // A tailnet device revoking another session of its own node keeps its node and session.
+        const tablet = yield* pair("nTablet");
+        const oldTablet = yield* pair("nTablet");
+        expect(yield* serverAuth.revokeClientSession(tablet, oldTablet)).toBe(true);
+        expect(yield* blocked("nTablet")).toBe(false);
+        expect((yield* sessions.listActive()).map((session) => session.sessionId)).toContain(
+          tablet,
+        );
+
+        // Revoking all others from a tailnet device leaves that device's own node and session.
+        const desk = yield* pair("nDesk");
+        yield* pair("nDesk");
+        yield* pair("nPhone");
+        yield* serverAuth.revokeOtherClientSessions(desk);
+        expect(yield* blocked("nPhone")).toBe(true);
+        expect(yield* blocked("nDesk")).toBe(false);
+        expect((yield* sessions.listActive()).map((session) => session.sessionId)).toEqual([desk]);
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("a tailnet code redeemed while its node is being blocked leaves no session", () => {
+      const gate = makeTailnetBlocksGate();
+      return Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const subject = `${EnvironmentAuth.TAILNET_NODE_SUBJECT_PREFIX}nLaptop`;
+        const nodeSessions = sessions
+          .listActive()
+          .pipe(Effect.map((active) => active.filter((session) => session.subject === subject)));
+        const redeem = (credential: string) =>
+          serverAuth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            requestMetadata,
+          );
+        const owner = yield* serverAuth.issueSession({ label: "Owner" });
+        const issue = (id: string) => serverAuth.issueTailnetPairingCredential({ id, name: id });
+        const laptop = yield* redeem((yield* issue("nLaptop")).credential).pipe(
+          Effect.flatMap((paired) => sessions.verify(paired.access_token)),
+        );
+        const racing = yield* issue("nLaptop");
+        const other = yield* issue("nOther");
+
+        // The block has listed the node's sessions and is about to write when the code is spent.
+        const revoking = yield* Effect.forkChild(
+          serverAuth.revokeClientSession(owner.sessionId, laptop.sessionId),
+        );
+        yield* Deferred.await(gate.writing);
+        const redeeming = yield* Effect.forkChild(redeem(racing.credential).pipe(Effect.flip));
+        yield* nodeSessions.pipe(
+          Effect.tap(() => Effect.yieldNow),
+          Effect.repeat({ until: (active) => active.length === 2 }),
+        );
+        yield* Deferred.succeed(gate.release, undefined);
+        expect(yield* Fiber.join(revoking)).toBe(true);
+        expect((yield* Fiber.join(redeeming))._tag).toBe("ServerAuthInvalidCredentialError");
+        expect(yield* nodeSessions).toEqual([]);
+
+        // An unreadable block list refuses the session and leaves none behind.
+        gate.corrupt = true;
+        const refused = yield* Effect.flip(redeem(other.credential));
+        expect(refused._tag).toBe("ServerAuthTailnetBlocksError");
+        expect(
+          (yield* sessions.listActive()).filter((session) => session.subject.endsWith("nOther")),
+        ).toEqual([]);
+      }).pipe(Effect.provide(layerGatedEnvironmentAuth(gate)));
+    });
 
     it.effect("renews a peer link's session while it is used, and no other MCP client's", () =>
       Effect.gen(function* () {

@@ -51,6 +51,7 @@ import {
   resolveThreadListV2Status,
   resolveThreadListV2WokeAt,
   threadListV2ListItemsAreEqual,
+  threadGroupPinTargets,
   threadHasUnseenCompletion,
 } from "./threadListV2";
 
@@ -1326,6 +1327,30 @@ describe("Working section beta", () => {
       ["newer", false],
       ["older", false],
     ]);
+  });
+
+  it("names each heading's threads, and unpins a pinned group's members a filter hides", () => {
+    const group = { id: "g", name: "Group" };
+    const modelSelection = makeRawThreadShell({}).modelSelection;
+    const member = (id: string, input: Partial<EnvironmentThreadShell> = {}) =>
+      makeThread({ id: ThreadId.make(id), title: id, group, modelSelection, ...input });
+    const pinned = member("pinned", { pinnedAt: NOW });
+    const joined = member("joined");
+    const filtered = member("filtered", { pinnedAt: NOW });
+    const layout = build({ threads: [pinned, joined] });
+    const heading = layout.groupHeadings!.find(
+      ({ heading }) => heading.group.id === group.id && heading.section === "pinned",
+    )!.heading;
+    const members = layout.groupMembers!.get(heading.key)!;
+    expect(members.map((thread) => thread.id).sort()).toEqual(["joined", "pinned"]);
+
+    const all = [pinned, joined, filtered];
+    expect(threadGroupPinTargets(heading, members, all).map((thread) => thread.id)).toEqual([
+      "pinned",
+      "filtered",
+    ]);
+    // Outside Pinned, Pin group pins only the rows under the heading.
+    expect(threadGroupPinTargets({ ...heading, section: "active" }, members, all)).toBe(members);
   });
 
   it("folds unpinned working threads into a collapsed shelf", () => {

@@ -1409,6 +1409,31 @@ describe("mobile composer drafts", () => {
     expect(getComposerDraftSnapshot(second).text).toBe("second idea");
   });
 
+  it("keeps a group draft's group through a restart and a move, and drops it once sent", () => {
+    const group = { id: "group-1", name: "Launch" };
+    const draftKey = createNewTaskDraft(
+      {
+        environmentId: EnvironmentId.make("environment-1"),
+        projectId: ProjectId.make("project-1"),
+      },
+      group,
+    );
+    setComposerDraftText(draftKey, "Ship it");
+    const drafts = appAtomRegistry.get(composerDraftsAtom);
+    expect(
+      decodePersistedComposerState({ schemaVersion: 1, drafts }).drafts[draftKey]?.group,
+    ).toEqual(group);
+
+    retargetNewTaskDraft(draftKey, {
+      environmentId: EnvironmentId.make("environment-2"),
+      projectId: ProjectId.make("project-2"),
+    });
+    expect(getComposerDraftSnapshot(draftKey).group).toEqual(group);
+    expect(
+      clearComposerDraftContentState(appAtomRegistry.get(composerDraftsAtom), draftKey)[draftKey],
+    ).toBeUndefined();
+  });
+
   it("retargets a new-task draft to another project, keeping only a pull request workspace", () => {
     const from = {
       environmentId: EnvironmentId.make("environment-1"),

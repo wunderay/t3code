@@ -336,6 +336,9 @@ export function useBranches(input: {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly query?: string | null;
+  /** Lists a remote branch beside its local one too. */
+  readonly includeMatchingRemoteRefs?: boolean;
+  readonly refKind?: VcsListRefsInput["refKind"];
 }) {
   const query = trimAsciiWhitespace(input.query ?? "");
   return useEnvironmentQuery(
@@ -345,6 +348,8 @@ export function useBranches(input: {
           input: {
             cwd: input.cwd,
             ...(query.length > 0 ? { query } : {}),
+            ...(input.includeMatchingRemoteRefs ? { includeMatchingRemoteRefs: true } : {}),
+            ...(input.refKind === undefined ? {} : { refKind: input.refKind }),
             limit: VCS_REF_LIST_LIMIT,
           },
         })

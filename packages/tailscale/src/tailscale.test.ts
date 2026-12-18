@@ -18,6 +18,9 @@ import {
   manageTailscaleServe,
   parseTailscaleServeRootHolders,
   parseTailscaleServeRoutesTo,
+  isOwnTailnetAddress,
+  ownedPeerAt,
+  parseTailnetOwnedPeers,
   parseTailscaleStatus,
   probeTailscaleHttpsEndpoint,
   readTailscaleStatus,
@@ -268,6 +271,69 @@ describe("tailscale", () => {
         tailnetIpv4Addresses: ["100.100.100.100"],
         httpsServeEnabled: null,
       });
+    }),
+  );
+
+  it.effect("trusts only untagged peers of the host's own Tailscale user", () =>
+    Effect.gen(function* () {
+      const status = JSON.stringify({
+        BackendState: "Running",
+        Self: { UserID: 7, TailscaleIPs: ["100.64.0.1"] },
+        Peer: {
+          laptop: {
+            ID: "nLaptop",
+            UserID: 7,
+            DNSName: "laptop.tail.ts.net.",
+            HostName: "Laptop OS",
+            TailscaleIPs: ["100.64.0.2", "fd7a:115c:a1e0::2"],
+            Online: true,
+          },
+          friend: {
+            ID: "nFriend",
+            UserID: 8,
+            HostName: "friend",
+            TailscaleIPs: ["100.64.0.3"],
+            Online: true,
+          },
+          noId: { UserID: 7, HostName: "old", TailscaleIPs: ["100.64.0.6"], Online: true },
+          server: {
+            ID: "nServer",
+            UserID: 7,
+            HostName: "ci",
+            Tags: ["tag:ci"],
+            TailscaleIPs: ["100.64.0.4"],
+            Online: true,
+          },
+        },
+      });
+      const ownership = yield* parseTailnetOwnedPeers(status);
+      const peers = ownership.peers;
+      assert.deepEqual(peers, [
+        {
+          id: "nLaptop",
+          name: "laptop",
+          addresses: ["100.64.0.2", "fd7a:115c:a1e0::2"],
+          online: true,
+        },
+      ]);
+      assert.isTrue(isOwnTailnetAddress(ownership, "::ffff:100.64.0.1"));
+      assert.isFalse(isOwnTailnetAddress(ownership, "192.168.1.5"));
+      assert.equal(ownedPeerAt(peers, "::ffff:100.64.0.2")?.name, "laptop");
+      assert.isUndefined(ownedPeerAt(peers, "100.64.0.3"));
+      assert.isUndefined(ownedPeerAt(peers, "100.64.0.4"));
+
+      const taggedHost = JSON.parse(status) as { Self: Record<string, unknown> };
+      taggedHost.Self.Tags = ["tag:server"];
+      const none = { selfAddresses: [], peers: [] };
+      // Without its own user id the host has no owner, and no peer matches an absent one.
+      const ownerless = JSON.parse(status) as { Self: Record<string, unknown> };
+      delete ownerless.Self.UserID;
+      assert.deepEqual(yield* parseTailnetOwnedPeers(JSON.stringify(ownerless)), none);
+      assert.deepEqual(yield* parseTailnetOwnedPeers(JSON.stringify(taggedHost)), none);
+      assert.deepEqual(
+        yield* parseTailnetOwnedPeers(status.replace('"Running"', '"Stopped"')),
+        none,
+      );
     }),
   );
 

@@ -61,3 +61,13 @@ export const pairRouteDirectly = createRuntimeCommand(connectionAtomRuntime, {
       Effect.flatMap((onboarding) => onboarding.pairDirectly(input)),
     ),
 });
+
+export const connectTailnetPeers = createRuntimeCommand(connectionAtomRuntime, {
+  label: "mobile:connection:connect-tailnet-peers",
+  scheduler: onboardingScheduler,
+  concurrency: { mode: "singleFlight", key: () => "tailnet" },
+  execute: () =>
+    ConnectionOnboarding.ConnectionOnboarding.pipe(
+      Effect.flatMap((onboarding) => onboarding.connectTailnetPeers()),
+    ),
+});

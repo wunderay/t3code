@@ -122,7 +122,7 @@ export const make = Effect.gen(function* () {
     );
     if (outcome === "trust")
       return yield* failure(
-        "Claude Code does not trust this folder yet. Run claude in it once and accept the trust prompt, then try again.",
+        `Claude Code does not trust ${input.cwd} yet. Run claude in it once and accept the trust prompt, then try again.`,
       );
     if (outcome === "onboarding")
       return yield* failure(

@@ -6,7 +6,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
-import type { ReviewSectionItem } from "./reviewModel";
+import { reviewBaseRefChoices, type ReviewSectionItem } from "./reviewModel";
 import { useReviewHeaderPresentation } from "./useReviewHeaderPresentation";
 import { T, useGT, Var, plural, part as gtPart } from "gt-react-native";
 import {
@@ -48,7 +48,8 @@ import {
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
-import { useReviewCacheForThread } from "./reviewState";
+import { setReviewBranchBaseRef, useReviewCacheForThread } from "./reviewState";
+import { useBranches } from "../../state/queries";
 import {
   isNativeReviewDiffDrawEvent,
   type NativeReviewDiffViewHandle,
@@ -82,6 +83,14 @@ function ReviewHeader(
     readonly showChangedFilesToggle: boolean;
     readonly selectedRepositoryKey: string | null;
     readonly onSelectRepository: (key: string | null) => void;
+    readonly baseBranch: {
+      readonly selected: string | null;
+      /** The base the server chose, while it chooses. */
+      readonly automatic: string | null;
+      readonly choices: ReturnType<typeof reviewBaseRefChoices>;
+      readonly status: string | null;
+      readonly onSelect: (baseRef: string | null) => void;
+    } | null;
     readonly fileFilter: ReturnType<typeof useHideTestFilesPreference>;
     readonly onShowCommits: (() => void) | null;
     readonly onShowFile: (() => void) | null;
@@ -93,6 +102,7 @@ function ReviewHeader(
   const { panes } = useWorkspacePaneState();
   const presentation = useReviewHeaderPresentation(props);
   const gt = useGT();
+  const { baseBranch } = props;
   const sectionAction = (section: ReviewSectionItem | null, title: string): AppBarMenuItem => ({
     id: section ? `section:${section.id}` : `unavailable:${title}`,
     title,
@@ -212,6 +222,45 @@ function ReviewHeader(
                               selected: group.key === props.selectedRepositoryKey,
                               onPress: () => props.onSelectRepository(group.key),
                             })),
+                          ],
+                        },
+                      ]
+                    : []),
+                  ...(baseBranch
+                    ? [
+                        {
+                          id: "base-branch",
+                          title: gt`Base branch`,
+                          items: [
+                            {
+                              id: "base:automatic",
+                              title: gt`Automatic`,
+                              subtitle: baseBranch.automatic ?? undefined,
+                              selected: baseBranch.selected === null,
+                              onPress: () => baseBranch.onSelect(null),
+                            },
+                            ...(baseBranch.status
+                              ? [
+                                  {
+                                    id: "base:status",
+                                    title: baseBranch.status,
+                                    disabled: true,
+                                    onPress: () => {},
+                                  },
+                                ]
+                              : []),
+                            ...[baseBranch.choices.local, baseBranch.choices.remote]
+                              .filter((names) => names.length > 0)
+                              .map((names, index) => ({
+                                id: `base-refs:${index}`,
+                                inline: true,
+                                items: names.map((name) => ({
+                                  id: `base-ref:${name}`,
+                                  title: name,
+                                  selected: name === baseBranch.selected,
+                                  onPress: () => baseBranch.onSelect(name),
+                                })),
+                              })),
                           ],
                         },
                       ]
@@ -573,6 +622,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
     threadKey: reviewCache.threadKey,
     environmentId,
     cwd: selectedThreadCwd,
+    baseRef: reviewCache.branchBaseRef,
     selectedSection,
     draftMessage,
     draftContext,
@@ -752,8 +802,11 @@ export function ReviewSheet(props: ReviewSheetProps) {
       params: { environmentId: String(environmentId), threadId: String(threadId) },
     });
   };
+  // Changes names the base it compares against, which the Base branch menu changes.
+  const comparison = selectedSection?.kind === "branch-range" ? selectedSection.subtitle : null;
   const androidHeaderSubtitle = [
     selectedSection?.title,
+    comparison,
     selectedRepository?.name,
     headerDiffSummary.additions,
     headerDiffSummary.deletions,
@@ -821,6 +874,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
     return <>{children}</>;
   })();
   const headerSubtitle = [
+    comparison,
     selectedRepository?.name,
     headerDiffSummary.additions,
     headerDiffSummary.deletions,
@@ -839,6 +893,20 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const headerTitleText = selectedSection?.title ?? gt`Review changes`;
   const [details, setDetails] = useState<"commits" | "files" | null>(null);
   const allowRead = canReadFiles && isEnvironmentReady && selectedThreadCwd !== null;
+  const choosesBase = allowRead && showSectionToolbar && selectedSection?.kind === "branch-range";
+  // Asked apart, as web does, so local branches do not crowd remote ones out of the limit.
+  const localBaseRefs = useBranches({
+    environmentId,
+    cwd: choosesBase ? selectedThreadCwd : null,
+    includeMatchingRemoteRefs: true,
+    refKind: "local",
+  });
+  const remoteBaseRefs = useBranches({
+    environmentId,
+    cwd: choosesBase ? selectedThreadCwd : null,
+    includeMatchingRemoteRefs: true,
+    refKind: "remote",
+  });
   const fileSource = selectedSection?.source;
   if (allowRead && details && (details === "commits" || fileSource)) {
     return (
@@ -852,6 +920,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
         ])}
         environmentId={environmentId}
         cwd={selectedThreadCwd}
+        baseRef={reviewCache.branchBaseRef}
         files={reviewFiles}
         source={details === "commits" ? null : (fileSource ?? null)}
         onClose={() => setDetails(null)}
@@ -886,6 +955,31 @@ export function ReviewSheet(props: ReviewSheetProps) {
         showChangedFilesToggle={showChangedFilesToggle}
         selectedRepositoryKey={selectedRepository?.key ?? null}
         onSelectRepository={handleSelectRepository}
+        baseBranch={
+          choosesBase && reviewCache.threadKey !== null
+            ? {
+                selected: reviewCache.branchBaseRef,
+                automatic:
+                  reviewCache.branchBaseRef === null
+                    ? (selectedSection.source?.baseRef ?? null)
+                    : null,
+                choices: reviewBaseRefChoices(
+                  localBaseRefs.data?.refs ?? [],
+                  remoteBaseRefs.data?.refs ?? [],
+                  reviewCache.branchBaseRef,
+                ),
+                status:
+                  localBaseRefs.error !== null || remoteBaseRefs.error !== null
+                    ? gt`Couldn't load branches`
+                    : localBaseRefs.data === null || remoteBaseRefs.data === null
+                      ? gt`Loading branches…`
+                      : null,
+                onSelect: (baseRef) => {
+                  if (reviewCache.threadKey) setReviewBranchBaseRef(reviewCache.threadKey, baseRef);
+                },
+              }
+            : null
+        }
         fileFilter={fileFilter}
         onRefresh={handlePullToRefresh}
         onShowCommits={allowRead ? () => setDetails("commits") : null}

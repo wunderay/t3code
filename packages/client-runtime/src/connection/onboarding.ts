@@ -5,6 +5,7 @@ import type {
   EnvironmentId,
   ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
+import { isSharedAddressSpaceHost, isTailnetHost } from "@t3tools/shared/hostClassification";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -26,6 +27,7 @@ import {
   normalizeHttpBaseUrl,
 } from "../environment/endpoint.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
+import { executeEnvironmentHttpRequest, makeEnvironmentHttpApiGroupClient } from "../rpc/http.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
 import {
@@ -111,6 +113,11 @@ export class ConnectionOnboarding extends Context.Service<
     readonly updateBearer: (
       input: BearerConnectionUpdateInput,
     ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
+    /**
+     * Adds the T3 servers on the owner's other tailnet devices that connected hosts list and that
+     * trust their tailnet, pairing each without a code. Returns the environments added.
+     */
+    readonly connectTailnetPeers: () => Effect.Effect<ReadonlyArray<EnvironmentId>>;
     /** Whether `host` answers this device as `environmentId`. Nothing is sent but the question. */
     readonly reaches: (input: {
       readonly host: string;
@@ -370,6 +377,94 @@ const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pa
   },
 );
 
+const TAILNET_REQUEST_TIMEOUT_MS = 4_000;
+
+const listTailnetPeers = executeConnectedEnvironmentHttpRequest({
+  group: "auth",
+  method: "GET",
+  url: (urls) => urls.tailnetPeers(),
+  timeoutMs: TAILNET_REQUEST_TIMEOUT_MS,
+  request: ({ client, headers }) => client.tailnetPeers({ headers }),
+});
+
+const requestTailnetPairingCode = Effect.fn(
+  "clientRuntime.connection.onboarding.requestTailnetPairingCode",
+)(function* (httpBaseUrl: string) {
+  const client = yield* makeEnvironmentHttpApiGroupClient(httpBaseUrl, "auth");
+  return yield* executeEnvironmentHttpRequest(
+    environmentEndpointUrl(httpBaseUrl, "/api/auth/tailnet-pairing"),
+    TAILNET_REQUEST_TIMEOUT_MS,
+    client.tailnetPairing(),
+  );
+});
+
+function isTailnetAddressUrl(httpBaseUrl: string): boolean {
+  try {
+    const host = new URL(httpBaseUrl).hostname.replace(/^\[(.*)\]$/, "$1");
+    return isSharedAddressSpaceHost(host) || (host.includes(":") && isTailnetHost(host));
+  } catch {
+    return false;
+  }
+}
+
+const connectTailnetPeersConnection = Effect.fn(
+  "clientRuntime.connection.onboarding.connectTailnetPeers",
+)(function* () {
+  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  const entries = yield* SubscriptionRef.get(registry.entries);
+  const known = new Set(entries.keys());
+  const candidates = new Map<string, ReadonlyArray<string>>();
+  for (const environmentId of entries.keys()) {
+    const peers = yield* registry
+      .run(
+        environmentId,
+        Effect.gen(function* () {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          const prepared = Option.getOrNull(yield* SubscriptionRef.get(supervisor.prepared));
+          if (prepared?.descriptor?.capabilities.tailnetPairing !== true) return [];
+          return (yield* listTailnetPeers).peers;
+        }),
+      )
+      .pipe(Effect.orElseSucceed(() => []));
+    for (const peer of peers) {
+      candidates.set(peer.httpBaseUrls.join(" "), peer.httpBaseUrls);
+    }
+  }
+  const added: Array<EnvironmentId> = [];
+  for (const httpBaseUrls of candidates.values()) {
+    // A host lists tailnet addresses only; anything else is not a device of the owner's tailnet.
+    for (const httpBaseUrl of httpBaseUrls.filter(isTailnetAddressUrl)) {
+      const descriptor = yield* fetchRemoteEnvironmentDescriptor({
+        httpBaseUrl,
+        timeoutMs: TAILNET_REQUEST_TIMEOUT_MS,
+      }).pipe(Effect.option);
+      if (Option.isNone(descriptor)) continue;
+      const environmentId = descriptor.value.environmentId;
+      // The device answered; its other addresses would reach the same server.
+      const wanted =
+        !known.has(environmentId) &&
+        descriptor.value.capabilities.tailnetPairing === true &&
+        !(yield* registry.wasRemoved(environmentId).pipe(Effect.orElseSucceed(() => true)));
+      if (wanted) {
+        const issued = yield* requestTailnetPairingCode(httpBaseUrl).pipe(Effect.option);
+        if (Option.isSome(issued)) {
+          const registered = yield* registerPairingConnection({
+            host: httpBaseUrl,
+            pairingCode: issued.value.credential,
+            expectedEnvironmentId: environmentId,
+          }).pipe(Effect.option);
+          if (Option.isSome(registered)) {
+            known.add(environmentId);
+            added.push(environmentId);
+          }
+        }
+      }
+      break;
+    }
+  }
+  return added;
+});
+
 const REACHABILITY_TIMEOUT_MS = 6_000;
 
 const reachesEnvironment = Effect.fn("clientRuntime.connection.onboarding.reachesEnvironment")(
@@ -586,6 +681,14 @@ export const make = Effect.gen(function* () {
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ConnectionCredentialStore.ConnectionCredentialStore, credentials),
+    ),
+    connectTailnetPeers: Effect.fnUntraced(
+      function* () {
+        return yield* connectTailnetPeersConnection();
+      },
+      Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
+      Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
+      Effect.provideService(HttpClient.HttpClient, httpClient),
     ),
     reaches: Effect.fnUntraced(
       function* (input) {

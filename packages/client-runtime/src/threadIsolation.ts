@@ -36,10 +36,8 @@ export const BACKEND_CHOICES: ReadonlyArray<{
 ];
 
 export const FALLBACK_DESCRIPTION = {
-  start: msg("If the sandbox is unavailable, the session starts without isolation."),
   refuse: msg("If the sandbox is unavailable, the session cannot start."),
 };
-export const unisolatedChoice = (refuse: boolean) => (refuse ? "refuse" : "start");
 
 /**
  * The status line: the backend threads start under, or why none; and the providers that start

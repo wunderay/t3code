@@ -6,8 +6,11 @@ import {
   buildReviewSectionItems,
   filterReviewParsedDiffToFolder,
   resolveReviewSelectedSectionId,
+  reviewBaseRefChoices,
+  reviewCachedGitSections,
   reviewCommitSection,
   reviewDefaultSectionFor,
+  reviewGitPreviewInput,
   wholeFileLines,
   type ReviewRenderableFile,
   type ReviewSectionItem,
@@ -298,6 +301,73 @@ describe("buildReviewSectionItems", () => {
     ).toEqual([
       ["git:working-tree", true, true],
       ["git:branch-range", false, false],
+    ]);
+  });
+});
+
+describe("choosing the base of Changes", () => {
+  const ref = (name: string, extra: { isRemote?: boolean; current?: boolean } = {}) => ({
+    name,
+    current: extra.current ?? false,
+    isDefault: false,
+    worktreePath: null,
+    ...(extra.isRemote ? { isRemote: true } : {}),
+  });
+
+  it("asks only the Changes preview for the chosen base", () => {
+    expect(reviewGitPreviewInput("/repo", "branch-range", false, "develop")).toEqual({
+      cwd: "/repo",
+      sourceKind: "branch-range",
+      ignoreWhitespace: false,
+      baseRef: "develop",
+    });
+    // The automatic input keeps its old shape, so it still reads the cached query.
+    expect(JSON.stringify(reviewGitPreviewInput("/repo", "branch-range", true, null))).toBe(
+      JSON.stringify({ cwd: "/repo", sourceKind: "branch-range", ignoreWhitespace: true }),
+    );
+    expect(reviewGitPreviewInput("/repo", "working-tree", false, "develop")).not.toHaveProperty(
+      "baseRef",
+    );
+  });
+
+  it("does not show a cached Changes diff made against another base", () => {
+    const source = (kind: "working-tree" | "branch-range", baseRef: string | null) => ({
+      id: kind,
+      kind,
+      title: kind,
+      baseRef,
+      headRef: "feature",
+      diff: "",
+      diffHash: "hash",
+      truncated: false,
+    });
+    const automatic = [source("working-tree", null), source("branch-range", "main")];
+    const develop = [source("branch-range", "develop")];
+    // Back on Automatic, the cache of a chosen base is not read.
+    expect(reviewCachedGitSections(automatic, develop, null)).toBe(automatic);
+    expect(reviewCachedGitSections(automatic, develop, "develop")).toEqual([
+      source("working-tree", null),
+      source("branch-range", "develop"),
+    ]);
+    expect(reviewCachedGitSections(automatic, [], "develop")).toEqual([
+      source("working-tree", null),
+    ]);
+  });
+
+  it("lists local branches but the checked-out one, then remote ones, keeping the choice", () => {
+    const local = [ref("feature", { current: true }), ref("main")];
+    const remote = [
+      ref("origin/main", { isRemote: true }),
+      ref("origin/feature", { isRemote: true }),
+    ];
+    expect(reviewBaseRefChoices(local, remote, null)).toEqual({
+      local: ["main"],
+      remote: ["origin/main", "origin/feature"],
+    });
+    expect(reviewBaseRefChoices(local, remote, "origin/main").local).toEqual(["main"]);
+    expect(reviewBaseRefChoices(local, remote, "release/1.0").local).toEqual([
+      "release/1.0",
+      "main",
     ]);
   });
 });

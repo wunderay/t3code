@@ -111,9 +111,7 @@ export function ThreadDetailsDrawer(props: {
     ? gt`Disconnected`
     : !config.settings.threadIsolation || (canOptOut && override?.disabled)
       ? gt`Off`
-      : (override?.refuseUnisolated ?? config.settings.threadIsolationPolicy.refuseUnisolated)
-        ? gt`Require`
-        : gt`Prefer`;
+      : gt`On`;
   const fields = [
     [gt`Project`, props.project],
     [

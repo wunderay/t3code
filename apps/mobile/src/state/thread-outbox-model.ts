@@ -15,6 +15,7 @@ import {
   ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
+  ThreadGroup,
   ThreadId,
   ThreadIsolationOverride,
   type ModelSelection as ModelSelectionType,
@@ -60,6 +61,7 @@ const QueuedThreadCreationSchema = Schema.Struct({
   isolation: Schema.optional(ThreadIsolationOverride),
   repositoryFolders: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   startsFromRepositoryDefaults: Schema.optional(Schema.Boolean),
+  group: Schema.optional(ThreadGroup),
 });
 
 export const QueuedThreadMessageSchema = Schema.Struct({
@@ -102,6 +104,8 @@ export interface QueuedThreadCreation {
   readonly repositoryFolders?: Readonly<Record<string, string>>;
   /** The project folder is no Git repository, so a new worktree needs no base branch. */
   readonly startsFromRepositoryDefaults?: boolean;
+  /** The group the new thread starts in. */
+  readonly group?: ThreadGroup;
 }
 
 export interface QueuedThreadMessage {

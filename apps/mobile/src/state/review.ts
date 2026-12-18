@@ -16,12 +16,20 @@ const lastGitSectionsFamily = Atom.family((key: string) =>
   ),
 );
 
+/** A chosen base of Changes has its own cache, so no diff shows under a base it was not made for. */
 export function lastReviewGitSectionsAtom(
   environmentId: EnvironmentId,
   cwd: string,
   ignoreWhitespace: boolean,
+  baseRef: string | null = null,
 ) {
-  return lastGitSectionsFamily(JSON.stringify([environmentId, cwd, ignoreWhitespace]));
+  return lastGitSectionsFamily(
+    JSON.stringify(
+      baseRef === null
+        ? [environmentId, cwd, ignoreWhitespace]
+        : [environmentId, cwd, ignoreWhitespace, baseRef],
+    ),
+  );
 }
 
 export const reviewEnvironment = createReviewEnvironmentAtoms(connectionAtomRuntime, {
@@ -32,6 +40,7 @@ export const reviewEnvironment = createReviewEnvironmentAtoms(connectionAtomRunt
         target.environmentId,
         target.input.cwd,
         target.input.ignoreWhitespace === true,
+        target.input.baseRef ?? null,
       );
       const kind = target.input.sourceKind;
       registry.set(

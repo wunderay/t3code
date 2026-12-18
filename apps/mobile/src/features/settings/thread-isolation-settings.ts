@@ -1,23 +1,17 @@
 import type { ServerSettingsPatch, ThreadIsolationStatus } from "@t3tools/contracts";
 
-/** Web's Off / Prefer / Require: isolation off, or on and refusing threads it cannot sandbox. */
-export type IsolationMode = "off" | "prefer" | "require";
+/** Web's Off / On: isolation off, or on and refusing threads it cannot sandbox. */
+export type IsolationMode = "off" | "on";
 
-export const isolationMode = (enabled: boolean, refuseUnisolated: boolean): IsolationMode =>
-  !enabled ? "off" : refuseUnisolated ? "require" : "prefer";
+export const isolationMode = (enabled: boolean): IsolationMode => (enabled ? "on" : "off");
 
-/** The settings a mode writes, touching only what it changes, or null when nothing changes. */
+/** The settings a mode writes, or null when nothing changes. */
 export function isolationModePatch(
   mode: IsolationMode,
   enabled: boolean,
-  refuseUnisolated: boolean,
 ): ServerSettingsPatch | null {
-  if (mode === "off") return enabled ? { threadIsolation: false } : null;
-  const refuse = mode === "require";
-  const policy =
-    refuse === refuseUnisolated ? {} : { threadIsolationPolicy: { refuseUnisolated: refuse } };
-  if (enabled) return refuse === refuseUnisolated ? null : policy;
-  return { threadIsolation: true, ...policy };
+  const next = mode === "on";
+  return next === enabled ? null : { threadIsolation: next };
 }
 
 /** Why each backend cannot run on the machine, as web's status line lists it. */

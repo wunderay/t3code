@@ -71,6 +71,15 @@ through `/api/preview/tunnel` on the environment's own origin:
 ## Access and process ownership are separate
 
 - Tailscale supplies an endpoint for normal pairing; auth remains the environment's responsibility.
+- [Tailnet trust](../../apps/server/src/auth/tailnetTrust.ts) is opt-in (`trustTailnetDevices`). The
+  host mints a pairing code only for a socket from one of its own tailnet addresses to a peer address
+  that `tailscale status` gives to an untagged device of the host's own user, with no forwarding
+  headers. Clients learn candidate addresses from hosts (`/api/auth/tailnet-peers`), check the
+  descriptor first, then redeem the code through the normal pairing path. The code's subject names
+  the node's Tailscale StableID. Revoking any of its sessions, unless it is the caller's node, adds
+  that ID to a block list in the secret store and ends the node's other sessions and unspent codes;
+  issuing and redeeming a code check the list under the same lock. Only switching the setting off
+  clears the list.
 - [SSH cleanup](../../packages/ssh/src/tunnel.ts) stops a remote server only if the launcher started
   it; a server discovered already running must survive client disconnect.
 - Remote servers outlive client releases. Clients negotiate features via advertised capabilities

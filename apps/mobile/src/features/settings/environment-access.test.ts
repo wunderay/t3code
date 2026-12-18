@@ -18,6 +18,7 @@ import {
   revokeChoices,
   revokingOthersReachesConnectDevices,
   sortClientSessions,
+  waitingConnectDevices,
 } from "./environment-access";
 
 const link = (id: string, createdAtMs: number, extra: Partial<AuthPairingLink> = {}) =>
@@ -54,6 +55,19 @@ describe("openPairingLinks", () => {
       link("new", 2_000),
     ];
     expect(openPairingLinks(links, 5_000).map(({ id }) => id)).toEqual(["new", "old"]);
+  });
+});
+
+describe("waitingConnectDevices", () => {
+  it("keeps unexpired T3 Connect requests, oldest first", () => {
+    const request = { connectDeviceRequest: { verificationCode: "ABCD-EFGH" } };
+    const links = [
+      link("new", 2_000, request),
+      link("expired", -700_000, request),
+      link("plain", 1_500),
+      link("old", 1_000, request),
+    ];
+    expect(waitingConnectDevices(links, 5_000).map(({ id }) => id)).toEqual(["old", "new"]);
   });
 });
 

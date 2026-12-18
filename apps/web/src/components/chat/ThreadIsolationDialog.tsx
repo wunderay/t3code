@@ -185,7 +185,7 @@ function ThreadIsolationEditor({
         }
         notice={
           <>
-            <p className="text-xs text-muted-foreground">{gt`Changes apply to the next session. Unchanged options follow Settings.`}</p>
+            <p className="text-xs text-muted-foreground">{gt`Changes apply at this thread's next message. Unchanged options follow Settings.`}</p>
             {started === undefined ? null : (
               <p className="mb-2 text-sm text-warning-foreground">
                 <T>

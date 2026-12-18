@@ -3796,6 +3796,9 @@ export const layerWsRpc = (
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            // Turning tailnet trust off is how the owner lets revoked tailnet devices back in.
+            if (patch.trustTailnetDevices === false)
+              yield* serverAuth.allowTailnetNodes.pipe(Effect.orDie);
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST

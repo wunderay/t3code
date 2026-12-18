@@ -16,6 +16,7 @@ import type {
   ProviderOptionSelection,
   RuntimeMode,
   ServerProvider,
+  ThreadGroup,
 } from "@t3tools/contracts";
 import {
   CommandId,
@@ -195,6 +196,8 @@ type NewTaskFlowContextValue = {
   /** The machines the selected project's environment links to, whose threads it can read. */
   readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
   readonly isScratchDraft: boolean;
+  /** The group the draft starts its thread in, while its machine has Thread groups on. */
+  readonly group: ThreadGroup | undefined;
   readonly modelOptions: ReadonlyArray<ModelOption>;
   readonly selectedModel: ModelSelection | null;
   readonly selectedModelOption: ModelOption | null;
@@ -890,6 +893,10 @@ export function NewTaskFlowProvider(
     }
     const workspaceSelection = resolveWorkspaceSelection(draft.workspaceSelection);
     const mode = workspaceSelection.mode;
+    // A rename since the draft opened gives the new thread the group's current name.
+    const group =
+      draft.group &&
+      (threads.find((thread) => thread.group?.id === draft.group?.id)?.group ?? draft.group);
     return {
       environmentId: selectedProject.environmentId,
       threadId: ThreadId.make(metadata.threadId),
@@ -925,6 +932,7 @@ export function NewTaskFlowProvider(
           : {}),
         ...(pickedModelSelection === null ? { balanceAccount: true } : {}),
         ...(mode === "worktree" ? worktreeCreation(workspaceSelection) : {}),
+        ...(group ? { group } : {}),
       },
       createdAt: metadata.createdAt,
     };
@@ -1053,6 +1061,10 @@ export function NewTaskFlowProvider(
     selectedProject,
     linkedEnvironments,
     isScratchDraft,
+    group:
+      projectDefaults.serverConfig?.settings.threadGroupsEnabled === true
+        ? selectedProjectDraft.group
+        : undefined,
     modelOptions,
     selectedModel,
     selectedModelOption,

@@ -1,5 +1,6 @@
 import {
   authScopeRequiredResponse,
+  AuthAccessReadScope,
   AuthAccessTokenType,
   AuthAccessWriteScope,
   AuthStandardClientScopes,
@@ -36,6 +37,9 @@ import * as Cookies from "effect/http/Cookies";
 import * as HttpEffect from "effect/http/HttpEffect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { readTailnetOwnedPeers } from "@t3tools/tailscale";
 
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -43,6 +47,9 @@ import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/trac
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { requestUrl } from "../requestUrl.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { authorizeTailnetPairing, tailnetPeerCandidates } from "./tailnetTrust.ts";
 
 const CREDENTIAL_RESPONSE_HEADERS = {
   "cache-control": "no-store",
@@ -296,6 +303,19 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessions = yield* SessionStore.SessionStore;
+    // Optional so a layer without settings, as in tests, refuses tailnet pairing.
+    const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+    const config = yield* ServerConfig.ServerConfig;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const platform = yield* HostProcess.Platform;
+    // Without Tailscale there is no tailnet to trust or list.
+    const tailnetOwnership = readTailnetOwnedPeers.pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(HostProcess.Platform, platform),
+      Effect.orElseSucceed(() => ({ selfAddresses: [], peers: [] })),
+    );
+    const tailnetForbidden = (message: string) =>
+      Effect.fail(new EnvironmentHttpForbiddenError({ message }));
 
     return handlers
       .handle(
@@ -545,6 +565,47 @@ export const layer = HttpApiBuilder.group(
               Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
           }),
         ),
+      )
+      .handle(
+        "tailnetPairing",
+        Effect.fn("environment.auth.tailnetPairing")(
+          function* (args) {
+            yield* annotateEnvironmentRequest(args.endpoint.identifier);
+            const request = yield* HttpServerRequest.HttpServerRequest;
+            const settings = Option.isSome(serverSettings)
+              ? yield* serverSettings.value.getSettings.pipe(Effect.option)
+              : Option.none();
+            const decision = yield* authorizeTailnetPairing({
+              request,
+              enabled: Option.isSome(settings) && settings.value.trustTailnetDevices,
+              readOwnership: tailnetOwnership,
+            });
+            if ("refused" in decision) return yield* tailnetForbidden(decision.refused);
+            yield* appendCredentialResponseHeaders;
+            return yield* serverAuth.issueTailnetPairingCredential(decision.peer);
+          },
+          Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+            failEnvironmentInternal("pairing_credential_issuance_failed", error),
+          ),
+          Effect.catchTags({
+            ManagedPolicyRefusedError: (error) =>
+              Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
+            ServerAuthTailnetNodeBlockedError: (error) => tailnetForbidden(error.message),
+          }),
+        ),
+      )
+      .handle(
+        "tailnetPeers",
+        Effect.fn("environment.auth.tailnetPeers")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
+          yield* requireEnvironmentScope(AuthAccessReadScope);
+          return {
+            peers: tailnetPeerCandidates(yield* tailnetOwnership, [
+              config.port,
+              ServerConfig.DEFAULT_PORT,
+            ]),
+          };
+        }),
       )
       .handle(
         "revokePairingLink",

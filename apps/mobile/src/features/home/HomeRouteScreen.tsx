@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
+import { openNewThreadInGroup } from "../threads/threadGroupActions";
 import { use } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
@@ -344,7 +345,11 @@ export function HomeRouteScreen() {
           onSelectPendingTask={openPendingTask}
           onDeletePendingTask={confirmDeletePendingTask}
           onNewThreadOnBranch={handleNewThreadOnBranch}
-          onNewThreadInProject={(project) => {
+          onNewThreadInProject={(project, group) => {
+            if (group) {
+              openNewThreadInGroup(project, group, (draft) => selectThreadRoute({ draft }));
+              return;
+            }
             selectThreadRoute({
               draft: {
                 requestId: uuidv4(),

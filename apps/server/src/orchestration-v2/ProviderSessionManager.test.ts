@@ -1246,98 +1246,111 @@ it.effect("ProviderSessionManagerV2 opens a duplicate session only once", () =>
   }),
 );
 
-it.effect.each(["claim", "changed workspace", "expire", "unpublished draft"] as const)(
-  "ProviderSessionManagerV2 prepared session lifecycle: %s",
-  (scenario) =>
-    Effect.gen(function* () {
-      const state = yield* Ref.make(emptyState);
-      const preparing = yield* Deferred.make<void>();
-      const finishPreparing = yield* Deferred.make<void>();
-      yield* Effect.gen(function* () {
-        const eventSink = yield* EventSink.EventSinkV2;
-        const idAllocator = yield* IdAllocator.IdAllocatorV2;
-        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const cwd = yield* fileSystem.makeTempDirectoryScoped();
-        const now = yield* DateTime.now;
-        const threadId = ThreadId.make("thread-prepared-session");
-        const providerSessionId = yield* idAllocator.allocate.providerSession({
-          providerInstanceId: modelSelection.instanceId,
-          threadId,
+it.effect.each([
+  "claim",
+  "changed workspace",
+  "cloud environment chosen",
+  "expire",
+  "unpublished draft",
+] as const)("ProviderSessionManagerV2 prepared session lifecycle: %s", (scenario) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const preparing = yield* Deferred.make<void>();
+    const finishPreparing = yield* Deferred.make<void>();
+    // One settings layer, so the test changes the settings the manager reads.
+    const settingsLayer = ServerSettings.layerTest({ threadIsolation: true });
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cwd = yield* fileSystem.makeTempDirectoryScoped();
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-prepared-session");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const input = {
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy: { ...runtimePolicy, cwd },
+      };
+      const create = Effect.gen(function* () {
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
         });
-        const input = {
-          threadId,
-          providerSessionId,
-          modelSelection,
-          runtimePolicy: { ...runtimePolicy, cwd },
-        };
-        const create = Effect.gen(function* () {
-          yield* eventSink.write({
-            events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
-          });
-        });
-        if (scenario !== "unpublished draft") yield* create;
-        assert.isDefined(manager.prepare);
-        assert.isDefined(manager.preparedFirstSession);
-        const reserved = manager.preparedFirstSession!(threadId, modelSelection.instanceId);
-        assert.isUndefined(yield* reserved);
-        const preparingFiber = yield* manager.prepare!(input, {
-          draft: scenario === "unpublished draft",
-        }).pipe(Effect.forkScoped);
-        yield* Deferred.await(preparing);
-        assert.strictEqual(yield* reserved, providerSessionId);
-        yield* Deferred.succeed(finishPreparing, undefined);
-        yield* Fiber.join(preparingFiber);
-        assert.isTrue(yield* manager.isLive(providerSessionId));
-        assert.strictEqual(yield* reserved, providerSessionId);
-        assert.strictEqual((yield* Ref.get(state)).openCount, 1);
+      });
+      if (scenario !== "unpublished draft") yield* create;
+      assert.isDefined(manager.prepare);
+      assert.isDefined(manager.preparedFirstSession);
+      const reserved = manager.preparedFirstSession!(threadId, modelSelection.instanceId);
+      assert.isUndefined(yield* reserved);
+      const preparingFiber = yield* manager.prepare!(input, {
+        draft: scenario === "unpublished draft",
+      }).pipe(Effect.forkScoped);
+      yield* Deferred.await(preparing);
+      assert.strictEqual(yield* reserved, providerSessionId);
+      yield* Deferred.succeed(finishPreparing, undefined);
+      yield* Fiber.join(preparingFiber);
+      assert.isTrue(yield* manager.isLive(providerSessionId));
+      assert.strictEqual(yield* reserved, providerSessionId);
+      assert.strictEqual((yield* Ref.get(state)).openCount, 1);
 
-        if (scenario === "expire") {
-          yield* TestClock.adjust("31 seconds");
-          assert.isFalse(yield* manager.isLive(providerSessionId));
-          assert.isUndefined(yield* reserved);
-          return;
-        }
-        if (scenario === "unpublished draft") {
-          const store = yield* ProjectionStore.ProjectionStoreV2;
-          assert.strictEqual((yield* Effect.result(store.getThread(threadId)))._tag, "Failure");
-          yield* create;
-        }
-        const requested =
-          scenario !== "changed workspace"
-            ? input
-            : {
-                ...input,
-                runtimePolicy: {
-                  ...input.runtimePolicy,
-                  cwd: yield* fileSystem.makeTempDirectoryScoped(),
-                },
-              };
-        yield* manager.open(requested);
-        assert.isUndefined(yield* reserved);
+      if (scenario === "expire") {
         yield* TestClock.adjust("31 seconds");
-        assert.isTrue(yield* manager.isLive(providerSessionId));
-        assert.strictEqual(
-          (yield* Ref.get(state)).openCount,
-          scenario !== "changed workspace" ? 1 : 2,
-        );
-      }).pipe(
-        Effect.provide(
-          Layer.merge(
-            NodeServices.layer,
-            layerTest({
-              state,
-              idleTimeoutMs: 60_000,
-              beforeOpen: () =>
-                Deferred.succeed(preparing, undefined).pipe(
-                  Effect.andThen(Deferred.await(finishPreparing)),
-                ),
-              serverSettingsLayer: ServerSettings.layerTest({ threadIsolation: true }),
-            }),
-          ),
+        assert.isFalse(yield* manager.isLive(providerSessionId));
+        assert.isUndefined(yield* reserved);
+        return;
+      }
+      if (scenario === "unpublished draft") {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        assert.strictEqual((yield* Effect.result(store.getThread(threadId)))._tag, "Failure");
+        yield* create;
+      }
+      if (scenario === "cloud environment chosen") {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({
+          threadCloudRuns: {
+            [threadId]: { cloud: "codex", environmentId: "env-1", environmentName: "Env" },
+          },
+        });
+      }
+      const reopens = scenario === "changed workspace" || scenario === "cloud environment chosen";
+      const requested =
+        scenario !== "changed workspace"
+          ? input
+          : {
+              ...input,
+              runtimePolicy: {
+                ...input.runtimePolicy,
+                cwd: yield* fileSystem.makeTempDirectoryScoped(),
+              },
+            };
+      yield* manager.open(requested);
+      assert.isUndefined(yield* reserved);
+      yield* TestClock.adjust("31 seconds");
+      assert.isTrue(yield* manager.isLive(providerSessionId));
+      assert.strictEqual((yield* Ref.get(state)).openCount, reopens ? 2 : 1);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          settingsLayer,
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            beforeOpen: () =>
+              Deferred.succeed(preparing, undefined).pipe(
+                Effect.andThen(Deferred.await(finishPreparing)),
+              ),
+            serverSettingsLayer: settingsLayer,
+          }),
         ),
-      );
-    }),
+      ),
+    );
+  }),
 );
 
 it.effect("ProviderSessionManagerV2 cleans up an open interrupted mid-handshake", () =>
@@ -2532,7 +2545,18 @@ const openUnisolatable = <E>(
     /** A release of the first open arriving late, as from a slow finalizer. */
     readonly releaseFirstOpen: Effect.Effect<void>;
     readonly switchOff: Effect.Effect<void>;
+    readonly updateSettings: (
+      patch: Parameters<ServerSettings.ServerSettingsService["Service"]["updateSettings"]>[0],
+    ) => Effect.Effect<void>;
+    /** Opens the thread `<thread>-other` on the same session. */
+    readonly attachAnother: Effect.Effect<void>;
+    /** Runs a turn of the thread on the session first opened. */
+    readonly runTurn: Effect.Effect<void>;
   }) => Effect.Effect<void, E>,
+  runtimeOptions: Pick<
+    Parameters<typeof layerTest>[0],
+    "hasPendingBackgroundWork" | "portDiscoveryLayer" | "startTurn"
+  > = {},
 ) =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
@@ -2543,22 +2567,55 @@ const openUnisolatable = <E>(
       const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const isolation = yield* ThreadIsolation.ThreadIsolation;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const other = ThreadId.make(`${threadId}-other`);
       const providerSessionId = yield* idAllocator.allocate.providerSession({
         providerInstanceId: modelSelection.instanceId,
         threadId,
       });
       yield* eventSink.write({
         events: [
-          yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+          yield* makeThreadCreatedEvent({ idAllocator, threadId, now }),
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: other, now }),
         ],
       });
+      const opened = yield* manager
+        .open({ threadId, providerSessionId, modelSelection, runtimePolicy })
+        .pipe(Effect.result);
+      const runTurn = Effect.gen(function* () {
+        if (opened._tag !== "Success") return;
+        const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+        yield* opened.success
+          .startTurn({
+            appThread: (yield* projectionStore.getThreadProjection(threadId)).thread,
+            threadId,
+            runId,
+            runOrdinal: 1,
+            providerTurnOrdinal: 1,
+            attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+            rootNodeId: idAllocator.derive.rootNode({ runId }),
+            providerThread: makeProviderThread({
+              idAllocator,
+              threadId,
+              providerSessionId,
+              now,
+              nativeThreadId: `native-${threadId}`,
+            }),
+            message: {
+              createdBy: "user",
+              creationSource: "web",
+              messageId: yield* idAllocator.allocate.message({ threadId, ordinal: 1 }),
+              text: "turn",
+              attachments: [],
+            },
+            modelSelection,
+            runtimePolicy,
+          })
+          .pipe(Effect.orDie);
+      });
       yield* check({
-        refused: yield* manager
-          .open({ threadId, providerSessionId, modelSelection, runtimePolicy })
-          .pipe(
-            Effect.match({ onFailure: (error): unknown => error, onSuccess: () => undefined }),
-            Effect.map(Option.fromNullishOr),
-          ),
+        refused: opened._tag === "Failure" ? Option.some<unknown>(opened.failure) : Option.none(),
         openCount: Effect.map(Ref.get(state), (current) => current.openCount),
         marked: Effect.map(isolation.status, (status) => status?.threads?.[threadId]),
         close: Effect.orDie(manager.close(providerSessionId)),
@@ -2569,6 +2626,11 @@ const openUnisolatable = <E>(
           .release(providerSessionId)
           .pipe(Effect.andThen(isolation.release(`${providerSessionId}:open-1`))),
         switchOff: Effect.orDie(serverSettings.updateSettings({ threadIsolation: false })),
+        updateSettings: (patch) => Effect.orDie(serverSettings.updateSettings(patch)),
+        attachAnother: Effect.orDie(
+          manager.open({ threadId: other, providerSessionId, modelSelection, runtimePolicy }),
+        ),
+        runTurn: Effect.orDie(runTurn),
       });
     }).pipe(
       Effect.provide(
@@ -2576,6 +2638,7 @@ const openUnisolatable = <E>(
           state,
           idleTimeoutMs: 60_000,
           driver: ProviderDriverKind.make(driver),
+          ...runtimeOptions,
         }).pipe(Layer.provideMerge(layerThreadIsolation(settings(threadId)))),
       ),
     );
@@ -2583,24 +2646,16 @@ const openUnisolatable = <E>(
 
 it.effect.each(
   ["cursor", "opencode"].flatMap((driver) => [
+    // Isolation is on or off: on, a thread it cannot sandbox is refused whatever was stored.
+    { driver, label: `${driver}, nothing stored`, settings: () => ({}) },
     {
       driver,
-      label: `${driver}, set for every thread`,
-      settings: () => ({ threadIsolationPolicy: { refuseUnisolated: true } }),
-    },
-    {
-      driver,
-      label: `${driver}, set for the thread`,
-      settings: (threadId: ThreadId) => ({
-        threadIsolationOverrides: { [threadId]: { refuseUnisolated: true } } as Record<
-          ThreadId,
-          ThreadIsolationOverride
-        >,
-      }),
+      label: `${driver}, an older Prefer stored`,
+      settings: () => ({ threadIsolationPolicy: { refuseUnisolated: false } }),
     },
   ]),
 )(
-  "ProviderSessionManagerV2 refuses a thread that cannot be sandboxed where asked: $label",
+  "ProviderSessionManagerV2 refuses a thread that cannot be sandboxed: $label",
   ({ driver, settings }) =>
     openUnisolatable(driver, settings, ({ refused, openCount, marked }) =>
       Effect.gen(function* () {
@@ -2614,46 +2669,175 @@ it.effect.each(
 );
 
 it.effect.each(["cursor", "opencode"])(
-  "ProviderSessionManagerV2 starts a %s thread marked not isolated, until its session ends",
+  "ProviderSessionManagerV2 starts a %s thread whose isolation is off marked, until its session ends",
   (driver) =>
     Effect.gen(function* () {
-      const reason = "neither srt nor Docker can be used here";
-      yield* openUnisolatable(
-        driver,
-        () => ({}),
-        ({ refused, openCount, marked, close }) =>
-          Effect.gen(function* () {
-            assert.isTrue(Option.isNone(refused));
-            assert.equal(yield* openCount, 1);
-            assert.include(yield* marked, reason);
-            yield* close;
-            assert.isUndefined(yield* marked);
-          }),
+      const reason = "sandbox disabled for this thread";
+      const off = (threadId: ThreadId) => ({
+        threadIsolationOverrides: { [threadId]: { disabled: true } } as Record<
+          ThreadId,
+          ThreadIsolationOverride
+        >,
+      });
+      yield* openUnisolatable(driver, off, ({ refused, openCount, marked, close }) =>
+        Effect.gen(function* () {
+          assert.isTrue(Option.isNone(refused));
+          assert.equal(yield* openCount, 1);
+          assert.include(yield* marked, reason);
+          yield* close;
+          assert.isUndefined(yield* marked);
+        }),
       );
       // Reopened under the same id, it is marked again, and the first open's late release
       // leaves that mark.
-      yield* openUnisolatable(
-        driver,
-        () => ({}),
-        ({ marked, close, reopen, releaseFirstOpen }) =>
-          Effect.gen(function* () {
-            yield* close;
-            yield* reopen;
-            assert.include(yield* marked, reason);
-            yield* releaseFirstOpen;
-            assert.include(yield* marked, reason);
-          }),
+      yield* openUnisolatable(driver, off, ({ marked, close, reopen, releaseFirstOpen }) =>
+        Effect.gen(function* () {
+          yield* close;
+          yield* reopen;
+          assert.include(yield* marked, reason);
+          yield* releaseFirstOpen;
+          assert.include(yield* marked, reason);
+        }),
       );
       // Switched off, a thread still running is marked no longer.
+      yield* openUnisolatable(driver, off, ({ marked, switchOff }) =>
+        Effect.gen(function* () {
+          assert.include(yield* marked, reason);
+          yield* switchOff;
+          assert.isUndefined(yield* marked);
+        }),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 restarts a session at its next turn once its sandbox settings change",
+  () =>
+    Effect.gen(function* () {
+      const threadOff = (threadId: ThreadId) => ({
+        threadIsolationOverrides: { [threadId]: { disabled: true } } as Record<
+          ThreadId,
+          ThreadIsolationOverride
+        >,
+      });
+      yield* openUnisolatable("cursor", threadOff, ({ openCount, reopen, updateSettings }) =>
+        Effect.gen(function* () {
+          assert.equal(yield* openCount, 1);
+          // Unchanged, the next turn keeps the live session.
+          yield* reopen;
+          assert.equal(yield* openCount, 1);
+          // Another thread's choices are not this one's.
+          yield* updateSettings({
+            threadIsolationOverrides: {
+              [ThreadId.make("another-thread")]: { network: "any" },
+            },
+          });
+          yield* reopen;
+          assert.equal(yield* openCount, 1);
+          // A policy edit restarts it before the next turn, once.
+          yield* updateSettings({ threadIsolationPolicy: { network: "any" } });
+          yield* reopen;
+          assert.equal(yield* openCount, 2);
+          yield* reopen;
+          assert.equal(yield* openCount, 2);
+          // So does turning isolation off.
+          yield* updateSettings({ threadIsolation: false });
+          yield* reopen;
+          assert.equal(yield* openCount, 3);
+        }),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 keeps a session through a sandbox settings edit while it is in use",
+  () =>
+    Effect.gen(function* () {
+      const off = (threadId: ThreadId) => ({
+        threadIsolationOverrides: {
+          [threadId]: { disabled: true },
+          [ThreadId.make(`${threadId}-other`)]: { disabled: true },
+        } as Record<ThreadId, ThreadIsolationOverride>,
+      });
+      const edit = { threadIsolationPolicy: { network: "any" as const } };
+      // A turn running: the edit waits for a later turn.
+      const started = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
       yield* openUnisolatable(
-        driver,
-        () => ({}),
-        ({ marked, switchOff }) =>
+        "cursor",
+        off,
+        ({ openCount, reopen, updateSettings, runTurn }) =>
           Effect.gen(function* () {
-            assert.include(yield* marked, reason);
-            yield* switchOff;
-            assert.isUndefined(yield* marked);
+            const turn = yield* Effect.forkChild(runTurn);
+            yield* Deferred.await(started);
+            yield* updateSettings(edit);
+            yield* reopen;
+            assert.equal(yield* openCount, 1);
+            yield* Deferred.succeed(finish, undefined);
+            yield* Fiber.join(turn);
           }),
+        {
+          startTurn: Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(finish)),
+          ),
+        },
+      );
+      // Another thread on the session.
+      yield* openUnisolatable(
+        "cursor",
+        off,
+        ({ openCount, reopen, updateSettings, attachAnother }) =>
+          Effect.gen(function* () {
+            yield* attachAnother;
+            yield* updateSettings(edit);
+            yield* reopen;
+            assert.equal(yield* openCount, 1);
+          }),
+      );
+      // Background work, or a probe for it that fails, until it ends.
+      const background = yield* Ref.make<"running" | "failing" | "none">("running");
+      yield* openUnisolatable(
+        "cursor",
+        off,
+        ({ openCount, reopen, updateSettings }) =>
+          Effect.gen(function* () {
+            yield* updateSettings(edit);
+            yield* reopen;
+            assert.equal(yield* openCount, 1);
+            yield* Ref.set(background, "failing");
+            yield* reopen;
+            assert.equal(yield* openCount, 1);
+            yield* Ref.set(background, "none");
+            yield* reopen;
+            assert.equal(yield* openCount, 2);
+          }),
+        {
+          hasPendingBackgroundWork: Ref.get(background).pipe(
+            Effect.flatMap((work) =>
+              work === "failing" ? Effect.die("probe failed") : Effect.succeed(work === "running"),
+            ),
+          ),
+        },
+      );
+      // A dev server the agent started, still listening.
+      const listening = yield* Ref.make(true);
+      yield* openUnisolatable(
+        "cursor",
+        off,
+        ({ openCount, reopen, updateSettings }) =>
+          Effect.gen(function* () {
+            yield* updateSettings(edit);
+            yield* reopen;
+            assert.equal(yield* openCount, 1);
+            yield* Ref.set(listening, false);
+            yield* reopen;
+            assert.equal(yield* openCount, 2);
+          }),
+        {
+          portDiscoveryLayer: PortScanner.layerTestWith({
+            hasAgentServerForThreads: () => Ref.get(listening),
+          }),
+        },
       );
     }),
 );

@@ -112,3 +112,32 @@ describe("project thread account balancing", () => {
     expect(input.balanceAccount).toBe(balanceAccount);
   });
 });
+
+describe("project thread group", () => {
+  it("creates the thread in the draft's group, and in none without one", () => {
+    const spec = {
+      projectId: ProjectId.make("project"),
+      projectCwd: "/workspace",
+      threadId: "thread",
+      commandId: "command",
+      messageId: "message",
+      createdAt: "2026-09-04T00:00:00Z",
+      text: "Fix it",
+      uploadedAttachments: [],
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceMode: "local",
+      branch: null,
+      worktreePath: null,
+      startFromOrigin: false,
+    } satisfies ProjectThreadStartTurnSpec;
+    const group = { id: "group-1", name: "Launch" };
+    expect(
+      buildProjectThreadStartTurnInput({ ...spec, group }).bootstrap.createThread.group,
+    ).toEqual(group);
+    expect(buildProjectThreadStartTurnInput(spec).bootstrap.createThread).not.toHaveProperty(
+      "group",
+    );
+  });
+});

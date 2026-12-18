@@ -9,7 +9,6 @@ import {
   NETWORK_CHOICES,
   NETWORK_DESCRIPTIONS,
   threadIsolationStatusText,
-  unisolatedChoice,
 } from "@t3tools/client-runtime/threadIsolation";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -41,7 +40,7 @@ import { IsolationAccessFields } from "./IsolationAccessFields";
 import { SettingsSection } from "./SettingsSection";
 
 /**
- * Thread isolation of one environment, as web's Off / Prefer / Require with network access and
+ * Thread isolation of one environment, as web's Off / On with network access and
  * the sandbox runtime, and srt's setup on its machine.
  */
 export function ThreadIsolationSection(props: {
@@ -67,11 +66,10 @@ export function ThreadIsolationSection(props: {
     "threadIsolationPolicy.backend",
   );
   const disabled = !canWrite || pending || (!enabled && isolationLocked);
-  const mode = isolationMode(enabled, policy.refuseUnisolated);
+  const mode = isolationMode(enabled);
   const modes = [
     { value: "off", label: gt`Off`, disabled: isolationLocked },
-    { value: "prefer", label: gt`Prefer`, disabled: false },
-    { value: "require", label: gt`Require`, disabled: false },
+    { value: "on", label: gt`On`, disabled: false },
   ] as const;
   const unavailable = unavailableBackends(status);
   const statusLine =
@@ -90,9 +88,7 @@ export function ThreadIsolationSection(props: {
       <SettingsSection
         title={props.showLabel ? `${title} · ${label}` : title}
         footer={[
-          enabled
-            ? messages(FALLBACK_DESCRIPTION[unisolatedChoice(policy.refuseUnisolated)])
-            : gt`New sessions run without isolation.`,
+          enabled ? messages(FALLBACK_DESCRIPTION.refuse) : gt`New sessions run without isolation.`,
           enabled && status?.bridge
             ? gt`The Windows bridge prepared before srt applies only the defaults below: any other choice stops Claude and Codex threads until it is reset, or until srt is set up.`
             : null,
@@ -109,7 +105,7 @@ export function ThreadIsolationSection(props: {
             separated={index > 0}
             disabled={disabled || choice.disabled}
             onPress={() => {
-              const patch = isolationModePatch(choice.value, enabled, policy.refuseUnisolated);
+              const patch = isolationModePatch(choice.value, enabled);
               if (patch === null) return;
               if (props.confirmEnvironmentChange) {
                 Dialog.alert(

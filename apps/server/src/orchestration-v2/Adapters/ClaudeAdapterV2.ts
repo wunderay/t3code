@@ -37,6 +37,7 @@ import {
   claudePreparedCompactionTail,
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
+import { claudeProviderCard } from "./claudeProviderCard.ts";
 import * as ClaudeCloudQuerySession from "./ClaudeCloudQuerySession.ts";
 
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
@@ -183,6 +184,7 @@ import * as Schedule from "effect/Schedule";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import type { ThreadCloudRun } from "@t3tools/contracts";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -6837,7 +6839,9 @@ export interface ClaudeAdapterV2Options {
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
   /** Every Claude account's home, from which a resume carries a session another account left. */
   readonly sessionHomes?: Effect.Effect<ReadonlyArray<string>>;
-  /** Set when the instance runs its threads in Claude Code cloud: opens queries there instead. */
+  /** Whether every thread of the instance runs in Claude Code cloud, not only those that chose it. */
+  readonly cloudByDefault?: boolean;
+  /** Opens queries in Claude Code cloud, for threads that run there. */
   readonly openCloudQuery?: (
     input: ClaudeCloudQuerySession.ClaudeCloudOpenInput,
   ) => Effect.Effect<ClaudeAgentSdkQuerySession, ClaudeAgentSdkQueryRunnerError>;
@@ -6862,6 +6866,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const threadIsolation = yield* ThreadIsolation;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const threadCloudRun = (threadId: ThreadId): Effect.Effect<ThreadCloudRun | undefined> =>
+    Option.isNone(serverSettings)
+      ? Effect.undefined
+      : serverSettings.value.getSettings.pipe(
+          Effect.map((current) => {
+            const run = current.threadCloudRuns[threadId];
+            return run?.cloud === "claude" ? run : undefined;
+          }),
+          Effect.orElseSucceed(() => undefined),
+        );
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
@@ -11989,6 +12003,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
           const isWakeTurnStart = isClaudeTurnStartMessage(message);
           const isWakeEvidence =
+            claudeProviderCard(message) !== undefined ||
             isPendingTaskNotification ||
             isPendingSubagentNotification ||
             isNestedSubagentNotification ||
@@ -13295,22 +13310,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             return;
           }
 
-          if (
-            message.type === "system" &&
-            (message.subtype === "model_refusal_fallback" ||
-              (message.subtype === "informational" && message.level !== "info"))
-          ) {
-            context.assistant.noticeTexts.add(message.content);
-            // A Stop hook's systemMessage arrives as a passive notice after every turn.
-            // Warnings and notices that prevent continuation explain a blocked turn.
-            if (
-              message.subtype === "informational" &&
-              message.level === "notice" &&
-              message.content.startsWith("Stop says: ") &&
-              message.prevent_continuation !== true
-            ) {
-              return;
-            }
+          const card = claudeProviderCard(message);
+          if (card && message.uuid) {
+            context.assistant.noticeTexts.add(card.message);
             const now = yield* DateTime.now;
             const nativeItemId = message.uuid;
             yield* emitProviderEvent({
@@ -13335,8 +13337,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 ordinal: yield* resolveItemOrdinal(context, nativeItemId),
                 type: "system_notice",
                 status: "completed",
-                title: message.content,
-                message: message.content,
+                ...card,
                 startedAt: now,
                 completedAt: now,
                 updatedAt: now,
@@ -15625,17 +15626,26 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const resolvedTurnCwd = yield* fileSystem
             .realPath(turnInput.runtimePolicy.cwd ?? ".")
             .pipe(Effect.orElseSucceed(() => turnInput.runtimePolicy.cwd));
+          // A thread that chose a Claude Code cloud environment runs there, as one on a cloud instance does.
+          const cloudRun = yield* threadCloudRun(turnInput.threadId);
+          const openCloudQuery =
+            adapterOptions.cloudByDefault === true || cloudRun !== undefined
+              ? adapterOptions.openCloudQuery
+              : undefined;
           // After MCP setup, restore the launch or resume label until Claude's first message.
           const openPhase = shouldResume ? "resume" : "launch";
           // Read right before opening so an update during startup counts too.
           const openQueryRuntime = reportStartupPhase(openPhase).pipe(
             Effect.andThen(readProgram),
             Effect.flatMap((program) =>
-              (adapterOptions.openCloudQuery !== undefined
-                ? adapterOptions.openCloudQuery({
+              (openCloudQuery !== undefined
+                ? openCloudQuery({
                     nativeThreadId,
                     title: turnInput.appThread.title,
                     options: queryOptions,
+                    ...(cloudRun === undefined
+                      ? {}
+                      : { environment: { id: cloudRun.environmentId, kind: cloudRun.kind } }),
                   })
                 : queryRunner.open({
                     threadId: turnInput.threadId,
@@ -18080,18 +18090,18 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
       claudeEnvironment,
     );
-    const openCloudQuery = config.cloud
-      ? yield* ClaudeCloudQuerySession.makeOpener({
-          stateDir: serverConfig.stateDir,
-          configDir: yield* resolveClaudeHomePath(config, claudeEnvironment).pipe(
-            Effect.provideService(Path.Path, path),
-          ),
-        })
-      : undefined;
+    // Built for every instance: a thread can choose a cloud environment in the composer.
+    const openCloudQuery = yield* ClaudeCloudQuerySession.makeOpener({
+      stateDir: serverConfig.stateDir,
+      configDir: yield* resolveClaudeHomePath(config, claudeEnvironment).pipe(
+        Effect.provideService(Path.Path, path),
+      ),
+    });
     return yield* makeClaudeAdapterV2({
       instanceId,
       settings: { ...config, enabled, binaryPath },
       ...(openCloudQuery === undefined ? {} : { openCloudQuery }),
+      cloudByDefault: config.cloud,
       environment: claudeEnvironment,
       attachmentsDir: serverConfig.attachmentsDir,
       fileSystem,

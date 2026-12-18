@@ -118,6 +118,7 @@ import { SettingsClientStorageRouteScreen } from "./features/settings/SettingsCl
 import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
 import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
 import { SettingsProviderAddRouteScreen } from "./features/settings/SettingsProviderAddRouteScreen";
+import { SettingsProviderCustomModelRouteScreen } from "./features/settings/SettingsProviderCustomModelRouteScreen";
 import { SettingsProviderInstanceRouteScreen } from "./features/settings/SettingsProviderInstanceRouteScreen";
 import { SettingsDefaultModelsRouteScreen } from "./features/settings/SettingsDefaultModelsRouteScreen";
 import { SettingsBillingPriorityRouteScreen } from "./features/settings/BillingPriorityEditor";
@@ -209,6 +210,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsProviderAccounts: msg("Providers"),
   SettingsProviderInstance: msg({ context: "settings page of one agent provider" })`Provider`,
   SettingsProviderAdd: msg("Add provider"),
+  SettingsProviderCustomModel: msg("Custom model"),
   SettingsDefaultModels: msg("Models"),
   SettingsBillingPriority: msg("Billing priority"),
   SettingsProviderUsage: msg("Usage sources"),
@@ -337,6 +339,10 @@ const SETTINGS_SCREENS = {
   }),
   SettingsProviderAdd: createNativeStackScreen({
     screen: SettingsProviderAddRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsProviderCustomModel: createNativeStackScreen({
+    screen: SettingsProviderCustomModelRouteScreen,
     options: settingsPage(),
   }),
   SettingsDefaultModels: createNativeStackScreen({

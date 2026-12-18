@@ -72,7 +72,6 @@ const fixture = Effect.fn("android.fixture")(function* () {
     patch: {
       addProjectBaseDirectory: project,
       threadIsolation: true,
-      threadIsolationPolicy: { refuseUnisolated: true },
     },
   });
   const { id: projectId } = yield* client["projects.mutate"]({
@@ -111,7 +110,6 @@ const fixture = Effect.fn("android.fixture")(function* () {
     const readable = own?.readableFolders ?? [];
     const writable = own?.writableFolders ?? [];
     if (
-      own?.refuseUnisolated !== true ||
       Object.keys(settings.threadIsolationOverrides).length !== 1 ||
       readable.length !== Number(grant === "read") ||
       writable.length !== Number(grant === "write") ||
