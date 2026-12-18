@@ -25,7 +25,7 @@ import {
   ChevronDownIcon,
   XIcon,
 } from "lucide-react";
-import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
+import { type ComponentProps, type Ref, useLayoutEffect, useRef, useState } from "react";
 
 import {
   type ComposerFileAttachment,
@@ -73,7 +73,8 @@ import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { sharedFolders } from "../settings/IsolationControls";
-import { openThreadIsolationDialog } from "./ThreadIsolationDialog";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { ThreadIsolationEditor } from "./ThreadIsolationDialog";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
@@ -791,6 +792,11 @@ export function ComposerPromptActions({
 }
 
 function ComposerSandboxButton({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const [open, setOpen] = useState(false);
+  const writes = useRef(0);
+  const close = () => {
+    if (!writes.current) setOpen(false);
+  };
   const gt = useGT();
   const isolationRequired = isThreadIsolationRequired(useManagedPolicy(threadRef.environmentId));
   const status = useServerConfigs().get(threadRef.environmentId)?.threadIsolation;
@@ -822,36 +828,68 @@ function ComposerSandboxButton({ threadRef }: { readonly threadRef: ScopedThread
             : "border-border bg-muted/50",
       )}
     >
-      <Button
-        type="button"
-        size="xs"
-        variant="ghost"
-        aria-haspopup="dialog"
-        onClick={() => {
-          if (
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) close();
+          else if (
             readEnvironmentScope(threadRef.environmentId, AuthProvidersManageScope) &&
             readEnvironmentScope(threadRef.environmentId, AuthSettingsWriteScope)
           )
-            openThreadIsolationDialog(threadRef);
+            setOpen(true);
         }}
-        aria-label={`${label}. ${options}`}
       >
-        {warning ? (
-          <CircleAlertIcon aria-hidden className="text-warning-foreground" />
-        ) : sandboxEnabled ? (
-          <ShieldIcon aria-hidden className="fill-current text-primary" />
-        ) : (
-          <ShieldOffIcon aria-hidden />
-        )}
-        {label}
-        {sharedCount > 0 ? (
-          <>
-            <FolderIcon aria-hidden />
-            <span className="tabular-nums">{sharedCount}</span>
-          </>
-        ) : null}
-        <ChevronDownIcon aria-hidden />
-      </Button>
+        <PopoverTrigger
+          render={<Button type="button" size="xs" variant="ghost" />}
+          aria-label={`${label}. ${options}`}
+        >
+          {warning ? (
+            <CircleAlertIcon aria-hidden className="text-warning-foreground" />
+          ) : sandboxEnabled ? (
+            <ShieldIcon aria-hidden className="fill-current text-primary" />
+          ) : (
+            <ShieldOffIcon aria-hidden />
+          )}
+          {label}
+          {sharedCount > 0 ? (
+            <>
+              <FolderIcon aria-hidden />
+              <span className="tabular-nums">{sharedCount}</span>
+            </>
+          ) : null}
+          <ChevronDownIcon aria-hidden />
+        </PopoverTrigger>
+        <PopoverPopup
+          aria-label={options}
+          variant="instant"
+          align="start"
+          sideOffset={({ anchor }) => -anchor.height}
+          collisionAvoidance={{ side: "flip", align: "shift" }}
+          padding="none"
+          className="group/sandbox w-md max-w-(--available-width)"
+        >
+          {/* Start a tall upward menu at the button end of the scroll range. */}
+          <div
+            onScroll={({ currentTarget }) => {
+              // Preserve the clicked row when collapsing a scrolled section.
+              const editor = currentTarget.firstElementChild;
+              if (editor instanceof HTMLElement) {
+                editor.style.minHeight =
+                  currentTarget.scrollTop > 0
+                    ? currentTarget.scrollTop + currentTarget.clientHeight + "px"
+                    : "";
+              }
+            }}
+            className="flex max-h-(--available-height) flex-col overflow-y-auto overscroll-contain [&>div]:p-4 group-data-[side=top]/sandbox:flex-col-reverse"
+          >
+            <ThreadIsolationEditor
+              threadRef={threadRef}
+              writesInFlightRef={writes}
+              onClose={close}
+            />
+          </div>
+        </PopoverPopup>
+      </Popover>
     </div>
   );
 }

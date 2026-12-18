@@ -15,6 +15,10 @@ import {
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
+  sidebarSubscriptions,
+  CHATGPT_USAGE_URL,
+  collectExternalUsageLinks,
+  cloudRunHoldsAccount,
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
@@ -57,6 +61,111 @@ function provider(overrides: Partial<ServerProvider>): ServerProvider {
     ...overrides,
   };
 }
+
+it("keeps managed ChatGPT usage separate when another Codex account reports limits", () => {
+  const managed = (name: string, tokens: number) =>
+    provider({
+      instanceId: ProviderInstanceId.make(name),
+      displayName: name,
+      usageLimits: {
+        checkedAt: "2026-09-03T12:00:00.000Z",
+        windows: [],
+        externalUsage: {
+          label: "ChatGPT usage",
+          url: CHATGPT_USAGE_URL,
+          recordedTokensLast7Days: tokens,
+        },
+      },
+    });
+  const links = collectExternalUsageLinks(
+    new Map([
+      [
+        EnvironmentId.make("local"),
+        {
+          entry: { target: { label: "Laptop" } },
+          serverConfig: {
+            providers: [
+              provider({
+                usageLimits: { checkedAt: "2026-09-03T12:00:00.000Z", windows: [window] },
+              }),
+              managed("Work", 123),
+              managed("Home", 456),
+            ],
+          },
+        },
+      ],
+    ]),
+  );
+  expect(links.map((link) => [link.accounts, link.recordedTokensLast7Days])).toEqual([
+    [["Work on Laptop"], 123],
+    [["Home on Laptop"], 456],
+  ]);
+});
+
+it("orders three subscriptions by plan size, ignores expired limits and retains unknown quota", () => {
+  const subscription = (id: string, label: string, driver = "codex") =>
+    provider({
+      instanceId: ProviderInstanceId.make(id),
+      displayName: id,
+      driver: ProviderDriverKind.make(driver),
+      auth: { status: "authenticated", label, subscriptionSharing: id === "managed" },
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        ...(id === "managed"
+          ? {
+              windows: [],
+              externalUsage: {
+                label: "ChatGPT usage",
+                url: CHATGPT_USAGE_URL,
+                recordedTokensLast7Days: 99,
+              },
+            }
+          : {
+              windows: [
+                window,
+                {
+                  ...window,
+                  id: "week",
+                  kind: "weekly" as const,
+                  usedPercent: 92,
+                  resetsAt: "2026-09-03T11:30:00.000Z",
+                },
+              ],
+            }),
+      },
+    });
+  const meters = (providers: ServerProvider[], at = now) =>
+    sidebarSubscriptions(
+      new Map([
+        [
+          EnvironmentId.make("local"),
+          {
+            entry: { target: { label: "Laptop" } },
+            serverConfig: { providers },
+          },
+        ],
+      ]),
+      at,
+    );
+  const accounts = [
+    subscription("managed", "ChatGPT"),
+    subscription("small", "ChatGPT Plus Subscription"),
+    subscription("large", "Ultra", "claudeAgent"),
+    subscription("free", "ChatGPT Free Subscription"),
+  ];
+  expect(meters(accounts, Date.parse(window.resetsAt))[0]?.binding?.remaining).toBe(100);
+  expect(meters(accounts, Date.parse("2026-09-03T11:15:00.000Z"))[0]?.binding?.remaining).toBe(8);
+  expect(meters(accounts).map((row) => [row.name, row.binding?.remaining, row.tokens])).toEqual([
+    ["large", 60, undefined],
+    ["small", 60, undefined],
+    ["managed", undefined, 99],
+  ]);
+  expect(
+    meters([...accounts, subscription("medium", "ChatGPT Pro 100 Subscription")]).map(
+      (row) => row.name,
+    ),
+  ).toEqual(["large", "medium", "small"]);
+});
 
 describe("account balancing", () => {
   const model = "gpt-6.1-sol";
@@ -1480,5 +1589,17 @@ describe("sameUsageLimitCommandCoverage", () => {
     ];
     expect(sameUsageLimitCommandCoverage(withCodex, withCodexLater)).toBe(true);
     expect(sameUsageLimitCommandCoverage(withCodex, [{ ...base, accounts: [] }])).toBe(false);
+  });
+});
+
+describe("cloudRunHoldsAccount", () => {
+  it("holds a thread only on the account its cloud run names", () => {
+    const run: { cloud: string; instanceId?: string } = { cloud: "codex" };
+    expect(cloudRunHoldsAccount({ ...run, instanceId: "a" }, "a")).toBe(true);
+    // Another account's run is dormant here, so balancing and limit moves still apply.
+    expect(cloudRunHoldsAccount({ ...run, instanceId: "a" }, "b")).toBe(false);
+    // Saved before runs named their account: treated as before.
+    expect(cloudRunHoldsAccount(run, "a")).toBe(false);
+    expect(cloudRunHoldsAccount(undefined, "a")).toBe(false);
   });
 });

@@ -18,7 +18,7 @@ import {
   type CodexCloudLaunch,
   type CodexCloudTurnInput,
   type CodexExecEvent,
-  runTurn as runCloudTurn,
+  makeRunTurn,
 } from "../../cloudSessions/codexCloudExec.ts";
 import * as CloudThreads from "../../cloudSessions/cloudThreads.ts";
 import * as ProcessRunner from "../../processRunner.ts";
@@ -441,6 +441,7 @@ export const makeFactory = Effect.fn("CodexCloudAppServer.makeFactory")(function
   const runner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
   // Without one no thread can run in the cloud, so none is offered.
   if (Option.isNone(runner)) return undefined;
+  const runCloudTurn = yield* makeRunTurn;
   const threads = yield* CloudThreads.make(input.stateDir, "codex");
   const random = yield* SecureRandom.SecureRandom;
   return {

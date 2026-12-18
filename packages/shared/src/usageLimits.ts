@@ -183,6 +183,18 @@ function accountHeadroom(
 const resetOrder = (window: ServerProviderUsageWindow) => resetMillis(window) ?? Infinity;
 
 /**
+ * Whether a thread's saved cloud run holds it on `instanceId`: only a run that names that
+ * account does. An older run names none and another account's run is dormant, so balancing
+ * and limit moves treat the thread as local.
+ */
+export function cloudRunHoldsAccount(
+  run: { readonly instanceId?: string | undefined } | null | undefined,
+  instanceId: string,
+): boolean {
+  return run?.instanceId !== undefined && run.instanceId === instanceId;
+}
+
+/**
  * The account of the selected provider with the most usage left for the selected model, as the
  * Guild routes: accounts with known headroom first (most left, then soonest reset), then accounts
  * that report no limits, such as API keys; exhausted accounts never. Null keeps `selection`.
@@ -354,10 +366,12 @@ export function collectExternalUsageLinks(
       readonly url: string;
       readonly driver: ServerProvider["driver"];
       readonly message: string | undefined;
+      readonly key: string;
+      readonly recordedTokensLast7Days?: number | undefined;
       readonly accounts: readonly string[];
     }
   >();
-  for (const presentation of presentations.values()) {
+  for (const [environmentId, presentation] of presentations) {
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       const external = provider.usageLimits?.externalUsage;
       if (external && provider.auth.status === "authenticated") {
@@ -365,10 +379,14 @@ export function collectExternalUsageLinks(
           provider.displayName ?? provider.instanceId,
           presentation.entry.target.label,
         );
-        const key = `${provider.driver}\0${external.url}`;
+        const key =
+          external.url === CHATGPT_USAGE_URL
+            ? JSON.stringify([environmentId, provider.instanceId])
+            : `${provider.driver}\0${external.url}`;
         const existing = links.get(key);
         links.set(key, {
           ...external,
+          key,
           driver: provider.driver,
           message: existing?.message ?? provider.usageLimits?.unavailable?.message,
           accounts: [...new Set([...(existing?.accounts ?? []), account])],
@@ -514,7 +532,10 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
   }));
 }
 
-export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {
+export function collectLimitAccounts(
+  presentations: LimitPresentations,
+  includeManagedWithoutLimits = false,
+): readonly LimitAccount[] {
   const accounts = new Map<string, LimitAccount>();
   const creditSources = new Map<string, LimitAccount>();
   const hubRedeems = new Map<string, LimitAccount>();
@@ -591,7 +612,17 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
   for (const [environmentId, presentation] of presentations) {
     const label = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
-      if (!provider.usageLimits || limitsNotice(provider.usageLimits) !== null) continue;
+      if (!provider.usageLimits) continue;
+      if (
+        limitsNotice(provider.usageLimits) !== null &&
+        !(
+          includeManagedWithoutLimits &&
+          usesChatGptSharing(provider) &&
+          provider.usageLimits.externalUsage?.url === CHATGPT_USAGE_URL &&
+          !provider.usageLimits.needsUsageAccess
+        )
+      )
+        continue;
       merge(nativeRowKey(resolveKey, environmentId, provider), {
         key: `${environmentId}:${provider.instanceId}`,
         driver: provider.driver,
@@ -862,6 +893,38 @@ function planCapacity(account: LimitAccount, kind: ServerProviderUsageWindow["ki
     return CLAUDE_SESSION_CAPACITY[account.plan];
   }
   return undefined;
+}
+
+export function sidebarSubscriptions(presentations: LimitPresentations, now: number) {
+  return collectLimitAccounts(presentations, true)
+    .flatMap((account) => {
+      if (/\b(?:free|api key)\b/i.test(account.plan ?? "")) return [];
+      const windows = account.limits.windows.filter(
+        (window) => !window.modelIds?.length && window.kind !== "other",
+      );
+      const binding = windows
+        .map((window) => ({
+          label: window.label,
+          remaining: (resetMillis(window) ?? Infinity) <= now ? 100 : remainingPercent(window),
+        }))
+        .sort((a, b) => a.remaining - b.remaining)[0];
+      if (!binding && !account.limits.externalUsage) return [];
+      const capacity =
+        planCapacity(account, "session") ??
+        (account.plan === "ChatGPT Pro 500 Subscription" ? Number.POSITIVE_INFINITY : 0);
+      return [
+        {
+          key: account.key,
+          name: account.displayName ?? account.plan ?? account.driver,
+          driver: account.driver,
+          capacity,
+          binding,
+          tokens: account.limits.externalUsage?.recordedTokensLast7Days,
+        },
+      ];
+    })
+    .sort((a, b) => b.capacity - a.capacity || a.key.localeCompare(b.key))
+    .slice(0, 3);
 }
 
 // Codex ids name slots, so pool by kind; other drivers' ids identify distinct allowances.

@@ -81,7 +81,7 @@ function IsolationModal({ threadRef }: { readonly threadRef: ScopedThreadRef }) 
 
 const NO_OVERRIDE: ThreadIsolationOverride = {};
 
-function ThreadIsolationEditor({
+export function ThreadIsolationEditor({
   threadRef,
   writesInFlightRef,
   onClose,
@@ -146,7 +146,10 @@ function ThreadIsolationEditor({
     : threadNotIsolatedReason(config?.threadIsolation, override.backend ?? policy.backend, driver);
 
   return (
-    <div className="space-y-3 text-sm" aria-busy={saving}>
+    <div
+      className="flex shrink-0 flex-col gap-3 text-sm group-data-[side=top]/sandbox:flex-col-reverse"
+      aria-busy={saving}
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="grid min-w-0 items-center justify-items-start [&>*]:col-start-1 [&>*]:row-start-1">
           <span

@@ -24,6 +24,7 @@ import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
 import type { buildMessageContext } from "../../lib/composerContextRecords";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { saveNewThreadIsolation } from "../../lib/newThreadIsolation";
+import { personalize, readPreferences, inheritProfile, scopeKey } from "../../lib/personalization";
 import { rememberNewThreads } from "../../lib/newThreadPicks";
 import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
@@ -197,10 +198,14 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     messageId: newMessageId(),
                     role: "user",
                     attachments,
-                    ...withMessageContext({
-                      text: target.text,
-                      context,
-                    }),
+                    ...withMessageContext(
+                      personalize(
+                        { text: target.text, context },
+                        readPreferences(),
+                        target.driver,
+                        scopeKey(environmentId, threadId),
+                      ),
+                    ),
                   },
                   modelSelection: target.selection,
                   titleSeed: title,
@@ -238,6 +243,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
           });
           if (started) {
             startedCount += 1;
+            inheritProfile(scopeKey(environmentId, threadId), scopeKey(environmentId, started));
             // Recorded at once: the thread is listed, and its Isolation dialog usable, before its siblings settle.
             rememberNewThreads(environmentId, [started]);
           } else failedSelections.push(target.selection);

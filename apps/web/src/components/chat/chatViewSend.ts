@@ -439,6 +439,7 @@ export function restoreComposerDraft(
 }
 
 export interface MultipleModelTarget {
+  readonly driver: string;
   readonly selection: ModelSelection;
   readonly text: string;
 }
@@ -470,6 +471,7 @@ export function resolveMultipleModelTargets(input: {
       promptInjectionState: getComposerPromptInjectionState(messageText),
     });
     return {
+      driver: provider.driverKind,
       selection: createModelSelection(
         selection.instanceId,
         selection.model,

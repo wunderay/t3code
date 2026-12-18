@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as ProcessRunner from "../../processRunner.ts";
-import { runTurn } from "../../cloudSessions/codexCloudExec.ts";
+import { makeRunTurn } from "../../cloudSessions/codexCloudExec.ts";
 import {
   type CloudCollected,
   type CloudDriver,
@@ -45,6 +45,7 @@ const refs = (handle: string) => `refs/t3/codex-cloud/${handle}`;
  * cloud cannot push to our branch: the diff is applied and pushed here.
  */
 export const make = Effect.gen(function* () {
+  const runTurn = yield* makeRunTurn;
   const runner = yield* ProcessRunner.ProcessRunner;
   const fs = yield* FileSystem.FileSystem;
   const env = yield* HostProcess.Environment;

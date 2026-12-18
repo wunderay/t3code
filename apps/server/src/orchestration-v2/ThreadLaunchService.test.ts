@@ -513,6 +513,27 @@ function balancingHarness(
     providers,
     serverSettings: {
       balanceCodexAccounts: true,
+      threadCloudRuns: {
+        [ThreadId.make("thread:private-cloud")]: {
+          cloud: "codex",
+          environmentId: "personal-only",
+          environmentName: "Personal",
+          instanceId: modelSelection.instanceId,
+        },
+        // Saved before cloud runs named their account.
+        [ThreadId.make("thread:ownerless-cloud")]: {
+          cloud: "codex",
+          environmentId: "shared",
+          environmentName: "Shared",
+        },
+        // A Claude destination waits while this thread runs Codex here.
+        [ThreadId.make("thread:dormant-cloud")]: {
+          cloud: "claude",
+          environmentId: "claude-env",
+          environmentName: "Claude",
+          instanceId: ProviderInstanceId.make("claude-account"),
+        },
+      },
       providerInstances: {
         [modelSelection.instanceId]: { driver: adapter.driver, enabled: true, config: {} },
         [workAccount]: { driver: adapter.driver, enabled: true, config: {} },
@@ -529,6 +550,18 @@ it.effect(
       const picked = yield* launches.launch(
         launchInput({ command: "command:picked", thread: "thread:picked" }),
       );
+      const cloud = yield* launches.launch({
+        ...launchInput({ command: "command:private-cloud", thread: "thread:private-cloud" }),
+        balanceAccount: true,
+      });
+      assert.equal(cloud.projection.thread.modelSelection.instanceId, modelSelection.instanceId);
+      for (const thread of ["thread:ownerless-cloud", "thread:dormant-cloud"]) {
+        const launch = yield* launches.launch({
+          ...launchInput({ command: `command:${thread}`, thread }),
+          balanceAccount: true,
+        });
+        assert.equal(launch.projection.thread.modelSelection.instanceId, workAccount, thread);
+      }
       const balanced = yield* launches.launch({
         ...launchInput({ command: "command:balanced", thread: "thread:balanced" }),
         balanceAccount: true,
@@ -1467,7 +1500,7 @@ it.effect.each(["stable", "upstream/release"])(
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "launch-remote-base-" });
       const cwd = `${directory}/repo`;
       const remote = `${directory}/remote.git`;
-      const worktreePath = `${directory}/worktree`;
+      const worktreePath = (yield* Path.Path).join(directory, "worktree");
       yield* fs.makeDirectory(cwd);
       const command = (at: string, args: string[]) =>
         git.execute({ operation: "launch-test", cwd: at, args });
@@ -2762,7 +2795,10 @@ const withLayoutProject = <A, E>(
         taskFolders: Layer.succeed(TaskFolders.TaskFolders, yield* TaskFolders.TaskFolders),
       });
       return yield* test({
-        ran: fileSystem.readFileString(ran).pipe(Effect.orElseSucceed(() => "")),
+        ran: fileSystem.readFileString(ran).pipe(
+          Effect.map((text) => text.replace(/[ \t]*\r\n/gu, "\n")),
+          Effect.orElseSucceed(() => ""),
+        ),
         harness,
       }).pipe(Effect.provide(harness.layer));
     }).pipe(Effect.provide(layerTaskFolders));

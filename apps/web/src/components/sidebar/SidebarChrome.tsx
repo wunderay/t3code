@@ -1,7 +1,13 @@
 import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
-import { memo } from "react";
+import { memo, useEffect, useEffectEvent, useState } from "react";
+import { sidebarSubscriptions } from "@t3tools/shared/usageLimits";
+import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
+import { environmentPresentations } from "../../state/presentation";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -204,24 +210,125 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   );
 }
 
+function SidebarUsageItem({ onClick }: { onClick: () => void }) {
+  const gt = useGT();
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const refresh = useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: false });
+  const [now, setNow] = useState(Date.now);
+  const update = useEffectEvent(() => {
+    if (document.visibilityState !== "visible") return;
+    setNow(Date.now());
+    for (const [environmentId, presentation] of presentations) {
+      if (presentation.connection.phase !== "connected" || !presentation.serverConfig) continue;
+      void refreshUsageLimits(
+        environmentId,
+        () => refresh({ environmentId, input: { limitsOnly: true, fresh: false } }),
+        true,
+      ).catch(() => undefined);
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh visible subscription readings and advance reset times
+  useEffect(() => {
+    const timer = setInterval(update, 60_000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
+  const readings = sidebarSubscriptions(presentations, now).map((row) => ({
+    ...row,
+    color:
+      Object.values(PROVIDER_PRESENTATION).find((provider) => provider.driverKind === row.driver)
+        ?.color ?? "currentColor",
+    detail: row.binding
+      ? gt`${{ window: row.binding.label }} · ${{ remaining: row.binding.remaining }}% left`
+      : row.tokens !== undefined
+        ? gt`${{ tokens: row.tokens.toLocaleString() }} tokens in 7 days · quota unavailable`
+        : gt`Quota unavailable`,
+  }));
+  const description = readings.map((row) => row.name + ", " + row.detail).join(", ");
+  return (
+    <SidebarUtilityItem
+      onClick={onClick}
+      label={gt`Usage`}
+      description={description}
+      tooltip={
+        readings.length ? (
+          <span className="flex flex-col gap-1">
+            {readings.map((row) => (
+              <span key={row.key} className="flex items-center gap-2">
+                <span
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: row.color }}
+                />
+                {row.name} · {row.detail}
+              </span>
+            ))}
+          </span>
+        ) : null
+      }
+      icon={
+        !readings.length ? (
+          <ChartNoAxesColumnIcon />
+        ) : (
+          <svg viewBox="0 0 18 18" aria-hidden="true" className="size-4">
+            {readings.map((row, index) => {
+              const height = (row.binding?.remaining ?? 0) * 0.16;
+              return (
+                <g
+                  key={row.key}
+                  fill={row.color}
+                  transform={`translate(${9 - readings.length * 3 + index * 6 + 1} 1)`}
+                >
+                  <rect width="4" height="16" rx="1.25" opacity=".22" />
+                  {row.binding ? (
+                    <rect
+                      y={16 - height}
+                      height={height}
+                      width="4"
+                      rx={Math.min(1.25, height / 2)}
+                    />
+                  ) : (
+                    <path d="M0 4l4-3v2L0 6zm0 5l4-3v2l-4 3zm0 5l4-3v2l-4 3z" />
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        )
+      }
+    />
+  );
+}
+
 function SidebarUtilityItem({
   icon,
   label,
+  tooltip,
+  description,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
+  tooltip?: ReactNode;
+  description?: string;
   onClick: () => void;
 }) {
   return (
     <SidebarMenuItem className="shrink-0">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton
+            aria-label={label}
+            aria-description={description || undefined}
+            onClick={onClick}
+            size="icon"
+          >
             {icon}
           </SidebarMenuButton>
         }
-        label={label}
+        label={tooltip ?? label}
       />
     </SidebarMenuItem>
   );
@@ -315,11 +422,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             />
           ) : null}
           {!hiddenEntries.includes("usage") ? (
-            <SidebarUtilityItem
-              icon={<ChartNoAxesColumnIcon />}
-              label={gt`Usage`}
-              onClick={handleUsageClick}
-            />
+            <SidebarUsageItem onClick={handleUsageClick} />
           ) : null}
         </>
       )}

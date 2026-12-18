@@ -2,7 +2,11 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { balanceAccount, balancedAccountReason } from "@t3tools/shared/usageLimits";
+import {
+  balanceAccount,
+  balancedAccountReason,
+  cloudRunHoldsAccount,
+} from "@t3tools/shared/usageLimits";
 import {
   CommandId,
   type ChatAttachment,
@@ -453,6 +457,15 @@ const make = Effect.gen(function* () {
   ) {
     const settings = yield* serverSettings.getSettings.pipe(Effect.option);
     if (Option.isNone(settings)) return input.modelSelection;
+    // A cloud environment belongs to the account that chose it.
+    if (
+      input.threadId &&
+      cloudRunHoldsAccount(
+        settings.value.threadCloudRuns[input.threadId],
+        input.modelSelection.instanceId,
+      )
+    )
+      return input.modelSelection;
     const balanced = balanceAccount({
       selection: input.modelSelection,
       providers: yield* providerRegistry.getProviders,

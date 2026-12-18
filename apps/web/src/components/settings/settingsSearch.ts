@@ -28,6 +28,7 @@ export type SettingsPath =
   | "/settings/voice"
   | "/settings/appearance"
   | "/settings/chat"
+  | "/settings/personalization"
   | "/settings/diffs"
   | "/settings/keybindings"
   | "/settings/snap-shot"
@@ -113,6 +114,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/general": msg("General"),
   "/settings/appearance": msg("Appearance"),
   "/settings/chat": msg("Chat"),
+  "/settings/personalization": msg("Personalization"),
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
@@ -162,6 +164,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/general",
       "/settings/appearance",
       "/settings/chat",
+      "/settings/personalization",
       "/settings/diffs",
       "/settings/keybindings",
       "/settings/voice",
@@ -427,6 +430,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("red green blue orange additions deletions changes counts palette colorblind"),
     ],
+  },
+  {
+    id: "personalization",
+    title: msg("Personalization"),
+    to: "/settings/personalization",
+    searchTerms: [msg("personality speech style tone instructions profiles memory")],
   },
   {
     id: "chat-width",
@@ -1807,6 +1816,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/voice": null,
   "/settings/appearance": null,
   "/settings/chat": null,
+  "/settings/personalization": null,
   "/settings/diffs": null,
   "/settings/snap-shot": null,
   "/settings/keybindings": null,

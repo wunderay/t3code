@@ -133,7 +133,16 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
   // A reopened thread starts after what its session already holds.
   if (session) {
     const history = yield* readEvents.pipe(Effect.orElseSucceed(() => []));
-    for (const event of history) seen.add(event.event_id);
+    for (const event of history) {
+      seen.add(event.event_id);
+      // A prompt already running on reopen can finish before our first local echo.
+      const payload = event.payload;
+      if (!payload || typeof payload !== "object") continue;
+      const frame = payload as { type?: string; uuid?: string; user_message_uuid?: string };
+      if (frame.type === "user") external.add(frame.uuid ?? event.event_id);
+      if (frame.type === "result" && frame.user_message_uuid)
+        external.delete(frame.user_message_uuid);
+    }
   }
 
   // Track the cloud copy of a local prompt. A result from another client must

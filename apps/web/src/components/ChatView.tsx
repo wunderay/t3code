@@ -14,6 +14,7 @@ import {
   accountName,
   balanceAccount,
   balancedMoveDetail,
+  cloudRunHoldsAccount,
   resolveNewThreadModelSelection,
 } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
@@ -3159,8 +3160,15 @@ export default function ChatView(props: ChatViewProps) {
     );
     return item ? [item] : [];
   });
+  // The server keeps a cloud run on the account that chose it, so no move is offered.
   const limitMove =
-    limitRecoveryRun !== null && activeThreadShell !== null && serverConfig
+    limitRecoveryRun !== null &&
+    activeThreadShell !== null &&
+    serverConfig &&
+    !cloudRunHoldsAccount(
+      serverConfig.settings.threadCloudRuns[activeThreadShell.id],
+      activeThreadShell.modelSelection.instanceId,
+    )
       ? balanceAccount({
           selection: activeThreadShell.modelSelection,
           providers: providerStatuses,

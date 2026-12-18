@@ -19,6 +19,7 @@ import {
   makeUnconfirmedSideChatForks,
   sideChatHasStarted,
 } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
+import { inheritProfile, scopeKey } from "../../lib/personalization";
 import { useRef } from "react";
 
 import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
@@ -168,6 +169,10 @@ export function useSideChat(input: {
       if (modelSelection !== undefined) drafts.setModelSelection(targetRef, modelSelection);
       if (draft !== undefined) drafts.setPrompt(targetRef, draft);
     }
+    inheritProfile(
+      scopeKey(threadRef.environmentId, threadRef.threadId),
+      scopeKey(threadRef.environmentId, targetThreadId),
+    );
     useRightPanelStore.getState().openThread(threadRef, targetThreadId);
     return true;
   };

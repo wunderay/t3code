@@ -203,6 +203,21 @@ describe("limitSwitchCommand", () => {
     ]
   >([
     ["the setting is off", {}, { switchAccountOnUsageLimit: false }, []],
+    [
+      "the cloud environment belongs to the limited account",
+      {},
+      {
+        threadCloudRuns: {
+          [limited.id]: {
+            cloud: "codex",
+            environmentId: "private",
+            environmentName: "Personal",
+            instanceId: accountA,
+          },
+        },
+      },
+      [],
+    ],
     ["the limit has reset", failedThread(2 * HOUR_MS, HOUR_MS), {}, []],
     ["the thread is settled", { settledOverride: "settled" }, {}, []],
     ["the thread is archived", { archivedAt: DateTime.makeUnsafe(nowMs) }, {}, []],

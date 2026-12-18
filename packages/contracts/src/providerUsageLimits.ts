@@ -55,6 +55,7 @@ export const ServerProviderUsageLimits = Schema.Struct({
     Schema.Struct({
       label: TrimmedNonEmptyString,
       url: TrimmedNonEmptyString,
+      recordedTokensLast7Days: Schema.optional(NonNegativeInt),
     }),
   ),
   /** Limits need T3 to read the provider's sign-in, and the user has not allowed usage access yet. */

@@ -68,10 +68,7 @@ export interface CodexCloudTurnInput {
  * environment, Codex picks the cloud project from the folder's GitHub remote. The prompt
  * goes on stdin so no shell quoting touches it.
  */
-export const runTurn = (
-  runner: ProcessRunner.ProcessRunner["Service"],
-  input: CodexCloudTurnInput,
-) => {
+const runTurn = (runner: ProcessRunner.ProcessRunner["Service"], input: CodexCloudTurnInput) => {
   const decoder = new TextDecoder();
   let pending = "";
   const emit = (line: string) => {

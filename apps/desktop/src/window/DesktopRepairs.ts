@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers -- The maintenance host also starts from a backend failure, before any window or Effect service it could use exists.
 import { idleDatabase, idleProcesses, idleServer, idleWindow } from "./idleRestart.ts";
+import { desktopClient } from "./liveClient.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { checkDrives, driveRoots } from "@t3tools/shared/windowsDriveProtection";
 import * as Effect from "effect/Effect";
@@ -476,7 +477,17 @@ export async function installRepairs(
   });
   const poll = () => {
     if (!background()) reset();
-    else parent.webContents.send("t3:check-restart");
+    else {
+      parent.webContents.send("t3:check-restart");
+      void desktopClient
+        .poll(
+          paths.join(home, "clients", environment.appVersion),
+          (path) => runIO(fs.readFileString(path).pipe(Effect.orElseSucceed(() => undefined))),
+          idle,
+          () => parent.webContents.reloadIgnoringCache(),
+        )
+        .catch(() => notify("Client reload failed"));
+    }
   };
   parent.webContents.ipc.handle("t3:repairs", async (event, action: unknown, value: unknown) => {
     if (!trusted(event.senderFrame)) throw Error("Untrusted repair settings request");

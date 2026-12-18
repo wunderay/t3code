@@ -817,7 +817,7 @@ export function UsageLimitsPooled({
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(
-    (link) => !pools.some((pool) => pool.driver === link.driver),
+    (link) => link.url === CHATGPT_USAGE_URL || !pools.some((pool) => pool.driver === link.driver),
   );
   return (
     <div className="flex flex-col gap-8">
@@ -835,7 +835,9 @@ export function UsageLimitsPooled({
             <PoolSection
               pool={pool}
               now={now}
-              links={externalLinks.filter((link) => link.driver === pool.driver)}
+              links={externalLinks.filter(
+                (link) => link.url !== CHATGPT_USAGE_URL && link.driver === pool.driver,
+              )}
             />
           </Fragment>
         ))}
@@ -883,7 +885,7 @@ export function UsageLimitsPooled({
       ))}
       {unplacedLinks.map((link) => (
         <section
-          key={`${link.driver}:${link.url}`}
+          key={link.key}
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
         >
           <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -898,6 +900,11 @@ export function UsageLimitsPooled({
               <p className="max-w-xl text-xs text-muted-foreground empty:hidden">
                 <ExternalUsageMessage link={link} />
               </p>
+              {link.recordedTokensLast7Days !== undefined ? (
+                <p className="text-sm font-medium tabular-nums">
+                  {gt`${{ tokens: link.recordedTokensLast7Days.toLocaleString() }} tokens recorded by T3 for this provider instance in the last 7 days`}
+                </p>
+              ) : null}
             </div>
           </div>
           <ManageUsageButton link={link} />

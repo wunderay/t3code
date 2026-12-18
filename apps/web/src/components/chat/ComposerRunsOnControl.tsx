@@ -116,7 +116,11 @@ export function ComposerRunsOnControl(props: {
 
   const choose = (run: ThreadCloudRun | null) =>
     updateSettings(
-      { threadCloudRuns: { [threadId]: run } },
+      {
+        threadCloudRuns: {
+          [threadId]: run && selectedInstanceId ? { ...run, instanceId: selectedInstanceId } : run,
+        },
+      },
       {
         onFailed: () =>
           toastManager.add({ type: "error", title: gt`Could not change where this thread runs` }),

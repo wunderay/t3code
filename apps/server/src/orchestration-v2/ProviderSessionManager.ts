@@ -3597,7 +3597,7 @@ export const layerWithOptions = (
           onSome: (service) =>
             service.getSettings.pipe(
               Effect.map((settings) =>
-                settings.threadIsolation
+                settings.threadIsolation || settings.threadCloudRuns[input.threadId]
                   ? JSON.stringify([
                       input.threadId,
                       input.runtimePolicy,
@@ -3691,6 +3691,24 @@ export const layerWithOptions = (
                 instanceId: input.modelSelection.instanceId,
                 expectedDriver: input.expectedDriver,
               };
+              if (Option.isSome(serverSettings)) {
+                const settings = yield* serverSettings.value.getSettings.pipe(
+                  Effect.mapError((cause) => new ProviderSessionOpenError({ ...target, cause })),
+                );
+                const destination = settings.threadCloudRuns[input.threadId];
+                // A destination for the other driver stays dormant while this model runs locally.
+                if (
+                  destination?.instanceId !== undefined &&
+                  destination.instanceId !== target.instanceId &&
+                  (yield* lookupAdapter(target)).driver ===
+                    (destination.cloud === "codex" ? "codex" : "claudeAgent")
+                ) {
+                  return yield* new ProviderSessionOpenError({
+                    ...target,
+                    cause: "Choose a cloud environment for the selected account before continuing.",
+                  });
+                }
+              }
               let existing = (yield* Ref.get(sessions)).get(key);
               if (existing?.preparedFor !== undefined && preparedFor === undefined) {
                 const matches = existing.preparedFor === (yield* preparationKey(input));

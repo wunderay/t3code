@@ -1,3 +1,5 @@
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as CodexInstallation from "../CodexInstallation.ts";
 import * as CodexManagedTokenBroker from "../CodexManagedTokenBroker.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
@@ -9,6 +11,7 @@ import * as NodePath from "node:path";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";
@@ -51,6 +54,7 @@ import * as ProviderHostLive from "../ProviderHostLive.ts";
 const layerDeps = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-codex-driver-maintenance-",
 }).pipe(
+  Layer.provideMerge(Sqlite.layerMemory),
   Layer.provideMerge(IdAllocator.layer),
   Layer.provideMerge(McpProviderSessions.layer),
   Layer.provideMerge(PortScanner.layerTest),
@@ -149,7 +153,22 @@ vi.mock("node:fs", async (importOriginal) => {
 it.layer(layerTest)("CodexDriver", (it) => {
   const checkManagedAccount = (replacementTiming: "unchanged" | "during-probe") =>
     Effect.gen(function* () {
-      const instanceId = ProviderInstanceId.make("restored-managed-account");
+      const instanceId = ProviderInstanceId.make("restored-managed-account-" + replacementTiming);
+      const sql = yield* SqlClient.SqlClient;
+      for (const [id, owner, at] of [
+        ["recent", instanceId, 0],
+        ["other", "second", 0],
+        ["old", instanceId, -8 * 86_400_000],
+      ] as const) {
+        const key = replacementTiming + id;
+        yield* sql`INSERT INTO orchestration_v2_projection_run_attempts
+          (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, provider_turn_id, status, payload_json, provider_instance_id)
+          VALUES (${key}, 'thread', ${key}, 1, ${key}, 'codex', ${key}, ${key}, 'completed', '{}', ${owner})`;
+        yield* sql`INSERT INTO orchestration_v2_projection_provider_turns
+          (provider_turn_id, thread_id, provider_thread_id, node_id, run_attempt_id, ordinal, status, started_at, payload_json)
+          VALUES (${key}, 'thread', ${key}, ${key}, ${key}, 1, 'completed', ${DateTime.formatIso(DateTime.makeUnsafe(at))},
+            '{"turnTokenUsage":{"inputTokens":100,"cachedInputTokens":80,"outputTokens":25}}')`;
+      }
       let usageAllowed = true;
       const credentials = new Map<string, Uint8Array>();
       const catalogTokens: Array<string | undefined> = [];
@@ -339,6 +358,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
           sessionUsageKey,
           windows: [{ id: "primary", kind: "session" as const, label: "Session", usedPercent: 17 }],
         };
+        expect(restored.usageLimits?.externalUsage?.recordedTokensLast7Days).toBe(125);
         expect(restored.usageLimits?.externalUsage?.label).toBe("ChatGPT usage");
         yield* instance.snapshot.applyUsageLimits({ ...report, sessionUsageKey: "previous" });
         expect((yield* instance.snapshot.getSnapshot).usageLimits?.windows).toEqual([]);

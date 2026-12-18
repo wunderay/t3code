@@ -93,6 +93,8 @@ export type CloudEnvironmentListResult = typeof CloudEnvironmentListResult.Type;
 
 /** Where a thread runs instead of this machine: a Claude Code or Codex cloud environment. */
 export const ThreadCloudRun = Schema.Struct({
+  /** The account that chose this environment; another account may not reach it. */
+  instanceId: Schema.optionalKey(ProviderInstanceId),
   cloud: CloudSessionCloud,
   environmentId: Schema.String,
   environmentName: Schema.String,

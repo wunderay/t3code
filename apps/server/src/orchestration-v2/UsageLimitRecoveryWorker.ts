@@ -95,6 +95,8 @@ export function limitSwitchCommand(
     thread.archivedAt !== null ||
     thread.settledOverride === "settled" ||
     thread.pendingRuntimeRequest !== null ||
+    // Another account may not have access to this cloud environment or session.
+    settings.threadCloudRuns[thread.id]?.instanceId === thread.providerInstanceId ||
     // The user already chose another account for the next turn.
     thread.modelSelection.instanceId !== thread.providerInstanceId
   )

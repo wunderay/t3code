@@ -26,6 +26,7 @@ const driver = (rules: Rules, calls: Array<Call> = [], recorded?: Deferred.Defer
           ),
     }),
     Effect.provideService(HostProcess.Environment, {}),
+    Effect.provideService(HostProcess.HomeDirectory, "/nonexistent-test-home"),
     Effect.provide(NodeServices.layer),
   );
 

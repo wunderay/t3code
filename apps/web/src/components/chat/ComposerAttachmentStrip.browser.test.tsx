@@ -88,7 +88,12 @@ it("places Sandbox after Attach files, toggles isolation, and opens sandbox opti
   );
   expect(sandbox.element().querySelector("svg")).toHaveClass("fill-current");
   await expect.element(sandbox).toHaveAccessibleName(/Shared folders: 1/);
+  const anchor = sandbox.element().getBoundingClientRect();
   await sandbox.click();
+  const menu = page.getByRole("dialog");
+  await expect.element(menu).toHaveAttribute("data-side", "bottom");
+  expect(menu.element().getBoundingClientRect().top).toBeCloseTo(anchor.top, 0);
+  expect(menu.element().getBoundingClientRect().left).toBeCloseTo(anchor.left, 0);
   expect(updateSettings).not.toHaveBeenCalled();
   await expect.element(page.getByRole("dialog")).toBeVisible();
   await expect.element(page.getByText("/srv/cache")).toBeVisible();
@@ -145,6 +150,53 @@ it("places Sandbox after Attach files, toggles isolation, and opens sandbox opti
   expect(noSandbox.element().querySelector("svg")).not.toHaveClass("fill-current");
   await screen.rerender(showActions(null));
   await expect.element(noSandbox).not.toBeInTheDocument();
+});
+
+it("flips sandbox sections and scrolls from the button on a short screen", async () => {
+  await page.viewport(1024, 1000);
+  sandboxDisabled.value = false;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <div className="fixed bottom-4 left-3">
+        <ComposerPromptActions
+          showAttach={false}
+          isolationThread={{
+            environmentId: EnvironmentId.make("environment"),
+            threadId: ThreadId.make("thread"),
+          }}
+          onOpenPicker={() => {}}
+        />
+      </div>
+    </AppAtomRegistryProvider>,
+  );
+  const sandbox = screen.getByRole("button", { name: /^Sandbox\./ });
+  const anchor = sandbox.element().getBoundingClientRect();
+  await sandbox.click();
+  const menu = page.getByRole("dialog");
+  await expect.element(menu).toHaveAttribute("data-side", "top");
+  await expect.poll(() => menu.element().getBoundingClientRect().left).toBeCloseTo(anchor.left, 0);
+  expect(menu.element().getBoundingClientRect().bottom).toBeCloseTo(anchor.bottom, 0);
+  await page.viewport(390, 340);
+  await expect
+    .poll(() => menu.element().getBoundingClientRect().bottom)
+    .toBeCloseTo(sandbox.element().getBoundingClientRect().bottom, 0);
+  const rect = menu.element().getBoundingClientRect();
+  expect(rect.top).toBeGreaterThanOrEqual(0);
+  expect(rect.right).toBeLessThanOrEqual(390);
+  const done = page.getByRole("button", { name: "Done" }).element().getBoundingClientRect();
+  const off = page
+    .getByRole("button", { name: "Off", exact: true })
+    .element()
+    .getBoundingClientRect();
+  const advanced = page.getByText(/^Advanced/).element();
+  expect(done.bottom).toBeLessThanOrEqual(rect.bottom);
+  expect(off.bottom).toBeLessThan(done.top);
+  expect(off.top).toBeGreaterThan(rect.top);
+  expect(advanced.getBoundingClientRect().top).toBeLessThan(rect.top);
+  advanced.scrollIntoView({ block: "nearest" });
+  expect(advanced.getBoundingClientRect().top).toBeGreaterThanOrEqual(rect.top);
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.viewport(1024, 1000);
 });
 
 it("adds an allowed host and disables isolation without resetting access rules", async () => {

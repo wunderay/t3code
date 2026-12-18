@@ -12,9 +12,12 @@ import {
   type ProviderMaintenanceCapabilities,
 } from "@t3tools/provider-core/server/maintenanceResolver";
 import type { ProviderMaintenanceManagedAction } from "@t3tools/provider-core/server/maintenance";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
@@ -152,6 +155,31 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     ),
   );
   const usageAccess = input.usageAccess ?? Effect.succeed(false);
+  const database = yield* Effect.serviceOption(SqlClient.SqlClient);
+  const recordedTokens = (checkedAt: string) => {
+    if (Option.isNone(database)) return Effect.undefined;
+    const sql = database.value;
+    const since = DateTime.formatIso(
+      DateTime.subtract(DateTime.makeUnsafe(checkedAt), { days: 7 }),
+    );
+    // A resumed native thread can span accounts. Attribute each turn to its launch attempt.
+    return sql<{ readonly tokens: number | null }>`
+      SELECT SUM(
+        COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.inputTokens'), 0) +
+        COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.outputTokens'), 0)
+      ) AS tokens
+      FROM orchestration_v2_projection_provider_turns AS turn
+      JOIN orchestration_v2_projection_run_attempts AS attempt
+        ON attempt.attempt_id = turn.run_attempt_id AND attempt.thread_id = turn.thread_id
+      WHERE attempt.provider_instance_id = ${instanceId}
+        AND turn.started_at >= ${since} AND turn.started_at <= ${checkedAt}
+        AND json_extract(turn.payload_json, '$.turnTokenUsage.inputTokens') IS NOT NULL
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.map((rows) => rows[0]?.tokens ?? undefined),
+      Effect.orElseSucceed(() => undefined),
+    );
+  };
   const revisions = new WeakMap<ServerProvider["auth"], string>();
   const check = Effect.gen(function* () {
     const base = yield* pending;
@@ -192,11 +220,19 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
         message: "Sign in with ChatGPT to use Codex.",
         auth: { status: "unauthenticated" as const },
       });
+    const allowed = yield* usageAccess;
+    const tokens = allowed ? yield* recordedTokens(base.checkedAt) : undefined;
     const usageLimits = {
       checkedAt: base.checkedAt,
       windows: [],
-      ...((yield* usageAccess)
-        ? { externalUsage: { label: "ChatGPT usage", url: "https://chatgpt.com/#settings/Usage" } }
+      ...(allowed
+        ? {
+            externalUsage: {
+              label: "ChatGPT usage",
+              url: "https://chatgpt.com/#settings/Usage",
+              ...(tokens === undefined ? {} : { recordedTokensLast7Days: tokens }),
+            },
+          }
         : { needsUsageAccess: true as const }),
     };
     const managedAuth = {

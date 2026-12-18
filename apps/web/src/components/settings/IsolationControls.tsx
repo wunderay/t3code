@@ -264,8 +264,8 @@ export function IsolationControls({
   const networkLabel = gt`Network access`;
   const isolationLabel = gt`Isolation`;
   return (
-    <div className="divide-y text-sm">
-      <div className="space-y-2 pb-3">
+    <div className="divide-y text-sm group-data-[side=top]/sandbox:flex group-data-[side=top]/sandbox:flex-col-reverse group-data-[side=top]/sandbox:divide-y-reverse">
+      <div className="space-y-2 pb-3 group-data-[side=top]/sandbox:pb-0 group-data-[side=top]/sandbox:pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-semibold">
             <ShieldIcon aria-hidden className="size-4 text-primary" />
@@ -478,7 +478,7 @@ export function IsolationControls({
               </>
             )}
           </div>
-          <details className="group/advanced peer/advanced">
+          <details className="group/advanced peer/advanced group-data-[side=top]/sandbox:pb-3">
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md pt-3 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
               <SlidersHorizontalIcon aria-hidden className="size-4 text-muted-foreground" />
               {gt`Advanced`}

@@ -1,3 +1,9 @@
+import {
+  personalize,
+  readPreferences,
+  rememberPreference,
+  scopeKey,
+} from "../../lib/personalization";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -20,7 +26,7 @@ import {
   withMessageContext,
   makeThreadErrorSetter,
 } from "../ChatView.logic";
-import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
+import { cloudRunHoldsAccount, isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
   AuthOrchestrationOperateScope,
@@ -736,16 +742,23 @@ export function useComposerSend(input: ComposerSendInput) {
         const attachmentIds = boundAttachmentIds(attachments, snapshot.attachments);
         return onSideChat({
           attachments,
-          ...withMessageContext({
-            text: snapshot.messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-            context: buildMessageContext({
-              ...snapshot,
-              attachments: snapshot.attachments.map((attachment, index) => ({
-                attachment,
-                attachmentId: attachmentIds[index]!,
-              })),
-            }),
-          }),
+          ...withMessageContext(
+            personalize(
+              {
+                text: snapshot.messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+                context: buildMessageContext({
+                  ...snapshot,
+                  attachments: snapshot.attachments.map((attachment, index) => ({
+                    attachment,
+                    attachmentId: attachmentIds[index]!,
+                  })),
+                }),
+              },
+              readPreferences(),
+              sendCtx.selectedProvider,
+              scopeKey(environmentId, activeThread.id),
+            ),
+          ),
           titleSeed: deriveComposerSendTitle(snapshot),
         });
       }).finally(() => {
@@ -800,6 +813,26 @@ export function useComposerSend(input: ComposerSendInput) {
       notifyDirectAnnotationAttached();
       return;
     }
+    const cloudRun = appAtomRegistry
+      .get(environmentServerConfigsAtom)
+      .get(activeThread.environmentId)?.settings.threadCloudRuns[activeThread.id];
+    const usesCloud =
+      cloudRun !== undefined &&
+      sendCtx.selectedProvider === (cloudRun.cloud === "codex" ? "codex" : "claudeAgent");
+    if (
+      usesCloud &&
+      cloudRun.instanceId &&
+      cloudRun.instanceId !== sendCtx.selectedModelSelection.instanceId
+    ) {
+      setThreadError(
+        activeThread.id,
+        m(msg("Choose a cloud environment for the selected account.")),
+      );
+      return;
+    }
+    // Only a run that names this account keeps the turn there; an older entry is balanced as before.
+    const boundToCloudAccount =
+      usesCloud && cloudRunHoldsAccount(cloudRun, sendCtx.selectedModelSelection.instanceId);
     const multipleModelSelections = sendCtx.multipleModelSelections;
     const approvalFeedbackTarget = pendingApprovalsRef.current.find(
       (approval) =>
@@ -1684,21 +1717,33 @@ export function useComposerSend(input: ComposerSendInput) {
                 messageId: messageIdForSend,
                 role: "user",
                 attachments: turnAttachmentsResult.value,
-                ...withMessageContext({
-                  text: outgoingMessageText,
-                  context: buildOutgoingMessageContext(
-                    boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
+                ...withMessageContext(
+                  personalize(
+                    {
+                      text: outgoingMessageText,
+                      context: buildOutgoingMessageContext(
+                        boundAttachmentIds(
+                          turnAttachmentsResult.value,
+                          composerAttachmentsSnapshot,
+                        ),
+                      ),
+                    },
+                    readPreferences(),
+                    ctxSelectedProvider,
+                    scopeKey(environmentId, threadIdForSend),
                   ),
-                }),
+                ),
               },
               // A new thread is balanced by the server; a started one stays on its conversation.
               modelSelection:
+                boundToCloudAccount ||
                 isLocalDraftThread ||
                 sendCtx?.pinnedAccountId === ctxSelectedModelSelection.instanceId
                   ? ctxSelectedModelSelection
                   : (balanceTurnAccount(ctxSelectedModelSelection, false, Date.now()) ??
                     ctxSelectedModelSelection),
-              ...(sendCtx?.pinnedAccountId !== ctxSelectedModelSelection.instanceId &&
+              ...(!boundToCloudAccount &&
+              sendCtx?.pinnedAccountId !== ctxSelectedModelSelection.instanceId &&
               (balancesNewThreadAccount(draftBeforePreparation, isLocalDraftThread) ||
                 (isLocalDraftThread &&
                   balanceTurnAccount(ctxSelectedModelSelection, true, Date.now()) !== null))
@@ -1742,6 +1787,11 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        rememberPreference(
+          messageTextForSend,
+          ctxSelectedProvider,
+          scopeKey(environmentId, threadIdForSend),
+        );
         if (isLocalDraftThread) rememberNewThreads(environmentId, [threadIdForSend]);
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
