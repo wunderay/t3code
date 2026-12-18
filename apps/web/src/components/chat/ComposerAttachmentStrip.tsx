@@ -870,16 +870,9 @@ function ComposerSandboxButton({ threadRef }: { readonly threadRef: ScopedThread
         >
           {/* Start a tall upward menu at the button end of the scroll range. */}
           <div
-            onScroll={({ currentTarget }) => {
-              // Preserve the clicked row when collapsing a scrolled section.
-              const editor = currentTarget.firstElementChild;
-              if (editor instanceof HTMLElement) {
-                editor.style.minHeight =
-                  currentTarget.scrollTop > 0
-                    ? currentTarget.scrollTop + currentTarget.clientHeight + "px"
-                    : "";
-              }
-            }}
+            onScroll={({ currentTarget }) => pinScrolledHeight(currentTarget)}
+            // A click can arrive before the scroll event that preceded it; pin again here.
+            onClickCapture={({ currentTarget }) => pinScrolledHeight(currentTarget)}
             className="flex max-h-(--available-height) flex-col overflow-y-auto overscroll-contain [&>div]:p-4 group-data-[side=top]/sandbox:flex-col-reverse"
           >
             <ThreadIsolationEditor
@@ -892,6 +885,15 @@ function ComposerSandboxButton({ threadRef }: { readonly threadRef: ScopedThread
       </Popover>
     </div>
   );
+}
+
+/** Preserves the clicked row when a section of a scrolled menu collapses. */
+function pinScrolledHeight(scroller: HTMLElement) {
+  const editor = scroller.firstElementChild;
+  if (editor instanceof HTMLElement) {
+    editor.style.minHeight =
+      scroller.scrollTop > 0 ? scroller.scrollTop + scroller.clientHeight + "px" : "";
+  }
 }
 
 // Kept outside the composer footer: on mobile the picker blurs the editor and the

@@ -140,7 +140,9 @@ it("places Sandbox after Attach files, toggles isolation, and opens sandbox opti
   const advanced = page.getByText(/^Advanced/);
   advanced.element().scrollIntoView({ block: "center" });
   const top = advanced.element().getBoundingClientRect().top;
-  await advanced.click();
+  // In the scroll's own task, before its scroll event: CI once clicked that early.
+  (advanced.element() as HTMLElement).click();
+  await expect.element(page.getByRole("button", { name: "Docker" })).not.toBeInTheDocument();
   expect(advanced.element().getBoundingClientRect().top).toBe(top);
   await page.getByRole("button", { name: "Done" }).click();
   await page.viewport(1024, 1000);
