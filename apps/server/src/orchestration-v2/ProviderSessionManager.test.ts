@@ -1250,6 +1250,8 @@ it.effect.each([
   "claim",
   "changed workspace",
   "cloud environment chosen",
+  "other cloud account",
+  "dormant Codex destination with Claude",
   "expire",
   "unpublished draft",
 ] as const)("ProviderSessionManagerV2 prepared session lifecycle: %s", (scenario) =>
@@ -1283,6 +1285,23 @@ it.effect.each([
         });
       });
       if (scenario !== "unpublished draft") yield* create;
+      if (scenario === "dormant Codex destination with Claude") {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({
+          threadCloudRuns: {
+            [threadId]: {
+              cloud: "codex",
+              environmentId: "private",
+              environmentName: "Personal",
+              instanceId: ProviderInstanceId.make("other"),
+            },
+          },
+        });
+        yield* Deferred.succeed(finishPreparing, undefined);
+        yield* manager.open(input);
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        return;
+      }
       assert.isDefined(manager.prepare);
       assert.isDefined(manager.preparedFirstSession);
       const reserved = manager.preparedFirstSession!(threadId, modelSelection.instanceId);
@@ -1308,6 +1327,23 @@ it.effect.each([
         const store = yield* ProjectionStore.ProjectionStoreV2;
         assert.strictEqual((yield* Effect.result(store.getThread(threadId)))._tag, "Failure");
         yield* create;
+      }
+      if (scenario === "other cloud account") {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({
+          threadCloudRuns: {
+            [threadId]: {
+              cloud: "codex",
+              environmentId: "private",
+              environmentName: "Personal",
+              instanceId: ProviderInstanceId.make("other"),
+            },
+          },
+        });
+        const failure = yield* Effect.flip(manager.open(input));
+        assert.equal(failure._tag, "ProviderSessionOpenError");
+        assert.strictEqual((yield* Ref.get(state)).openCount, 1);
+        return;
       }
       if (scenario === "cloud environment chosen") {
         const settings = yield* ServerSettings.ServerSettingsService;
@@ -1340,6 +1376,9 @@ it.effect.each([
           settingsLayer,
           layerTest({
             state,
+            ...(scenario === "dormant Codex destination with Claude"
+              ? { driver: ProviderDriverKind.make("claudeAgent") }
+              : {}),
             idleTimeoutMs: 60_000,
             beforeOpen: () =>
               Deferred.succeed(preparing, undefined).pipe(

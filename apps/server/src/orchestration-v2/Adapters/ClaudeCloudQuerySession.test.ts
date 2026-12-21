@@ -246,50 +246,65 @@ it("limits fallback cards to visible notice fields", () => {
   assert.equal(card("notification", { text: "Ready", priority: "high" })?.level, "warning");
 });
 
-it.effect("does not acknowledge the local prompt with another client's earlier result", () =>
-  Effect.gen(function* () {
-    const events: Array<CloudEvent> = [];
-    const query = yield* openWith(fakes({ events, calls: [] }));
-    const frames: SDKMessage[] = [];
-    yield* query.messages.pipe(
-      Stream.runForEach((frame) =>
-        Effect.sync(() => {
-          frames.push(frame);
-        }),
-      ),
-      Effect.forkChild,
-    );
-    yield* query.offer({
-      type: "user",
-      parent_tool_use_id: null,
-      session_id: "thread-1",
-      message: { role: "user", content: "local" },
-      uuid: "00000000-0000-4000-8000-000000000111",
-    });
-    events.push(
-      event("1", {
+it.effect.each(["live", "reopened"] as const)(
+  "does not acknowledge the local prompt with another client's earlier result (%s)",
+  (source) =>
+    Effect.gen(function* () {
+      const remote = event("1", {
         type: "user",
         uuid: "b",
         message: { content: [{ type: "text", text: "remote" }] },
-      }),
-      event("2", { ...result, user_message_uuid: "b" }),
-      event("3", { type: "user", uuid: "a", message: { content: "local" } }),
-    );
-    yield* TestClock.adjust("2 seconds");
-    assert.deepEqual(
-      frames.map((f) => f.type),
-      ["user"],
-    );
-    events.push(event("4", { ...result, user_message_uuid: "a" }));
-    yield* TestClock.adjust("2 seconds");
-    assert.deepEqual(
-      frames.map((f) => f.type),
-      ["user", "result"],
-    );
-    assert.equal(
-      Reflect.get(frames[1]!, "user_message_uuid"),
-      "00000000-0000-4000-8000-000000000111",
-    );
-    yield* query.close;
-  }),
+      });
+      const events: Array<CloudEvent> = source === "reopened" ? [remote] : [];
+      const query = yield* openWith(
+        fakes({
+          events,
+          calls: [],
+          stored: {
+            nativeThreadId: "thread-1",
+            sessionId: "session_1",
+            url: "https://claude.ai/code/session_1",
+            title: "Fix the bug",
+            startedAt: 1,
+          },
+        }),
+      );
+      const frames: SDKMessage[] = [];
+      yield* query.messages.pipe(
+        Stream.runForEach((frame) =>
+          Effect.sync(() => {
+            frames.push(frame);
+          }),
+        ),
+        Effect.forkChild,
+      );
+      yield* query.offer({
+        type: "user",
+        parent_tool_use_id: null,
+        session_id: "thread-1",
+        message: { role: "user", content: "local" },
+        uuid: "00000000-0000-4000-8000-000000000111",
+      });
+      events.push(
+        ...(source === "live" ? [remote] : []),
+        event("2", { ...result, user_message_uuid: "b" }),
+        event("3", { type: "user", uuid: "a", message: { content: "local" } }),
+      );
+      yield* TestClock.adjust("2 seconds");
+      assert.deepEqual(
+        frames.map((f) => f.type),
+        source === "live" ? ["user"] : [],
+      );
+      events.push(event("4", { ...result, user_message_uuid: "a" }));
+      yield* TestClock.adjust("2 seconds");
+      assert.deepEqual(
+        frames.map((f) => f.type),
+        source === "live" ? ["user", "result"] : ["result"],
+      );
+      assert.equal(
+        Reflect.get(frames.at(-1)!, "user_message_uuid"),
+        "00000000-0000-4000-8000-000000000111",
+      );
+      yield* query.close;
+    }),
 );
