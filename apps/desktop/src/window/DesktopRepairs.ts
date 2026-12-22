@@ -53,7 +53,7 @@ function makeHost(environment: HostEnvironment) {
     ? environment.rootDir
     : paths.join(environment.homeDirectory, "projects", "Avalon", "projects", "t3code");
   const available = NodeFS.existsSync(
-    paths.join(root, "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts"),
+    paths.join(root, "apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts"),
   );
   const home = paths.join(Electron.app.getPath("userData"), "repairs");
   const reports = paths.join(home, "reports");

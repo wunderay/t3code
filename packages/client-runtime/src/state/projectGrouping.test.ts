@@ -1,14 +1,22 @@
 import { EnvironmentId, ProjectId, SourceControlProviderKind } from "@t3tools/contracts";
-import { mFallback, type M } from "gt-i18n";
+import { mSource, type M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentProject } from "./models.ts";
 import { chooseLoadBalancedEnvironment } from "../load-balancing.ts";
 import {
+  ACROSS_MACHINES,
   buildProjectGroups,
   derivePhysicalProjectKey,
+  isRepositoryRootProject,
+  isSubfolderOfRepositoryGroup,
+  projectCopiesAcrossMachines,
+  projectMachines,
+  repositoryProjectPath,
   resolveGroupDefaultProject,
+  resolveSavedProjectGroup,
   resolveScratchProjectScopeKey,
+  selectNewThreadProject,
   type ProjectGroupingSettings,
 } from "./projectGrouping.ts";
 
@@ -166,7 +174,7 @@ describe("buildProjectGroups", () => {
 
   it("translates default scratch names in separate groups and keeps custom titles", () => {
     const bracketed: M = (encodedMsg, options) => {
-      const english = mFallback(encodedMsg, options);
+      const english = mSource(encodedMsg, options);
       return `[${english}]` as typeof english;
     };
     const groups = buildProjectGroups(
@@ -278,6 +286,53 @@ describe("buildProjectGroups", () => {
     expect(resolveGroupDefaultProject(archivedTool, all, settings("separate")).id).toBe("old-tool");
   });
 
+  it("groups UNC checkouts against git's forward-slash UNC repository root", () => {
+    const uncIdentity = {
+      ...repositoryIdentity,
+      rootPath: "//localhost/C$/work/workspace",
+    };
+    const root = makeProject("workspace", "\\\\localhost\\C$\\work\\workspace", {
+      repositoryIdentity: uncIdentity,
+    });
+    const web = makeProject("web", "\\\\LOCALHOST\\C$\\WORK\\WORKSPACE\\apps\\web", {
+      repositoryIdentity: uncIdentity,
+    });
+    const api = makeProject("api", "\\\\localhost\\C$\\work\\workspace\\apps\\api", {
+      repositoryIdentity: uncIdentity,
+    });
+
+    const groups = buildProjectGroups({
+      projects: [root, web, api],
+      settings: settings("repository_path"),
+    });
+    expect(groups.map((group) => group.key)).toEqual([
+      "github.com/t3tools/t3code",
+      "github.com/t3tools/t3code::apps/web",
+      "github.com/t3tools/t3code::apps/api",
+    ]);
+    expect(isRepositoryRootProject(root)).toBe(true);
+    expect(isRepositoryRootProject(web)).toBe(false);
+    expect(isSubfolderOfRepositoryGroup("github.com/t3tools/t3code", web)).toBe(true);
+  });
+
+  it("does not treat other shares, sibling folders or POSIX `//` roots as UNC repository members", () => {
+    const uncIdentity = { ...repositoryIdentity, rootPath: "//localhost/C$/work/workspace" };
+    const cases = [
+      makeProject("other-share", "\\\\localhost\\D$\\work\\workspace\\apps\\web", {
+        repositoryIdentity: uncIdentity,
+      }),
+      makeProject("sibling-prefix", "\\\\localhost\\C$\\work\\workspace-extra\\apps\\web", {
+        repositoryIdentity: uncIdentity,
+      }),
+      makeProject("posix-double-slash", "/work/workspace/apps/web", {
+        repositoryIdentity: { ...repositoryIdentity, rootPath: "//work/workspace" },
+      }),
+    ];
+    for (const project of cases) {
+      expect(isSubfolderOfRepositoryGroup("github.com/t3tools/t3code", project)).toBe(false);
+    }
+  });
+
   it("keeps a fork apart from its upstream checkout and labels it by its own remote", () => {
     const fork = makeProject("fork", "/work/t3code-fork", {
       repositoryIdentity: {
@@ -353,5 +408,217 @@ describe("project pins and archives", () => {
     const partial = group({ ...local, pinnedAt: at, archivedAt: at }, other);
     expect(partial).toMatchObject({ pinned: true, archived: false });
     expect(group({ ...local, archivedAt: at }, { ...other, archivedAt: at }).archived).toBe(true);
+  });
+});
+
+describe("projects across machines", () => {
+  const laptop = EnvironmentId.make("laptop");
+  const desktop = EnvironmentId.make("desktop");
+  const server = EnvironmentId.make("server");
+  const other = { ...repositoryIdentity, canonicalKey: "github.com/acme/other" };
+  const on = (
+    machine: EnvironmentId,
+    workspaceRoot: string,
+    identity: EnvironmentProject["repositoryIdentity"] = null,
+    overrides: Partial<EnvironmentProject> = {},
+  ) =>
+    makeProject(`${machine}:${workspaceRoot}`, workspaceRoot, {
+      environmentId: machine,
+      repositoryIdentity: identity,
+      ...overrides,
+    });
+  const clone = (rootPath: string) => ({ ...repositoryIdentity, rootPath });
+  const groupsOf = (
+    projects: ReadonlyArray<EnvironmentProject>,
+    grouping: Parameters<typeof buildProjectGroups>[0]["settings"] = ACROSS_MACHINES,
+  ) =>
+    buildProjectGroups({ projects, settings: grouping }).map((group) =>
+      group.members.map(({ project }) => project.id),
+    );
+
+  it("groups a repository's folder on every machine and keeps its other folders apart", () => {
+    const root = on(laptop, "/home/me/shop", clone("/home/me/shop"));
+    const web = on(laptop, "/home/me/shop/apps/Web", clone("/home/me/shop"));
+    const windowsRoot = on(desktop, "D:\\code\\store", clone("D:/code/store"));
+    const windowsWeb = on(desktop, "D:\\code\\store\\apps\\Web", clone("D:/code/store"));
+    const secondCheckout = on(laptop, "/tmp/shop-2", clone("/tmp/shop-2"));
+
+    expect(groupsOf([root, web, windowsRoot, windowsWeb, secondCheckout])).toEqual([
+      [root.id, windowsRoot.id, secondCheckout.id],
+      [web.id, windowsWeb.id],
+    ]);
+    expect(repositoryProjectPath(windowsWeb)).toBe("T3 Code/apps/Web");
+  });
+
+  it("joins the sidebar's groups by machine without splitting a repository it groups", () => {
+    const projects = [
+      on(laptop, "/a/shop", clone("/a/shop")),
+      on(laptop, "/a/shop/web", clone("/a/shop")),
+      on(desktop, "/b/shop/web", clone("/b/shop")),
+      on(server, "/web"),
+      on(laptop, "/a/notes"),
+      on(desktop, "/b/notes"),
+    ];
+    const joined = (mode: Parameters<typeof settings>[0]) =>
+      groupsOf(projects, { ...settings(mode), acrossMachines: true }).map((ids) => ids.length);
+
+    expect(joined("repository")).toEqual([4, 2]);
+    expect(joined("repository_path")).toEqual([1, 3, 2]);
+    expect(joined("separate")).toEqual([1, 3, 2]);
+  });
+
+  it.each<[string, ReadonlyArray<EnvironmentProject>, number]>([
+    ["no remote on either machine", [on(laptop, "/a/notes"), on(desktop, "D:\\notes")], 1],
+    [
+      "a remote on one machine",
+      [on(laptop, "/a/shop", clone("/a/shop")), on(desktop, "/b/shop")],
+      1,
+    ],
+    [
+      "differing remotes",
+      [on(laptop, "/a/shop", clone("/a/shop")), on(desktop, "/b/shop", other)],
+      2,
+    ],
+    [
+      "a name two known repositories share",
+      [on(laptop, "/a/shop", clone("/a/shop")), on(desktop, "/b/shop", other), on(server, "/shop")],
+      3,
+    ],
+    ["two folders of one name on one machine", [on(laptop, "/a/shop"), on(laptop, "/b/shop")], 2],
+    [
+      "scratch folders",
+      [
+        on(laptop, "/a/scratch", null, { isScratch: true }),
+        on(desktop, "/b/scratch", null, { isScratch: true }),
+      ],
+      2,
+    ],
+  ])("goes by folder name only without a known repository: %s", (_case, projects, groups) => {
+    expect(groupsOf(projects)).toHaveLength(groups);
+  });
+
+  it("joins only a known repository where a namesake could be written to", () => {
+    const projects = [
+      on(laptop, "/a/shop", clone("/a/shop")),
+      on(desktop, "/b/shop", clone("/b/shop")),
+      on(server, "/shop"),
+      on(laptop, "/a/notes"),
+      on(desktop, "/b/notes"),
+    ];
+    for (const mode of ["repository", "repository_path", "separate"] as const) {
+      const grouping = { ...settings(mode), acrossMachines: "repository" as const };
+      expect(groupsOf(projects, grouping).map((ids) => ids.length)).toEqual([2, 1, 1, 1]);
+    }
+  });
+
+  it("shows the folder of a copy joined by its name alone", () => {
+    const label = (project: EnvironmentProject) => project.environmentId;
+    const known = on(laptop, "/a/api", clone("/a/api"));
+    const clonedToo = on(desktop, "/b/api", clone("/b/api"));
+    const folder = on(server, "/tmp/api");
+    expect(projectMachines([known, clonedToo], label)).toBe("desktop, laptop");
+    expect(projectMachines([known, folder], label)).toBe("laptop, server · /tmp/api");
+    expect(projectMachines([folder], label)).toBe("server");
+  });
+
+  it("keeps a repository's folders apart on a server that does not name its root", () => {
+    const root = on(laptop, "/h/shop", clone("/h/shop"));
+    const web = on(laptop, "/h/shop/apps/web", clone("/h/shop"));
+    const olderRoot = on(server, "/c/store", repositoryIdentity);
+    const olderWeb = on(server, "/c/store/apps/web", repositoryIdentity);
+    expect(groupsOf([root, web, olderRoot, olderWeb])).toEqual([
+      [root.id, olderRoot.id],
+      [web.id, olderWeb.id],
+    ]);
+    // Alone it can only be the repository; beside another, neither is known to be the root.
+    expect(groupsOf([root, olderRoot])).toHaveLength(1);
+    const olderApi = on(server, "/c/store/apps/api", repositoryIdentity);
+    expect(groupsOf([root, olderWeb, olderApi])).toHaveLength(3);
+  });
+
+  it("finds a saved project after its machine is hidden or a copy gains a remote", () => {
+    const shop = on(laptop, "/a/shop", clone("/a/shop"));
+    const folder = on(desktop, "/b/shop");
+    const notes = [on(laptop, "/a/notes"), on(desktop, "/b/notes")];
+    const all = [shop, folder, ...notes];
+    const find = (
+      key: string,
+      shown: ReadonlyArray<EnvironmentProject>,
+      allProjects: ReadonlyArray<EnvironmentProject>,
+      mode: Parameters<typeof settings>[0],
+    ) =>
+      resolveSavedProjectGroup({
+        key,
+        groups: buildProjectGroups({
+          projects: shown,
+          settings: { ...settings(mode), acrossMachines: true },
+        }),
+        keyOf: (group) => group.key,
+        projectsOf: (group) => group.members.map(({ project }) => project),
+        allProjects,
+        settings: settings(mode),
+      })?.members.map(({ project }) => project.id);
+
+    for (const mode of ["repository", "repository_path", "separate"] as const) {
+      const [shopKey, notesKey] = buildProjectGroups({
+        projects: all,
+        settings: { ...settings(mode), acrossMachines: true },
+      }).map((group) => group.key);
+      const onDesktop = all.filter((project) => project.environmentId === desktop);
+      expect(find(shopKey!, onDesktop, all, mode)).toEqual([folder.id]);
+      const cloned = [notes[0]!, on(desktop, "/b/notes", { ...other, rootPath: "/b/notes" })];
+      expect(find(notesKey!, cloned, cloned, mode)).toEqual(notes.map(({ id }) => id));
+      expect(find("gone", all, all, mode)).toBeUndefined();
+    }
+  });
+
+  it("lists a project's open copies, the project itself first", () => {
+    const current = on(laptop, "/a/shop", clone("/a/shop"));
+    const second = on(laptop, "/b/shop", clone("/b/shop"));
+    const remote = on(desktop, "/shop", clone("/shop"));
+    const archived = on(server, "/shop", clone("/shop"), { archivedAt: "2026-07-02T00:00:00Z" });
+    const unrelated = on(desktop, "/other", other);
+
+    expect(
+      projectCopiesAcrossMachines(current, [unrelated, remote, second, current, archived]),
+    ).toEqual([current, remote, second]);
+  });
+
+  it("starts a picked project on the draft's machine, then the last used, then the preferred", () => {
+    const copies = [laptop, desktop, server].map((machine) => on(machine, "/shop"));
+    const used = (machine: EnvironmentId, updatedAt: string) => ({
+      environmentId: machine,
+      projectId: ProjectId.make(`${machine}:/shop`),
+      updatedAt,
+    });
+    const pick = (input: {
+      readonly from?: EnvironmentId;
+      readonly projectId?: string;
+      readonly offline?: ReadonlyArray<EnvironmentId>;
+      readonly threads?: ReadonlyArray<ReturnType<typeof used>>;
+    }) =>
+      selectNewThreadProject({
+        copies,
+        current: input.from
+          ? { environmentId: input.from, projectId: ProjectId.make(input.projectId ?? "elsewhere") }
+          : null,
+        preferred: copies[2]!,
+        connectedEnvironmentIds: new Set(
+          [laptop, desktop, server].filter((machine) => !input.offline?.includes(machine)),
+        ),
+        threads: input.threads ?? [],
+      })?.environmentId;
+    const threads = [
+      used(desktop, "2026-07-03T00:00:00.000Z"),
+      used(laptop, "2026-07-02T00:00:00.000Z"),
+    ];
+
+    expect(pick({ from: laptop, threads })).toBe(laptop);
+    expect(pick({ threads })).toBe(desktop);
+    expect(pick({})).toBe(server);
+    expect(pick({ from: laptop, offline: [laptop], threads })).toBe(desktop);
+    expect(pick({ threads, offline: [laptop, desktop, server] })).toBe(desktop);
+    // Picking the project the draft is already in never moves it, not even off an offline machine.
+    expect(pick({ from: laptop, projectId: "laptop:/shop", offline: [laptop] })).toBe(laptop);
   });
 });

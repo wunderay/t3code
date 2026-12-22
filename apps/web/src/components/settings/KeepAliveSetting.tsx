@@ -1,6 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "~/i18n/messages";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Switch } from "../ui/switch";
@@ -10,6 +9,7 @@ import { useSearchableSetting } from "./settingsSearch";
 export function KeepAliveSetting() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
+  const m = useMessages();
   const bridge = window.desktopBridge;
   const [enabled, setEnabled] = useState(() => bridge?.getKeepAlive() ?? false);
   const [isUpdating, setIsUpdating] = useState(false);

@@ -6,6 +6,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpServer from "effect/http/HttpServer";
@@ -16,6 +17,7 @@ import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import { setFolderPreparation } from "../../vcs/isolatedFolders.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 
 // A thread's git work moves from the laptop's checkout to the box's clone of
@@ -774,6 +776,131 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           );
           assert.match(skipped.message, /worktree submodules are set to Skip/);
           assert.isFalse(yield* fileSystem.exists(path.join(root, "wt-skip")));
+        }),
+      ),
+  );
+
+  it.effect(
+    "skips submodules configured with update = none in .gitmodules or local config, including nested submodules, and refuses uncommitted changes to them",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { root, laptop, box, outDir } = yield* repos;
+          const baseUrl = yield* serveGitRoot(root);
+          const optional = yield* makeHttpSubmodule(root, baseUrl, "opt-sub", {
+            "opt.ts": "export const opt = 1;\n",
+          });
+          const nestedSkipped = yield* makeHttpSubmodule(root, baseUrl, "nested-opt", {
+            "nested.ts": "export const nested = 1;\n",
+          });
+          const outer = yield* makeHttpSubmodule(root, baseUrl, "outer-sub", {
+            "outer.ts": "export const outer = 1;\n",
+          });
+          yield* sh(outer.seed, ["submodule", "add", "--quiet", nestedSkipped.url, "nested-opt"]);
+          yield* sh(outer.seed, [
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.nested-opt.update",
+            "none",
+          ]);
+          yield* sh(outer.seed, ["add", ".gitmodules"]);
+          yield* sh(outer.seed, ["commit", "--quiet", "-m", "Add opt-in nested submodule"]);
+          yield* sh(outer.seed, ["push", "--quiet", "origin", "main"]);
+          yield* sh(outer.bare, ["--git-dir=.", "update-server-info"]);
+
+          // Commit both submodules on main and push so box trusts their declarations in HEAD.
+          yield* sh(laptop, ["submodule", "add", "--quiet", optional.url, "vendor/opt"]);
+          yield* sh(laptop, ["config", "-f", ".gitmodules", "submodule.vendor/opt.update", "none"]);
+          yield* sh(laptop, ["submodule", "add", "--quiet", outer.url, "outer"]);
+          yield* sh(laptop, ["add", ".gitmodules"]);
+          yield* sh(laptop, ["commit", "--quiet", "-m", "Add opt-in and active submodules"]);
+          yield* sh(laptop, ["push", "--quiet", "origin", "main"]);
+          yield* sh(box, ["pull", "--ff-only", "--quiet", "origin", "main"]);
+
+          // Deinitialize optional submodule on sender and make a normal edit on a feature branch.
+          yield* sh(laptop, ["checkout", "--quiet", "-b", "opt-none"]);
+          yield* sh(laptop, ["submodule", "deinit", "--force", "--quiet", "--", "vendor/opt"]);
+          yield* fileSystem.writeFileString(path.join(laptop, "work.txt"), "ok\n");
+          const packed = yield* handoff.pack({ cwd: laptop, handoffId: "opt-none", outDir });
+
+          // 1. Default recursive apply skips both top-level and nested `update = none` submodules.
+          const wtDefault = path.join(root, "wt-opt-default");
+          yield* handoff.apply({
+            repoRoot: box,
+            worktreePath: wtDefault,
+            handoffId: "opt-none",
+            bundlePath: packed.bundlePath,
+            branch: packed.branch,
+            tip: packed.tip,
+            snapshot: packed.snapshot,
+            submodules: "recursive",
+          });
+          assert.isFalse(yield* fileSystem.exists(path.join(wtDefault, "vendor", "opt", ".git")));
+          assert.isTrue(yield* fileSystem.exists(path.join(wtDefault, "outer", ".git")));
+          assert.isFalse(
+            yield* fileSystem.exists(path.join(wtDefault, "outer", "nested-opt", ".git")),
+          );
+
+          // 2. Local config `update = none` (here via an included file) skips an active submodule; `update = checkout` opts in.
+          const included = path.join(root, "box-included.config");
+          yield* sh(box, ["config", "-f", included, "submodule.outer.update", "none"]);
+          yield* sh(box, ["config", "--local", "include.path", included]);
+          yield* sh(box, ["config", "--local", "submodule.vendor/opt.update", "checkout"]);
+          const wtLocal = path.join(root, "wt-opt-local");
+          yield* handoff.apply({
+            repoRoot: box,
+            worktreePath: wtLocal,
+            handoffId: "opt-none",
+            bundlePath: packed.bundlePath,
+            branch: null,
+            tip: packed.tip,
+            snapshot: packed.snapshot,
+            submodules: "recursive",
+          });
+          assert.isTrue(yield* fileSystem.exists(path.join(wtLocal, "vendor", "opt", ".git")));
+          assert.isFalse(yield* fileSystem.exists(path.join(wtLocal, "outer", ".git")));
+          yield* sh(box, ["config", "--local", "--unset", "include.path"]);
+          yield* sh(box, ["config", "--local", "--unset", "submodule.vendor/opt.update"]);
+
+          // 3. Uncommitted gitlink change to an `update = none` submodule is refused, not dropped.
+          yield* sh(optional.seed, ["commit", "--allow-empty", "--quiet", "-m", "Bump opt"]);
+          yield* sh(optional.seed, ["push", "--quiet", "origin", "main"]);
+          yield* sh(optional.bare, ["--git-dir=.", "update-server-info"]);
+          yield* sh(laptop, [
+            "-c",
+            "submodule.vendor/opt.update=checkout",
+            "submodule",
+            "update",
+            "--init",
+            "--quiet",
+            "--",
+            "vendor/opt",
+          ]);
+          yield* sh(path.join(laptop, "vendor", "opt"), ["fetch", "--quiet", "origin", "main"]);
+          yield* sh(path.join(laptop, "vendor", "opt"), ["checkout", "--quiet", "origin/main"]);
+          const packedDirtyPin = yield* handoff.pack({
+            cwd: laptop,
+            handoffId: "opt-none-dirty",
+            outDir,
+          });
+          const refused = yield* Effect.flip(
+            handoff.apply({
+              repoRoot: box,
+              worktreePath: path.join(root, "wt-opt-dirty"),
+              handoffId: "opt-none-dirty",
+              bundlePath: packedDirtyPin.bundlePath,
+              branch: null,
+              tip: packedDirtyPin.tip,
+              snapshot: packedDirtyPin.snapshot,
+              submodules: "recursive",
+            }),
+          );
+          assert.match(refused.message, /update = none/);
+          assert.isFalse(yield* fileSystem.exists(path.join(root, "wt-opt-dirty")));
         }),
       ),
   );
@@ -1553,7 +1680,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         assert.notEqual(retry.snapshot, first.snapshot);
 
         const worktree = path.join(root, "box-retry");
-        yield* handoff.apply({
+        const applying = handoff.apply({
           repoRoot: box,
           worktreePath: worktree,
           handoffId: "retry",
@@ -1562,6 +1689,26 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           tip: retry.tip,
           snapshot: retry.snapshot,
         });
+        // A running Windows sandbox had changed the new worktree's own part of .git.
+        const held: Array<ReadonlyArray<string>> = [];
+        setFolderPreparation({
+          wanted: () => Effect.succeed(false),
+          prepare: () => Effect.void,
+          holds: Effect.succeed(true),
+          hold: (folder) =>
+            fileSystem.readDirectory(folder).pipe(
+              Effect.map((names) => held.push(names) === 0),
+              Effect.orDie,
+            ),
+          leave: () => Effect.void,
+        });
+        const refused = yield* Effect.exit(applying).pipe(
+          Effect.ensuring(Effect.sync(() => setFolderPreparation())),
+        );
+        assert.isTrue(Exit.isFailure(refused));
+        assert.deepEqual(held, [[".git"]]);
+        assert.isFalse(yield* fileSystem.exists(worktree));
+        yield* applying;
         assert.equal(
           yield* fileSystem.readFileString(path.join(worktree, "app.ts")),
           "export const version = 4;\n",

@@ -21,7 +21,7 @@ import {
 import * as Haptics from "expo-haptics";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT, useMessages, Var } from "gt-react-native";
-import { m } from "../../i18n/messages";
+
 import { useRef, useState, type ReactNode } from "react";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
 import { Platform, Pressable, ScrollView, View } from "react-native";
@@ -64,6 +64,8 @@ const BRANCH_SEARCH_DEBOUNCE_MS = 150;
 function EnvironmentPickerRow(props: {
   environmentId: EnvironmentId;
   title: string;
+  /** Names the folder where the machine has the project more than once. */
+  folder: string | null;
   pinned: boolean;
   selected: boolean;
   disabled: boolean;
@@ -93,7 +95,7 @@ function EnvironmentPickerRow(props: {
       <View className="flex-row items-center">
         <Pressable
           accessibilityRole="radio"
-          accessibilityLabel={`${props.title}, ${status}`}
+          accessibilityLabel={[props.title, props.folder, status].filter(Boolean).join(", ")}
           accessibilityState={{ checked: props.selected }}
           disabled={props.disabled}
           onPress={props.onPress}
@@ -108,6 +110,15 @@ function EnvironmentPickerRow(props: {
             <Text className="text-base font-t3-medium text-foreground" numberOfLines={1}>
               {props.title}
             </Text>
+            {props.folder === null ? null : (
+              <Text
+                className="text-xs text-foreground-muted"
+                ellipsizeMode="middle"
+                numberOfLines={1}
+              >
+                {props.folder}
+              </Text>
+            )}
             <View className="flex-row items-center gap-1.5">
               <ConnectionStatusDot state={connection?.phase ?? "offline"} pulse={false} size={6} />
               <Text className="shrink text-xs text-foreground-muted" numberOfLines={2}>
@@ -137,7 +148,6 @@ function EnvironmentPickerRow(props: {
             name="pin"
             size={14}
             tintColorClassName={props.pinned ? "accent-foreground" : "accent-icon-muted"}
-            style={{ opacity: props.pinned ? 1 : 0.45 }}
           />
         </Pressable>
         <Pressable
@@ -235,7 +245,7 @@ function BalanceEnvironments() {
     return null;
   const compare = async () => {
     setBusy(true);
-    const best = await rank();
+    const { best } = await rank();
     setBusy(false);
     const name = flow.environments.find((e) => e.environmentId === best)?.environmentLabel;
     Dialog.alert(
@@ -263,31 +273,43 @@ export function NewTaskEnvironmentPickerRouteScreen() {
   const insets = useSafeAreaInsets();
   const pinnedEnvironments = flow.environments.filter((environment) => environment.isPinned);
   const otherEnvironments = flow.environments.filter((environment) => !environment.isPinned);
-  const renderRows = (environments: typeof flow.environments) => (
-    <PickerSurface>
-      {environments.map((environment, index) => (
-        <EnvironmentPickerRow
-          key={String(environment.environmentId)}
-          environmentId={environment.environmentId}
-          pinned={environment.isPinned}
-          isLast={index === environments.length - 1}
-          disabled={flow.switchingToEnvironmentId !== null}
-          onPress={() => {
-            void Haptics.selectionAsync();
-            void flow.switchEnvironment(environment.environmentId).then((switched) => {
-              if (switched) navigation.goBack();
-            });
-          }}
-          onTogglePinned={() => {
-            void Haptics.selectionAsync();
-            void onSetEnvironmentPinned(environment.environmentId, !environment.isPinned);
-          }}
-          selected={flow.selectedEnvironmentId === environment.environmentId}
-          title={environment.environmentLabel}
-        />
-      ))}
-    </PickerSurface>
-  );
+  const renderRows = (environments: typeof flow.environments) => {
+    const rows = environments.flatMap((environment) =>
+      (environment.copies.length > 1 ? environment.copies : [undefined]).map((copy) => ({
+        environment,
+        copy,
+      })),
+    );
+    return (
+      <PickerSurface>
+        {rows.map(({ environment, copy }, index) => (
+          <EnvironmentPickerRow
+            key={`${environment.environmentId}:${copy?.id ?? ""}`}
+            environmentId={environment.environmentId}
+            folder={copy?.workspaceRoot ?? null}
+            pinned={environment.isPinned}
+            isLast={index === rows.length - 1}
+            disabled={flow.switchingToEnvironmentId !== null}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              void flow.switchEnvironment(environment.environmentId, copy).then((switched) => {
+                if (switched) navigation.goBack();
+              });
+            }}
+            onTogglePinned={() => {
+              void Haptics.selectionAsync();
+              void onSetEnvironmentPinned(environment.environmentId, !environment.isPinned);
+            }}
+            selected={
+              flow.selectedEnvironmentId === environment.environmentId &&
+              (!copy || copy === flow.selectedProject)
+            }
+            title={environment.environmentLabel}
+          />
+        ))}
+      </PickerSurface>
+    );
+  };
   return (
     <View className="flex-1 bg-sheet" collapsable={false}>
       <AppBar title={gt`Environment`} hideBottomBorder onBack={() => navigation.goBack()} />
@@ -330,6 +352,7 @@ export function NewTaskEnvironmentPickerRouteScreen() {
 }
 
 export function NewTaskBranchPickerRouteScreen() {
+  const m = useMessages();
   const gt = useGT();
   const flow = useNewTaskFlow();
   const canWriteSourceControl = useEnvironmentScope(
@@ -708,7 +731,7 @@ export function BranchPickerScreen(props: {
         onBack={() => navigation.goBack()}
         search={search}
       />
-      <ScreenContent>{branchContent}</ScreenContent>
+      <ScreenContent avoidsKeyboard>{branchContent}</ScreenContent>
     </View>
   );
 }

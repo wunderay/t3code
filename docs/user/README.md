@@ -30,6 +30,10 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - **No local-model focus**: T3 Code is designed for frontier coding agents (though OpenAI-compatible local endpoints like Ollama can be used for lightweight [text generation](./text-generation.md) like thread titles).
 - **Device vs. server settings**: Appearance, keybinding preferences, and saved PR views live per device; provider configs, thread rules, worktree cleanup, and scheduled tasks live on each server environment (with per-project overrides).
 
+### Allow groups
+
+**Settings → Thread isolation → Allow groups** keeps folders, ports, variables and hosts under one name, switched on for every thread there or for one thread in its sandbox options. **Mobile app (Android)** adds a group to start from; it allows nothing until switched on. Sandboxed builds keep their own Gradle downloads, in `.gradle-sandbox` in your home folder, apart from yours, so the first one downloads them. Gradle cannot run inside the sandbox on Windows or macOS, or download in Docker, yet, so Android builds can work only where the thread's sandbox is srt on Linux, WSL included. On Windows, every sandboxed thread can reach a group's shared ports while a thread with that group runs. Changes reach a thread when its session next starts.
+
 ### Windows sandbox connections
 
 Under **Shared programs**, add only ports you trust every sandboxed thread to reach. Any program that later listens on a shared port is reachable too. Restart the provider session after changes. Use the mapped loopback port in `T3CODE_SHARED_PORT_<host port>` inside the sandbox. For example, sharing 11434 sets `OLLAMA_HOST` and sharing 1234 sets `LM_STUDIO_BASE_URL` (including `/v1`) unless you already configured those variables. Keep the proxy enabled.
@@ -109,6 +113,7 @@ Git authenticates to the sandbox proxy with the launch's own credentials. A priv
 - [Remote access](./remote-access.md) — T3 Connect, LAN/Tailscale pairing, desktop SSH, multi-route failover, load balancing, and linked environments.
 - [T3 Connect troubleshooting](./t3-connect-troubleshooting.md) — Diagnosing tunnel, port 7844, DNS, clock, and account errors.
 - [Mobile notifications](./mobile-notifications.md) — Push alerts, iOS Live Activities/widgets, and Android Live Updates.
+- [Home Screen widgets](./home-screen-widgets.md) — Phone widgets that agents build from your data, refreshed by scheduled tasks.
 - [Guest links](./guest-links.md) — Sharing a live thread with a teammate in their browser (no account needed).
 - [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to T3 Code over MCP, plus `t3 thread` host scripting.
 - [Secrets](./secrets.md) — 1Password CLI references and private in-thread agent secret cards.

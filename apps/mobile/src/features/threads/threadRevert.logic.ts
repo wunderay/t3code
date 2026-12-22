@@ -1,4 +1,7 @@
-import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import type {
+  ThreadStructure,
+  ThreadStructureVisibleTurnItem,
+} from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/thread-history-merge";
 import { isRewindableCheckpoint } from "@t3tools/client-runtime/state/thread-revert";
 import type {
@@ -39,6 +42,38 @@ type RevertFeedEntry =
       }>;
     }
   | { readonly type: Exclude<ThreadFeedEntry["type"], "message" | "activity-group"> };
+
+/** The timeline's rows as feed entries, without building the feed the timeline renders. */
+export function revertFeedEntries(
+  rows: ReadonlyArray<ThreadStructureVisibleTurnItem>,
+): ReadonlyArray<RevertFeedEntry> {
+  return rows.flatMap((row): RevertFeedEntry[] => {
+    const { item, visibility } = row;
+    if (item.type !== "user_message" && item.type !== "assistant_message") {
+      return [{ type: "activity-group", activities: [{ runId: item.runId, projectedItem: row }] }];
+    }
+    // A queued prompt is no part of the timeline yet.
+    if (
+      item.type === "user_message" &&
+      item.inputIntent === "queued_turn" &&
+      item.status === "pending"
+    )
+      return [];
+    return [
+      {
+        type: "message",
+        message: {
+          id: item.messageId,
+          role: item.type === "user_message" ? "user" : "assistant",
+          runId: item.runId,
+          ...(item.type === "user_message" ? { inputIntent: item.inputIntent } : {}),
+          visibility,
+          projectedItem: row,
+        },
+      },
+    ];
+  });
+}
 
 /** The run whose prompt cannot be reverted yet: it still runs or waits for its checkpoint. */
 export function deriveUnsettledRunId(

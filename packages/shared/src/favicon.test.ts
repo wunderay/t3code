@@ -5,8 +5,9 @@ import { DEFAULT_PRIVACY_PREFERENCES, setPrivacyPreferences } from "./privacy.ts
 it("can restore external icons without restoring remote media", () => {
   setPrivacyPreferences({ ...DEFAULT_PRIVACY_PREFERENCES, externalIcons: true });
   try {
-    expect(faviconUrlForOrigin("https://example.com/private?q=x")).toBe(
-      "https://www.google.com/s2/favicons?domain=example.com&sz=32",
+    // Only the public hostname and size, never the port, path or query.
+    expect(faviconUrlForOrigin("https://github.com:8443/pingdotgg/t3code?private=query", 64)).toBe(
+      "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&nfrp=2&url=http%3A%2F%2Fgithub.com&size=64",
     );
   } finally {
     setPrivacyPreferences({ ...DEFAULT_PRIVACY_PREFERENCES });

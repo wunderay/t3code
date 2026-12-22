@@ -7,14 +7,17 @@ import type {
 } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
-import { mFallback, type M } from "gt-i18n";
+import { mSource, type M } from "gt-i18n";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import {
+  ACROSS_MACHINES,
   buildProjectGroups,
   memberIconFallbacks,
   pickableProjectGroups,
+  resolveSavedProjectGroup,
   resolveScratchProjectScopeKey,
+  sameProjects,
 } from "./projectGrouping.ts";
 import { getThreadSortTimestamp, toSortableTimestamp } from "./threadSort.ts";
 
@@ -50,8 +53,10 @@ export function buildHomeProjectScopes(
     readonly projects: ReadonlyArray<EnvironmentProject>;
     readonly environmentId: EnvironmentId | null;
     readonly projectGroupingMode: SidebarProjectGroupingMode;
+    /** The project filter's scopes: the list's own, each project once whatever machines hold it. */
+    readonly acrossMachines?: true;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<HomeProjectScope> {
   const projects = input.projects.filter(
     (project) => input.environmentId === null || project.environmentId === input.environmentId,
@@ -63,6 +68,7 @@ export function buildHomeProjectScopes(
       settings: {
         sidebarProjectGroupingMode: input.projectGroupingMode,
         sidebarProjectGroupingOverrides: {},
+        ...(input.acrossMachines ? { acrossMachines: true } : {}),
       },
     },
     resolve,
@@ -77,6 +83,44 @@ export function buildHomeProjectScopes(
       archived: group.archived,
     };
   });
+}
+
+/** What project pickers and search list, latest first: each project once, whatever machines hold it. */
+export function projectScopesAcrossMachines(
+  input: {
+    readonly projects: ReadonlyArray<EnvironmentProject>;
+    readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  },
+  resolve: M = mSource,
+): ReadonlyArray<HomeProjectScope> {
+  return sortHomeProjectScopes({
+    scopes: buildHomeProjectScopes(
+      {
+        projects: input.projects,
+        environmentId: null,
+        projectGroupingMode: ACROSS_MACHINES.sidebarProjectGroupingMode,
+        acrossMachines: true,
+      },
+      resolve,
+    ),
+    threads: input.threads,
+    pendingTasks: [],
+    projectSortOrder: "updated_at",
+  });
+}
+
+/** Whether two scope lists show the same, for atoms that recompute on each shell update. */
+export function sameHomeProjectScopes(
+  previous: ReadonlyArray<HomeProjectScope>,
+  next: ReadonlyArray<HomeProjectScope>,
+) {
+  return (
+    previous.length === next.length &&
+    previous.every(
+      (scope, index) =>
+        scope.key === next[index]!.key && sameProjects(scope.projects, next[index]!.projects),
+    )
+  );
 }
 
 /** For each checkout, the projects in its group whose icons its rows try when it has none. */
@@ -104,29 +148,21 @@ export function resolveHomeProjectFilterScope(
 ): HomeProjectScope | null {
   // A legacy per-environment scratch key resolves here; the stored value is only
   // rewritten when the user picks a filter.
-  const key = resolveScratchProjectScopeKey(options.selectedProjectKey, projects, {
+  const settings = {
     sidebarProjectGroupingMode: options.projectGroupingMode,
     sidebarProjectGroupingOverrides: {},
+  };
+  const key = resolveScratchProjectScopeKey(options.selectedProjectKey, projects, settings);
+  if (key === null) return null;
+  const scope = resolveSavedProjectGroup({
+    key,
+    groups: scopes,
+    keyOf: (candidate) => candidate.key,
+    projectsOf: (candidate) => candidate.projects,
+    allProjects: projects,
+    settings,
   });
-  return pickableProjectGroups(scopes).find((scope) => scope.key === key) ?? null;
-}
-
-export function findHomeProjectScope(
-  scopes: ReadonlyArray<HomeProjectScope>,
-  key: string | null,
-): HomeProjectScope | null {
-  if (key === null) {
-    return null;
-  }
-  return (
-    scopes.find((scope) => scope.key === key) ??
-    scopes.find((scope) =>
-      scope.projectRefs.some(
-        (projectRef) => projectKey(projectRef.environmentId, projectRef.projectId) === key,
-      ),
-    ) ??
-    null
-  );
+  return scope && !scope.archived ? scope : null;
 }
 
 export function sortHomeProjectScopes(input: {
@@ -193,23 +229,57 @@ export function sortHomeProjectScopes(input: {
   );
 }
 
-/** Boring-mode folder scopes in activity order with archived projects last. */
+/** Home's project order across every environment, in the shape `sortProjectsByGroupOrder` takes. */
+export function homeProjectGroupOrder(
+  input: {
+    readonly projects: ReadonlyArray<EnvironmentProject>;
+    readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+    readonly projectGroupingMode: SidebarProjectGroupingMode;
+  },
+  resolve: M = mSource,
+) {
+  return sortHomeProjectScopes({
+    scopes: buildHomeProjectScopes(
+      {
+        projects: input.projects,
+        environmentId: null,
+        projectGroupingMode: input.projectGroupingMode,
+      },
+      resolve,
+    ),
+    threads: input.threads,
+    pendingTasks: [],
+    projectSortOrder: "updated_at",
+  }).map((scope) => ({
+    memberProjectRefs: scope.projectRefs,
+    pinned: scope.pinned,
+    archived: scope.archived,
+  }));
+}
+
+/** Boring-mode folder scopes in activity order with archived projects last, or the filter's open ones. */
 export function buildBoringProjectFolderScopes(input: {
   readonly projectScopes: ReadonlyArray<HomeProjectScope>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly filterScope: HomeProjectScope | null;
 }): ReadonlyArray<HomeProjectScope> {
-  if (input.filterScope !== null) return [input.filterScope];
   const sorted = sortHomeProjectScopes({
     scopes: input.projectScopes,
     threads: input.threads,
     pendingTasks: [],
     projectSortOrder: "updated_at",
   });
-  return [...pickableProjectGroups(sorted), ...sorted.filter((scope) => scope.archived)];
+  const open = pickableProjectGroups(sorted);
+  if (input.filterScope === null) return [...open, ...sorted.filter((scope) => scope.archived)];
+  const filtered = new Set(
+    input.filterScope.projectRefs.map((ref) => projectKey(ref.environmentId, ref.projectId)),
+  );
+  return open.filter((scope) =>
+    scope.projectRefs.some((ref) => filtered.has(projectKey(ref.environmentId, ref.projectId))),
+  );
 }
 
-/** Convert boring-mode folder scopes into `buildThreadListV2Items` folder groups. */
+/** Convert boring-mode folder scopes into `buildThreadListItems` folder groups. */
 export function toProjectFolderGroups(
   scopes: ReadonlyArray<HomeProjectScope>,
   filterActive: boolean,

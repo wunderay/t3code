@@ -69,7 +69,9 @@ const descriptor = {
     repositoryIdentity: true,
     sideChats: true,
     freshContext: true,
+    worktreeLaunchWithoutBaseRef: true,
     fileAttachments: { maxUploadBytes: 10_000_000 },
+    threadStop: true,
   },
 };
 const auth = {
@@ -468,12 +470,12 @@ const handlers: Record<string, (input: never) => unknown> = {
     Effect.suspend(() => {
       dispatched.push(command);
       if (acceptCommands && !holdCommand(command)) {
-        if (command.type !== "thread.fork" || !command.sideChat || shellSubscriber === null)
+        if (command.type !== "thread.fork" || shellSubscriber === null)
           return Effect.succeed({ sequence: sequence + 1 });
         const fork: FakeThread = {
           id: command.targetThreadId,
-          title: command.title ?? "Side chat",
-          sideChatOf: command.sourceThreadId,
+          title: command.title ?? (command.sideChat ? "Side chat" : "Fork"),
+          ...(command.sideChat ? { sideChatOf: command.sourceThreadId } : {}),
           runs: [],
           items: [],
         };
@@ -566,26 +568,80 @@ const session: EnvironmentConnectionLease["session"] = {
   closed: Effect.never,
 };
 
+/** A further machine: its own name and projects, no threads, and otherwise the calls above. */
+export interface FakeMachine {
+  readonly id: EnvironmentId;
+  readonly label: string;
+  readonly os: "linux" | "darwin" | "windows";
+  readonly projects: ReadonlyArray<
+    Pick<OrchestrationProjectShell, "id" | "title" | "workspaceRoot" | "repositoryIdentity">
+  >;
+}
+let machines: ReadonlyArray<FakeMachine> = [];
+
+function machineSession(machine: FakeMachine): EnvironmentConnectionLease["session"] {
+  const config = () => {
+    const own = serverConfig();
+    return {
+      ...own,
+      environment: {
+        ...own.environment,
+        environmentId: machine.id,
+        label: machine.label,
+        platform: { ...own.environment.platform, os: machine.os },
+      },
+    };
+  };
+  const subscribeOwnConfig = () => subscribe([{ ...configSnapshot(), config: config() }]);
+  const own: Record<string, () => unknown> = {
+    [WS_METHODS.subscribeServerConfig]: subscribeOwnConfig,
+    [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () =>
+      subscribe<OrchestrationV2ShellStreamItem>([
+        {
+          kind: "snapshot",
+          snapshot: {
+            schemaVersion: 1,
+            snapshotSequence: 1,
+            projects: machine.projects.map((copy) => ({ ...project, ...copy })),
+            threads: [],
+            archivedThreads: [],
+          },
+        },
+        { kind: "synchronized" },
+      ]),
+  };
+  return {
+    ...session,
+    client: new Proxy(client, {
+      get: (target, method: string) => own[method] ?? target[method],
+    }) as unknown as WsRpcProtocolClient,
+    initialConfig: Effect.sync(config),
+    subscribeServerConfig: subscribeOwnConfig,
+  };
+}
+
 /** Stands in for client-runtime's ConnectionDriver: every connection opens the session above. */
 export const fakeDriver = {
   connect: (
     entry: ConnectionCatalogEntry,
-  ): Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope> =>
+  ): Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope> => {
+    const machine = machines.find(({ id }) => id === entry.target.environmentId);
     // Like the real driver, a connection is not up until its session is ready.
-    session.ready.pipe(
+    return session.ready.pipe(
       Effect.as({
         prepared: {
-          environmentId: ENVIRONMENT_ID,
-          label: descriptor.label,
+          environmentId: machine?.id ?? ENVIRONMENT_ID,
+          label: machine?.label ?? descriptor.label,
           httpBaseUrl: window.location.origin,
           socketUrl: window.location.origin.replace(/^http/, "ws"),
           httpAuthorization: null,
           target: entry.target,
         },
-        session,
+        session: machine ? machineSession(machine) : session,
         refusedRouteIds: [],
       }),
-    ),
+    );
+  },
   preflight: () => Effect.succeed(true),
   checkHost: () => Effect.succeed<RouteCheck>("unchecked"),
 };
@@ -611,15 +667,22 @@ export function installFakeEnvironment(
   options?: {
     readonly acceptCommands?: boolean;
     readonly keybindings?: ResolvedKeybindingsConfig;
-    readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
+    readonly extraProjects?: ReadonlyArray<
+      Pick<OrchestrationProjectShell, "id" | "title"> & Partial<OrchestrationProjectShell>
+    >;
     readonly scratchProject?: boolean;
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    /** Replaces fields of the environment's own project. */
+    readonly project?: Partial<OrchestrationProjectShell>;
+    /** Machines the scenario registers in the app's connection catalog itself. */
+    readonly machines?: ReadonlyArray<FakeMachine>;
   },
 ): Disposable {
+  machines = options?.machines ?? [];
   threads = fixtures;
   baseServerConfig = {
     ...makeServerConfig(
@@ -634,7 +697,7 @@ export function installFakeEnvironment(
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
   projects = [
-    project,
+    { ...project, ...options?.project },
     ...(options?.scratchProject
       ? [
           {
@@ -647,8 +710,8 @@ export function installFakeEnvironment(
       : []),
     ...(options?.extraProjects ?? []).map((extra) => ({
       ...project,
-      ...extra,
       workspaceRoot: `/workspace/${extra.title}`,
+      ...extra,
     })),
   ];
   publishSnapshots();
@@ -679,6 +742,7 @@ export function installFakeEnvironment(
       dispatched = [];
       acceptCommands = false;
       projects = [project];
+      machines = [];
       holdCommand = () => false;
       pendingDispatches = [];
       publishSnapshots();

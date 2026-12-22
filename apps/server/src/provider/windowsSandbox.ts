@@ -268,7 +268,7 @@ $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($account, 
 foreach ($folder in $Folders) {
   $acl = ([System.IO.DirectoryInfo]$folder).GetAccessControl('Access')
   $held = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
-    Where-Object { $_.IdentityReference -eq $account -and $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band $rights) -eq $rights }
+    Where-Object { $_.IdentityReference -eq $account -and -not $_.IsInherited -and $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band $rights) -eq $rights }
   if ($held) { continue }
   $acl.AddAccessRule($rule)
   $descriptor = New-Object System.Security.AccessControl.RawSecurityDescriptor($acl.GetSecurityDescriptorBinaryForm(), 0)
@@ -281,6 +281,115 @@ foreach ($folder in $Folders) {
   }
 }
 `;
+
+/** icacls's entry that keeps an account from changing, replacing or deleting a folder and all in it. */
+export const SRT_WIN_FOLDER_DENY = "(OI)(CI)(WD,AD,WEA,WA,DE,DC,WDAC,WO)";
+
+const SDDL_RIGHTS: Readonly<Record<string, number>> = {
+  FA: 0x1f01ff,
+  GA: 0x1f01ff,
+  DC: 0x2,
+  LC: 0x4,
+  RP: 0x10,
+  DT: 0x40,
+  CR: 0x100,
+  SD: 0x10000,
+  WD: 0x40000,
+  WO: 0x80000,
+};
+
+/** The entries of an access list as icacls saves it, their rights as one number. */
+const accessEntries = (list: string) =>
+  [...list.matchAll(/\(([AD]);([A-Z]*);([^;()]*);;;([^;()]+)\)/gi)].map(
+    ([, type = "", flags = "", held = "", sid = ""]) => ({
+      type: type.toUpperCase(),
+      flags: new Set(flags.toUpperCase().match(/../g)),
+      rights: /^0x/i.test(held)
+        ? Number(held)
+        : (held.toUpperCase().match(/../g) ?? []).reduce(
+            (sum: number, right) => sum | (SDDL_RIGHTS[right] ?? 0),
+            0,
+          ),
+      sid: sid.toUpperCase(),
+    }),
+  );
+
+/** Whether a folder inherits SRT_WIN_FOLDER_DENY for the account from a folder above it. */
+export const inheritsFolderDeny = (list: string, account: string) =>
+  accessEntries(list).some(
+    ({ type, flags, rights, sid }) =>
+      type === "D" &&
+      flags.has("ID") &&
+      sid === account.toUpperCase() &&
+      (rights & 0xd0156) === 0xd0156,
+  );
+
+/** Whether a folder takes what the folders above it give the account: no denial, no list of its own. */
+export const inheritsAccess = (list: string, account: string) =>
+  /D:(?!\w*P)/.test(list) && !inheritsFolderDeny(list, account);
+
+/** Whether these rights, as icacls names them, are all the folder's own entries deny the account. */
+export const deniesOnly = (list: string, account: string, rights: string) => {
+  const denied = accessEntries(list).filter(
+    ({ type, flags, sid }) => type === "D" && !flags.has("ID") && sid === account.toUpperCase(),
+  );
+  const mask = (rights.includes("DE") ? 0x10000 : 0) | (rights.includes("DC") ? 0x40 : 0);
+  return denied.length === 1 && denied[0]!.flags.size === 0 && denied[0]!.rights === mask;
+};
+
+/** The folders from each entry up to the thread's own folder, or to the writable one it is in. */
+export const foldersHolding = (
+  path: Path.Path,
+  entries: ReadonlyArray<string>,
+  cwd: string,
+  writable: ReadonlyArray<string>,
+) => {
+  const own = new Set(entries);
+  const within = (folder: string) =>
+    [cwd, ...writable].some(
+      (root) =>
+        folder === root || folder.startsWith(root.endsWith(path.sep) ? root : root + path.sep),
+    );
+  const found = new Set<string>();
+  for (const entry of entries) {
+    let folder = path.dirname(entry);
+    while (folder !== cwd && !own.has(folder) && within(folder)) {
+      found.add(folder);
+      folder = path.dirname(folder);
+    }
+  }
+  return found;
+};
+
+/** Everyone, signed-in and interactive users, and Users: the sandbox account is each of them. */
+const EVERY_USER = new Set(["WD", "AU", "IU", "BU"]);
+
+/**
+ * Whether a folder lets the account delete what is in it, whatever an entry's own denial says:
+ * where every user has full control, as on some drives. True for a list that was not read.
+ */
+export const deletesChildren = (list: string, account: string) =>
+  !list.includes("D:") ||
+  accessEntries(list).some(
+    ({ type, flags, rights, sid }) =>
+      type === "A" &&
+      !flags.has("IO") &&
+      (EVERY_USER.has(sid) || sid === account.toUpperCase()) &&
+      (rights & 0x10000040) !== 0,
+  );
+
+/**
+ * Whether a folder lets the account read its attributes, by its own entry or every user's: what it
+ * inherits goes with another thread's access.
+ */
+export const examines = (list: string, account: string) =>
+  accessEntries(list).some(
+    ({ type, flags, rights, sid }) =>
+      type === "A" &&
+      !flags.has("IO") &&
+      (EVERY_USER.has(sid) || (sid === account.toUpperCase() && !flags.has("ID"))) &&
+      (rights & 0x100080) === 0x100080,
+  );
 
 /** The variable that names a launch's stdin pipe and its key to the relay, outside the sandbox. */
 export const SRT_WIN_STDIN = "T3CODE_SRT_WIN_STDIN";
@@ -325,9 +434,29 @@ if (process.argv[2] === "relay") {
     process.stderr.write("T3 Code's sandbox relay could not start: " + error.message + "\n");
     process.exit(127);
   });
-  server.listen(pipe, () =>
-    leaveWith(spawn(process.argv[3], process.argv.slice(4), { env, stdio: ["ignore", "inherit", "inherit"], windowsHide: true }), "srt-win"),
-  );
+  // srt-win takes the same ACL lock again at exec. The launcher consumes the
+  // spec before spawning the provider, so a consumed launch must never replay.
+  const spec = process.argv[process.argv.lastIndexOf(process.argv[1]) + 1];
+  const start = () => {
+    const child = spawn(process.argv[3], process.argv.slice(4), {
+      env, stdio: ["ignore", "inherit", "pipe"], windowsHide: true,
+    });
+    let tail = "";
+    child.stderr.setEncoding("utf8").on("data", (chunk) => {
+      if (server.listening) tail = (tail + chunk).slice(-4096);
+      process.stderr.write(chunk);
+    });
+    child.on("error", (error) => {
+      process.stderr.write("T3 Code's sandbox launcher could not start srt-win: " + error.message + "\n");
+      process.exit(127);
+    });
+    child.on("close", (code) => {
+      if (code === 1 && server.listening && tail.includes(".acl-init.lock not acquired within") &&
+          fs.existsSync(spec)) return start();
+      process.exit(code ?? 1);
+    });
+  };
+  server.listen(pipe, start);
 } else if (process.argv[2] === "hand-back") {
   // As the sandbox account: what it made private to itself inherits its folder's access again.
   const { spawnSync } = require("node:child_process");

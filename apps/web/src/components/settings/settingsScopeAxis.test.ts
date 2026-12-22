@@ -16,6 +16,11 @@ describe("settings scope axes", () => {
     expect(selectProjectAxis(checkout, "app")).toEqual({ project: "app", machine: "first" });
   });
 
+  it("keeps the picked checkout when its own machine is picked again", () => {
+    const checkout = { project: "app", checkout: "app@first", machine: "first" };
+    expect(selectEnvironmentAxis(checkout, "first")).toEqual(checkout);
+  });
+
   it("tells apart environments that share both a name and an address", () => {
     const devbox = (environmentId: string) => ({
       environmentId: EnvironmentId.make(environmentId),

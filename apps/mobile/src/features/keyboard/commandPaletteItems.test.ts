@@ -44,4 +44,12 @@ describe("filterCommandPaletteItems", () => {
     ]);
     expect(keys(filterCommandPaletteItems(items, "keyboard short", [], NOW))).toEqual(["siva:one"]);
   });
+
+  it("lists a project above the action that mentions it, by its name on any machine", () => {
+    const listed = [
+      item("newThread", "New thread in acme/shop", "action"),
+      { ...item("shop", "acme/shop", "project", ["shop", "store"]), names: ["shop", "store"] },
+    ];
+    expect(keys(filterCommandPaletteItems(listed, "shop", [], NOW))).toEqual(["shop", "newThread"]);
+  });
 });

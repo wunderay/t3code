@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import {
   foldSearchQuery,
   isMessagePhraseMatch,
@@ -19,6 +20,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-search";
 import type { CommandPaletteLinkedThreads } from "../commandPaletteBus";
 import type { DraftId } from "../composerDraftStore";
+import type { ShortcutMatchContext } from "../keybindings";
 import {
   addProjectRemoteSourceLabel,
   addProjectRemoteSourcePathHint,
@@ -39,9 +41,9 @@ import {
 } from "@t3tools/contracts";
 import { filterFilesystemBrowseEntries } from "@t3tools/client-runtime/state/filesystem";
 import { type ReactNode } from "react";
-import { msg } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
-import { formatRelativeTimeLabel } from "../timestampFormat";
+import { mSource, msg } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { type Project, type SidebarThreadSummary, type Thread } from "../types";
 
 export const RECENT_THREAD_LIMIT = 12;
@@ -54,7 +56,7 @@ export function buildLinkedThreadActionItems(
     icon: ReactNode;
     runThread: (thread: Pick<SidebarThreadSummary, "environmentId" | "id">) => Promise<void>;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): CommandPaletteActionItem[] {
   return input.threads.map((thread) => ({
     kind: "action",
@@ -74,12 +76,12 @@ export function browseInputEndPaddingClass(input: {
   readonly hasHighlightedBrowseItem: boolean;
 }): string {
   if (input.willCreateProjectPath) {
-    return "*:data-[slot=autocomplete-input]:pe-38!";
+    return "*:data-[slot=autocomplete-input]:pr-38!";
   }
   if (input.hasHighlightedBrowseItem) {
-    return "*:data-[slot=autocomplete-input]:pe-30!";
+    return "*:data-[slot=autocomplete-input]:pr-30!";
   }
-  return "*:data-[slot=autocomplete-input]:pe-24!";
+  return "*:data-[slot=autocomplete-input]:pr-24!";
 }
 
 export type SearchOverlayMode = "command" | "files" | "content";
@@ -222,6 +224,8 @@ export interface CommandPaletteItem {
   readonly kind: "action" | "submenu";
   readonly value: string;
   readonly searchTerms: ReadonlyArray<string>;
+  /** What else a project is called; one typed in full ranks as the title. */
+  readonly names?: ReadonlyArray<string>;
   readonly title: ReactNode;
   /** The title as plain text, for searching, when `title` is styled. */
   readonly searchTitle?: string;
@@ -240,6 +244,8 @@ export interface CommandPaletteItem {
   readonly titleLeadingContent?: ReactNode;
   readonly titleTrailingContent?: ReactNode;
   readonly shortcutCommand?: KeybindingCommand;
+  /** For a command bound only inside a focused panel, the context its shortcut applies in. */
+  readonly shortcutContext?: Partial<ShortcutMatchContext>;
   readonly secondary?: boolean;
 }
 
@@ -389,34 +395,13 @@ export type CommandPaletteMode = "root" | "root-browse" | "submenu" | "submenu-b
 
 export type CommandPaletteProject = Project & { readonly displayName: string };
 
-export function buildCommandPaletteProjectMetadata(
-  input: {
-    readonly projects: ReadonlyArray<Pick<Project, "environmentId" | "title" | "workspaceRoot">>;
-    readonly locationByEnvironmentId: ReadonlyMap<EnvironmentId, { readonly label: string }>;
-  },
-  resolve: MessageResolver = m,
-) {
-  const searchTerms: string[] = [];
-  const environmentLabels = new Set<string>();
-
-  for (const project of input.projects) {
-    const label =
-      input.locationByEnvironmentId.get(project.environmentId)?.label ??
-      resolve(msg({ context: "machine location" })`Remote`);
-    const pathTerm = projectSearchPathTerm(project.workspaceRoot);
-    searchTerms.push(project.title, ...(pathTerm ? [pathTerm] : []), label);
-    environmentLabels.add(label);
-  }
-
-  return { searchTerms, environmentLabels: [...environmentLabels] };
-}
-
 export function buildProjectActionItems(input: {
   projects: ReadonlyArray<CommandPaletteProject>;
   valuePrefix: string;
   icon: (project: CommandPaletteProject) => ReactNode;
   runProject: (project: CommandPaletteProject) => Promise<void>;
   searchTerms?: (project: CommandPaletteProject) => ReadonlyArray<string>;
+  names?: (project: CommandPaletteProject) => ReadonlyArray<string>;
   renderDescription?: (project: CommandPaletteProject) => ReactNode;
   shortcutCommand?: KeybindingCommand;
   pin?: (project: CommandPaletteProject) => CommandPaletteItemPin | null;
@@ -433,6 +418,7 @@ export function buildProjectActionItems(input: {
         ...(pathTerm ? [pathTerm] : []),
         ...(input.searchTerms?.(project) ?? []),
       ],
+      ...(input.names ? { names: input.names(project) } : {}),
       title: project.displayName,
       description: input.renderDescription?.(project) ?? project.workspaceRoot,
       descriptionBelow: true,
@@ -454,6 +440,8 @@ export type BuildThreadActionItemsThread = Pick<
   | "environmentId"
   | "id"
   | "lineage"
+  | "latestRun"
+  | "latestUserMessageAt"
   | "modelSelection"
   | "projectId"
   | "runtime"
@@ -467,7 +455,6 @@ export type BuildThreadActionItemsThread = Pick<
       | "linkedPullRequest"
       | "branchPullRequest"
       | "opens"
-      | "latestUserMessageAt"
       | "latestUserAuthoredMessageAt"
       | "delegatedFrom"
       | "handoff"
@@ -491,7 +478,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
     /** Makes the environment searchable; pass it only with two or more environments. */
     environmentLabelOf?: (thread: TThread) => string | null;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): CommandPaletteActionItem[] {
   // Callers order these: recents by last use, search results by rank.
   const visibleThreads = filterSearchableThreads(input.threads);
@@ -527,12 +514,9 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
         value: `thread:${thread.environmentId}:${thread.id}`,
         threadRef: { environmentId: thread.environmentId, threadId: thread.id },
         searchTerms: [thread.title],
+        // The shell itself keys the subject cache, so a copy would rebuild it every time.
         threadSearch: threadSearchSubject(
-          {
-            ...thread,
-            latestUserMessageAt: thread.latestUserMessageAt ?? null,
-            opens: thread.opens ?? null,
-          },
+          thread,
           searchableProjectTitle,
           input.environmentLabelOf?.(thread),
         ),
@@ -540,8 +524,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
         description,
         descriptionBelow: true,
         timestamp: formatRelativeTimeLabel(
-          thread.latestUserMessageAt ?? thread.updatedAt ?? thread.createdAt,
-          undefined,
+          resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
           resolve,
         ),
         icon: input.icon,
@@ -596,7 +579,7 @@ function scorePaletteItem(
     name !== undefined && name !== item.searchTerms[0]
       ? [name, ...item.searchTerms]
       : item.searchTerms;
-  const match = scoreSearchTerms(normalizedQuery, terms, options);
+  const match = scoreSearchTerms(normalizedQuery, terms, { ...options, names: item.names });
   return match && (item.title === terms[0] ? match : { ...match, ranges: [] });
 }
 
@@ -621,7 +604,7 @@ export function filterCommandPaletteGroups(
     threadMessageItems?: ReadonlyArray<CommandPaletteActionItem>;
     now?: number;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): CommandPaletteGroup[] {
   if (input.allOptions && input.isInSubmenu) {
     const { allOptions, ...submenuInput } = input;
@@ -690,12 +673,6 @@ export function filterCommandPaletteGroups(
     }
   }
 
-  const now = input.now ?? Date.now();
-  const ranked = rankSearchGroups(
-    searchableGroups.map((group) => ({ group, items: group.items })),
-    (item, options) => rankPaletteItem(item, normalizedQuery, now, options),
-  );
-  const threadsMatch = ranked.some(({ group }) => group.value === "threads-search");
   const messageItems = searchesEverything ? (input.threadMessageItems ?? []) : [];
   const currentQuery = searchQuery.trim();
   const phraseItems = messageItems.filter(
@@ -704,6 +681,23 @@ export function filterCommandPaletteGroups(
       isMessagePhraseMatch(item.threadContentMatch.quality),
   );
   const phraseValues = new Set(phraseItems.map((item) => item.value));
+  const now = input.now ?? Date.now();
+  const ranked = rankSearchGroups(
+    searchableGroups.map((group) => {
+      if (group.value !== "threads-search") return { group, items: group.items };
+      let secondaryCount = 0;
+      for (const item of group.items) {
+        if (item.secondary) secondaryCount += 1;
+      }
+      return {
+        group,
+        items: group.items,
+        limit: PALETTE_THREAD_LIMIT + secondaryCount + phraseValues.size,
+      };
+    }),
+    (item, options) => rankPaletteItem(item, normalizedQuery, now, options),
+  );
+  const threadsMatch = ranked.some(({ group }) => group.value === "threads-search");
   const wholeNames: CommandPaletteGroup[] = [];
   const groups: CommandPaletteGroup[] = [];
   for (const { group, ranked: entries } of ranked) {
@@ -773,7 +767,7 @@ export function buildNestedSearchItems(
         if (child.kind !== "action" || name === undefined) return [];
         const title = `${prefix}${name}`;
         if (topLevelNames.has(title)) return [];
-        const { searchTitle: _searchTitle, ...rest } = child;
+        const { searchTitle: _searchTitle, names: _names, ...rest } = child;
         // Only the combined title: child keywords like "theme" would list every theme.
         return [{ ...rest, title, searchTerms: [title] }];
       }),
@@ -791,7 +785,7 @@ export function buildBrowseGroups(
     browseUp: () => void | Promise<void>;
     browseTo: (name: string) => void | Promise<void>;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): CommandPaletteGroup[] {
   const items: CommandPaletteActionItem[] = [];
 
@@ -865,7 +859,7 @@ export function buildRootGroups(
     actionItems: ReadonlyArray<CommandPaletteActionItem | CommandPaletteSubmenuItem>;
     recentThreadItems: ReadonlyArray<CommandPaletteActionItem>;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): CommandPaletteGroup[] {
   const groups: CommandPaletteGroup[] = [];
   if (input.actionItems.length > 0) {
@@ -883,7 +877,7 @@ export function buildRootGroups(
 
 export function getCommandPaletteInputPlaceholder(
   mode: CommandPaletteMode,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (mode) {
     case "root":
@@ -937,7 +931,7 @@ export type AddProjectCloneFlow =
 
 export function remoteProjectInputPlaceholder(
   flow: AddProjectCloneFlow | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (!flow) return null;
   if (flow.step === "confirm") return null;
@@ -951,12 +945,12 @@ export function remoteProjectInputPlaceholder(
 
 export function buildPaletteRemoteSourceReadiness(
   discovery: SourceControlDiscoveryResult | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AddProjectRemoteSourceReadiness {
   return buildAddProjectRemoteSourceReadiness(discovery, resolve);
 }
 
-export function errorMessage(error: unknown, resolve: MessageResolver = m): string {
+export function errorMessage(error: unknown, resolve: MessageResolver = mSource): string {
   return (
     (error instanceof Error ? errorDisplayMessage(error, resolve) : null) ??
     resolve(msg("An error occurred."))

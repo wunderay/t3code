@@ -4,9 +4,9 @@ import type {
   WorktreeCleanupRules,
 } from "@t3tools/contracts";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 const worktreeRuleOn = (rules: WorktreeCleanupRules) =>
   rules.worktreeAfterDays !== null ||
@@ -32,7 +32,7 @@ export function hasStorageCleanupRules(settings: ServerSettings): boolean {
 /** A cleanup result's name: a project worktree's folder, a loose worktree's path, or its kind. */
 export function storageCleanupEntryName(
   entry: StorageCleanupReportEntry,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (entry.kind === "logs") return resolve(msg("Rotated logs"));
   if (entry.kind === "browser-artifacts") return resolve(msg("Browser artifacts"));

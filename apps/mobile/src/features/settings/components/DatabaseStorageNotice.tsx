@@ -1,4 +1,4 @@
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -16,7 +16,6 @@ import { View } from "react-native";
 
 import * as Dialog from "../../../components/ui/Dialog";
 import { useFormattingLocale } from "../../../i18n/formattingLocale";
-import { m } from "../../../i18n/messages";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { serverEnvironment } from "../../../state/server";
@@ -89,6 +88,7 @@ function DatabaseRow(props: {
   readonly status: DatabaseStorageStatus;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const { environmentId, label, status } = props;
   const allowed = useAtomValue(
     serverEnvironment.reclaimDatabaseSpace.permissionAtom(environmentId),
@@ -131,7 +131,7 @@ function DatabaseRow(props: {
     const failure = squashAtomCommandFailure(result);
     setError(
       failure instanceof Error
-        ? (errorDisplayMessage(failure, m) ?? failure.message)
+        ? (errorDisplayMessage(failure, messages) ?? failure.message)
         : gt`Could not reclaim space on ${{ environment: label }}`,
     );
   };

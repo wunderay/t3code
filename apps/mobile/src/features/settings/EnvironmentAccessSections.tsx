@@ -16,7 +16,7 @@ import {
   type AuthPairingLink,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { T, plural, part, useGT, useMessages } from "gt-react-native";
+import { T, plural, part, useGT, useMessages, type M } from "gt-react-native";
 import * as Option from "effect/Option";
 import { useRef, useState } from "react";
 import { Platform, Share, View } from "react-native";
@@ -27,7 +27,6 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { Menu } from "../../components/ui/Menu";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
-import { m } from "../../i18n/messages";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { authEnvironment } from "../../state/auth";
@@ -55,9 +54,13 @@ import {
   waitingConnectDevices,
 } from "./environment-access";
 
-function failureText(result: Parameters<typeof squashAtomCommandFailure>[0], fallback: string) {
+function failureText(
+  result: Parameters<typeof squashAtomCommandFailure>[0],
+  fallback: string,
+  resolve: M,
+) {
   const error = squashAtomCommandFailure(result);
-  return error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : fallback;
+  return error instanceof Error ? (thrownErrorMessage(error, resolve) ?? error.message) : fallback;
 }
 
 /** Pairing links for new devices, and the clients this environment has let in. */
@@ -143,7 +146,7 @@ export function EnvironmentAccessSections(props: {
         input: { patch: { enablePreviewTunnel: enabled } },
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        setError(failureText(result, gt`Could not change the preview tunnel.`));
+        setError(failureText(result, gt`Could not change the preview tunnel.`, messages));
       }
     });
   }
@@ -156,7 +159,7 @@ export function EnvironmentAccessSections(props: {
         input: { patch: { trustTailnetDevices: enabled } },
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        setError(failureText(result, gt`Could not change tailnet trust.`));
+        setError(failureText(result, gt`Could not change tailnet trust.`, messages));
       }
     });
   }
@@ -205,7 +208,7 @@ export function EnvironmentAccessSections(props: {
         setCredentials((current) => new Map(current).set(created.id, created.credential));
         shareLink(created.credential);
       } else if (!isAtomCommandInterrupted(result)) {
-        setError(failureText(result, gt`Could not create a pairing link.`));
+        setError(failureText(result, gt`Could not create a pairing link.`, messages));
       }
     });
   }
@@ -242,7 +245,7 @@ export function EnvironmentAccessSections(props: {
       if (!readEnvironmentScope(environmentId, AuthAccessWriteScope)) return;
       const result = await revokePairingLink({ environmentId, input: { id: link.id } });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        setError(failureText(result, gt`Could not revoke the pairing link.`));
+        setError(failureText(result, gt`Could not revoke the pairing link.`, messages));
       }
     });
   }
@@ -258,6 +261,7 @@ export function EnvironmentAccessSections(props: {
           failureText(
             result,
             approve ? gt`Could not approve the device` : gt`Could not deny the device`,
+            messages,
           ),
         );
       }
@@ -271,7 +275,7 @@ export function EnvironmentAccessSections(props: {
     });
     if (result._tag === "Success") return true;
     if (!isAtomCommandInterrupted(result)) {
-      setError(failureText(result, gt`Could not turn on approval for new devices.`));
+      setError(failureText(result, gt`Could not turn on approval for new devices.`, messages));
     }
     return false;
   }
@@ -310,7 +314,7 @@ export function EnvironmentAccessSections(props: {
             input: { sessionId: session.sessionId },
           });
           if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-            setError(failureText(result, gt`Could not revoke the client.`));
+            setError(failureText(result, gt`Could not revoke the client.`, messages));
           }
         }),
     );
@@ -325,7 +329,7 @@ export function EnvironmentAccessSections(props: {
           input: { proofKeyThumbprint: device.proofKeyThumbprint },
         });
         if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-          setError(failureText(result, gt`Could not revoke the device.`));
+          setError(failureText(result, gt`Could not revoke the device.`, messages));
         }
       }),
     );
@@ -352,7 +356,7 @@ export function EnvironmentAccessSections(props: {
               gt`They need a new pairing link to connect again.`,
             );
           } else if (!isAtomCommandInterrupted(result)) {
-            setError(failureText(result, gt`Could not revoke the other clients.`));
+            setError(failureText(result, gt`Could not revoke the other clients.`, messages));
           }
         }),
     );

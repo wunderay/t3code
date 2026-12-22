@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigation } from "@react-navigation/native";
 import { saveMobilePreferences, usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -19,6 +20,7 @@ import { ToolCallsAppearanceSection } from "./appearance/sections/ToolCallsAppea
 
 export function SettingsAppearanceRouteScreen() {
   const gt = useGT();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const showUsed = useAtomValue(usageLimitsShowUsedAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
@@ -49,6 +51,21 @@ export function SettingsAppearanceRouteScreen() {
             onValueChange={(value) => void savePreferences({ usageLimitsShowUsed: value })}
           />
           <SettingsRow icon="text.alignleft" label={gt`Thread rows`} target="SettingsThreadRows" />
+        </SettingsSection>
+        <SettingsSection
+          title={gt`Toolbars`}
+          footer={gt`Choose the buttons on each bar and their order. Buttons you take off stay in a menu.`}
+        >
+          <SettingsRow
+            icon="house"
+            label={gt`Home toolbar`}
+            onPress={() => navigation.navigate("CustomizeToolbar", { bar: "home" })}
+          />
+          <SettingsRow
+            icon="text.bubble"
+            label={gt`Thread toolbar`}
+            onPress={() => navigation.navigate("CustomizeToolbar", { bar: "thread" })}
+          />
         </SettingsSection>
       </ScrollView>
     </SettingsScreen>

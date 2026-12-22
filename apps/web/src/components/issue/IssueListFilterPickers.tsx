@@ -41,8 +41,15 @@ import { pullRequestLabelColor } from "../pullRequest/pullRequestList.logic";
 import {
   issueFilterAssigneeChoices,
   issueFilterLabelChoices,
+  issueHiddenProjectCount,
   matchesIssueFilterQuery,
 } from "./IssueListFilterPickers.logic";
+
+/** One project with the keys of its copies on every machine. */
+type FilterProject = ProjectFaviconProject & {
+  readonly id: ProjectId;
+  readonly copyKeys: ReadonlyArray<string>;
+};
 
 /** Every issue list filter behind one button, as the pull request page keeps its own. */
 export function IssueFiltersMenu(props: {
@@ -57,7 +64,7 @@ export function IssueFiltersMenu(props: {
   onLabels: (labels: ReadonlyArray<string>) => void;
   assignee: string | undefined;
   onAssignee: (assignee: string | undefined) => void;
-  projects: ReadonlyArray<ProjectFaviconProject & { readonly id: ProjectId }>;
+  projects: ReadonlyArray<FilterProject>;
   hiddenProjects: ReadonlySet<string>;
   onHiddenProjects: (hidden: ReadonlyArray<readonly [EnvironmentId, ProjectId]>) => void;
 }) {
@@ -70,6 +77,7 @@ export function IssueFiltersMenu(props: {
     props.assignee,
     ...props.labels,
   ].filter(Boolean).length;
+  const hiddenCount = issueHiddenProjectCount(props.projects, props.hiddenProjects);
   // Read when the menu opens, not with every listing: one request per scope.
   const scopes = open ? props.scopes : [];
   return (
@@ -104,9 +112,7 @@ export function IssueFiltersMenu(props: {
               <FolderGit2Icon aria-hidden className="size-3.5" />
               <span className="flex-1">{gt`Projects`}</span>
               <span className="min-w-0 max-w-32 truncate text-xs text-muted-foreground">
-                {props.hiddenProjects.size === 0
-                  ? gt`All projects`
-                  : gt`${{ hidden: props.hiddenProjects.size }} hidden`}
+                {hiddenCount === 0 ? gt`All projects` : gt`${{ hidden: hiddenCount }} hidden`}
               </span>
             </MenuSubTrigger>
             <MenuSubPopup>
@@ -179,7 +185,7 @@ function ProjectsSubmenu(props: { searchable: boolean; children: ReactNode }) {
 }
 
 function ProjectChoices(props: {
-  projects: ReadonlyArray<ProjectFaviconProject & { readonly id: ProjectId }>;
+  projects: ReadonlyArray<FilterProject>;
   hidden: ReadonlySet<string>;
   onChange: (hidden: ReadonlyArray<readonly [EnvironmentId, ProjectId]>) => void;
 }) {
@@ -198,7 +204,7 @@ function ProjectChoices(props: {
         checked={allShown}
         onCheckedChange={(shown) =>
           props.onChange(
-            shown ? [] : pairsOf(props.projects.map((project) => pullRequestProjectKey(project))),
+            shown ? [] : pairsOf(props.projects.flatMap((project) => project.copyKeys)),
           )
         }
       >
@@ -214,11 +220,13 @@ function ProjectChoices(props: {
         return (
           <MenuCheckboxItem
             key={key}
-            checked={!props.hidden.has(key)}
+            checked={!project.copyKeys.some((copy) => props.hidden.has(copy))}
             onCheckedChange={(shown) => {
               const next = new Set(props.hidden);
-              if (shown) next.delete(key);
-              else next.add(key);
+              for (const copy of project.copyKeys) {
+                if (shown) next.delete(copy);
+                else next.add(copy);
+              }
               props.onChange(pairsOf(next));
             }}
           >
@@ -295,7 +303,9 @@ function LabelChoices(props: {
                   className="size-2.5 shrink-0 rounded-full bg-muted-foreground"
                   {...(dot ? { style: { backgroundColor: dot } } : {})}
                 />
-                <span className="min-w-0 flex-1 truncate">{label.name}</span>
+                <span className="min-w-0 flex-1 truncate" dir={textDirection(label.name)}>
+                  {label.name}
+                </span>
               </span>
             </MenuCheckboxItem>
           );

@@ -129,7 +129,7 @@ describe("on-device repair", () => {
     assert.equal(missed?.event.target, "codex");
     assert.equal(missed?.event.reason, "codex-retired");
     const log = JSON.stringify({
-      name: "CodexAdapterV2.resumeThread",
+      name: "CodexAdapter.resumeThread",
       endTimeUnixNano: "1797153204387953500",
       exit: {
         cause: "srt-win: error: per-exec deny: 3 of 6 path(s) could not be stamped; rolled back",

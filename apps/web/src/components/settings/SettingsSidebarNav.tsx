@@ -9,6 +9,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
+  CheckCheckIcon,
   CircleAlertIcon,
   ArchiveIcon,
   FlaskConicalIcon,
@@ -43,7 +44,8 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages, part, plural } from "gt-react";
 
-import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
+import { shownMcpFailuresByEnvironmentAtom } from "../../state/mcpFailureDismissals";
+import { dismissAllAttention } from "../sidebar/dismissAllAttention";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -163,7 +165,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const isNarrow = useMediaQuery("(width < 48rem)");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
-  const mcpIssues = useAtomValue(mcpFailuresByEnvironmentAtom);
+  const mcpIssues = useAtomValue(shownMcpFailuresByEnvironmentAtom);
   const searchableItems = useAvailableSettingsSearchItems();
   const coordinatorLabel = useCoordinatorLabels().coordinatorSingular;
   const navGroups = settingsNavGroups(
@@ -513,6 +515,16 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                             </span>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
+                        {environmentId === mcpIssues.at(-1)?.environmentId ? (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton size="sm" onClick={dismissAllAttention}>
+                              <CheckCheckIcon />
+                              <span className={cn(!compactSearchOpen && "max-md:sr-only")}>
+                                <T>Dismiss all</T>
+                              </span>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        ) : null}
                       </SidebarMenu>
                     );
                   })}

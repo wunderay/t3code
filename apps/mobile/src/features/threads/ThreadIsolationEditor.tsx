@@ -34,6 +34,7 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/prefer
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { IsolationAccessFields } from "../settings/components/IsolationAccessFields";
+import { IsolationGroups } from "../settings/components/IsolationGroups";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsError, useEnvironmentSettingsWrite } from "../settings/ProviderSettingsPage";
 import { isolationMode } from "../settings/thread-isolation-settings";
@@ -262,6 +263,15 @@ export function ThreadIsolationEditor({ environmentId, threadId, draftId }: Thre
             ))}
             {resetButton("network")}
           </SettingsSection>
+          <IsolationGroups
+            config={config}
+            chosen={rules.groups}
+            disabled={
+              disabled || isManagedSettingPath(config.managedPolicy, "threadIsolationPolicy.groups")
+            }
+            onChange={(groups) => void save({ ...value, groups })}
+            reset={resetButton("groups")}
+          />
           <IsolationAccessFields
             policy={policy}
             override={value}

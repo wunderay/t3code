@@ -25,7 +25,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
-import { m } from "../../i18n/messages";
 import { useEnvironmentQuery } from "../../state/query";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { serverEnvironment } from "../../state/server";
@@ -118,7 +117,7 @@ function ConfiguredT3ConnectSection(props: {
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return null;
     const cause = squashAtomCommandFailure(result);
     return cause instanceof Error
-      ? (thrownErrorMessage(cause, m) ?? cause.message)
+      ? (thrownErrorMessage(cause, messages) ?? cause.message)
       : gt`Could not update ${{ product: "T3 Connect" }}. Try again.`;
   }
 
@@ -202,7 +201,7 @@ function ConfiguredT3ConnectSection(props: {
       const result = await unlink({ environmentId, input: { clerkToken } });
       refreshManagedRelayEnvironments();
       if (result._tag !== "Success") return failureText(result);
-      return isSignedIn && clerkToken === null ? unlinkedHereOnlyMessage() : null;
+      return isSignedIn && clerkToken === null ? unlinkedHereOnlyMessage(messages) : null;
     });
   }
 

@@ -15,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { prepareIsolatedFolder } from "../vcs/isolatedFolders.ts";
 import { layer, ThreadIsolation } from "./threadIsolation.ts";
 import { NODE_KEEPS_PATHS } from "./windowsSandbox.ts";
 
@@ -57,10 +58,25 @@ const tunnel = (target) => new Promise((resolve) => {
     argv: process.argv.slice(2),
     env: Object.fromEntries(spec.variables.map((name) => [name, process.env[name] ?? null])),
     writeThread: tried(() => fs.writeFileSync(spec.threadFile, "x")),
+    readFolder: tried(() => fs.readFileSync("files/0/0.txt")),
+    writeFolder: tried(() => fs.writeFileSync("files/0/0.txt", "y")),
     writeOutside: tried(() => fs.writeFileSync(spec.outsideFile, "x")),
     writeHooks: tried(() => fs.writeFileSync(spec.hookFile, "x")),
+    replaceHooks: tried(() => {
+      const hooks = require("node:path").dirname(spec.hookFile);
+      fs.renameSync(hooks, hooks + "-moved");
+    }),
+    writeGitConfig: tried(() => fs.appendFileSync(spec.gitConfigFile, "x")),
+    replaceGitConfig: tried(() => fs.renameSync(spec.gitConfigFile, spec.gitConfigFile + "-moved")),
+    replaceGit: tried(() => {
+      const git = require("node:path").dirname(spec.gitConfigFile);
+      fs.renameSync(git, git + "-moved");
+      fs.renameSync(git + "-moved", git);
+    }),
     readSecret: tried(() => fs.readFileSync(spec.secretFile)),
     readOwnerConfig: tried(() => fs.readFileSync(spec.ownerConfigFile)),
+    readOwnConfig: tried(() =>
+      fs.readFileSync(require("node:path").join(process.env[spec.configFolder], require("node:path").basename(spec.ownerConfigFile)))),
     directConnect: await connect("1.1.1.1", 443),
     allowedTunnel: await tunnel("github.com:443"),
     refusedTunnel: await tunnel("example.com:443"),
@@ -69,11 +85,46 @@ const tunnel = (target) => new Promise((resolve) => {
 })();
 `;
 
+/** Commits twice where it lies, and says whether it could write the main checkout's index. */
+const COMMIT = String.raw`
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+process.chdir(__dirname);
+const git = (...args) => execFileSync("git", ["-c", "safe.directory=*", "-c", "user.name=t", "-c",
+  "user.email=t@example.invalid", ...args], { encoding: "utf8" }).trim();
+const index = path.resolve(git("rev-parse", "--git-common-dir"), "index");
+let written = "ok";
+try { fs.closeSync(fs.openSync(index, "r+")); } catch (error) { written = "denied:" + error.code; }
+for (const round of [1, 2]) {
+  fs.writeFileSync("new.txt", process.argv[2] + round);
+  git("add", "new.txt");
+  git("commit", "-qm", "round");
+}
+process.stdout.write("COMMITTED main index " + written + "\n");
+`;
+
 const hostEnv: NodeJS.ProcessEnv = { ...process.env };
 const say = (text: string) => Effect.log(`[srt-win live] ${text}`);
 
 const ARGS = ["plain", 'say "hi" & echo %PATH% ^| more', "two words", "trailing\\", ""];
 const SECRET_VALUE = 'k "quoted" & 100% <sure>';
+
+/** The real runner, saying how long each command of a start took. */
+const timedRunner = Layer.effect(
+  ProcessRunner.ProcessRunner,
+  Effect.map(ProcessRunner.ProcessRunner, (runner) => ({
+    run: (input: Parameters<typeof runner.run>[0]) =>
+      Effect.timed(runner.run(input)).pipe(
+        Effect.tap(([took]) =>
+          say(
+            `${Duration.format(took)}: ${NodePath.basename(input.command)} ${input.args.join(" ").slice(0, 200)} ${(input.stdin ?? "").slice(0, 2000)}`,
+          ),
+        ),
+        Effect.map(([, ran]) => ran),
+      ),
+  })),
+).pipe(Layer.provide(ProcessRunner.layer));
 
 /** The real isolation layer and the real srt, on a home folder of the test's own. */
 const windowsHost = (provider: "claude" | "codex") =>
@@ -93,6 +144,10 @@ const windowsHost = (provider: "claude" | "codex") =>
     NodeFS.writeFileSync(ownerConfigFile, provider === "claude" ? "{}" : 'model = "x"\n');
     NodeFS.writeFileSync(NodePath.join(home, "secret.txt"), "secret");
     NodeChildProcess.execFileSync("git", ["init", "-q"], { cwd });
+    // As on a drive where every user has full control, which lets the sandbox delete what an
+    // entry's own denial keeps it from writing.
+    if (provider === "codex")
+      NodeChildProcess.execFileSync("icacls", [cwd, "/grant", "*S-1-5-32-545:(OI)(CI)F"]);
     // Claude's stand-in starts as a program does, Node itself; Codex's as npm installs Codex,
     // through its cmd shim.
     const npm = NodePath.join(home, "AppData", "Roaming", "npm");
@@ -116,8 +171,10 @@ const windowsHost = (provider: "claude" | "codex") =>
         threadFile: NodePath.join(cwd, "written.txt"),
         outsideFile: NodePath.join(home, "outside.txt"),
         hookFile: NodePath.join(cwd, ".git", "hooks", "pre-commit"),
+        gitConfigFile: NodePath.join(cwd, ".git", "config"),
         secretFile: NodePath.join(home, "secret.txt"),
         ownerConfigFile,
+        configFolder: folderVariable,
       }),
     );
     const context = yield* Layer.build(
@@ -125,7 +182,7 @@ const windowsHost = (provider: "claude" | "codex") =>
         Layer.provideMerge(
           Layer.mergeAll(
             ServerSettings.layerTest({ threadIsolation: true }),
-            ProcessRunner.layer,
+            timedRunner,
             ServerConfig.layerTest(cwd, { prefix: "t3-srt-win-state-" }),
           ),
         ),
@@ -146,6 +203,35 @@ const windowsHost = (provider: "claude" | "codex") =>
 
 const icacls = (folder: string) =>
   NodeChildProcess.execFileSync("icacls", [folder], { encoding: "utf8" });
+
+/** Runs a command to its end, as a provider's driver starts it. */
+const runToEnd = (command: string, args: ReadonlyArray<string>, cwd: string, env = hostEnv) =>
+  Effect.promise(
+    () =>
+      new Promise<{ readonly code: number | null; readonly stdout: string; stderr: string }>(
+        (resolve) => {
+          const child = NodeChildProcess.execFile(
+            command,
+            [...args],
+            { cwd, env, encoding: "utf8" },
+            (_error, stdout, stderr) => resolve({ code: child.exitCode, stdout, stderr }),
+          );
+          // A pipe left open keeps the launcher inside reading it after the stand-in ended.
+          child.stdin?.end();
+        },
+      ),
+  );
+
+const reportOf = (stdout: string) => {
+  const line = stdout.split(/\r?\n/).find((entry) => entry.startsWith("T3PROBE "));
+  assert.isDefined(line, "the stand-in printed no report");
+  return JSON.parse(line!.slice("T3PROBE ".length)) as {
+    readonly user: string;
+    readonly argv: ReadonlyArray<string>;
+    readonly env: Readonly<Record<string, string | null>>;
+    readonly [outcome: string]: unknown;
+  };
+};
 
 /** Launches the stand-in as `provider` through the real wrap, and checks what it found. */
 const probeAs = (provider: "claude" | "codex") =>
@@ -177,19 +263,7 @@ const probeAs = (provider: "claude" | "codex") =>
       "a secret is on argv",
     );
     const [running, ran] = yield* Effect.timed(
-      Effect.promise(
-        () =>
-          new Promise<{ readonly code: number | null; readonly stdout: string; stderr: string }>(
-            (resolve) => {
-              const child = NodeChildProcess.execFile(
-                launch!.command,
-                [...launch!.args],
-                { cwd, env: launch!.env, encoding: "utf8" },
-                (_error, stdout, stderr) => resolve({ code: child.exitCode, stdout, stderr }),
-              );
-            },
-          ),
-      ),
+      runToEnd(launch!.command, launch!.args, cwd, launch!.env),
     );
     yield* say(`${provider}: exit ${ran.code} after ${Duration.format(running)}`);
     yield* say(`${provider}: stdout\n${ran.stdout}`);
@@ -204,16 +278,7 @@ const probeAs = (provider: "claude" | "codex") =>
     const during = icacls(cwd);
     yield* say(`${provider}: thread folder ACL while held\n${during}`);
     yield* isolation.release(key);
-    const after = icacls(cwd);
-    yield* say(`${provider}: thread folder ACL after release\n${after}`);
-    const line = ran.stdout.split(/\r?\n/).find((entry) => entry.startsWith("T3PROBE "));
-    assert.isDefined(line, "the stand-in printed no report");
-    const report = JSON.parse(line!.slice("T3PROBE ".length)) as {
-      readonly user: string;
-      readonly argv: ReadonlyArray<string>;
-      readonly env: Readonly<Record<string, string | null>>;
-      readonly [outcome: string]: unknown;
-    };
+    const report = reportOf(ran.stdout);
     assert.strictEqual(report.user.toLowerCase(), "srt-sandbox");
     assert.deepEqual(report.argv, ARGS);
     assert.strictEqual(report.env[host.keyVariable], SECRET_VALUE);
@@ -225,8 +290,14 @@ const probeAs = (provider: "claude" | "codex") =>
     assert.strictEqual(report.writeThread, "ok");
     assert.match(String(report.writeOutside), /^denied:/);
     assert.match(String(report.writeHooks), /^denied:/);
+    assert.match(String(report.replaceHooks), /^denied:/);
+    assert.match(String(report.writeGitConfig), /^denied:/);
     assert.match(String(report.readSecret), /^denied:/);
-    assert.strictEqual(report.readOwnerConfig, "ok");
+    assert.match(String(report.replaceGitConfig), /^denied:/);
+    assert.match(String(report.replaceGit), /^denied:/);
+    // The owner's settings reach it as a copy of its own.
+    assert.match(String(report.readOwnerConfig), /^denied:/);
+    assert.strictEqual(report.readOwnConfig, "ok");
     assert.match(String(report.directConnect), /^(blocked:|timeout)/);
     assert.strictEqual(report.allowedTunnel, 200);
     assert.strictEqual(report.refusedTunnel, 403);
@@ -236,8 +307,13 @@ const probeAs = (provider: "claude" | "codex") =>
     if (runtimeFolder.toLowerCase().startsWith((hostEnv.USERPROFILE ?? "").toLowerCase())) {
       assert.include(runtimeAcl.toLowerCase(), "srt-sandbox");
     }
-    assert.notInclude(after.toLowerCase(), "srt-sandbox");
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    return cwd;
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+    // A thread keeps its grants for its next session; the server's end takes them back.
+    Effect.map((cwd) => assert.notInclude(icacls(cwd).toLowerCase(), "srt-sandbox")),
+  );
 
 // A Windows CI run exists only to run the live cases: skipping them there is a failure.
 describe.runIf(
@@ -276,6 +352,170 @@ describe.skipIf(!live)(
 
     it.live("runs a Codex stand-in as the sandbox account under the thread's rules", () =>
       probeAs("codex"),
+    );
+
+    it.live("starts and resumes a large checkout without rewriting every file's access", () =>
+      Effect.gen(function* () {
+        const { isolation, cwd, keyVariable, start } = yield* windowsHost("claude");
+        // As Avalon is: a tracked hooks folder, so the checkout itself is the parent of a denial.
+        NodeFS.mkdirSync(NodePath.join(cwd, "agents", "git-hooks"), { recursive: true });
+        NodeChildProcess.execFileSync("git", ["config", "core.hooksPath", "agents/git-hooks"], {
+          cwd,
+        });
+        for (let folder = 0; folder < 400; folder += 1) {
+          const at = NodePath.join(cwd, "files", String(folder));
+          NodeFS.mkdirSync(at, { recursive: true });
+          for (let file = 0; file < 100; file += 1)
+            NodeFS.writeFileSync(NodePath.join(at, `${file}.txt`), "x");
+        }
+        const session = (key: string, thread = "thread-large", folder = cwd) =>
+          Effect.gen(function* () {
+            const launch = yield* isolation.wrap({
+              provider: "claude",
+              command: start.command,
+              args: start.args,
+              cwd: folder,
+              env: { PATH: hostEnv.PATH ?? "", [keyVariable]: SECRET_VALUE },
+              key,
+              thread,
+            });
+            const ran = yield* runToEnd(launch!.command, launch!.args, folder, launch!.env);
+            const report = reportOf(ran.stdout);
+            assert.strictEqual(report.readFolder, "ok");
+            assert.strictEqual(report.writeFolder, "ok");
+            assert.match(String(report.replaceGit), /^denied:/);
+            assert.match(String(report.writeHooks), /^denied:/);
+            return launch!;
+          });
+        const [first] = yield* Effect.timed(session("large-1"));
+        const [released] = yield* Effect.timed(isolation.release("large-1"));
+        const [resumed, launch] = yield* Effect.timed(session("large-2"));
+        const [another] = yield* Effect.timed(session("large-3", "thread-beside"));
+        // A new worktree, its folder given to the sandbox before Git fills it.
+        const git = (...args: ReadonlyArray<string>) =>
+          NodeChildProcess.execFileSync(
+            "git",
+            ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args],
+            { cwd, stdio: "pipe" },
+          );
+        git("add", "files");
+        git("commit", "-qm", "files");
+        const worktree = NodePath.join(NodePath.dirname(cwd), "worktree");
+        git("worktree", "add", "-q", "--no-checkout", worktree);
+        const [preparing] = yield* Effect.timed(prepareIsolatedFolder(worktree, "thread-worktree"));
+        NodeChildProcess.execFileSync("git", ["checkout", "-q"], { cwd: worktree, stdio: "pipe" });
+        const [inWorktree] = yield* Effect.timed(session("large-4", "thread-worktree", worktree));
+        yield* say(
+          `large, new threads: same checkout ${Duration.format(another)}, new worktree ${Duration.format(inWorktree)} after ${Duration.format(preparing)} to prepare`,
+        );
+        assert.isBelow(Duration.toMillis(another), Duration.toMillis(first) / 2);
+        assert.isBelow(Duration.toMillis(inWorktree), Duration.toMillis(first) / 2);
+        // The same sandbox, denying one folder of the checkout the way srt-win's exec does.
+        const exec = launch.args.slice(launch.args.indexOf("relay") + 1, launch.args.indexOf("--"));
+        const trivial = ["--", "C:\\Windows\\System32\\cmd.exe", "/d", "/c", "exit 0"];
+        const [plain] = yield* Effect.timed(
+          runToEnd(exec[0]!, [...exec.slice(1), ...trivial], cwd),
+        );
+        const agents = NodePath.join(cwd, "agents");
+        yield* say(`large: ${agents} ACL\n${icacls(agents)}`);
+        const [denying, denied] = yield* Effect.timed(
+          runToEnd(exec[0]!, [...exec.slice(1), "--deny-write", agents, ...trivial], cwd),
+        );
+        assert.strictEqual(denied.code, 0, denied.stderr);
+        yield* say(
+          `large, 40,000 files: first ${Duration.format(first)}, release ${Duration.format(released)}, resume ${Duration.format(resumed)}; srt-win exec alone ${Duration.format(plain)}, with its own --deny-write ${Duration.format(denying)}`,
+        );
+        assert.isBelow(Duration.toMillis(resumed), Duration.toMillis(denying));
+        yield* isolation.release("large-2");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
+    it.live("commits in the main checkout before, beside and after a worktree's thread", () =>
+      Effect.gen(function* () {
+        const { isolation, home, cwd, keyVariable } = yield* windowsHost("claude");
+        NodeFS.writeFileSync(NodePath.join(cwd, "commit.cjs"), COMMIT);
+        const git = (...args: ReadonlyArray<string>) =>
+          NodeChildProcess.execFileSync(
+            "git",
+            ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args],
+            { cwd },
+          );
+        const tree = NodePath.join(home, "tree");
+        git("add", "commit.cjs");
+        git("commit", "-qm", "first");
+        git("worktree", "add", "-q", tree);
+        const session = (key: string, folder: string) =>
+          Effect.gen(function* () {
+            const launch = yield* isolation.wrap({
+              provider: "claude",
+              command: process.execPath,
+              args: [...NODE_KEEPS_PATHS, NodePath.join(folder, "commit.cjs"), key],
+              cwd: folder,
+              env: { PATH: hostEnv.PATH ?? "", [keyVariable]: SECRET_VALUE },
+              key,
+              thread: `thread-${key}`,
+            });
+            const ran = yield* runToEnd(launch!.command, launch!.args, folder, launch!.env);
+            assert.include(ran.stdout, "COMMITTED", ran.stderr);
+            return ran.stdout;
+          });
+        const worktree = yield* session("worktree", tree);
+        assert.match(worktree, /main index denied:/);
+        yield* isolation.release("worktree");
+        yield* session("main", cwd);
+        yield* session("beside", tree);
+        // The worktree's thread began while the checkout's was live, and both go on.
+        yield* session("main-again", cwd);
+        for (const key of ["beside", "main", "main-again"]) yield* isolation.release(key);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
+    it.live("keeps a running thread's .git in place while the folder around it is given", () =>
+      Effect.gen(function* () {
+        const { isolation, home, keyVariable } = yield* windowsHost("claude");
+        const outer = NodePath.join(home, "outer");
+        const inner = NodePath.join(outer, "inner");
+        NodeFS.mkdirSync(inner, { recursive: true });
+        NodeChildProcess.execFileSync("git", ["init", "-q"], { cwd: inner });
+        const sandbox = (key: string, folder: string) =>
+          Effect.gen(function* () {
+            const launch = yield* isolation.wrap({
+              provider: "claude",
+              command: process.execPath,
+              args: ["--version"],
+              cwd: folder,
+              env: { PATH: hostEnv.PATH ?? "", [keyVariable]: SECRET_VALUE },
+              key,
+              thread: `thread-${key}`,
+            });
+            const args = launch!.args;
+            const exec = args.slice(args.indexOf("relay") + 1, args.indexOf("--"));
+            return (command: string) =>
+              runToEnd(
+                exec[0]!,
+                [...exec.slice(1), "--", "C:\\Windows\\System32\\cmd.exe", "/d", "/c", command],
+                folder,
+              );
+          });
+        const held = Effect.fnUntraced(function* (
+          run: Effect.Success<ReturnType<typeof sandbox>>,
+          repository: string,
+          made: string,
+        ) {
+          yield* run(`mkdir ${made}`);
+          assert.isTrue(NodeFS.existsSync(NodePath.join(inner, NodePath.basename(made))));
+          yield* run(`ren ${repository} moved`);
+          assert.isTrue(NodeFS.existsSync(NodePath.join(inner, ".git", "HEAD")));
+          yield* run(`mkdir ${repository}\\hooks\\planted`);
+          assert.isFalse(NodeFS.existsSync(NodePath.join(inner, ".git", "hooks", "planted")));
+        });
+        const inside = yield* sandbox("inner", inner);
+        yield* held(inside, ".git", "before");
+        const around = yield* sandbox("outer", outer);
+        yield* held(inside, ".git", "after");
+        yield* held(around, "inner\\.git", "inner\\around");
+        for (const key of ["inner", "outer"]) yield* isolation.release(key);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
 
     // Last, as it undoes the setup the tests above use.

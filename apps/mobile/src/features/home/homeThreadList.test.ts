@@ -3,11 +3,17 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  buildBoringProjectFolderScopes,
+  projectScopesAcrossMachines,
+  sameHomeProjectScopes,
+} from "@t3tools/client-runtime/state/home-project-scopes";
+import { projectPlace } from "@t3tools/client-runtime/state/project-grouping";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildHomeProjectScopes } from "./homeThreadList";
+import { buildHomeProjectScopes, resolveHomeProjectFilterScope } from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
-import { buildThreadListV2Items } from "../threads/threadListV2";
+import { buildThreadListItems } from "../threads/threadList";
 
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
@@ -84,7 +90,7 @@ describe("home project scopes", () => {
     });
     expect(scopes).toHaveLength(2);
     const scratchScope = scopes.find((scope) => scope.representative.isScratch)!;
-    const filtered = buildThreadListV2Items({
+    const filtered = buildThreadListItems({
       threads,
       environmentId: null,
       projectRefs: scratchScope.projectRefs,
@@ -108,7 +114,7 @@ describe("home project scopes", () => {
       { environmentId: remoteEnvironmentId, projectId: projects[1]!.id },
     ]);
     expect(
-      buildThreadListV2Items({
+      buildThreadListItems({
         threads,
         environmentId: remoteEnvironmentId,
         projectRefs: remoteScratch.projectRefs,
@@ -143,5 +149,87 @@ describe("home project scopes", () => {
         projectGroupingMode: "repository",
       }),
     ).toHaveLength(2);
+  });
+});
+
+describe("a project on several machines", () => {
+  const laptop = EnvironmentId.make("laptop");
+  const server = EnvironmentId.make("server");
+  const on = (environmentId: EnvironmentId, workspaceRoot: string, title: string) =>
+    makeProject({
+      environmentId,
+      id: ProjectId.make(`${environmentId}:${title}`),
+      title,
+      workspaceRoot,
+      repositoryIdentity: {
+        canonicalKey: "github.com/acme/shop",
+        displayName: "acme/shop",
+        rootPath: workspaceRoot,
+        locator: {
+          source: "git-remote" as const,
+          remoteName: "origin",
+          remoteUrl: "https://github.com/acme/shop.git",
+        },
+      },
+    });
+  const shop = on(laptop, "/home/me/shop", "shop");
+  const store = on(server, "/srv/store", "store");
+  const notes = makeProject({
+    environmentId: laptop,
+    id: ProjectId.make("notes"),
+    title: "notes",
+  });
+  const projects = [notes, shop, store];
+
+  it("is one entry in pickers and search, most recent first, naming its machines", () => {
+    const thread = makeThread({
+      environmentId: server,
+      projectId: store.id,
+      id: ThreadId.make("thread"),
+      title: "thread",
+      updatedAt: "2026-06-02T00:00:00.000Z",
+    });
+    const scopes = projectScopesAcrossMachines({ projects, threads: [thread] });
+    expect(scopes.map((scope) => scope.projects)).toEqual([[shop, store], [notes]]);
+    expect(
+      scopes.map((scope) =>
+        projectPlace(scope, (copy) => (copy.environmentId === laptop ? "MacBook" : "Homelab")),
+      ),
+    ).toEqual(["Homelab, MacBook", "/workspaces/notes"]);
+    // Agent activity that leaves the order alone is no change for the lists that show it.
+    const again = projectScopesAcrossMachines({
+      projects,
+      threads: [{ ...thread, updatedAt: "2026-06-03T00:00:00.000Z" }],
+    });
+    expect(sameHomeProjectScopes(scopes, again)).toBe(true);
+    expect(
+      sameHomeProjectScopes(scopes, projectScopesAcrossMachines({ projects: [shop], threads: [] })),
+    ).toBe(false);
+  });
+
+  it("is one filter entry that a filter saved for one machine finds, over a list that keeps its folders", () => {
+    const grouping = { environmentId: null, projectGroupingMode: "separate" as const };
+    const listScopes = buildHomeProjectScopes({ projects, ...grouping });
+    const filterScopes = buildHomeProjectScopes({ projects, ...grouping, acrossMachines: true });
+    expect(listScopes).toHaveLength(3);
+    expect(filterScopes).toHaveLength(2);
+
+    const savedForServer = listScopes.find((scope) => scope.representative === store)!.key;
+    const filterScope = resolveHomeProjectFilterScope(filterScopes, projects, {
+      selectedProjectKey: savedForServer,
+      projectGroupingMode: "separate",
+    });
+    expect(filterScope?.projects).toEqual([shop, store]);
+    expect(
+      buildBoringProjectFolderScopes({ projectScopes: listScopes, threads: [], filterScope }).map(
+        (scope) => scope.projects,
+      ),
+    ).toEqual([[shop], [store]]);
+    expect(
+      resolveHomeProjectFilterScope(filterScopes, projects, {
+        selectedProjectKey: "gone",
+        projectGroupingMode: "separate",
+      }),
+    ).toBeNull();
   });
 });

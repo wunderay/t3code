@@ -1,42 +1,139 @@
 import { assert, describe, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ProviderThreadId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as McpProviderSessions from "./McpProviderSessions.ts";
 
-it.effect("a healthy server cannot clear a different project’s same-named MCP failure", () =>
+it.effect.each(["project", "agent"] as const)(
+  "two projects’ %s MCP servers of one name fail and recover apart",
+  (definedBy) =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      const instance = ProviderInstanceId.make("codex");
+      const name = "docs";
+      const a = ThreadId.make("a");
+      const b = ThreadId.make("b");
+      for (const threadId of [a, b]) {
+        yield* sessions.set({
+          environmentId: EnvironmentId.make("env"),
+          threadId,
+          providerSessionId: threadId,
+          providerInstanceId: instance,
+          endpoint: "http://127.0.0.1/mcp",
+          authorizationHeader: "Bearer token",
+          browserToolsAvailable: false,
+          mcpProject: { id: ProjectId.make(`project-${threadId}`), servers: new Set([name]) },
+          tools: {
+            servers:
+              definedBy === "agent"
+                ? []
+                : [{ name, transport: { type: "stdio", command: "docs", args: [], env: [] } }],
+            disabledSkills: [],
+            fingerprint: threadId,
+          },
+        });
+      }
+      const listed = Effect.map(sessions.startupFailures, (failures) =>
+        failures.map((failure) => [failure.definedBy, failure.projectId, failure.since] as const),
+      );
+      yield* TestClock.setTime(1_000);
+      yield* sessions.reportStartup(a, instance, name, { canDisable: true });
+      yield* TestClock.setTime(2_000);
+      yield* sessions.reportStartup(b, instance, name, { canDisable: true });
+      const failingA = [definedBy, ProjectId.make("project-a"), 1_000] as const;
+      assert.deepEqual(yield* listed, [failingA, [definedBy, ProjectId.make("project-b"), 2_000]]);
+      yield* sessions.reportStartup(b, instance, name, null);
+      yield* sessions.reportStartup(a, instance, name, { canDisable: true });
+      assert.deepEqual(yield* listed, [failingA]);
+      yield* sessions.reportStartup(a, instance, name, null);
+      assert.deepEqual(yield* sessions.startupFailures, []);
+    }).pipe(Effect.provide(McpProviderSessions.layer)),
+);
+
+/** Runs against the same disk as the calls before it, in a server started for it alone. */
+const restarted = <A, E>(effect: Effect.Effect<A, E, McpProviderSessions.McpProviderSessions>) =>
+  Effect.flatMap(KeyValueStore.KeyValueStore, (disk) =>
+    Effect.provide(
+      effect,
+      McpProviderSessions.layerKept.pipe(
+        Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore, disk)),
+      ),
+      { local: true },
+    ),
+  );
+const signIn = {
+  threadId: ThreadId.make("a"),
+  providerThreadId: ProviderThreadId.make("provider-a"),
+};
+/** Reports the server at the given time and returns when each listed failure began. */
+const reportAt = Effect.fnUntraced(function* (time: number, status: "failing" | "connected") {
+  yield* TestClock.setTime(time);
+  const sessions = yield* McpProviderSessions.McpProviderSessions;
+  yield* sessions.reportStartup(
+    signIn.threadId,
+    ProviderInstanceId.make("claude"),
+    "linear",
+    status === "failing" ? { canDisable: true, signIn } : null,
+  );
+  return (yield* sessions.startupFailures).map(({ since }) => since);
+});
+
+it.effect("a failure keeps its start time over a restart, until the server works again", () =>
   Effect.gen(function* () {
-    const sessions = yield* McpProviderSessions.McpProviderSessions;
-    const instance = ProviderInstanceId.make("codex");
-    const name = "docs";
-    const a = ThreadId.make("a");
-    const b = ThreadId.make("b");
-    for (const threadId of [a, b]) {
-      yield* sessions.set({
-        environmentId: EnvironmentId.make("env"),
-        threadId,
-        providerSessionId: threadId,
-        providerInstanceId: instance,
-        endpoint: "http://127.0.0.1/mcp",
-        authorizationHeader: "Bearer token",
-        browserToolsAvailable: false,
-        mcpProject: { id: ProjectId.make(`project-${threadId}`), servers: new Set([name]) },
-        tools: {
-          servers: [{ name, transport: { type: "stdio", command: "docs", args: [], env: [] } }],
-          disabledSkills: [],
-          fingerprint: threadId,
-        },
-      });
-    }
-    yield* sessions.reportStartup(a, instance, name, { canDisable: true });
-    yield* sessions.reportStartup(b, instance, name, null);
-    assert.deepEqual(
-      (yield* sessions.startupFailures).map(({ definedBy, projectId }) => [definedBy, projectId]),
-      [["project", ProjectId.make("project-a")]],
+    assert.deepEqual(yield* restarted(reportAt(1_000, "failing")), [1_000]);
+    assert.deepEqual(yield* restarted(reportAt(2_000, "failing")), [1_000]);
+    // Signed in outside T3 while it was closed: nothing was failing here, only on record.
+    assert.deepEqual(yield* restarted(reportAt(3_000, "connected")), []);
+    assert.deepEqual(yield* restarted(reportAt(4_000, "failing")), [4_000]);
+  }).pipe(Effect.provide(KeyValueStore.layerMemory)),
+);
+
+it.effect("starts with no failures when the file that keeps them is damaged", () =>
+  Effect.gen(function* () {
+    yield* restarted(reportAt(1_000, "failing"));
+    const disk = yield* KeyValueStore.KeyValueStore;
+    yield* disk.set("mcp-failures", '[{"instanceId":');
+    assert.deepEqual(yield* restarted(reportAt(2_000, "failing")), [2_000]);
+    assert.deepEqual(yield* restarted(reportAt(3_000, "failing")), [2_000]);
+  }).pipe(Effect.provide(KeyValueStore.layerMemory)),
+);
+
+it.effect("a sign-in or a change to the server ends its failure, before and after a restart", () =>
+  Effect.gen(function* () {
+    const clear = (
+      matches: Parameters<
+        McpProviderSessions.McpProviderSessions["Service"]["clearStartupFailures"]
+      >[0],
+    ) =>
+      Effect.flatMap(McpProviderSessions.McpProviderSessions, (sessions) =>
+        sessions.clearStartupFailures(matches),
+      );
+    const changed = clear(({ name, definedBy }) => name === "linear" && definedBy === "agent");
+    const signedIn = clear((entry) => entry.signIn?.providerThreadId === signIn.providerThreadId);
+    const unrelated = clear(({ name }) => name === "docs");
+
+    assert.deepEqual(yield* restarted(reportAt(1_000, "failing")), [1_000]);
+    yield* restarted(unrelated);
+    assert.deepEqual(yield* restarted(reportAt(2_000, "failing")), [1_000]);
+    yield* restarted(changed);
+    assert.deepEqual(yield* restarted(reportAt(3_000, "failing")), [3_000]);
+    yield* restarted(signedIn);
+    const running = reportAt(4_000, "failing").pipe(
+      Effect.tap((since) => Effect.sync(() => assert.deepEqual(since, [4_000]))),
+      Effect.andThen(changed),
+      Effect.andThen(reportAt(5_000, "failing")),
     );
-    yield* sessions.reportStartup(a, instance, name, null);
-    assert.deepEqual(yield* sessions.startupFailures, []);
-  }).pipe(Effect.provide(McpProviderSessions.layer)),
+    assert.deepEqual(yield* restarted(running), [5_000]);
+  }).pipe(Effect.provide(KeyValueStore.layerMemory)),
 );
 
 describe("McpProviderSessions tool results", () => {
@@ -137,6 +234,27 @@ describe("McpProviderSessions tool results", () => {
           { taskId: "task-1" },
         );
       }).pipe(Effect.provide(McpProviderSessions.layer)),
+  );
+
+  it.effect("the count limit never hands one call its sibling's output", () =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      for (const taskId of ["task-1", "task-2"]) {
+        yield* sessions.recordToolResult(threadId, "delegate_task", { task: "Audit" }, { taskId });
+      }
+      for (let i = 2; i < 65; i++) {
+        yield* sessions.recordToolResult(
+          threadId,
+          "send_to_user",
+          { message: `Note ${i}` },
+          { sentMessage: `Note ${i}` },
+        );
+      }
+      assert.strictEqual(
+        yield* sessions.takeToolResult(threadId, "delegate_task", { task: "Audit" }),
+        undefined,
+      );
+    }).pipe(Effect.provide(McpProviderSessions.layer)),
   );
 
   it.effect("drops stale-session writes and clears unconsumed results on clearToolResults", () =>

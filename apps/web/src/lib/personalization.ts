@@ -1,5 +1,4 @@
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { type M, mSource, msg } from "gt-react";
 import { randomUUID } from "~/lib/utils";
 import * as Schema from "effect/Schema";
 import {
@@ -53,7 +52,13 @@ export function choice(p: Preferences, driver: string, key: string) {
   return !p.enabled || provider === "off" ? "off" : thread || provider || p.profile;
 }
 type Message = { readonly text: string; readonly context: OrchestrationMessageContext | undefined };
-export function personalize(input: Message, p: Preferences, driver: string, key: string): Message {
+export function personalize(
+  input: Message,
+  p: Preferences,
+  driver: string,
+  key: string,
+  m: M = mSource,
+): Message {
   const id = choice(p, driver, key);
   if (id === "off" || input.text.trimStart().startsWith("/")) return input;
   const speech = p.profiles.find((profile) => profile.id === id)?.speech.trim();

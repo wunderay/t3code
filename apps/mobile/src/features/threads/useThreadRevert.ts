@@ -2,6 +2,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/thread-history-merge";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
 import {
@@ -22,11 +23,10 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Haptics from "expo-haptics";
-import { msg, part, plural, useGT, useMessages } from "gt-react-native";
+import { getMessages, msg, part, plural, useGT, useMessages } from "gt-react-native";
 import { useEffectEvent, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import {
   downloadAttachmentForPreview,
   type AttachmentPreviewFile,
@@ -39,7 +39,6 @@ import {
 } from "../../lib/composerImages";
 import { uuidv4 } from "../../lib/uuid";
 import type {
-  ThreadFeedEntry,
   ThreadFeedLatestRun,
   ThreadFeedMessage,
 } from "@t3tools/client-runtime/work-log/thread-feed";
@@ -62,6 +61,7 @@ import {
   deriveRevertTurnCountByUserMessageId,
   deriveUnsettledRunId,
   restoreRevertedPrompt,
+  revertFeedEntries,
   revertConfirmationStale,
   rollbackWitnessRunId,
   runThreadRevert,
@@ -107,7 +107,10 @@ function waitForRollback(ref: ScopedThreadRef, requestId: CommandId, witnessRunI
       if (outcome !== null) finish(outcome);
     };
     const timeout = globalThis.setTimeout(
-      () => finish({ failure: m(msg("Timed out waiting for the thread to rewind.")) }),
+      () =>
+        void getMessages().then((m) =>
+          finish({ failure: m(msg("Timed out waiting for the thread to rewind.")) }),
+        ),
       ROLLBACK_TIMEOUT_MS,
     );
     unsubscribe = appAtomRegistry.subscribe(atom, inspect);
@@ -158,7 +161,7 @@ export function useThreadRevert(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly detailRef: ScopedThreadRef | null;
-  readonly feed: ReadonlyArray<ThreadFeedEntry>;
+  readonly items: ReadonlyArray<ThreadStructureVisibleTurnItem>;
   readonly hasMoreHistory: boolean;
   readonly historyGaps: ReadonlyArray<ThreadHistoryGapSeam>;
   readonly latestRun: ThreadFeedLatestRun | null;
@@ -190,7 +193,7 @@ export function useThreadRevert(input: {
     structure === null || !input.enabled || !canOperate
       ? NO_TARGETS
       : deriveRevertTurnCountByUserMessageId({
-          entries: input.feed,
+          entries: revertFeedEntries(input.items),
           checkpoints: structure.checkpoints,
           historyGaps: input.historyGaps,
           // A paged history window cannot identify the first loaded run as the thread start.

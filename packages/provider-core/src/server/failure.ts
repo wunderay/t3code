@@ -1,3 +1,5 @@
+import { graphemePrefix } from "@t3tools/shared/graphemes";
+
 import {
   GoogleAccountVerificationUrl,
   type NodeId,
@@ -73,11 +75,52 @@ const PROVIDER_FAILURE_CATEGORIES: Partial<
 // macOS privacy protection (TCC) refuses a CLI the project folder with EPERM.
 const PERMISSION_DENIED_OUTPUT = /\bEPERM\b|Operation not permitted/u;
 
+// Provider output can contain prompts, credentials and local paths. Return only fixed text.
+export function providerFailureDetail(output: unknown, code?: unknown): string | undefined {
+  if (typeof output === "string") {
+    if (/\bcredit balance is too low\b/iu.test(output)) {
+      return "The API credit balance is too low. Check billing or switch to another account.";
+    }
+    if (/\.acl-init\.lock not acquired within \d+ms\s*$/u.test(output)) {
+      return "The Windows sandbox timed out waiting for the folder permissions lock. Retry when the other launches finish.";
+    }
+  }
+  const systemCode =
+    typeof output === "string"
+      ? /\b(ENOENT|EACCES|ECONNREFUSED|ENOTFOUND|ETIMEDOUT)\b/u.exec(output)?.[1]
+      : undefined;
+  switch (systemCode ?? code) {
+    case "ENOENT":
+      return "A required file or directory was not found (ENOENT). Check the provider executable and working directory.";
+    case "EACCES":
+    case "EPERM":
+      return "Access was denied. Check permissions for the provider executable and project folder.";
+    case "ECONNREFUSED":
+      return "The connection was refused (ECONNREFUSED). Check that the service is running and the endpoint is correct.";
+    case "ENOTFOUND":
+      return "The provider hostname could not be resolved (ENOTFOUND). Check the endpoint and DNS settings.";
+    case "ETIMEDOUT":
+      return "The provider connection timed out (ETIMEDOUT). Check the network and provider availability.";
+    case 401:
+      return "The provider rejected authentication (HTTP 401). Sign in again or check the API key.";
+    case 403:
+      return "The provider denied access (HTTP 403). Check the account's permissions for this request.";
+    case 503:
+      return "The provider is temporarily unavailable (HTTP 503). Try again later.";
+    default:
+      return typeof output === "string" && output.includes("Access is denied. (os error 5)")
+        ? "Windows denied access (OS error 5). Check the provider's file and folder permissions."
+        : undefined;
+  }
+}
+
 /**
  * What to do after a provider CLI exits on its own. Only recognises the
  * output; the output itself stays out of the message.
  */
 export function providerProcessExitGuidance(output: unknown): string {
+  const detail = providerFailureDetail(output);
+  if (detail !== undefined) return detail;
   return typeof output === "string" && PERMISSION_DENIED_OUTPUT.test(output)
     ? "It was denied access to a file or folder (EPERM). On macOS, allow T3 Code under System Settings > Privacy & Security > Files and Folders, or move the project out of Desktop, Documents, or Downloads, then retry the turn."
     : "Check the server logs for the provider's output, then retry the turn.";
@@ -253,6 +296,17 @@ function curatedCauseMessages(cause: unknown): {
         category = PROVIDER_FAILURE_CATEGORIES[tag];
         reason = undefined;
       }
+      const error = cause as Record<string, unknown>;
+      const detail = providerFailureDetail(
+        tag === "ThreadIsolationError" ? error.detail : error.message,
+        error.statusCode ?? error.status ?? error.code,
+      );
+      if (detail !== undefined) {
+        return {
+          known: category ? `${category.summary}. ${detail}` : detail,
+          category: categoryMessage(),
+        };
+      }
       cause = (cause as Record<string, unknown>).cause;
     } catch {
       break;
@@ -336,18 +390,10 @@ function redactProviderFailureText(value: string): string {
     .trim();
 }
 
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
 function boundedText(value: string, maxLength: number): string {
   const redacted = redactProviderFailureText(value);
   if (redacted.length <= maxLength) return redacted;
-  const limit = Math.max(0, maxLength - 1);
-  let prefix = "";
-  for (const { segment } of graphemeSegmenter.segment(redacted)) {
-    if (prefix.length + segment.length > limit) break;
-    prefix += segment;
-  }
-  return `${prefix}…`;
+  return `${graphemePrefix(redacted, maxLength - 1)}…`;
 }
 
 const decodeVerificationUrl = Schema.decodeUnknownOption(GoogleAccountVerificationUrl);

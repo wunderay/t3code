@@ -24,7 +24,6 @@ import { View } from "react-native";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
-import { m } from "../../../i18n/messages";
 import { serverEnvironment } from "../../../state/server";
 import { useEnvironmentScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -37,6 +36,7 @@ import {
   unavailableBackends,
 } from "../thread-isolation-settings";
 import { IsolationAccessFields } from "./IsolationAccessFields";
+import { IsolationGroups } from "./IsolationGroups";
 import { SettingsSection } from "./SettingsSection";
 
 /**
@@ -158,6 +158,17 @@ export function ThreadIsolationSection(props: {
               />
             ))}
           </SettingsSection>
+          <IsolationGroups
+            config={serverConfig}
+            chosen={policy.groups}
+            disabled={
+              !canWrite ||
+              pending ||
+              isManagedSettingPath(serverConfig.managedPolicy, "threadIsolationPolicy.groups")
+            }
+            onChange={(groups) => void write({ threadIsolationPolicy: { groups } })}
+            write={(patch) => void write(patch)}
+          />
           <IsolationAccessFields
             policy={policy}
             disabled={(key) =>
@@ -240,7 +251,7 @@ function MachineActionRow(props: {
     Dialog.alert(
       messages(text.failed),
       failure instanceof Error
-        ? (errorDisplayMessage(failure, m) ?? failure.message)
+        ? (errorDisplayMessage(failure, messages) ?? failure.message)
         : String(failure),
     );
   };

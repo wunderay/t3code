@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 
 /**
  * Folders an isolated thread could write. The server's own git calls there, outside the
@@ -17,6 +18,51 @@ export const addIsolatedFolder = (folder: string) => {
 export const setIsolationActive = (check: Effect.Effect<boolean>) => {
   active = check;
 };
+
+/** What thread isolation does for a new worktree; nothing where it has nothing to prepare. */
+interface FolderPreparation {
+  readonly wanted: (thread: string) => Effect.Effect<boolean>;
+  readonly prepare: (folder: string, thread: string) => Effect.Effect<void>;
+  readonly holds: Effect.Effect<boolean>;
+  readonly hold: (worktree: string) => Effect.Effect<boolean>;
+  readonly leave: (worktree: string) => Effect.Effect<void, never, Scope.Scope>;
+}
+const NO_PREPARATION: FolderPreparation = {
+  wanted: () => Effect.succeed(false),
+  prepare: () => Effect.void,
+  holds: Effect.succeed(false),
+  hold: () => Effect.succeed(true),
+  leave: () => Effect.void,
+};
+let preparation = NO_PREPARATION;
+
+export const setFolderPreparation = (next: FolderPreparation = NO_PREPARATION) => {
+  preparation = next;
+};
+
+/**
+ * Whether the thread's sandbox should get its worktree while that holds only git's own file: on
+ * Windows a grant writes the access of every file there is, and a file made later has it already.
+ */
+export const preparesIsolatedFolder = (thread: string) =>
+  Effect.suspend(() => preparation.wanted(thread));
+
+export const prepareIsolatedFolder = (folder: string, thread: string) =>
+  Effect.suspend(() => preparation.prepare(folder, thread));
+
+/** Whether a sandbox may be running that could write a new worktree's part of the .git. */
+export const holdsNewWorktrees = Effect.suspend(() => preparation.holds);
+
+/**
+ * Keeps running sandboxes out of a new worktree's part of the repository's .git, whoever the
+ * worktree is for. False when one had already changed where git looks from there.
+ */
+export const holdNewWorktree = (worktree: string) =>
+  Effect.suspend(() => preparation.hold(worktree));
+
+/** Ends what idle sandboxes hold in a worktree, for as long as the scope that removes it. */
+export const leaveIsolatedFolder = (worktree: string) =>
+  Effect.suspend(() => preparation.leave(worktree));
 
 /**
  * Git runs nothing a nested repository the thread made supplies, and no hook: a hook the thread

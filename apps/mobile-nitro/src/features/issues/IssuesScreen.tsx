@@ -9,6 +9,9 @@ import {
   issueOrder,
   issueProjectChoiceKey,
   issueProjectChoices,
+  issueProjectEnvironments,
+  issueProjectTargets,
+  selectedIssueProject,
   type IssueProjectFilter,
 } from "@t3tools/client-runtime/issue-list";
 import type { MergedIssueList } from "@t3tools/client-runtime/state/issues";
@@ -32,9 +35,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
-import { createListDataSource, List, type ListRenderers, Text, View } from "nitro-ui-renderer";
+import { ListDataSource, List, type ListRenderers, Text, View } from "nitro-ui-renderer";
 
 import { type MessageResolver, m as mNow, useMessages } from "../../i18n/messages.ts";
 import { useSelectedSplitDetail } from "../../navigation/rootNavigation.ts";
@@ -45,6 +47,7 @@ import {
   type ForgeEnvironment,
   forgeEnvironmentsAtom,
   issues,
+  formatQueryError,
   mergedIssueLists,
 } from "../../state/forge.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -67,6 +70,7 @@ import { toneColor } from "../pull-requests/pullRequestPresentation.ts";
 import { issueListFiltersAtom } from "./issueListFilters.ts";
 import { issueStatus } from "./issuePresentation.ts";
 import { issueViewMatches, type IssueSavedViewScope } from "./issueSavedViews.ts";
+import { useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
 type Rows = {
@@ -151,6 +155,7 @@ function IssueRow(props: Rows["issue"]) {
           scope: entry.scope,
           issueKey: entry.key,
           title: entry.displayKey,
+          url: entry.url,
         })
       }
     />
@@ -190,28 +195,24 @@ function issueListModel(input: {
   readonly list: MergedIssueList;
   readonly environments: ReadonlyArray<ForgeEnvironment>;
   readonly projects: Parameters<typeof groupIssues>[2];
-  readonly project: IssueProjectFilter | null;
+  /** The chosen project on each machine, or `null` for all projects. */
+  readonly copies: ReadonlyArray<IssueProjectFilter> | null;
   readonly query: string;
   readonly sort: IssueListSort;
   readonly resolve: MessageResolver;
 }) {
-  const { held, list, environments, project, query, sort, resolve: m } = input;
+  const { held, list, environments, copies, query, sort, resolve: m } = input;
   const capable = environments.filter((environment) => environment.issues);
   const reachable = capable.filter((environment) => environment.connected);
-  const scopedCapable =
-    project === null
-      ? capable
-      : capable.filter((environment) => environment.environmentId === project.environmentId);
-  const scopedReachable =
-    project === null
-      ? reachable
-      : reachable.filter((environment) => environment.environmentId === project.environmentId);
+  const scopedCapable = issueProjectEnvironments(capable, copies);
+  const scopedReachable = issueProjectEnvironments(reachable, copies);
   const moreFailure = [...held.values()].find((page) => page.moreFailure)?.moreFailure ?? null;
   const groups = groupIssues(held, query, input.projects, sort);
   const entries = groups.flatMap((group) => group.rows).sort(issueOrder(sort));
+  const error = list.failure === null ? null : formatQueryError(list.failure, m);
   const notices = [
     // An environment that failed while another answered: its issues are missing from the rows.
-    ...(entries.length > 0 && list.error ? [list.error] : []),
+    ...(entries.length > 0 && error ? [error] : []),
     ...groups.flatMap((group) => [
       ...(group.tracker.configured
         ? []
@@ -221,11 +222,11 @@ function issueListModel(input: {
       ...group.errors.map((error) => `${error.projectTitle}: ${error.message}`),
     ]),
   ];
-  const emptyMessage = list.error
+  const emptyMessage = error
     ? {
         icon: "exclamationmark.triangle",
         title: m(msg("Couldn't load issues")),
-        detail: list.error,
+        detail: error,
       }
     : scopedReachable.length > 0
       ? {
@@ -239,7 +240,7 @@ function issueListModel(input: {
             title: m(msg("Environment offline")),
             detail: m(msg("Reconnect to load issues.")),
           }
-        : project !== null && reachable.length > 0
+        : copies !== null && reachable.length > 0
           ? {
               icon: "git.issue",
               title: query ? m(msg("No results")) : m(msg("No matching issues")),
@@ -285,7 +286,8 @@ const label = <Value extends string>(
 export function IssuesScreen() {
   const theme = useTheme();
   const m = useMessages();
-  const insets = useSafeArea("left", "right", "bottom");
+  const insets = useSafeArea("left", "right");
+  const listBottomPadding = useListBottomPadding(16);
   const environments = useAtomValue(forgeEnvironmentsAtom);
   const projects = useAtomValue(environmentProjects.projectsAtom);
   const [state, setState] = useState<IssueListState>("open");
@@ -297,24 +299,37 @@ export function IssuesScreen() {
 
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const [{ labels, assignee }, setFilters] = useAtom(issueListFiltersAtom);
+  const { projectChoices, selectedProject, copies } = useMemo(() => {
+    const choices = issueProjectChoices(projects, {
+      environmentLabels: new Map(
+        environments.map((environment) => [environment.environmentId, environment.label]),
+      ),
+      servesIssues: (id) =>
+        environments.find((environment) => environment.environmentId === id)?.issues === true,
+      selected: project,
+    });
+    const selected = selectedIssueProject(choices, project);
+    return {
+      projectChoices: choices,
+      selectedProject: selected,
+      copies: project === null ? null : (selected?.copies ?? [project]),
+    };
+  }, [environments, project, projects]);
   const input: IssueListInput = {
     state,
     involvement,
     limit: 50,
-    ...(project === null ? {} : { projectId: project.projectId }),
     ...(query ? { query } : {}),
     ...(labels.length > 0 ? { labels } : {}),
     ...(assignee === null ? {} : { assignee: assignee.login }),
     ...(sort === "updated" ? {} : { sort }),
   };
   const capable = environments.filter((environment) => environment.issues);
-  const targets = capable
-    .filter(
-      (environment) =>
-        environment.connected &&
-        (project === null || environment.environmentId === project.environmentId),
-    )
-    .map((environment) => ({ environmentId: environment.environmentId, input }));
+  const targets = issueProjectTargets(
+    capable.filter((environment) => environment.connected),
+    copies,
+    input,
+  );
   const list = useAtomValue(mergedIssueLists.atom(targets));
   // The pull-to-refresh spinner follows the reads it started.
   if (pulled && !list.isPending) setPulled(false);
@@ -363,7 +378,13 @@ export function IssuesScreen() {
         const result = await runAtomCommand(
           appAtomRegistry,
           issues.listPage,
-          { environmentId, input: { ...input, cursors: page.nextCursors } },
+          {
+            environmentId,
+            input: {
+              ...(targets.find((target) => target.environmentId === environmentId)?.input ?? input),
+              cursors: page.nextCursors,
+            },
+          },
           { reportFailure: false },
         );
         const failure = commandError(result);
@@ -393,14 +414,15 @@ export function IssuesScreen() {
 
   const scopedProjects = useMemo(
     () =>
-      project === null
+      copies === null
         ? projects
-        : projects.filter(
-            (candidate) =>
-              candidate.environmentId === project.environmentId &&
-              candidate.id === project.projectId,
+        : projects.filter((candidate) =>
+            copies.some(
+              (copy) =>
+                copy.environmentId === candidate.environmentId && copy.projectId === candidate.id,
+            ),
           ),
-    [project, projects],
+    [copies, projects],
   );
   const model = useMemo(
     () =>
@@ -409,12 +431,12 @@ export function IssuesScreen() {
         list,
         environments,
         projects: scopedProjects,
-        project,
+        copies,
         query,
         sort,
         resolve: m,
       }),
-    [environments, held, list, m, project, query, scopedProjects, sort],
+    [copies, environments, held, list, m, query, scopedProjects, sort],
   );
 
   const resetPages = () =>
@@ -424,21 +446,6 @@ export function IssuesScreen() {
       loadingMore: false,
     }));
   const filterScopes = issueFilterScopes(held, scopedProjects);
-  const projectChoices = issueProjectChoices(projects, {
-    environmentLabels: new Map(
-      environments.map((environment) => [environment.environmentId, environment.label]),
-    ),
-    servesIssues: (id) =>
-      environments.find((environment) => environment.environmentId === id)?.issues === true,
-    selected: project,
-  });
-  const selectedProject =
-    project === null
-      ? undefined
-      : projectChoices.find(
-          (candidate) =>
-            candidate.environmentId === project.environmentId && candidate.id === project.projectId,
-        );
   const states = resolveOptions(STATES, m);
   const involvements = resolveOptions(INVOLVEMENT, m);
   const sorts = resolveOptions(SORTS, m);
@@ -469,7 +476,11 @@ export function IssuesScreen() {
         label: candidate.title,
       })),
     ],
-    project === null ? "" : issueProjectChoiceKey(project.environmentId, project.projectId),
+    selectedProject
+      ? issueProjectChoiceKey(selectedProject.environmentId, selectedProject.id)
+      : project === null
+        ? ""
+        : issueProjectChoiceKey(project.environmentId, project.projectId),
     (value) => {
       if (value === "") {
         setProject(null);
@@ -577,20 +588,21 @@ export function IssuesScreen() {
     </ChipRow>
   );
 
-  const [rows] = useState(() =>
-    createListDataSource<Rows>({
-      isContentEqualByType: {
-        issue: (left, right) =>
-          left.data.selected === right.data.selected &&
-          left.data.entry.url === right.data.entry.url &&
-          left.data.entry.updatedAt === right.data.entry.updatedAt &&
-          left.data.entry.state.name === right.data.entry.state.name &&
-          left.data.entry.title === right.data.entry.title &&
-          left.data.entry.commentCount === right.data.entry.commentCount &&
-          left.data.entry.labels.length === right.data.entry.labels.length &&
-          Math.floor(left.data.nowMs / 60_000) === Math.floor(right.data.nowMs / 60_000),
-      },
-    }),
+  const [rows] = useState(
+    () =>
+      new ListDataSource<Rows>({
+        isContentEqualByType: {
+          issue: (left, right) =>
+            left.data.selected === right.data.selected &&
+            left.data.entry.url === right.data.entry.url &&
+            left.data.entry.updatedAt === right.data.entry.updatedAt &&
+            left.data.entry.state.name === right.data.entry.state.name &&
+            left.data.entry.title === right.data.entry.title &&
+            left.data.entry.commentCount === right.data.entry.commentCount &&
+            left.data.entry.labels.length === right.data.entry.labels.length &&
+            Math.floor(left.data.nowMs / 60_000) === Math.floor(right.data.nowMs / 60_000),
+        },
+      }),
   );
 
   const splitRole = useSplitRole();
@@ -676,7 +688,7 @@ export function IssuesScreen() {
             left: insets.left,
             right: insets.right,
             top: 0,
-            bottom: Platform.OS === "android" ? insets.bottom + 88 : 16,
+            bottom: listBottomPadding,
           }}
           refreshControl={{ refreshing: pulled, onRefresh: refresh }}
           layout={{ flex: 1 }}

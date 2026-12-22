@@ -7,6 +7,8 @@ import {
 } from "../layout/workspace/navigation-tabs";
 import { currentWorkspaceSelections } from "../layout/workspace/workspace-selection-store";
 import { rememberedSettingsPage } from "../layout/workspace/workspace-tab-navigation";
+import { useHomeToolbar } from "../toolbars/use-home-toolbar";
+import { useSystemWorkspaceTabBar } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import {
   useWorkspaceTabControls,
@@ -15,11 +17,12 @@ import {
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "@clerk/expo";
-import { useNavigation, useNavigationState } from "@react-navigation/native";
+import { useNavigationState } from "@react-navigation/native";
 import { use, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
+import { hasToolsSettings } from "@t3tools/client-runtime/tools-settings";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
@@ -31,10 +34,11 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
-import { filterSettingsSections } from "./settings-search";
+import { filterSettingsSections, type SettingsSearchRow } from "./settings-search";
 import { useSeenCoordinatorLabels } from "../../state/coordinator";
 import { usePaneRole } from "../../components/ui/Pane";
-import { useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useMessages } from "gt-react-native";
+import { openAccount } from "../layout/account-presentation";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -104,7 +108,7 @@ export function SettingsListScreen(props: {
   );
 }
 
-type SettingsListRow = ComponentProps<typeof SettingsRow> & { readonly id: string };
+type SettingsListRow = ComponentProps<typeof SettingsRow> & SettingsSearchRow;
 
 interface SettingsListSection {
   readonly title?: string;
@@ -114,7 +118,6 @@ interface SettingsListSection {
 
 function ConfiguredSettingsRouteScreen() {
   const gt = useGT();
-  const navigation = useNavigation();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const { savedConnectionsById } = useSavedRemoteConnections();
@@ -133,7 +136,7 @@ function ConfiguredSettingsRouteScreen() {
           label: gt`T3 Account`,
           value: accountLabel,
           disabled: !isLoaded,
-          onPress: () => navigation.navigate("SettingsAuth"),
+          onPress: openAccount,
         },
         environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
         {
@@ -288,6 +291,10 @@ function useSettingsIndexSections(): SettingsListSection[] {
           coordinatorLabel,
         ),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
+        // As on web, only once an environment has MCP servers or the Labs gateway on.
+        ...(selectedTargets.some((target) => hasToolsSettings(target.serverConfig.settings))
+          ? [serverPage("SettingsTools", "wrench.and.screwdriver", gt`Tools`)]
+          : []),
       ],
     },
     {
@@ -309,7 +316,16 @@ function useSettingsIndexSections(): SettingsListSection[] {
     },
     {
       rows: [
-        serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
+        {
+          ...serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
+          terms:
+            selectedProjectKey === null &&
+            selectedTargets.some(
+              (target) => target.serverConfig.environment.capabilities.agentFeedback,
+            )
+              ? [msg({ context: "settings search keyword" })`agent feedback`]
+              : [],
+        },
         page("SettingsLabs", "flask", gt`Labs`),
         page("SettingsAbout", "info.circle", gt`About`),
         page("SettingsArchive", "archivebox", gt`Archive`),
@@ -323,8 +339,13 @@ function useOverflowRows(): SettingsListRow[] {
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
-  const tabs =
-    Platform.OS === "android" && layout.usesSplitView ? [] : overflowNavigationTabs(order, hidden);
+  const systemTabBar = useSystemWorkspaceTabBar();
+  const homeToolbar = useHomeToolbar();
+  const tabs = systemTabBar
+    ? homeToolbar.offBar
+    : Platform.OS === "android" && layout.usesSplitView
+      ? []
+      : overflowNavigationTabs(order, hidden);
   const selectTab = useSelectWorkspaceTab();
   return tabs.map((tab) => ({
     id: tab,

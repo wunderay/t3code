@@ -248,9 +248,18 @@ export function withEntries(
     : undefined;
 }
 
-/** What is typed adds: a folder whole, whatever it holds; hosts and names split as listed. */
-export const typedEntries = (text: string, key: ListKey): ReadonlyArray<string> =>
-  isFolderField(key) ? (text.trim() === "" ? [] : [text.trim()]) : parseNames(text);
+/**
+ * What is typed adds: a folder or a `NAME=value` whole, whatever it holds; hosts and names,
+ * those before a `NAME=value` too, split as listed.
+ */
+export const typedEntries = (text: string, key: ListKey): ReadonlyArray<string> => {
+  const typed = text.trim();
+  if (isFolderField(key)) return typed === "" ? [] : [typed];
+  const valued = key === "environment" ? /(?<![^\s,])[A-Za-z_]\w*=.*$/s.exec(typed) : null;
+  return valued === null
+    ? parseNames(typed)
+    : [...parseNames(typed.slice(0, valued.index)), valued[0]];
+};
 
 /**
  * A stored value edited in steps before the server confirms them, as the snooze options are:

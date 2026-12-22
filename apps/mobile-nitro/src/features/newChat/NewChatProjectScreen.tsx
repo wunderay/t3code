@@ -1,14 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
-  buildHomeProjectScopes,
   type HomeProjectScope,
-  sortHomeProjectScopes,
+  projectScopesAcrossMachines,
 } from "@t3tools/client-runtime/state/home-project-scopes";
 import {
-  isPickableProjectMember,
-  isRepositoryRootProject,
   pickableProjectGroups,
+  projectPlace,
+  selectNewThreadProject,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import {
@@ -16,10 +15,9 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
 import { foldLatinDiacritics } from "@t3tools/shared/path";
-import { msg, part, plural } from "gt-i18n";
+import { graphemeCutIndex } from "@t3tools/shared/String";
+import { msg } from "gt-i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
@@ -27,7 +25,6 @@ import { Text, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { type NewChatDraft, newChatDraftAtom, updateNewChat } from "../../state/newChat.ts";
-import { preferencesAtom } from "../../state/preferences.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentServerConfigsAtom } from "../../state/threadList.ts";
@@ -43,36 +40,16 @@ import { useTheme } from "../../ui/theme.ts";
 import { alert, dismissKeyboard } from "../../ui/uikit.ts";
 import { useNewChatContext } from "./newChatContext.ts";
 
-/**
- * apps/mobile's getProjectScopeSelectionTarget: the group's open copy on a connected environment,
- * the draft's environment first, a repository root ahead of a sub-folder.
- */
-function selectionTarget(
-  scope: HomeProjectScope,
-  preferredEnvironmentId: EnvironmentId | null,
-  connected: ReadonlySet<EnvironmentId>,
-): EnvironmentProject {
-  const rank = (project: EnvironmentProject) =>
-    project.environmentId === preferredEnvironmentId ? 0 : project === scope.representative ? 1 : 2;
-  const open = scope.projects
-    .filter(isPickableProjectMember)
-    .toSorted(
-      (left, right) =>
-        rank(left) - rank(right) ||
-        Number(isRepositoryRootProject(right)) - Number(isRepositoryRootProject(left)),
-    );
-  return (
-    open.find((project) => connected.has(project.environmentId)) ?? open[0] ?? scope.representative
-  );
-}
-
 // Nitro's label only truncates at the tail, and a path's end is what tells workspaces apart.
 // About what a 12 pt line holds in a phone-width row; wider rows rarely need it.
 const SUBTITLE_MAX_CHARS = 40;
-function middleEllipsis(text: string): string {
-  if (text.length <= SUBTITLE_MAX_CHARS) return text;
-  const head = Math.ceil((SUBTITLE_MAX_CHARS - 1) / 2);
-  return `${text.slice(0, head)}…${text.slice(text.length - (SUBTITLE_MAX_CHARS - 1 - head))}`;
+export function middleEllipsis(text: string): string {
+  const characters = Array.from(text);
+  if (characters.length <= SUBTITLE_MAX_CHARS) return text;
+  const head = graphemeCutIndex(characters, Math.ceil((SUBTITLE_MAX_CHARS - 1) / 2));
+  let tail = characters.length - Math.floor((SUBTITLE_MAX_CHARS - 1) / 2);
+  while (graphemeCutIndex(characters, tail) !== tail) tail += 1;
+  return `${characters.slice(0, head).join("")}…${characters.slice(tail).join("")}`;
 }
 
 function PickerRow(props: {
@@ -133,32 +110,24 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
   const { allProjects, environmentId, targets } = context;
   const threads = useAtomValue(environmentThreadShells.navigationThreadShellsAtom);
   const serverConfigs = useAtomValue(environmentServerConfigsAtom);
-  const projectGroupingMode = useAtomValue(preferencesAtom, (p) => p.projectGroupingMode);
   const [query, setQuery] = useState("");
-  const openingScratch = useRef(false);
   // A scratch folder still being created must not land after another choice or after leaving.
-  const scratchRequest = useRef(0);
-  useEffect(
-    () => () => {
-      scratchRequest.current += 1;
-    },
-    [],
-  );
+  const pendingScratchRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const cancel = () => {
+      pendingScratchRef.current?.abort();
+      pendingScratchRef.current = null;
+    };
+    const offBlur = navigation.addListener("blur", cancel);
+    return () => {
+      offBlur();
+      cancel();
+    };
+  }, [navigation]);
 
   const scopes = useMemo(
-    () =>
-      pickableProjectGroups(
-        sortHomeProjectScopes({
-          scopes: buildHomeProjectScopes(
-            { projects: allProjects, environmentId: null, projectGroupingMode },
-            m,
-          ),
-          threads,
-          pendingTasks: [],
-          projectSortOrder: "updated_at",
-        }),
-      ),
-    [allProjects, projectGroupingMode, threads, m],
+    () => pickableProjectGroups(projectScopesAcrossMachines({ projects: allProjects, threads }, m)),
+    [allProjects, threads, m],
   );
   // The scratch folder has its own row above the list.
   const listed = scopes.filter(
@@ -189,8 +158,21 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
     dismissKeyboard();
     navigation.push("AddProject", environmentId === null ? undefined : { environmentId });
   };
-  const choose = (project: EnvironmentProject) => {
-    scratchRequest.current += 1;
+  const labelByEnvironmentId = new Map(
+    targets.map((target) => [target.environmentId, target.label]),
+  );
+  const choose = (scope: HomeProjectScope) => {
+    const { environmentId: from, projectId } = props.draft;
+    const project = selectNewThreadProject({
+      copies: scope.projects,
+      current: from !== null && projectId !== null ? { environmentId: from, projectId } : null,
+      preferred: scope.representative,
+      connectedEnvironmentIds: connected,
+      threads,
+    });
+    if (project === undefined) return;
+    pendingScratchRef.current?.abort();
+    pendingScratchRef.current = null;
     dismissKeyboard();
     updateNewChat({
       environmentId: project.environmentId,
@@ -201,17 +183,26 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
     navigation.goBack();
   };
   const startScratch = async () => {
-    if (environmentId === null || !context.scratchReady || openingScratch.current) return;
-    openingScratch.current = true;
-    const request = (scratchRequest.current += 1);
+    if (
+      environmentId === null ||
+      !context.scratchReady ||
+      !navigation.isFocused() ||
+      pendingScratchRef.current !== null ||
+      appAtomRegistry.get(newChatDraftAtom) !== props.draft
+    ) {
+      return;
+    }
+    const request = new AbortController();
+    pendingScratchRef.current = request;
     const result = await runAtomCommand(
       appAtomRegistry,
       projectEnvironment.openScratch,
       { environmentId, input: {} },
-      { reportFailure: false },
+      { reportFailure: false, signal: request.signal },
     );
-    openingScratch.current = false;
-    if (scratchRequest.current !== request) return;
+    if (request.signal.aborted || pendingScratchRef.current !== request) return;
+    pendingScratchRef.current = null;
+    if (!navigation.isFocused() || appAtomRegistry.get(newChatDraftAtom) !== props.draft) return;
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         alert(
@@ -295,36 +286,26 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
           </View>
         ) : (
           <GroupedSection key="projects">
-            {visible.map((scope) => {
-              const project = selectionTarget(scope, environmentId, connected);
-              return (
-                <PickerRow
-                  key={scope.key}
-                  leading={
-                    <ProjectFavicon
-                      environmentId={scope.representative.environmentId}
-                      projectTitle={scope.representative.title}
-                      workspaceRoot={scope.representative.workspaceRoot}
-                      faviconPath={scope.representative.faviconPath}
-                      projectIcon={scope.representative.projectIcon}
-                      size={20}
-                    />
-                  }
-                  title={scope.title}
-                  subtitle={
-                    scope.projects.length > 1
-                      ? m(
-                          msg`${plural(
-                            { count: scope.projects.length },
-                            { other: part`${{ count: scope.projects.length }} workspaces` },
-                          )}`,
-                        )
-                      : project.workspaceRoot
-                  }
-                  onPress={() => choose(project)}
-                />
-              );
-            })}
+            {visible.map((scope) => (
+              <PickerRow
+                key={scope.key}
+                leading={
+                  <ProjectFavicon
+                    environmentId={scope.representative.environmentId}
+                    projectTitle={scope.representative.title}
+                    workspaceRoot={scope.representative.workspaceRoot}
+                    faviconPath={scope.representative.faviconPath}
+                    projectIcon={scope.representative.projectIcon}
+                    size={20}
+                  />
+                }
+                title={scope.title}
+                subtitle={projectPlace(scope, (copy) =>
+                  labelByEnvironmentId.get(copy.environmentId),
+                )}
+                onPress={() => choose(scope)}
+              />
+            ))}
           </GroupedSection>
         )}
       </ScrollPage>

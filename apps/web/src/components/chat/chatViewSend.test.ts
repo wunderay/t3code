@@ -6,7 +6,10 @@ vi.mock("../ui/toast", () => ({
   toastManager: { add: vi.fn(() => "toast"), close: vi.fn() },
 }));
 vi.mock("../../localApi", () => ({ readLocalApi: () => null }));
-vi.mock("../../composerDraftStore", () => ({ useComposerDraftStore: { getState: () => ({}) } }));
+vi.mock("../../composerDraftStore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../composerDraftStore")>()),
+  useComposerDraftStore: { getState: () => ({}) },
+}));
 
 const { startFanoutThread } = await import("./chatViewSend");
 

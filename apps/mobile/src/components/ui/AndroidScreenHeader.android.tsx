@@ -7,6 +7,7 @@ import { View } from "react-native";
 import type { AppSymbolName } from "./AppSymbol";
 import { NativeAppBar } from "./NativeAppBar.android";
 import { IconButton } from "./IconButton";
+import { LongPressArea } from "./LongPressArea";
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
 import { splitAndroidHeaderActions } from "./headerMenu.android";
 import { useScaledTextRole } from "../../features/settings/appearance/useScaledTextRole";
@@ -49,6 +50,7 @@ export function AndroidScreenHeader(props: {
   readonly onBack?: () => void;
   readonly embedded?: boolean;
   readonly hideBottomBorder?: boolean;
+  readonly onLongPress?: () => void;
 }) {
   const gt = useGT();
   const { colors } = useControlTheme();
@@ -63,7 +65,7 @@ export function AndroidScreenHeader(props: {
     headerWidth >= 600,
   );
 
-  return (
+  const header = (
     <View
       onLayout={(event) => setHeaderWidth(event.nativeEvent.layout.width)}
       className="border-b border-header-border bg-header"
@@ -193,5 +195,10 @@ export function AndroidScreenHeader(props: {
         }
       />
     </View>
+  );
+  return props.onLongPress ? (
+    <LongPressArea onLongPress={props.onLongPress}>{header}</LongPressArea>
+  ) : (
+    header
   );
 }

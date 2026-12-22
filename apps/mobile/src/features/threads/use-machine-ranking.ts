@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { chooseLoadBalancedEnvironment } from "@t3tools/client-runtime/load-balancing";
+import {
+  BUSY_HOST_REREAD_MS,
+  chooseLoadBalancedEnvironment,
+  isHostBusy,
+} from "@t3tools/client-runtime/load-balancing";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useEffectEvent, useRef } from "react";
@@ -76,7 +80,10 @@ export function useMachineRanking(manual = false) {
         };
       }),
     );
-    return chooseLoadBalancedEnvironment(samples, Date.now());
+    return {
+      best: chooseLoadBalancedEnvironment(samples, Date.now()),
+      busy: samples.some(({ resources }) => resources !== null && isHostBusy(resources)),
+    };
   }
   return { eligible, rank };
 }
@@ -106,13 +113,19 @@ export function useBalanceBlankDraft(allowed: boolean) {
           eligible.map(({ project, weight }) => [project.environmentId, project.id, weight]),
         ])
       : null;
+  const canRoute = useEffectEvent(
+    () =>
+      !!draftKey &&
+      !flow.hasManualEnvironment() &&
+      canRouteBlankDraft(getComposerDraftSnapshot(draftKey), flow.selectedProject),
+  );
   const apply = useEffectEvent((target: string | null, requested: string) => {
     if (
       !draftKey ||
       !flow.selectedModel ||
-      flow.hasManualEnvironment() ||
       scope !== requested ||
-      flow.getSelectedProjectKey() !== selectedProjectKey
+      flow.getSelectedProjectKey() !== selectedProjectKey ||
+      !canRoute()
     )
       return;
     const project = eligible.find((row) => row.project.environmentId === target)?.project;
@@ -122,7 +135,6 @@ export function useBalanceBlankDraft(allowed: boolean) {
       !readEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope)
     )
       return;
-    if (!canRouteBlankDraft(getComposerDraftSnapshot(draftKey), flow.selectedProject)) return;
     updateComposerDraftSettings(draftKey, { modelSelection: flow.selectedModel });
     flow.setProject(project);
   });
@@ -131,11 +143,27 @@ export function useBalanceBlankDraft(allowed: boolean) {
   useEffect(() => {
     if (!draftKey || !scope || finished.current === draftKey) return;
     const controller = new AbortController();
-    void sample(controller.signal).then((target) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A machine too busy to answer the next reading is still busy.
+    let wasBusy = false;
+    const read = async () => {
+      const { best, busy } = await sample(controller.signal);
       if (controller.signal.aborted) return;
+      if (busy) wasBusy = true;
+      if (best === null && wasBusy) {
+        timer = setTimeout(() => {
+          if (canRoute()) void read();
+          else finished.current = draftKey;
+        }, BUSY_HOST_REREAD_MS);
+        return;
+      }
       finished.current = draftKey;
-      apply(target, scope);
-    });
-    return () => controller.abort();
+      apply(best, scope);
+    };
+    void read();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [draftKey, scope]);
 }

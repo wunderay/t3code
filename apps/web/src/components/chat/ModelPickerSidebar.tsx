@@ -58,6 +58,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     | ((provider: ProviderInstanceEntry, account: ProviderInstanceEntry | null) => void)
     | undefined;
   canSelectAccount: ((account: ProviderInstanceEntry) => boolean) | undefined;
+  badgeText: string | undefined;
   selected: boolean;
   hovered: boolean;
   disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
@@ -112,6 +113,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         {...providerIconAccount(props.entry, props.instanceEntries)}
         acpRegistryAgentId={props.entry.acpRegistryAgentId}
         acpRegistryIconUrl={props.entry.acpRegistryIconUrl}
+        badgeText={props.badgeText}
         className="size-6 z-30"
         iconClassName="size-5"
         indicatorBackground={
@@ -121,7 +123,6 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
               ? "var(--background)"
               : "color-mix(in oklab, var(--muted) 30%, transparent)"
         }
-        {...(props.entry.accentColor ? { badgeClassName: "h-3 min-w-3 px-0.5 text-5xs" } : {})}
       />
     </Toolbar.Button>
   );
@@ -200,6 +201,8 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
     account: ProviderInstanceEntry | null,
   ) => void;
   canSelectAccount?: (account: ProviderInstanceEntry) => boolean;
+  /** Resolved over the picker's full instance list, so the rail matches the rows and trigger. */
+  badgeTextByInstanceId: ReadonlyMap<ProviderInstanceId, string>;
   showFavorites?: boolean;
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
   selectableUnavailableInstanceIds?: ReadonlySet<ProviderInstanceId>;
@@ -295,6 +298,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               onSelectAccount={props.onSelectAccount}
               canSelectAccount={props.canSelectAccount}
               instanceEntries={props.instanceEntries}
+              badgeText={props.badgeTextByInstanceId.get(entry.instanceId)}
               selected={props.selectedInstanceId === entry.instanceId}
               hovered={hoveredInstanceId === entry.instanceId}
               disabledInstanceIds={props.disabledInstanceIds}

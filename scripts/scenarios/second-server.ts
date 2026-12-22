@@ -1,6 +1,9 @@
+/// <reference lib="dom" />
 // A second T3 server for scenarios that need another machine: its own T3 home, the replay
 // agent, and a pairing token for Settings > Connections > Add environment.
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import type { Browser } from "@e2e-dev/web";
+import type { HostResourcesSnapshot } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Cause from "effect/Cause";
@@ -83,4 +86,37 @@ export function startSecondServer(devUrl: string) {
     ),
   );
   return { ready: pairing.promise, stop: () => Effect.runPromise(Fiber.interrupt(server)) };
+}
+
+/** Reports every machine as calm, so auto balance does not depend on the load of the test host. */
+export async function stubHostResources(browser: Browser) {
+  await browser.addInitScript(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      const frames = typeof data === "string" ? [JSON.parse(data)].flat() : [];
+      const isReading = (frame: { _tag?: string; tag?: string }) =>
+        frame._tag === "Request" && frame.tag === "server.getHostResources";
+      const readings = frames.filter(isReading);
+      if (readings.length === 0) return send.call(this, data);
+      const others = frames.filter((frame) => !isReading(frame));
+      if (others.length > 0) send.call(this, JSON.stringify(others));
+      const value: HostResourcesSnapshot = {
+        sampledAt: 0,
+        cpuUtilization: 0.2,
+        cpuCount: 8,
+        availableMemoryBytes: 8_000_000_000,
+        totalMemoryBytes: 16_000_000_000,
+      };
+      queueMicrotask(() => {
+        for (const { id } of readings) {
+          const exit = { _tag: "Success", value };
+          this.dispatchEvent(
+            new MessageEvent("message", {
+              data: JSON.stringify({ _tag: "Exit", requestId: id, exit }),
+            }),
+          );
+        }
+      });
+    };
+  });
 }

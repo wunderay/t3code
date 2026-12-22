@@ -22,6 +22,7 @@ import {
   settingsScopeEnvironmentAddress,
   settingsScopeEnvironmentLabels,
   settingsScopeProjectMachines,
+  settingsScopeProjectPlace,
 } from "./settingsScopeAxis";
 import { useRenderedSettingsPathname } from "./useRenderedSettingsPathname";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -49,7 +50,7 @@ export function SettingsScopeNotice({
   eligibleEnvironmentIds?: readonly EnvironmentId[];
 }) {
   const gt = useGT();
-  const { selectScope, search, groups } = useSettingsScope();
+  const { selectScope, search, groups, choices: projectChoices } = useSettingsScope();
   const navigate = useNavigate({ from: "/settings" });
   const pathname = useRenderedSettingsPathname();
   const { environments } = useEnvironments();
@@ -63,9 +64,11 @@ export function SettingsScopeNotice({
     ) : null;
   const choiceGroups =
     target === "checkout"
-      ? groups.filter((group) => !search.project || group.projectKey === search.project)
+      ? search.project
+        ? groups.filter((group) => group.projectKey === search.project)
+        : projectChoices
       : [null];
-  const projectGroups = target === "project" ? projectScopeMenuGroups(groups, search) : [];
+  const projectGroups = target === "project" ? projectScopeMenuGroups(projectChoices, search) : [];
   const projectNameCounts =
     target === "project" ? countProjectDisplayNames(projectGroups) : undefined;
   const renderChoices = (group: SidebarProjectSnapshot | null) => {
@@ -96,10 +99,11 @@ export function SettingsScopeNotice({
             label: group.displayName,
             secondary: [
               ...(group.archived ? [gt({ context: "project state" })`Archived`] : []),
-              ...((projectNameCounts?.get(group.displayName) ?? 0) > 1
+              ...(group.memberProjects.length === 1 &&
+              (projectNameCounts?.get(group.displayName) ?? 0) > 1
                 ? settingsScopeProjectMachines(group, environments)
                 : []),
-              group.workspaceRoot,
+              settingsScopeProjectPlace(group),
             ].join(" · "),
             icon: <ProjectFavicon project={group} className="size-4 shrink-0" defer />,
             search: selectProjectAxis(search, group.projectKey),
@@ -159,7 +163,12 @@ export function SettingsScopeNotice({
           </span>
           {choice.secondary ? (
             <SharedTooltipTrigger
-              render={<span className="min-w-16 flex-1 truncate text-xs text-muted-foreground" />}
+              render={
+                <span
+                  dir="ltr"
+                  className="min-w-16 flex-1 truncate text-xs text-muted-foreground"
+                />
+              }
               label={choice.secondary}
             >
               {choice.secondary}

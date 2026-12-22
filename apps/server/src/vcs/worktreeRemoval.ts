@@ -9,10 +9,13 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
+import { leaveIsolatedFolder } from "./isolatedFolders.ts";
 
 const INDEX_LIST_MAX_BYTES = 64 * 1024 * 1024;
 const STATUS_CHECK_MAX_BYTES = 64 * 1024;
 const STDERR_TAIL_CHARS = 2000;
+const CREATION_LOCK_REASON =
+  /^t3-create-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // Git's own removal and the checks that mirror it share one bound.
 export const WORKTREE_REMOVE_TIMEOUT_MS = 5 * 60_000;
 
@@ -155,6 +158,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
     Effect.orElseSucceed(() => false),
   );
   if (!linked) {
+    yield* leaveIsolatedFolder(worktreePath);
     return yield* input.run(
       [
         // Git's own check honors status.showUntrackedFiles=no and would delete untracked files.
@@ -251,6 +255,12 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       Option.map((text) => text.trim()),
       Option.getOrElse(() => ""),
     );
+    // Storage cleanup reports only the first line. The reason alone cannot prove the lock is stale.
+    if (CREATION_LOCK_REASON.test(reason)) {
+      return yield* refuse(
+        `cannot remove a locked working tree (${reason}). If T3 worktree creation was interrupted, confirm this is still your lock and that Git and all hooks have stopped. Save any local work, run 'git worktree unlock -- .' from the worktree root, then retry cleanup.`,
+      );
+    }
     return yield* refuse(
       reason === ""
         ? "cannot remove a locked working tree;\nuse 'remove -f -f' to override or unlock first"
@@ -293,6 +303,8 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   }
 
   const failedToDelete = (cause: unknown) => refuse(`failed to delete '${worktreePath}'`, cause);
+  // Not before the refusals above: the thread's next start would grant all of it again.
+  yield* leaveIsolatedFolder(worktreePath);
   const folderFailure = yield* removeFolder(worktreePath).pipe(
     Effect.mapError(failedToDelete),
     // Synchronous spawn throws (such as E2BIG) arrive as defects.

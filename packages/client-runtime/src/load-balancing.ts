@@ -1,5 +1,16 @@
 import type { HostResourcesSnapshot } from "@t3tools/contracts";
 
+/** Wait before reading busy machines again. A server repeats its last reading for 5 seconds. */
+export const BUSY_HOST_REREAD_MS = 5_000;
+
+/** Whether a machine is refused for its load, which a later reading can clear. */
+export function isHostBusy(resources: HostResourcesSnapshot): boolean {
+  return (
+    (resources.cpuUtilization !== null && resources.cpuUtilization >= 0.95) ||
+    resources.availableMemoryBytes / resources.totalMemoryBytes <= 0.05
+  );
+}
+
 /** Callers supply only connected machines hosting the project and selected provider. */
 export function chooseLoadBalancedEnvironment(
   candidates: ReadonlyArray<{
@@ -26,14 +37,13 @@ export function chooseLoadBalancedEnvironment(
       now - sampledAt > 15_000 ||
       sampledAt > now + 5_000 ||
       resources.cpuUtilization === null ||
-      resources.cpuUtilization >= 0.95 ||
       resources.totalMemoryBytes <= 0 ||
-      resources.cpuCount <= 0
+      resources.cpuCount <= 0 ||
+      isHostBusy(resources)
     ) {
       continue;
     }
     const memoryAvailable = resources.availableMemoryBytes / resources.totalMemoryBytes;
-    if (memoryAvailable <= 0.05) continue;
     const score = weight * resources.cpuCount * (1 - resources.cpuUtilization) * memoryAvailable;
     const stays = alwaysOn !== false;
     if (stays === selectedStays ? score > bestScore : stays) {

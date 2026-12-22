@@ -1,3 +1,4 @@
+import { projectPlace } from "@t3tools/client-runtime/state/project-grouping";
 import { fileDisplayName } from "@t3tools/shared/path";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import type { EnvironmentPresentation } from "../../state/environments";
@@ -69,6 +70,17 @@ export function settingsScopeProjectMachines(
   return Array.from(new Set(machines));
 }
 
+/** As search shows it, but counting archived copies: Settings lists and changes those too. */
+export const settingsScopeProjectPlace = (group: SidebarProjectSnapshot) =>
+  projectPlace(
+    {
+      title: group.displayName,
+      representative: group,
+      projects: group.memberProjects.map((copy) => ({ ...copy, archivedAt: null })),
+    },
+    (copy) => copy.environmentLabel,
+  );
+
 export const ALL_ENVIRONMENTS_VALUE = "all";
 export const ALL_PROJECTS_VALUE = "all";
 export const ALL_CHECKOUTS_VALUE = "all";
@@ -99,6 +111,8 @@ export function selectEnvironmentAxis(
   search: SettingsScopeSearch,
   value: string,
 ): SettingsScopeSearch {
+  // Picking the same machine again must not widen one checkout to the machine's others.
+  if (value === search.machine) return search;
   const next: SettingsScopeSearch = {};
   if (search.project) next.project = search.project;
   if (value !== ALL_ENVIRONMENTS_VALUE) next.machine = value;

@@ -16,7 +16,10 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import {
   groupIconFallbacks,
   pickableProjectGroups,
+  projectPlace,
+  selectNewThreadProject,
 } from "@t3tools/client-runtime/state/project-grouping";
+import type { HomeProjectScope } from "@t3tools/client-runtime/state/home-project-scopes";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import {
   isAtomCommandInterrupted,
@@ -34,7 +37,9 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { useProjects, useServerConfigs } from "../../state/entities";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { projectEnvironment } from "../../state/projects";
+import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { retargetSavedNewTaskDraft } from "../../state/use-composer-drafts";
 import { useRemoteConnectionStatus } from "../../state/use-remote-environment-registry";
@@ -44,11 +49,7 @@ import { useWorkspaceState } from "../../state/workspace";
 
 import { useIncomingShare } from "../sharing/IncomingShareProvider";
 import { useNewTaskFlow } from "./new-task-flow-provider";
-import {
-  filterProjectScopes,
-  getProjectScopeSelectionTarget,
-  resolveNewTaskScratchOption,
-} from "./new-task-project-selection";
+import { filterProjectScopes, resolveNewTaskScratchOption } from "./new-task-project-selection";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import {
   createNewTaskProjectPicker,
@@ -178,7 +179,8 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   const m = useMessages();
   const projects = useProjects();
   const [searchText, setSearchText] = useState("");
-  const { projectScopes, selectedEnvironmentId, selectedProject, setProject } = useNewTaskFlow();
+  const { projectScopes, selectedEnvironmentId, selectedProject, selectedProjectKey, setProject } =
+    useNewTaskFlow();
   const { state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
@@ -236,6 +238,12 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     connectedEnvironments
       .filter((environment) => environment.connectionState === "connected")
       .map((environment) => environment.environmentId),
+  );
+  const environmentLabelById = new Map(
+    connectedEnvironments.map((environment) => [
+      environment.environmentId,
+      environment.environmentLabel,
+    ]),
   );
   const openScratch = useAtomCommand(projectEnvironment.openScratch, {
     reportFailure: false,
@@ -310,8 +318,19 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     }
   }
 
-  function chooseProject(project: EnvironmentProject): void {
-    void projectPicker.choose(project, selectProject);
+  function chooseProject(scope: HomeProjectScope): void {
+    const project = selectNewThreadProject({
+      copies: scope.projects,
+      // The flow falls back to the first project; only a chosen one holds its machine.
+      current:
+        selectedProject && selectedProjectKey !== null
+          ? { environmentId: selectedProject.environmentId, projectId: selectedProject.id }
+          : null,
+      preferred: scope.representative,
+      connectedEnvironmentIds,
+      threads: appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+    });
+    if (project) void projectPicker.choose(project, selectProject);
   }
 
   async function startScratch(): Promise<void> {
@@ -380,7 +399,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
         onSearchTextChange={setSearchText}
       />
 
-      <ScreenContent>
+      <ScreenContent avoidsKeyboard>
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
           showsVerticalScrollIndicator={false}
@@ -549,15 +568,14 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               }
             >
               {visibleScopes.map((scope, scopeIndex) => {
-                const hasMultipleProjects = scope.projects.length > 1;
-                const selectionTarget = getProjectScopeSelectionTarget(
-                  scope,
-                  selectedEnvironmentId,
-                  connectedEnvironmentIds,
+                const place = projectPlace(scope, (copy) =>
+                  environmentLabelById.get(copy.environmentId),
                 );
-                const selected =
-                  selectedProject?.id === selectionTarget.id &&
-                  selectedProject.environmentId === selectionTarget.environmentId;
+                const selected = scope.projects.some(
+                  (copy) =>
+                    copy.id === selectedProject?.id &&
+                    copy.environmentId === selectedProject.environmentId,
+                );
                 if (Platform.OS === "android") {
                   return (
                     <NavigationRow
@@ -565,20 +583,11 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                       key={scope.key}
                       title={scope.title}
                       trailing={selected ? selectedMark : undefined}
-                      subtitle={
-                        hasMultipleProjects
-                          ? gt`${plural(
-                              { count: scope.projects.length },
-                              {
-                                other: part`${{ count: scope.projects.length }} workspaces`,
-                              },
-                            )}`
-                          : selectionTarget.workspaceRoot
-                      }
+                      subtitle={place}
                       subtitleNumberOfLines={1}
                       subtitleEllipsizeMode="middle"
                       disabled={reservedDestinationProject !== null}
-                      onPress={() => chooseProject(selectionTarget)}
+                      onPress={() => chooseProject(scope)}
                       leading={
                         <ProjectFavicon
                           environmentId={scope.representative.environmentId}
@@ -606,7 +615,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                       accessibilityLabel={scope.title}
                       accessibilityState={{ selected }}
                       disabled={reservedDestinationProject !== null}
-                      onPress={() => chooseProject(selectionTarget)}
+                      onPress={() => chooseProject(scope)}
                       className="flex-row items-center gap-3 bg-grouped-card px-4 py-3.5"
                     >
                       <View className="h-7 w-7 items-center justify-center">
@@ -632,14 +641,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                           ellipsizeMode="middle"
                           numberOfLines={1}
                         >
-                          {hasMultipleProjects
-                            ? gt`${plural(
-                                { count: scope.projects.length },
-                                {
-                                  other: part`${{ count: scope.projects.length }} workspaces`,
-                                },
-                              )}`
-                            : selectionTarget.workspaceRoot}
+                          {place}
                         </Text>
                       </View>
                       {selected ? (

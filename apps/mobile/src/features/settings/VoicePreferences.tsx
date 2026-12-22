@@ -1,3 +1,4 @@
+import { speechLanguageLabel } from "@t3tools/client-runtime/speech-model-search";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthSettingsWriteScope,
@@ -27,7 +28,6 @@ import {
   SettingsError,
   useEnvironmentSettingsWrite,
 } from "./ProviderSettingsPage";
-import { languageLabel } from "./VoiceModelSection";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import {
   resolveMobileSettingsTargets,
@@ -228,7 +228,7 @@ function RecognitionOptions({
   const display = (code: string) =>
     code === "auto"
       ? gt({ context: "automatic language detection" })`Auto`
-      : languageLabel(code, locale);
+      : speechLanguageLabel(code, locale);
   const language = model ? effectiveSpeechLanguage(model, options.speechLanguage) : "auto";
   return (
     <SettingsSection title={gt`Transcription`}>

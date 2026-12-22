@@ -27,6 +27,15 @@ describe("thread isolation lists", () => {
       "c.example:443",
     ]);
     expect(typedEntries("5037, 9222", "sharedPorts")).toEqual(["5037", "9222"]);
+    expect(typedEntries("A B", "environment")).toEqual(["A", "B"]);
+    expect(typedEntries("SDK=C:\\Users\\Some One\\Sdk", "environment")).toEqual([
+      "SDK=C:\\Users\\Some One\\Sdk",
+    ]);
+    expect(typedEntries("JAVA_HOME, NODE_ENV ANDROID_HOME=/x y=z", "environment")).toEqual([
+      "JAVA_HOME",
+      "NODE_ENV",
+      "ANDROID_HOME=/x y=z",
+    ]);
   });
 
   it("starts a thread's own list from the one in Settings, so nothing is dropped", () => {

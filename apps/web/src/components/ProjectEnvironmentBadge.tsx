@@ -1,3 +1,4 @@
+import { projectCopyPlace } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 
@@ -21,7 +22,7 @@ export function ProjectEnvironmentBadge(props: {
   const first = remoteMembers[0];
   if (!first) return null;
   const labels = remoteMembers
-    .map((member) => member.environmentLabel)
+    .map((member) => projectCopyPlace(member, props.group.memberProjects, member.environmentLabel))
     .filter((label, index, all) => all.indexOf(label) === index)
     .join(", ");
   const alsoHere = remoteMembers.length < props.group.memberProjects.length;

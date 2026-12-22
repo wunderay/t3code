@@ -79,6 +79,10 @@ export interface AppBarSearch {
 
 export interface AppBarProps {
   readonly title: string;
+  readonly titleMenu?: {
+    readonly items: ReadonlyArray<AppBarMenuItem>;
+    readonly paneWidth: number;
+  };
   /** Replaces the title text, for example with a project picker. */
   readonly titleContent?: ReactNode;
   readonly subtitle?: string | null;
@@ -91,7 +95,12 @@ export interface AppBarProps {
    */
   readonly refresh?: Pick<AppBarAction, "accessibilityLabel" | "disabled" | "onPress">;
   readonly menus?: ReadonlyArray<AppBarMenu>;
+  /** Buttons and menus in one order, in place of `actions` and `menus`: all are on the bar. */
+  readonly buttons?: ReadonlyArray<AppBarAction | AppBarMenu>;
+  /** Android: a touch and hold anywhere on the bar. */
+  readonly onLongPress?: () => void;
   readonly search?: AppBarSearch;
+  readonly hideBarWithBottomSearch?: boolean;
   readonly onBack?: () => void;
   /** Back runs `onBack` and swipe-back is off, so a `usePreventRemove` guard sees it first. */
   readonly guardBack?: boolean;

@@ -1,3 +1,4 @@
+import { BUSY_HOST_REREAD_MS } from "@t3tools/client-runtime/load-balancing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -28,7 +29,7 @@ const h = vi.hoisted(() => {
     attachments: [],
     setProject: vi.fn(),
   };
-  return { flow, projects, query: vi.fn(), save: vi.fn(), text: "" };
+  return { flow, projects, query: vi.fn(), save: vi.fn(), text: "", branch: "" };
 });
 vi.mock("./new-task-flow-provider", () => ({ useNewTaskFlow: () => h.flow }));
 vi.mock("../../state/entities", () => ({
@@ -58,6 +59,7 @@ vi.mock("../../lib/modelOptions", () => ({
 vi.mock("../../state/use-composer-drafts", () => ({
   getComposerDraftSnapshot: () => ({
     text: h.text,
+    workspaceSelection: h.branch || undefined,
     attachments: [],
     project: { environmentId: "one", projectId: "one" },
   }),
@@ -105,3 +107,67 @@ it.each(["", "typed during sampling"])(
     }
   },
 );
+
+const reading = (cpuUtilization: number) => ({
+  _tag: "Success",
+  value: { cpuUtilization, cpuCount: 4, availableMemoryBytes: 8, totalMemoryBytes: 16 },
+});
+const pass = (milliseconds: number) =>
+  act(async () => void (await vi.advanceTimersByTimeAsync(milliseconds)));
+
+/** Opens a blank draft while every machine is busy; both have answered once. */
+async function openBusyDraft() {
+  h.flow.setProject.mockClear();
+  h.text = "";
+  h.branch = "";
+  h.query.mockReset().mockResolvedValue(reading(1));
+  vi.useFakeTimers();
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe />));
+  expect(h.query).toHaveBeenCalledTimes(2);
+  const close = () => act(() => root.unmount());
+  return {
+    close,
+    [Symbol.dispose]: () => {
+      close();
+      vi.useRealTimers();
+    },
+  };
+}
+
+it("reads busy machines again until one is chosen", async () => {
+  using _draft = await openBusyDraft();
+  // A machine too busy to answer is asked again as well.
+  h.query.mockResolvedValue({ _tag: "Failure" });
+  await pass(BUSY_HOST_REREAD_MS);
+  expect(h.query).toHaveBeenCalledTimes(4);
+  expect(h.flow.setProject).not.toHaveBeenCalled();
+  h.query.mockResolvedValue(reading(0.2));
+  await pass(BUSY_HOST_REREAD_MS);
+  expect(h.flow.setProject).toHaveBeenCalledExactlyOnceWith(h.projects[1]);
+  await pass(60_000);
+  expect(h.query).toHaveBeenCalledTimes(6);
+});
+
+it("stops reading busy machines once the user picks a branch", async () => {
+  using _draft = await openBusyDraft();
+  h.branch = "feature";
+  await pass(60_000);
+  expect(h.query).toHaveBeenCalledTimes(2);
+});
+
+it("stops reading busy machines once the draft closes, also during a reading", async () => {
+  using waiting = await openBusyDraft();
+  waiting.close();
+  await pass(60_000);
+  expect(h.query).toHaveBeenCalledTimes(2);
+
+  using asking = await openBusyDraft();
+  const answer = Promise.withResolvers<ReturnType<typeof reading>>();
+  h.query.mockReturnValue(answer.promise);
+  await pass(BUSY_HOST_REREAD_MS);
+  asking.close();
+  answer.resolve(reading(1));
+  await pass(60_000);
+  expect(h.query).toHaveBeenCalledTimes(4);
+});

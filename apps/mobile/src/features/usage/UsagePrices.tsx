@@ -6,6 +6,7 @@ import {
 import {
   usageAliasCell,
   usagePriceCell,
+  usagePriceIssueMessage,
   usagePriceTableChanges,
   type UsagePriceDraft,
 } from "@t3tools/client-runtime/state/usage-price-table";
@@ -16,7 +17,7 @@ import {
 } from "@t3tools/client-runtime/state/usage-price-targets";
 import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { msg, useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useLocale, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 
@@ -63,6 +64,7 @@ export function UsagePrices({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<UsagePriceDraft | null>(null);
   const [results, setResults] = useState<ReadonlyMap<EnvironmentId, UsagePriceWriteResult>>(
@@ -122,14 +124,16 @@ export function UsagePrices({
       : [];
   const plans = remaining.map((target) => ({
     target,
-    ...usagePriceTableChanges(target, draft ? [draft] : [], m),
+    ...usagePriceTableChanges(target, draft ? [draft] : []),
   }));
+  const failed = plans.find((plan) => !plan.target.unavailable && plan.errors.size);
+  const issue = failed?.errors.get(draft?.id ?? "");
   const error =
     draft?.isNew && models.has(model) && !locked
       ? gt`This model already has a row. Edit its prices there.`
-      : plans
-          .find((plan) => !plan.target.unavailable && plan.errors.size)
-          ?.errors.get(draft?.id ?? "");
+      : failed && issue
+        ? usagePriceIssueMessage(issue, [failed.target.label], locale, m)
+        : undefined;
   const save = async () => {
     if (lock.current || !draft || error) return;
     lock.current = true;

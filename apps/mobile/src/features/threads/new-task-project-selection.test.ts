@@ -7,12 +7,10 @@ import {
   canRouteBlankDraft,
   matchingLoadTargets,
   filterProjectScopes,
-  getProjectScopeSelectionTarget,
-  isSameRepository,
   newTaskDestination,
+  newTaskFilteredProject,
   newTaskListEnvironmentId,
   resolveDraftProjectSelection,
-  resolveEnvironmentProjectMatch,
   resolveNewTaskScratchOption,
 } from "./new-task-project-selection";
 
@@ -62,23 +60,24 @@ function makeScope(projects: ReadonlyArray<EnvironmentProject>): HomeProjectScop
   };
 }
 
-describe("getProjectScopeSelectionTarget", () => {
+describe("newTaskFilteredProject", () => {
   it("prefers a connected copy of a project that spans environments", () => {
     const mac = makeProject("t3code", "mac");
     const server = makeProject("t3code", "server");
     const target = (connected: ReadonlyArray<string>, preferred: string | null = null) =>
-      getProjectScopeSelectionTarget(
+      newTaskFilteredProject(
         makeScope([mac, server]),
         preferred === null ? null : EnvironmentId.make(preferred),
         new Set(connected.map((id) => EnvironmentId.make(id))),
-      );
-    expect(target(["server"])).toBe(server);
-    expect(target(["server"], "mac")).toBe(server);
-    expect(target(["mac", "server"], "server")).toBe(server);
-    expect(target(["mac", "server"])).toBe(mac);
+        undefined,
+      )?.environmentId;
+    expect(target(["server"])).toBe(server.environmentId);
+    expect(target(["server"], "mac")).toBe(server.environmentId);
+    expect(target(["mac", "server"], "server")).toBe(server.environmentId);
+    expect(target(["mac", "server"])).toBe(mac.environmentId);
     // With nothing connected, the usual order still applies.
-    expect(target([], "server")).toBe(server);
-    expect(target([])).toBe(mac);
+    expect(target([], "server")).toBe(server.environmentId);
+    expect(target([])).toBe(mac.environmentId);
   });
 });
 
@@ -105,18 +104,6 @@ describe("newTaskListEnvironmentId", () => {
     expect(newTaskListEnvironmentId(disabled, environments)).toBeNull();
     expect(newTaskListEnvironmentId(EnvironmentId.make("removed"), environments)).toBeNull();
     expect(newTaskListEnvironmentId(enabled, environments)).toBe(enabled);
-  });
-});
-
-describe("resolveEnvironmentProjectMatch", () => {
-  it("follows the same repository onto the target machine", () => {
-    const selected = makeProject("t3code", "mac", { repositoryKey: "github.com/t3tools/t3code" });
-    const target = [
-      makeProject("other", "server", { repositoryKey: "github.com/t3tools/other" }),
-      makeProject("t3code-clone", "server", { repositoryKey: "github.com/t3tools/t3code" }),
-    ];
-    expect(resolveEnvironmentProjectMatch(target, selected)).toBe(target[1]);
-    expect(isSameRepository(target[1]!, selected)).toBe(true);
   });
 });
 

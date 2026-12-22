@@ -1,8 +1,13 @@
 import { useGT, useLocale, useMessages } from "gt-react-native";
+import { iosThreadMenuTitle } from "@t3tools/client-runtime/mobile-thread-title";
 
 import { Toolbar } from "./Toolbar";
 import { AppActivityIndicator } from "./AppActivityIndicator";
-import type { HeaderBarButtonMailSearchToolbarItem, SearchBarCommands } from "react-native-screens";
+import type {
+  HeaderBarButtonMailSearchToolbarItem,
+  SearchBarCommands,
+  StackHeaderMenuIOS,
+} from "react-native-screens";
 import { NavigationContext, NavigationRouteContext } from "@react-navigation/native";
 import { use, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { View } from "react-native";
@@ -20,13 +25,29 @@ import {
   NATIVE_MAIL_SEARCH_TOOLBAR_SUPPORTED,
 } from "../../features/layout/native-mail-search-toolbar";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
-import type { AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
+import type { AppBarAction, AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
 import type { AppSymbolName } from "./AppSymbol";
 import { useNativeMailSearchToolbar } from "../../native/use-native-mail-search-toolbar";
 import { useControlTheme } from "./useControlTheme";
 
+export const listSearchMode = "inline";
+
 function iosIcon(icon: AppSymbolName) {
   return typeof icon === "string" ? icon : icon.ios;
+}
+
+function titleMenu(items: ReadonlyArray<AppBarMenuItem>, id: string): StackHeaderMenuIOS {
+  return {
+    id,
+    type: "menu",
+    children: items.map((item) => {
+      const childId = `${id}:${item.id}`;
+      const icon = item.icon ? { type: "sfSymbol" as const, name: item.icon } : undefined;
+      return "items" in item
+        ? { ...titleMenu(item.items, childId), title: item.title, icon }
+        : { ...item, id: childId, type: "menuItem", itemType: "action", icon };
+    }),
+  };
 }
 
 type MailMenu = NonNullable<HeaderBarButtonMailSearchToolbarItem["filterMenu"]>;
@@ -113,41 +134,44 @@ export function AppBar(props: AppBarProps) {
     search !== undefined &&
     (search.compactToolbar ?? !layout.usesSplitView) &&
     usesNativeMailSearchToolbar;
-  const trailingMenus = compactSearch ? (menus?.slice(1) ?? []) : (menus ?? []);
+  const trailingButtons = props.buttons ?? [
+    ...(props.actions ?? []),
+    ...(compactSearch ? (menus?.slice(1) ?? []) : (menus ?? [])),
+  ];
   // The Duo's vertical bar never overflows: items that don't fit slide under the workspace tabs,
   // and a Live Activity pushes them down further. More than one tool shares one menu there.
   const groupTrailing =
     usesNativeWorkspaceColumns &&
     isDuoDevice(deviceType) &&
     props.onClose === undefined &&
-    (props.actions?.length ?? 0) + trailingMenus.length > 1;
-  const actions = groupTrailing ? [] : (props.actions ?? []);
-  const visibleMenus: ReadonlyArray<AppBarMenu> = groupTrailing
+    trailingButtons.length > 1;
+  const buttons: ReadonlyArray<AppBarAction | AppBarMenu> = groupTrailing
     ? [
         {
           title: gt`More actions`,
           icon: "ellipsis",
-          items: [
-            ...(props.actions ?? []).map((action) => ({
-              id: action.accessibilityLabel,
-              title: action.accessibilityLabel,
-              icon: iosIcon(action.icon),
-              subtitle: action.subtitle,
-              disabled: action.disabled || action.loading,
-              selected: action.selected,
-              destructive: action.destructive,
-              onPress: action.onPress,
-            })),
-            ...trailingMenus.map((menu) => ({
-              id: menu.title,
-              title: menu.title,
-              icon: iosIcon(menu.icon),
-              items: menu.items,
-            })),
-          ],
+          items: trailingButtons.map((button) =>
+            "items" in button
+              ? {
+                  id: button.title,
+                  title: button.title,
+                  icon: iosIcon(button.icon),
+                  items: button.items,
+                }
+              : {
+                  id: button.accessibilityLabel,
+                  title: button.accessibilityLabel,
+                  icon: iosIcon(button.icon),
+                  subtitle: button.subtitle,
+                  disabled: button.disabled || button.loading,
+                  selected: button.selected,
+                  destructive: button.destructive,
+                  onPress: button.onPress,
+                },
+          ),
         },
       ]
-    : trailingMenus;
+    : trailingButtons;
   // Where the mail toolbar isn't used, the Duo keeps search at the bottom of the pane like its
   // workspace lists; elsewhere inline search is a button in the bar.
   const duoBottomSearch =
@@ -156,6 +180,15 @@ export function AppBar(props: AppBarProps) {
     NATIVE_MAIL_SEARCH_TOOLBAR_SUPPORTED &&
     isDuoDevice(deviceType);
   if (props.embedded || props.sheet) return null;
+  const { title, subtitle } =
+    props.titleMenu?.items.length && !groupTrailing
+      ? iosThreadMenuTitle(
+          props.title,
+          props.subtitle ?? "",
+          props.titleMenu.paneWidth,
+          buttons.length,
+        )
+      : props;
   return (
     <>
       <NativeStackScreenOptions
@@ -166,7 +199,8 @@ export function AppBar(props: AppBarProps) {
           locale,
         ]}
         options={{
-          headerShown: true,
+          // The Duo needs its bar to dismiss the keyboard, and iPad may place search there.
+          headerShown: !(props.hideBarWithBottomSearch && compactSearch && deviceType === "phone"),
           headerBackVisible:
             props.onClose === undefined &&
             splitBack === null &&
@@ -174,9 +208,12 @@ export function AppBar(props: AppBarProps) {
             !(props.guardBack && props.onBack),
           // Header options merge, so a guard that ends must turn swipe-back on again.
           ...(props.guardBack !== undefined ? { gestureEnabled: !props.guardBack } : undefined),
-          title: props.title,
+          title,
           headerTitle: headerTitle(props.titleContent),
-          unstable_headerSubtitle: props.subtitle || undefined,
+          headerTitleMenu: props.titleMenu?.items.length
+            ? titleMenu(props.titleMenu.items, headerId)
+            : undefined,
+          unstable_headerSubtitle: subtitle || undefined,
           // Always set, so a header that drops the accent goes back to the system style.
           headerSubtitleStyle: props.subtitleAccent
             ? { color: colors["--color-primary-text"], fontSize: 13 }
@@ -260,14 +297,12 @@ export function AppBar(props: AppBarProps) {
           ) : null}
         </Toolbar>
       ) : null}
-      {actions.length ||
-      visibleMenus.length ||
-      props.trailing ||
-      props.confirm ||
-      closeInspector ? (
+      {buttons.length || props.trailing || props.confirm || closeInspector ? (
         <Toolbar placement="right">
-          {actions.map(({ loading, ...action }) =>
-            loading ? (
+          {buttons.map((button) => {
+            if ("items" in button) return createNativeHeaderMenu(button);
+            const { loading, ...action } = button;
+            return loading ? (
               <Toolbar.Custom key={action.accessibilityLabel}>
                 <View
                   accessibilityLabel={action.accessibilityLabel}
@@ -283,9 +318,8 @@ export function AppBar(props: AppBarProps) {
                 icon={iosIcon(action.icon)}
                 separateBackground={action.separateBackground ?? true}
               />
-            ),
-          )}
-          {visibleMenus.map(createNativeHeaderMenu)}
+            );
+          })}
           {props.trailing}
           {props.confirm?.loading ? (
             <Toolbar.Custom>

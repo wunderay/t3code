@@ -33,16 +33,15 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { moveDraftToProject } from "~/lib/moveDraftToProject";
+import { projectPlace, readNewThreadProject } from "~/lib/newThreadProject";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { useScratchProject } from "~/hooks/useScratchProject";
-import { useClientSettings } from "~/hooks/useSettings";
+import { textDirection } from "~/textDirection";
 import { isTriagePrompt } from "@t3tools/shared/triagePrompt";
 import {
   groupIconFallbacks,
   isPickableProjectMember,
   pickableProjectGroups,
-  resolveProjectDisplayTitle,
-  selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectPickerEntries,
@@ -105,7 +104,6 @@ export function DraftProjectPickerProvider({
   const gt = useGT();
   const router = useRouter();
   const projects = useProjects();
-  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   // A boolean, so typing in a draft does not re-render the hero.
@@ -162,9 +160,8 @@ export function DraftProjectPickerProvider({
             project.environmentId === activeProjectRef.environmentId &&
             project.id === activeProjectRef.projectId,
         ) ?? null);
-  const resolvedProjectTitle = activeProject
-    ? resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings)
-    : activeProjectTitle;
+  // The picker's name for it, so the project keeps its name whichever machine is chosen.
+  const resolvedProjectTitle = activeProjectGroup?.displayName ?? activeProjectTitle;
   const scratchTargetEnvironmentId = scratchEnvironmentId(activeProjectRef?.environmentId ?? null);
   const scratchWorkspaceRoot = scratchWorkspaceRootFor(scratchTargetEnvironmentId);
   const isScratchDraft =
@@ -331,7 +328,7 @@ function DraftHeroProjectPicker({
   readonly environmentMachineById: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly scratchWorkspaceRootFor: (environmentId: EnvironmentId) => string | null;
-  readonly onSelectProject: (project: SidebarProjectPickerEntry["targetProject"]) => void;
+  readonly onSelectProject: (project: ReturnType<typeof useProjects>[number]) => void;
   readonly onOpenAddProject: () => void;
 }) {
   const gt = useGT();
@@ -388,7 +385,16 @@ function DraftHeroProjectPicker({
           return (
             entry !== undefined &&
             baseFilter.contains(
-              `${entry.group.displayName} ${entry.targetProject.workspaceRoot}`.normalize("NFC"),
+              [
+                entry.group.displayName,
+                projectPlace(entry.group),
+                ...entry.group.memberProjects.flatMap((project) => [
+                  project.title,
+                  project.workspaceRoot,
+                ]),
+              ]
+                .join(" ")
+                .normalize("NFC"),
               pickerSearch,
             )
           );
@@ -420,10 +426,8 @@ function DraftHeroProjectPicker({
       return;
     }
     const entry = projectEntryByKey.get(key);
-    if (!entry) {
-      return;
-    }
-    onSelectProject(entry.targetProject);
+    const project = entry && readNewThreadProject(entry.group, activeProjectRef);
+    if (project) onSelectProject(project);
   };
 
   const listExtraData = {
@@ -493,7 +497,9 @@ function DraftHeroProjectPicker({
           )}
         </TooltipTrigger>
         {resolvedProjectTitle && !isScratchDraft ? (
-          <TooltipPopup side="top">{resolvedProjectTitle}</TooltipPopup>
+          <TooltipPopup side="top" dir={textDirection(resolvedProjectTitle)}>
+            {resolvedProjectTitle}
+          </TooltipPopup>
         ) : null}
       </Tooltip>
       <ComboboxPopup
@@ -585,7 +591,7 @@ function DraftHeroProjectPicker({
                     }
                   >
                     {entry
-                      ? entry.targetProject.workspaceRoot
+                      ? projectPlace(entry.group)
                       : key === NO_PROJECT_VALUE
                         ? gt`Start without a project folder`
                         : gt`Create a project, open a folder, or clone a repository`}

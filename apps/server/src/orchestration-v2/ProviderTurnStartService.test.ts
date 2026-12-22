@@ -65,7 +65,7 @@ import {
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import { layerNoTaskFolders, layerRealGit } from "./ProviderTurnStartService.testkit.ts";
+import { layerNoTaskFolders, layerRealGit } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -84,8 +84,11 @@ import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
+import * as DelegateLaunches from "./DelegateLaunches.ts";
+import * as ProjectStore from "./ProjectStore.ts";
+import * as ThreadViewers from "./ThreadViewers.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -96,6 +99,15 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+
+const layerDelegateLaunches = Layer.mock(DelegateLaunches.DelegateLaunches)({
+  accepted: () => Effect.void,
+  observe: () => Effect.void,
+  finish: () => Effect.void,
+});
+const layerProjects = Layer.mock(ProjectStore.ProjectStoreV2)({
+  get: () => Effect.succeedNone,
+});
 
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
@@ -186,6 +198,8 @@ function startWithMissingWorktree(
   const listLocalBranchNames = vi.fn(() => Effect.succeed(["feature/restore"]));
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(BackgroundCompactionService.layer),
+    Layer.provide(layerDelegateLaunches),
+    Layer.provide(layerProjects),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
@@ -248,6 +262,7 @@ function startWithMissingWorktree(
             return Effect.succeed({
               ...projection,
               routableSubagents: [],
+              omittedCompletedRuns: false,
               hasConversation: projection.messages.some(
                 (m) =>
                   m.role === "user" &&
@@ -704,7 +719,7 @@ function makeLocalCommandHarness(input: {
   readonly openFailure?: unknown;
   readonly ensureThreadFailure?: unknown;
   readonly historyReadFailureAfterFallback?: unknown;
-  readonly resumeFailure?: ProviderAdapter.ProviderAdapterV2Error;
+  readonly resumeFailure?: ProviderAdapter.ProviderAdapterError;
   readonly interruptOpen?: boolean;
   readonly interruptRunBeforeOpenFailure?: boolean;
   readonly writeFailure?: unknown;
@@ -1294,7 +1309,7 @@ function makeLocalCommandHarness(input: {
     input.previousTurn.turnStatus === "running" &&
     !input.previousTurn.differentThread &&
     input.previousTurn.liveSession !== false;
-  const interruptTurn = vi.fn((request: ProviderAdapter.ProviderAdapterV2InterruptInput) =>
+  const interruptTurn = vi.fn((request: ProviderAdapter.ProviderAdapterInterruptInput) =>
     Effect.gen(function* () {
       expect(request.providerTurnId).toBe(previousTurnId);
       expect(request.providerThread.id).toBe(providerThreadId);
@@ -1345,17 +1360,17 @@ function makeLocalCommandHarness(input: {
     cwd: "/tmp/native-account-command",
     model: null,
     capabilities: {
-      ...CodexProviderCapabilitiesV2,
+      ...CodexProviderCapabilities,
       threads: {
-        ...CodexProviderCapabilitiesV2.threads,
+        ...CodexProviderCapabilities.threads,
         canForkWhileSourceRunning:
           input.canForkWhileSourceRunning ??
-          CodexProviderCapabilitiesV2.threads.canForkWhileSourceRunning,
+          CodexProviderCapabilities.threads.canForkWhileSourceRunning,
       },
       turns: {
-        ...CodexProviderCapabilitiesV2.turns,
+        ...CodexProviderCapabilities.turns,
         exposesNativeTurnId:
-          input.exposesNativeTurnId ?? CodexProviderCapabilitiesV2.turns.exposesNativeTurnId,
+          input.exposesNativeTurnId ?? CodexProviderCapabilities.turns.exposesNativeTurnId,
         ...(input.nativeGoals === undefined ? {} : { supportsNativeGoals: input.nativeGoals }),
       },
     },
@@ -1377,7 +1392,7 @@ function makeLocalCommandHarness(input: {
       ),
     ensureThread: fallbackEnsureThread,
   };
-  const startTurn = vi.fn((_turn: ProviderAdapter.ProviderAdapterV2TurnInput) => Effect.void);
+  const startTurn = vi.fn((_turn: ProviderAdapter.ProviderAdapterTurnInput) => Effect.void);
   const sideChatThread = {
     ...providerThread,
     nativeThreadRef: {
@@ -1386,7 +1401,7 @@ function makeLocalCommandHarness(input: {
       strength: "strong" as const,
     },
   };
-  const forkThread = vi.fn<ProviderAdapter.ProviderAdapterV2SessionRuntime["forkThread"]>(() =>
+  const forkThread = vi.fn<ProviderAdapter.ProviderAdapterSessionRuntime["forkThread"]>(() =>
     Effect.succeed(sideChatThread),
   );
   const sideChatSession = {
@@ -1398,7 +1413,7 @@ function makeLocalCommandHarness(input: {
     startTurn,
     resumeTurn: input.nativeResumeUnsupported
       ? undefined
-      : (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
+      : (input: ProviderAdapter.ProviderAdapterResumeTurnInput) =>
           startTurn(ProviderAdapter.resumeTurnInput(input)),
   };
   const open = vi.fn(() =>
@@ -1538,6 +1553,7 @@ function makeLocalCommandHarness(input: {
     Effect.succeed({
       ...projection,
       routableSubagents: routableSubagents(projection),
+      omittedCompletedRuns: false,
       hasConversation: projection.messages.some(
         (m) =>
           m.role === "user" &&
@@ -1589,6 +1605,8 @@ function makeLocalCommandHarness(input: {
   const setupDone = vi.fn<ThreadWorktreeRestore["Service"]["setupDone"]>(() => Effect.void);
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(BackgroundCompactionService.layer),
+    Layer.provide(layerDelegateLaunches),
+    Layer.provide(layerProjects),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
@@ -1647,12 +1665,28 @@ function makeLocalCommandHarness(input: {
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getInheritedBackgroundTurnItems,
-          getForkSourceRunIds: () => Effect.succeed(parentRecords.runs.map((run) => run.id)),
+          getForkSourceRunIds: () =>
+            getThreadRecords(parentThreadId, ["runs"]).pipe(
+              Effect.map(({ runs }) => runs.map((run) => run.id)),
+            ),
           getThreadRecords,
           getTurnStartContext,
           getTurnItem: () => Effect.succeed(null),
+          getNodeErrorItems: (_threadId, itemRunId, nodeId) =>
+            Effect.succeed(
+              projection.turnItems.filter(
+                (item) =>
+                  item.type === "error" && item.runId === itemRunId && item.nodeId === nodeId,
+              ) as never,
+            ),
           getRuntimeRecoveryProjection,
           getRun,
+          getHandoffItems: (id, runIds) =>
+            getThreadRecords(id, ["turnItems"]).pipe(
+              Effect.map(({ turnItems }) =>
+                turnItems.filter((item) => runIds === undefined || runIds.includes(item.runId)),
+              ),
+            ),
           getTurnStartHistory: () =>
             input.sideChat !== undefined || input.previousTurn !== undefined
               ? Effect.succeed([])
@@ -1674,7 +1708,7 @@ function makeLocalCommandHarness(input: {
                     driver: providerThread.driver,
                     providerSessionId,
                     interruptTurn,
-                  } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime),
+                  } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime),
             ),
         }),
         Layer.mock(ProviderAuthService.ProviderAuthService)({ tryHandlePromptCommand }),
@@ -2094,6 +2128,7 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
       ),
     );
     const executionLayer = RunExecutionService.layer.pipe(
+      Layer.provide(Layer.mergeAll(layerDelegateLaunches, ThreadViewers.layer, NodeServices.layer)),
       Layer.provide(
         Layer.mergeAll(
           McpAppModelContext.layerEmpty,
@@ -3340,9 +3375,10 @@ effectIt.effect.each(["before-start", "during-fork"] as const)(
         "side-chat-fork-context",
       ]);
       expect(harness.settledRuns).toEqual([]);
+      // The side chat keeps what its parent held when it was made, as its projection does.
       expect(
         harness.prepareProviderHandoff.mock.calls[0]?.[0].items.map((item) => item.id),
-      ).toEqual([items[0]!.id]);
+      ).toEqual(items.map((item) => item.id));
     }),
 );
 

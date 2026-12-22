@@ -1,22 +1,26 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Pure synchronous hashing keeps page matching bounded without a runtime dependency.
 import * as NodeCrypto from "node:crypto";
-import type {
+import {
   McpStartupFailure,
-  ProviderApprovalPushHooks,
+  type ProviderApprovalPushHooks,
   ProviderInstanceId,
-  ThreadId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SynchronizedRef from "effect/SynchronizedRef";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 import type { McpProviderSessionConfig } from "./mcpSession.ts";
 import { randomUuidV4 } from "./randomUuid.ts";
@@ -252,13 +256,14 @@ const matchingToolResultIndex = (
 };
 
 /**
- * Drops the oldest results until the thread fits. Every result kept for the same call input goes
- * with it, so an input-only lookup can never hand the dropped call's sibling output to another call.
+ * Drops the oldest results until the thread fits the count and byte limits. Every result kept for
+ * the same call input goes with it, so an input-only lookup can never hand the dropped call's
+ * sibling output to another call.
  */
-const withinByteLimit = (kept: ReadonlyArray<KeptToolResult>): ReadonlyArray<KeptToolResult> => {
+const withinLimits = (kept: ReadonlyArray<KeptToolResult>): ReadonlyArray<KeptToolResult> => {
   let rest = kept;
   let bytes = rest.reduce((total, entry) => total + entry.outputJson.length, 0);
-  while (bytes > MAX_KEPT_TOOL_RESULT_BYTES && rest.length > 0) {
+  while (rest.length > MAX_KEPT_TOOL_RESULTS || bytes > MAX_KEPT_TOOL_RESULT_BYTES) {
     const oldest = rest[0]!;
     const dropped = rest.filter(
       (entry) => entry.toolName === oldest.toolName && entry.inputHash === oldest.inputHash,
@@ -284,8 +289,90 @@ interface ThreadStoreState {
   readonly approvalRequests: ReadonlyMap<ThreadId, ReadonlyArray<KeptApprovalRequest>>;
 }
 
-const make = Effect.gen(function* () {
+const FAILURES_KEY = "mcp-failures";
+const KeptFailures = Schema.Array(
+  Schema.Struct({
+    ...McpStartupFailure.fields,
+    instanceId: ProviderInstanceId,
+    since: Schema.Number,
+  }),
+);
+
+const failingKey = (
+  failure: Pick<StartupFailure, "instanceId" | "name" | "definedBy" | "projectId">,
+) =>
+  JSON.stringify([
+    failure.instanceId,
+    failure.definedBy,
+    // Agents don't always say where a server is defined, and two projects can use one name.
+    failure.projectId,
+    failure.name,
+  ]);
+
+const withFailure = <A extends StartupFailure>(current: ReadonlyArray<A>, failure: A) => {
+  const index = current.findIndex((entry) => failingKey(entry) === failingKey(failure));
+  const previous = current[index];
+  if (previous === undefined) return [...current, failure];
+  return previous.since === failure.since &&
+    previous.canDisable === failure.canDisable &&
+    previous.signIn?.providerThreadId === failure.signIn?.providerThreadId
+    ? current
+    : current.with(index, failure);
+};
+
+/** `disk` keeps the failures, so a restart neither looks like a new one nor hides a recovery. */
+const make = Effect.fn("McpProviderSessions.make")(function* (disk: KeyValueStore.KeyValueStore) {
   const failures = yield* SubscriptionRef.make<ReadonlyArray<StartupFailure>>([]);
+  const keptStore = KeyValueStore.toSchemaStore(disk, KeptFailures);
+  const keptFailures = yield* SynchronizedRef.make<typeof KeptFailures.Type>(
+    yield* keptStore.get(FAILURES_KEY).pipe(
+      Effect.map(Option.getOrElse(() => [])),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not read the kept MCP failures", { cause }).pipe(Effect.as([])),
+      ),
+    ),
+  );
+  const saveKept = (next: typeof KeptFailures.Type) =>
+    keptStore
+      .set(FAILURES_KEY, next)
+      .pipe(
+        Effect.catch((cause) => Effect.logWarning("Could not save the MCP failures", { cause })),
+      );
+  /** Returns the failure with the time its server began failing. */
+  const keepFailure = (failure: StartupFailure) =>
+    SynchronizedRef.modifyEffect(
+      keptFailures,
+      Effect.fnUntraced(function* (current) {
+        const key = failingKey(failure);
+        const since =
+          current.find((entry) => failingKey(entry) === key)?.since ??
+          (yield* Clock.currentTimeMillis);
+        const dated = { ...failure, since };
+        const next = withFailure(current, dated);
+        if (next !== current) yield* saveKept(next);
+        return [dated, next] as const;
+      }),
+    );
+  /** These servers work again or changed: if one fails after this, that is a new failure. */
+  const clearStartupFailures = Effect.fn("McpProviderSessions.clearStartupFailures")(function* (
+    matches: (failure: StartupFailure) => boolean,
+  ) {
+    // After a restart a failure is listed only once its server fails again, but it is kept.
+    yield* SynchronizedRef.updateEffect(
+      keptFailures,
+      Effect.fnUntraced(function* (current) {
+        const next = current.filter((entry) => !matches(entry));
+        if (next.length === current.length) return current;
+        yield* saveKept(next);
+        return next;
+      }),
+    );
+    yield* SubscriptionRef.updateSome(failures, (current) =>
+      current.some(matches)
+        ? Option.some(current.filter((entry) => !matches(entry)))
+        : Option.none(),
+    );
+  });
   const store = yield* Ref.make<ThreadStoreState>({
     sessions: new Map(),
     htmlRenders: new Map(),
@@ -316,8 +403,14 @@ const make = Effect.gen(function* () {
     startupFailureChanges: SubscriptionRef.changes(failures),
     reportStartup: Effect.fn("McpProviderSessions.reportStartup")(
       function* (threadId, instanceId, name, status) {
-        if (status === null && (yield* SubscriptionRef.get(failures)).length === 0) return;
+        if (
+          status === null &&
+          (yield* SubscriptionRef.get(failures)).length === 0 &&
+          (yield* SynchronizedRef.get(keptFailures)).length === 0
+        )
+          return;
         const session = (yield* Ref.get(store)).sessions.get(threadId);
+        if (session?.subagent) return;
         const supplied = session?.tools?.servers.some((server) => server.name === name);
         const definedBy = !supplied
           ? "agent"
@@ -325,33 +418,19 @@ const make = Effect.gen(function* () {
             ? "project"
             : "settings";
         const projectId = definedBy === "settings" ? null : (session?.mcpProject?.id ?? null);
+        const server = { instanceId, name, definedBy, projectId } as const;
+        if (status === null) {
+          yield* clearStartupFailures((entry) => failingKey(entry) === failingKey(server));
+          return;
+        }
+        const failure = yield* keepFailure({ ...server, ...status });
         yield* SubscriptionRef.updateSome(failures, (current) => {
-          const index = current.findIndex(
-            (entry) =>
-              entry.instanceId === instanceId &&
-              entry.name === name &&
-              entry.definedBy === definedBy &&
-              entry.projectId === projectId,
-          );
-          if (status === null)
-            return index < 0 ? Option.none() : Option.some(current.toSpliced(index, 1));
-          const failure: StartupFailure = { instanceId, name, definedBy, projectId, ...status };
-          if (index < 0) return Option.some([...current, failure]);
-          const previous = current[index]!;
-          return previous.canDisable === failure.canDisable &&
-            previous.signIn?.providerThreadId === failure.signIn?.providerThreadId
-            ? Option.none()
-            : Option.some(current.with(index, failure));
+          const next = withFailure(current, failure);
+          return next === current ? Option.none() : Option.some(next);
         });
       },
     ),
-    clearStartupFailures: Effect.fn("McpProviderSessions.clearStartupFailures")(function (matches) {
-      return SubscriptionRef.updateSome(failures, (current) =>
-        current.some(matches)
-          ? Option.some(current.filter((entry) => !matches(entry)))
-          : Option.none(),
-      );
-    }),
+    clearStartupFailures,
     set: Effect.fn("McpProviderSessions.set")(function (config) {
       return Ref.update(store, (current) => {
         const replaced =
@@ -457,12 +536,7 @@ const make = Effect.gen(function* () {
             return current;
           }
           const entries = new Map(state.entries);
-          entries.set(
-            threadId,
-            withinByteLimit(
-              [...(entries.get(threadId) ?? []), entry].slice(-MAX_KEPT_TOOL_RESULTS),
-            ),
-          );
+          entries.set(threadId, withinLimits([...(entries.get(threadId) ?? []), entry]));
           return { ...current, toolResultState: { ...state, entries } };
         });
       },
@@ -575,4 +649,10 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(McpProviderSessions, make);
+/** Keeps when each server began failing in the environment's `KeyValueStore`. */
+export const layerKept = Layer.effect(
+  McpProviderSessions,
+  Effect.flatMap(KeyValueStore.KeyValueStore, make),
+);
+
+export const layer = layerKept.pipe(Layer.provide(KeyValueStore.layerMemory));

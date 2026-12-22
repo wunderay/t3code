@@ -25,11 +25,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 // Its own file: the app's shell subscription outlives a test, and it must list this thread.
 it.each([false, true])(
   "a started thread keeps Permissions in a separated context row (strip kept in active threads: %s)",

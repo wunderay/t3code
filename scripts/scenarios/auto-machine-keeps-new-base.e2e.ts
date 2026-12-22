@@ -3,7 +3,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
 import { T3_HOME } from "../e2e.config.ts";
-import { SECOND_HOME, startSecondServer } from "./second-server.ts";
+import { SECOND_HOME, startSecondServer, stubHostResources } from "./second-server.ts";
 import { run } from "./shell.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
@@ -62,6 +62,7 @@ test(
         ),
       );
 
+      await stubHostResources(browser);
       await t3.open();
       await screen
         .getByRole("combobox", /^Branch: (From )?main/)
@@ -86,7 +87,7 @@ test(
 
       await app.open(draftPath);
       await screen
-        .getByRole("combobox", "Run on")
+        .getByRole("button", /^Runs on:/)
         .getByText("Auto balance", { exact: true })
         .waitFor();
       await screen
@@ -106,6 +107,13 @@ test(
         .first()
         .waitFor();
       await screen.getByRole("combobox", "Workspace").getByText("New worktree").waitFor();
+      // Send refuses until the only machine left to balance to has reconnected after the reload.
+      await screen.getByRole("button", /^Runs on:/).tap();
+      await screen
+        .getByRole("menuitemradio", /^Scenario/)
+        .nth(1)
+        .waitFor();
+      await browser.keyboard.press("Escape");
       await screen.getByRole("textbox").fill("Plan the next change");
       await screen.getByRole("button", "Submit message").tap();
       await screen.getByRole("button", /^Changes vs /).waitFor();

@@ -1,5 +1,9 @@
-import { pullRequestFilterProjects } from "@t3tools/client-runtime/pull-request-project-filter";
+import { nameFilterProjects } from "@t3tools/client-runtime/pull-request-project-filter";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import {
+  ACROSS_MACHINES,
+  buildProjectGroups,
+} from "@t3tools/client-runtime/state/project-grouping";
 import {
   ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
   type EnvironmentId,
@@ -55,15 +59,21 @@ export const issuesSearchFromUrl = (raw: Record<string, unknown>): IssuesSearch 
 });
 
 /**
- * One choice per project: projects on one repository can read different Linear teams. Scratch
- * projects stay, since Settings can bind one to a Linear team.
+ * One choice per repository folder with its copies on every machine: folders of one repository can
+ * read different Linear teams. Scratch projects stay, since Settings can bind one to a Linear team.
  */
 export const issueFilterProjects = (
   projects: ReadonlyArray<EnvironmentProject>,
   environmentLabels: ReadonlyMap<EnvironmentId, string>,
 ) =>
-  pullRequestFilterProjects(
-    projects.map((project) => ({ ...project, repositoryIdentity: null })),
+  nameFilterProjects(
+    buildProjectGroups({ projects, settings: ACROSS_MACHINES }).map((group) => ({
+      ...group.representative,
+      title: group.label,
+      copyKeys: group.memberProjectRefs.map((ref) =>
+        projectKey({ environmentId: ref.environmentId, id: ref.projectId }),
+      ),
+    })),
     environmentLabels,
   );
 
@@ -85,6 +95,7 @@ export function issueListTargets(
   hidden: IssuesSearch["hideProjects"],
   input: IssueListInput,
 ): ReadonlyArray<IssueListTarget> {
+  if (!hidden?.length) return environmentIds.map((environmentId) => ({ environmentId, input }));
   const keys = issueProjectKeys(hidden);
   return environmentIds.flatMap((environmentId) => {
     const own = projects.filter((project) => project.environmentId === environmentId);
@@ -92,7 +103,7 @@ export function issueListTargets(
     const excludeProjectIds = (
       own.length > 0
         ? own.filter((project) => keys.has(projectKey(project))).map((project) => project.id)
-        : (hidden ?? [])
+        : hidden
             .filter(([environment]) => environment === environmentId)
             .map(([, projectId]) => projectId)
     ).slice(0, ISSUE_LIST_MAX_EXCLUDED_PROJECTS);

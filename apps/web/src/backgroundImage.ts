@@ -1,9 +1,9 @@
 import "culori/css";
 import { clampChroma, converter, formatHex, wcagContrast, wcagLuminance } from "culori/fn";
 
+import { readableThemeColorOn } from "@t3tools/shared/themeColors";
 import {
   createVividThemeColors,
-  readableThemeColorOn,
   toCanonicalThemeColor,
   type ThemeAppearance,
   type ThemeColorRole,

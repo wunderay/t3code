@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { projectCopiesAcrossMachines } from "@t3tools/client-runtime/state/project-grouping";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { readRefExists } from "@t3tools/client-runtime/state/vcs";
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
@@ -30,11 +32,14 @@ import {
   environmentStatusText,
   phaseColor,
 } from "../settings/environmentStatus.ts";
+import { middleEllipsis } from "./NewChatProjectScreen.tsx";
 import { useNewChatContext } from "./newChatContext.ts";
 
 function EnvironmentRow(props: {
   readonly environmentId: EnvironmentId;
   readonly title: string;
+  /** Names the folder where the machine has the project more than once. */
+  readonly folder: string | null;
   readonly pinned: boolean;
   readonly selected: boolean;
   readonly onPress: () => void;
@@ -91,6 +96,17 @@ function EnvironmentRow(props: {
             >
               {props.title}
             </Text>
+            {props.folder === null ? null : (
+              <Text
+                fontSize={12}
+                color={theme.muted}
+                numberOfLines={1}
+                iosRenderer="label"
+                ellipsizeMode="tail"
+              >
+                {middleEllipsis(props.folder)}
+              </Text>
+            )}
             <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <View
                 layout={{ width: 6, height: 6 }}
@@ -110,12 +126,7 @@ function EnvironmentRow(props: {
           onPress={() => setEnvironmentPinned(props.environmentId, !props.pinned)}
           layout={{ width: 40, minHeight: 44, alignItems: "center", justifyContent: "center" }}
         >
-          <Icon
-            name="pin"
-            size={14}
-            color={props.pinned ? theme.foreground : theme.iconMuted}
-            opacity={props.pinned ? 1 : 0.45}
-          />
+          <Icon name="pin" size={14} color={props.pinned ? theme.foreground : theme.iconMuted} />
         </Pressable>
         <Pressable
           onPress={() => setExpanded(!expanded)}
@@ -154,15 +165,26 @@ function EnvironmentPicker(props: { readonly draft: NewChatDraft }) {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation();
-  const { targets, allProjects, environmentId, project, workspaceMode } = useNewChatContext(
-    props.draft,
-  );
-  const select = (chosen: EnvironmentId) => {
-    if (chosen !== environmentId) {
-      // The same project on the other machine, matched by title as apps/mobile falls back to.
-      const match = allProjects.find(
-        (entry) => entry.environmentId === chosen && entry.title === project?.title,
-      );
+  const { targets, allProjects, environmentId, project, isScratchDraft, workspaceMode } =
+    useNewChatContext(props.draft);
+  const copies =
+    project === null
+      ? []
+      : isScratchDraft
+        ? allProjects.filter((entry) => entry.isScratch)
+        : projectCopiesAcrossMachines(project, allProjects);
+  const rowsOf = (target: (typeof targets)[number]) => {
+    const own = copies.filter((copy) => copy.environmentId === target.environmentId);
+    // A machine without the project has nowhere to run it; a scratch folder can be anywhere.
+    const listed = own.length > 0 ? own : project === null || isScratchDraft ? [undefined] : [];
+    return listed.map((copy) => ({
+      target,
+      copy,
+      folder: own.length > 1 ? (copy?.workspaceRoot ?? null) : null,
+    }));
+  };
+  const select = (chosen: EnvironmentId, match: EnvironmentProject | undefined) => {
+    if (chosen !== environmentId || (match !== undefined && match.id !== project?.id)) {
       // A base picked for a new worktree goes along; one the destination lacks falls back below.
       const base =
         match !== undefined && match.workspaceRoot !== "" && workspaceMode === "worktree"
@@ -193,19 +215,25 @@ function EnvironmentPicker(props: { readonly draft: NewChatDraft }) {
     }
     navigation.goBack();
   };
-  const pinnedTargets = targets.filter((target) => target.pinned);
-  const otherTargets = targets.filter((target) => !target.pinned);
+  const hosts = targets.filter((target) => rowsOf(target).length > 0);
+  const pinnedTargets = hosts.filter((target) => target.pinned);
+  const otherTargets = hosts.filter((target) => !target.pinned);
   const renderRows = (items: typeof targets) =>
-    items.map((target) => (
-      <EnvironmentRow
-        key={target.environmentId}
-        environmentId={target.environmentId}
-        title={target.label}
-        pinned={target.pinned}
-        selected={target.environmentId === environmentId}
-        onPress={() => select(target.environmentId)}
-      />
-    ));
+    items
+      .flatMap(rowsOf)
+      .map(({ target, copy, folder }) => (
+        <EnvironmentRow
+          key={`${target.environmentId}:${folder ?? ""}`}
+          environmentId={target.environmentId}
+          title={target.label}
+          folder={folder}
+          pinned={target.pinned}
+          selected={
+            target.environmentId === environmentId && (folder === null || copy?.id === project?.id)
+          }
+          onPress={() => select(target.environmentId, copy)}
+        />
+      ));
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar title={{ text: m(msg("Environment")) }} />
@@ -230,14 +258,14 @@ function EnvironmentPicker(props: { readonly draft: NewChatDraft }) {
             ) : null}
           </View>
         ) : (
-          <GroupedSection key="environments">{renderRows(targets)}</GroupedSection>
+          <GroupedSection key="environments">{renderRows(hosts)}</GroupedSection>
         )}
       </ScrollPage>
     </View>
   );
 }
 
-/** apps/mobile's NewTaskEnvironment picker: each enabled environment with its connection status. */
+/** apps/mobile's NewTaskEnvironment picker: each machine with the project and its connection status. */
 export function NewChatEnvironmentScreen() {
   const draft = useAtomValue(newChatDraftAtom);
   return draft === null ? null : <EnvironmentPicker draft={draft} />;

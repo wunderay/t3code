@@ -8,10 +8,9 @@ import {
   type WorktreeLayoutCommand,
   type WorktreeLayoutCommandKind,
 } from "@t3tools/contracts";
-import { msg } from "gt-react-native";
+import { getMessages, msg, type M } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { serverEnvironment } from "../../state/server";
@@ -31,6 +30,7 @@ export type WorktreeLayoutApprovalOutcome =
 function askToApprove(
   projectTitle: string,
   commands: ReadonlyArray<WorktreeLayoutCommand>,
+  m: M,
 ): Promise<boolean> {
   const listed = commands
     .map((command) => `${m(WORKTREE_LAYOUT_COMMAND_LABELS[command.kind])}:\n${command.command}`)
@@ -67,6 +67,7 @@ export async function ensureWorktreeLayoutApproved(input: {
     { reportFailure: false, reportDefect: false },
   );
   if (read._tag !== "Success") return { status: "proceed" };
+  const m = await getMessages();
   const policy = appAtomRegistry.get(
     serverEnvironment.configValueAtom(environmentId),
   )?.managedPolicy;
@@ -86,7 +87,7 @@ export async function ensureWorktreeLayoutApproved(input: {
       ),
     };
   }
-  if (!(await askToApprove(input.projectTitle, next.commands))) return { status: "cancelled" };
+  if (!(await askToApprove(input.projectTitle, next.commands, m))) return { status: "cancelled" };
   const approved = await runAtomCommand(
     appAtomRegistry,
     filesystemEnvironment.approveLayoutCommands,

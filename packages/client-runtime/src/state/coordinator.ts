@@ -6,7 +6,7 @@ import {
   type CoordinatorSnapshot,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -182,7 +182,7 @@ export function coordinatorRefusal(
 export function coordinatorFailure(
   error: unknown,
   labels: CoordinatorSnapshot["configuration"]["labels"],
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const refusal = coordinatorRefusal(error, labels);
   if (refusal) return refusal;
@@ -198,7 +198,7 @@ export function coordinatorFailure(
 /** The heading of the Coordinator's thread while it holds no messages. */
 export function coordinatorEmptyHeading(
   labels: CoordinatorSnapshot["configuration"]["labels"],
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   const name = coordinatorInText(labels);
   return resolve(msg`What should ${{ name }} take on?`);

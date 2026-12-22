@@ -136,6 +136,45 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
   );
 });
 
+it("explains nested provider failures without copying private diagnostics", () => {
+  for (const [cause, reason] of [
+    [{ code: "ECONNREFUSED" }, "connection was refused"],
+    [{ code: "ENOENT" }, "required file or directory"],
+    [{ code: "EACCES" }, "Access was denied"],
+    [{ code: "ENOTFOUND" }, "hostname could not be resolved"],
+    [{ code: "ETIMEDOUT" }, "connection timed out"],
+    [{ statusCode: 403 }, "HTTP 403"],
+    [{ status: 503 }, "HTTP 503"],
+    [{ message: "Access is denied. (os error 5)" }, "Windows denied access"],
+    [
+      {
+        _tag: "ThreadIsolationError",
+        detail: "private .acl-init.lock not acquired within 60000ms",
+      },
+      "permissions lock",
+    ],
+  ] as const) {
+    const failure = makeProviderFailure({
+      cause: {
+        _tag: "ProviderAdapterTurnStartError",
+        cause: { cause: { message: "private", ...cause } },
+      },
+    });
+    assert.include(failure.message, "could not start this turn");
+    assert.include(failure.message, reason);
+    assert.notInclude(failure.message, "private");
+  }
+  const exit = makeProviderFailure({
+    cause: {
+      _tag: "AcpProcessExitedError",
+      code: 1,
+      stderr: "srt-win: error: init lock private.acl-init.lock not acquired within 60000ms\n",
+    },
+  });
+  assert.include(exit.message, "Windows sandbox timed out");
+  assert.notInclude(exit.message, "private");
+});
+
 it("tells the user to sign in only when an ACP agent answers auth_required", () => {
   const providerSessionId = ProviderSessionId.make("provider-session:private-id");
   const sessionOpenFailure = (code: number) => ({

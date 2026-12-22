@@ -245,6 +245,8 @@ export function PullRequestsScreen(
       environments.map((item) => [item.environmentId, item.environmentLabel]),
     ),
     servesPullRequests: (id) => configs.get(id)?.environment.capabilities.pullRequests === true,
+    isConnected: (id) =>
+      environments.find((item) => item.environmentId === id)?.connectionState === "connected",
   });
   const filters = usePullRequestListFilters({
     environments: environments.map((item) => ({

@@ -45,10 +45,11 @@ test(
       await screen.getByRole("dialog", "Backend added").waitFor();
 
       await app.open("/");
-      await browser.locator("[data-draft-project-trigger]").tap();
-      await screen.getByRole("option", "demo", { exact: true }).tap();
-      await screen.getByRole("combobox", "Run on", { exact: true }).tap();
-      await screen.getByRole("option", "Add to another machine", { exact: true }).tap();
+      await browser.locator("[data-draft-project-trigger=hero]").tap();
+      await screen.getByRole("option", /^demo /).tap();
+      await screen.getByRole("button", /^Runs on:/).tap();
+      await screen.getByRole("menuitem", "Add to another machine", { exact: true }).tap();
+      await screen.getByRole("menuitem", "Scenario", { exact: true }).tap();
 
       const dialog = screen.getByRole("dialog", "Add to another machine");
       await dialog.getByRole("searchbox", "Search ignored files").fill(targetFile);

@@ -14,6 +14,7 @@ import { useState, type ReactElement } from "react";
 import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
 import { readThemeHalvesRaw } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
+import { textDirection } from "../../textDirection";
 import {
   getThemeDefinition,
   singleAppearanceOf,
@@ -235,7 +236,9 @@ function ThemeLibraryCard({
                         className="pointer-events-none absolute bottom-0 left-1/2 inline-flex max-w-24 -translate-x-1/2 items-center gap-1 text-2xs font-medium text-foreground"
                         style={{ marginLeft: rootOffsetX }}
                       >
-                        <span className="truncate">{selected.option.label}</span>
+                        <span dir="auto" className="truncate">
+                          {selected.option.label}
+                        </span>
                         {options.length > 1 ? (
                           <span className="shrink-0 rounded-full bg-muted px-1 text-3xs text-muted-foreground">
                             +{options.length - 1}
@@ -328,6 +331,7 @@ function ThemeLibraryCard({
                   }
                   aria-pressed={isActive}
                   className="min-w-0 cursor-pointer truncate rounded-sm text-left text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                  dir={textDirection(variantNavigation?.collectionLabel ?? theme.label)}
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
@@ -1004,7 +1008,10 @@ export function ThemeLibrary({
                         </span>
                       ))}
                     </span>
-                    <p className="max-w-full truncate text-center text-base font-medium text-foreground sm:text-sm">
+                    <p
+                      dir="auto"
+                      className="max-w-full truncate text-center text-base font-medium text-foreground sm:text-sm"
+                    >
                       {customTheme.label}
                     </p>
                   </label>

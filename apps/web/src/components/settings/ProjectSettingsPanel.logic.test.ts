@@ -111,6 +111,19 @@ describe("project removal confirmation", () => {
   const listed = { rootThreadId: parentId, parentThreadId: null, relationshipToParent: null };
   const child = { rootThreadId: parentId, parentThreadId: parentId };
 
+  it("names every machine and path when several entries go", () => {
+    const plan = planProjectRemoval({
+      members: [local, { ...remote, workspaceRoot: "/srv/repo" }],
+      groupMemberCount: 2,
+      hasOtherMembers: false,
+      displayName: "Repo",
+      threads: [],
+    });
+    expect(plan.confirmationMessage).toContain(
+      "This removes 2 grouped project entries.\nLocal · /work/repo\nRemote · /srv/repo\n",
+    );
+  });
+
   it("limits a checkout's thread count to its listed threads in that environment and project", () => {
     const plan = planProjectRemoval({
       members: [local],
@@ -118,21 +131,33 @@ describe("project removal confirmation", () => {
       hasOtherMembers: false,
       displayName: "Repo",
       threads: [
-        { environmentId: local.environmentId, projectId: local.id, lineage: listed },
+        { id: parentId, environmentId: local.environmentId, projectId: local.id, lineage: listed },
         {
+          id: ThreadId.make("subagent"),
           environmentId: local.environmentId,
           projectId: local.id,
           lineage: { ...child, relationshipToParent: "subagent" },
         },
         {
+          id: ThreadId.make("side-chat"),
           environmentId: local.environmentId,
           projectId: local.id,
           lineage: { ...child, relationshipToParent: "fork", sideChat: true },
         },
-        { environmentId: remote.environmentId, projectId: remote.id, lineage: listed },
+        {
+          id: ThreadId.make("remote"),
+          environmentId: remote.environmentId,
+          projectId: remote.id,
+          lineage: listed,
+        },
       ],
+      snapshotSequence: (environmentId) => (environmentId === local.environmentId ? 7 : undefined),
     });
     expect(plan.projectThreads).toHaveLength(3);
+    expect(plan.confirmedThreads(local)).toEqual({
+      expectedThreadIds: [parentId, ThreadId.make("subagent"), ThreadId.make("side-chat")],
+      snapshotSequence: 7,
+    });
     expect(plan.confirmationMessage).toBe(
       'Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from T3 Code. Provider sessions are kept.\nOther entries in this grouped project are unaffected.\nThis action cannot be undone.',
     );

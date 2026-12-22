@@ -18,8 +18,10 @@ import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ThreadIsolation from "../provider/threadIsolation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
@@ -80,7 +82,8 @@ export interface RuntimePolicyV2Shape {
   readonly resolve: (input: {
     readonly thread: OrchestrationV2AppThread | RuntimePolicyThread;
     readonly modelSelection: ModelSelection;
-  }) => Effect.Effect<ProviderAdapter.ProviderAdapterV2RuntimePolicy, RuntimePolicyV2Error>;
+    readonly includeWorkspace?: boolean;
+  }) => Effect.Effect<ProviderAdapter.ProviderAdapterRuntimePolicy, RuntimePolicyV2Error>;
 }
 
 export class RuntimePolicyV2 extends Context.Service<RuntimePolicyV2, RuntimePolicyV2Shape>()(
@@ -137,7 +140,7 @@ export const layerEnforcingCeiling: Layer.Layer<
 );
 
 /** What a thread's checkpoints cover: its whole worktree, also when it works in a package of it. */
-export const checkpointFolder = (policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy) =>
+export const checkpointFolder = (policy: ProviderAdapter.ProviderAdapterRuntimePolicy) =>
   policy.worktreeRoot ?? policy.cwd;
 
 export const layerFromProjectStore: Layer.Layer<
@@ -149,6 +152,7 @@ export const layerFromProjectStore: Layer.Layer<
   | WorkspaceFolders.WorkspaceFolders
   | FileSystem.FileSystem
   | Path.Path
+  | AgentSourceControlEnvironment.AgentSourceControlEnvironment
 > = Layer.effect(
   RuntimePolicyV2,
   Effect.gen(function* () {
@@ -187,10 +191,13 @@ export const layerFromProjectStore: Layer.Layer<
       return isFolder ? { inside } : { missing: relative };
     });
     const projects = yield* ProjectStore.ProjectStoreV2;
+    const agentEnvironment = yield* AgentSourceControlEnvironment.AgentSourceControlEnvironment;
+    const threadIsolation = yield* ThreadIsolation.ThreadIsolation;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
-    const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
@@ -240,6 +247,21 @@ export const layerFromProjectStore: Layer.Layer<
             cause: `The thread's worktree has no folder ${found.missing}: its branch lacks the project, or the worktree's sparse rules leave it out.`,
           });
         }
+        const policyIn = (cwd: string, worktreeRoot: string | undefined) => ({
+          runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
+          interactionMode: input.thread.interactionMode,
+          cwd,
+          ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+          ...(projectRoot === undefined || cwd === projectRoot ? {} : { projectRoot }),
+          ...(worktreeRoot === undefined ? {} : { worktreeRoot }),
+        });
+        if (input.includeWorkspace === false)
+          return ProviderAdapter.ProviderAdapterRuntimePolicy.make(
+            policyIn(
+              found?.inside ?? worktree ?? projectRoot!,
+              found === undefined ? undefined : worktree!,
+            ),
+          );
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
           .forThread({
@@ -282,17 +304,33 @@ export const layerFromProjectStore: Layer.Layer<
                 folders: workspace?.folders ?? [],
                 extraRoots: [...new Set([worktree!, ...(workspace?.extraRoots ?? [])])],
               };
-        return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-          runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
-          interactionMode: input.thread.interactionMode,
-          cwd,
-          ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+        // A GitHub token set on the provider instance itself names who that agent is.
+        const instanceSetsToken = yield* serverSettings.getSettings.pipe(
+          Effect.map((settings) =>
+            (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).some(
+              (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
+            ),
+          ),
+          Effect.orElseSucceed(() => false),
+        );
+        // A sandboxed thread gets no credential its isolation settings did not grant.
+        const isolated =
+          instance !== undefined &&
+          (yield* (
+            threadIsolation.isolates?.({
+              driver: instance.driverKind,
+              thread: input.thread.id,
+            }) ?? Effect.succeed(false)
+          ));
+        const environment =
+          instanceSetsToken || isolated ? {} : yield* agentEnvironment.forCheckout(cwd);
+        return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+          ...policyIn(cwd, inPackage === undefined ? undefined : worktree!),
           ...(withRoot === undefined ||
           (withRoot.folders.length === 0 && withRoot.extraRoots.length === 0)
             ? {}
             : { workspace: withRoot }),
-          ...(projectRoot === undefined || cwd === projectRoot ? {} : { projectRoot }),
-          ...(inPackage === undefined ? {} : { worktreeRoot: worktree! }),
+          ...(Object.keys(environment).length === 0 ? {} : { environment }),
         });
       }),
     });
@@ -310,7 +348,7 @@ export function layerWithOverride(
         resolve: (input) =>
           base.resolve(input).pipe(
             Effect.map((policy) =>
-              ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+              ProviderAdapter.ProviderAdapterRuntimePolicy.make({
                 ...policy,
                 ...(override.cwd === undefined ? {} : { cwd: override.cwd }),
                 ...(override.approvalPolicy === undefined

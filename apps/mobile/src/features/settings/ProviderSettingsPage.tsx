@@ -9,7 +9,7 @@ import {
   type ServerSettingsPatch,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { TextInput, type TextInputProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,7 +21,6 @@ import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { m } from "../../i18n/messages";
 import { SettingsScreen } from "./components/SettingsScreen";
 import type { SettingsTarget } from "./settings-environment-filter";
 
@@ -109,6 +108,7 @@ export function SettingsError(props: { readonly message: string | null | undefin
 /** Saves a settings patch to one environment and keeps its failure beside the controls. */
 export function useEnvironmentSettingsWrite(environmentId: EnvironmentId) {
   const gt = useGT();
+  const messages = useMessages();
   const update = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
     reportDefect: false,
@@ -125,7 +125,7 @@ export function useEnvironmentSettingsWrite(environmentId: EnvironmentId) {
       const failure = squashAtomCommandFailure(result);
       setError(
         failure instanceof Error
-          ? (errorDisplayMessage(failure, m) ?? failure.message)
+          ? (errorDisplayMessage(failure, messages) ?? failure.message)
           : gt`Could not save settings`,
       );
     }

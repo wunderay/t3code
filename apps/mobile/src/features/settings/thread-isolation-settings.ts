@@ -34,3 +34,22 @@ export function isolationNeedsAttention(status: ThreadIsolationStatus): boolean 
     Object.keys(status[status.backend].notIsolated).length > 0
   );
 }
+
+/**
+ * What a list's text holds: a folder or a `NAME=value` a line, whose value may hold spaces, and
+ * names by line, space or comma.
+ */
+export const isolationEntries = (text: string, listKey: string) => [
+  ...new Set(
+    text
+      .split(/\r?\n/)
+      .flatMap((line) =>
+        listKey.endsWith("Folders") || (listKey === "environment" && line.includes("="))
+          ? [line.trim()]
+          : line.split(/[\s,]+/),
+      )
+      .filter(Boolean),
+  ),
+];
+
+export const isVariableEntry = (entry: string) => /^[A-Za-z_][A-Za-z0-9_]*(=.*)?$/.test(entry);

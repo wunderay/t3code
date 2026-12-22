@@ -1,4 +1,4 @@
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 import {
   repositoryRewindCheckpoint,
@@ -689,7 +689,7 @@ export function resolveWorktreeRepositorySelection(
     /** Per repository path, the one folder of it the thread works in. */
     readonly folders?: Readonly<Record<string, string>> | undefined;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): WorktreeRepositorySelection {
   const { choices, chosen } = input;
   const withFolder = (path: string) => {

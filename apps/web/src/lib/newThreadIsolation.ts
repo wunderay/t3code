@@ -7,9 +7,7 @@ import {
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react";
-
-import { m } from "../i18n/messages";
+import { getMessages, msg } from "gt-react";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -42,6 +40,7 @@ export async function saveNewThreadIsolation(
       readEnvironmentScope(environmentId, scope),
     )
   ) {
+    const m = await getMessages();
     return AsyncResult.failure(
       Cause.fail(new Error(m(msg("This connection lacks permission to change these settings.")))),
     );

@@ -41,7 +41,6 @@ import {
   applyProviderOptionSelection,
   resolveProviderOptionDescriptors,
 } from "../../lib/providerOptions";
-import { m } from "../../i18n/messages";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -650,7 +649,7 @@ function TextGeneratorForm(props: {
       const failure = squashAtomCommandFailure(result);
       setError(
         failure instanceof Error && !isAtomCommandInterrupted(result)
-          ? (errorDisplayMessage(failure, m) ?? failure.message)
+          ? (errorDisplayMessage(failure, messages) ?? failure.message)
           : gt`Could not list this service's models. Check the key and URL.`,
       );
       return;

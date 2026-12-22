@@ -6,7 +6,7 @@ import {
   type TextGeneratorConfig,
   type TextGeneratorKind,
 } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { providerClients } from "./providerClients.ts";
 
@@ -42,7 +42,7 @@ export const TEXT_GENERATOR_PRESETS: ReadonlyArray<TextGeneratorPreset> = [
 
 export function textGeneratorDisplayName(
   config: TextGeneratorConfig,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   if (config.label) return config.label;
   const preset = TEXT_GENERATOR_PRESETS.find(

@@ -25,7 +25,7 @@ import {
   floatingTabsComposePosition,
   floatingTabsMetrics,
 } from "../layout/workspace/floating-workspace-tabs";
-import { useEnabledNavigationTabs } from "../layout/workspace/navigation-tabs";
+import { useHomeToolbar } from "../toolbars/use-home-toolbar";
 import { useSoftKeyboardShowing } from "../keyboard/useSoftKeyboardShowing";
 import {
   useAppearancePreferences,
@@ -41,12 +41,19 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
   const { state } = useWorkspaceState();
   const [expanded, setExpanded] = useState(true);
   const { scale, fabSize } = useAndroidControlSizing();
-  const enabledTabs = useEnabledNavigationTabs();
+  const homeToolbar = useHomeToolbar();
   const floatingWidth = props.paneWidth ?? layoutWidth;
   const barWidth =
     floatingWidth === null ? undefined : floatingTabsBarWidth(floatingWidth, insets.left);
   const size = floatingTabsEnabled
-    ? floatingTabsMetrics(enabledTabs.length + 1, scale, fabSize, barWidth).height
+    ? floatingTabsMetrics(
+        homeToolbar.barItems.length,
+        scale,
+        fabSize,
+        barWidth,
+        false,
+        homeToolbar.showsNewThread,
+      ).height
     : fabSize;
   const workspace = useWorkspaceTabControls();
   const keyboardVisible = useSoftKeyboardShowing();
@@ -80,6 +87,7 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
     active &&
     suppressedCount === 0 &&
     (!props.sidebar || floatingTabsEnabled) &&
+    homeToolbar.showsNewThread &&
     state.hasConnections;
   const showFab = fabActive && !keyboardVisible && floatingWidth !== null;
   const fabPosition = androidHomeFabPosition(insets.bottom, props.sidebar);

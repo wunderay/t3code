@@ -24,8 +24,8 @@ import { localMcpAuthority } from "../mcp/localMcpAuthority.ts";
 import {
   ClaudeAgentSdkQueryRunner,
   layerQueryRunner,
-} from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import * as CodexAdapterV2 from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+} from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as CodexAdapterSupport from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -291,15 +291,15 @@ const sandboxHost = (backend: "srt" | "docker", writableFolders: ReadonlyArray<s
       Effect.gen(function* () {
         sessions += 1;
         const providerSessionId = ProviderSessionId.make(`session-codex-${sessions}`);
-        const factory = yield* CodexAdapterV2.CodexAppServerClientFactory;
+        const factory = yield* CodexAdapterSupport.CodexAppServerClientFactory;
         const scope = yield* Scope.make();
         listen(cwd, false);
         yield* factory
           .open({
-            instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+            instanceId: CodexAdapterSupport.CODEX_DEFAULT_INSTANCE_ID,
             threadId: ThreadId.make("thread-codex"),
             providerSessionId,
-            runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
               runtimeMode: "full-access",
               interactionMode: "default",
               cwd,
@@ -314,7 +314,9 @@ const sandboxHost = (backend: "srt" | "docker", writableFolders: ReadonlyArray<s
         yield* isolation.release(providerSessionId);
         return launch;
       }).pipe(
-        Effect.provide(CodexAdapterV2.layerAppServerClientFactory.pipe(Layer.provide(services))),
+        Effect.provide(
+          CodexAdapterSupport.layerAppServerClientFactory.pipe(Layer.provide(services)),
+        ),
       );
 
     /** A real installed CLI's `--version`, run inside the sandbox. */

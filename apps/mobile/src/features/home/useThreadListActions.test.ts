@@ -43,6 +43,10 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("./offerWorktreeRemoval", () => ({ offerWorktreeRemoval: vi.fn() }));
+vi.mock("gt-react-native", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react-native")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useRef: (current: unknown) => ({ current }),

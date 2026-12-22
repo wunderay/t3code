@@ -5,17 +5,28 @@ import type {
   CloudEnvironmentListResult,
   CloudSessionCloud,
   EnvironmentId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadCloudRun,
   ThreadId,
 } from "@t3tools/contracts";
-import { CloudIcon, RefreshCwIcon, LaptopIcon, PlusIcon, Settings2Icon } from "lucide-react";
+import { CloudIcon, PlusIcon, RefreshCwIcon, ScaleIcon, Settings2Icon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useRef, useState } from "react";
 
+import type { EnvironmentOption } from "../BranchToolbar.logic";
 import { ComposerContextLabel } from "../ComposerContextLabel";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import {
+  AddToMachineSubmenu,
+  AUTO_MACHINE_VALUE,
+  findMachineChoice,
+  MachineMenuItems,
+  machineValue,
+  useMachineMenu,
+} from "../MachineMenuItems";
 import {
   Menu,
   MenuGroup,
@@ -31,10 +42,14 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "../ui/menu";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
-import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "~/hooks/useSettings";
-import { serverEnvironment } from "~/state/server";
+import type { AddProjectTarget } from "~/hooks/useAddProjectTargets";
+import { useThreadCloudRun } from "~/hooks/useThreadCloudRun";
+import { shortcutLabelForCommand } from "~/keybindings";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { textDirection } from "~/textDirection";
 import { ComposerControl } from "./ComposerControl";
 import { useComposerMenuProps } from "./composerEventScope";
 
@@ -48,23 +63,39 @@ const DRIVER: Record<CloudSessionCloud, ProviderDriverKind> = {
   codex: "codex" as ProviderDriverKind,
 };
 const CLOUDS = ["claude", "codex"] as const satisfies ReadonlyArray<CloudSessionCloud>;
-const LOCAL = "local";
 const valueOf = (cloud: CloudSessionCloud, id: string) => `${cloud}:${id}`;
 
 const openPage = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
 
-/**
- * "Runs on" for a new thread: this machine, or a Claude Code or Codex cloud environment as
- * those apps list them for this machine's sign-ins. The choice is the thread's own setting,
- * read when its first session opens, as its sandbox choices are.
- */
-export function ComposerRunsOnControl(props: {
+interface MachineChoiceProps {
   readonly environmentId: EnvironmentId;
+  /** The machines that have the project, `environmentId`'s included. */
+  readonly environments: readonly EnvironmentOption[];
+  /** False when the machine goes without saying: the app's own, with no other to pick. */
+  readonly showMachine: boolean;
+  /** Absent when the thread must stay on its machine. */
+  readonly onEnvironmentChange:
+    | ((environmentId: EnvironmentId, projectId: ProjectId | null) => void)
+    | undefined;
+  readonly autoEnvironmentLabel: string | undefined;
+  readonly onAutoEnvironment: (() => void) | undefined;
+  readonly addTargets: readonly AddProjectTarget[];
+  readonly onAddToMachine: (environmentId: EnvironmentId) => void;
+}
+
+export interface ComposerRunsOnControlProps extends MachineChoiceProps {
   readonly threadId: ThreadId;
   readonly selectedDriver: ProviderDriverKind | null;
   readonly selectedInstanceId: ProviderInstanceId | null;
-}) {
-  const { environmentId, threadId, selectedDriver, selectedInstanceId } = props;
+}
+
+/**
+ * "Work in" for a new thread: one of the project's machines, or a Claude Code or Codex cloud
+ * environment as those apps list them for the machine's sign-ins. A cloud choice is the thread's
+ * own setting on that machine, read when its first session opens, as its sandbox choices are.
+ */
+export function ComposerRunsOnControl(props: ComposerRunsOnControlProps) {
+  const { environmentId, threadId, selectedDriver, selectedInstanceId, ...machines } = props;
   const gt = useGT();
 
   const canChoose = useAtomValue(
@@ -74,11 +105,7 @@ export function ComposerRunsOnControl(props: {
     label: "cloud environments list",
     reportFailure: false,
   });
-  const current = useEnvironmentSettings(
-    environmentId,
-    (settings) => settings.threadCloudRuns[threadId] ?? null,
-  );
-  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const { current, setCloudRun } = useThreadCloudRun(environmentId, threadId);
   const [listed, setListed] = useState<CloudEnvironmentListResult | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -115,34 +142,18 @@ export function ComposerRunsOnControl(props: {
   };
 
   const choose = (run: ThreadCloudRun | null) =>
-    updateSettings(
-      {
-        threadCloudRuns: {
-          [threadId]: run && selectedInstanceId ? { ...run, instanceId: selectedInstanceId } : run,
-        },
-      },
-      {
-        onFailed: () =>
-          toastManager.add({ type: "error", title: gt`Could not change where this thread runs` }),
-      },
-    );
-
-  if (!canChoose) return null;
+    setCloudRun(run && selectedInstanceId ? { ...run, instanceId: selectedInstanceId } : run);
 
   return (
-    <ComposerLocationMenu {...{ usable, current, selectedDriver, listed, loading, load, choose }} />
+    <ComposerLocationMenu
+      {...machines}
+      environmentId={environmentId}
+      cloud={canChoose ? { usable, current, selectedDriver, listed, loading, load, choose } : null}
+    />
   );
 }
 
-export function ComposerLocationMenu({
-  usable,
-  current,
-  selectedDriver,
-  listed,
-  loading,
-  load,
-  choose,
-}: {
+interface CloudChoice {
   readonly usable: ThreadCloudRun | null;
   readonly current: ThreadCloudRun | null;
   readonly selectedDriver: ProviderDriverKind | null;
@@ -150,7 +161,145 @@ export function ComposerLocationMenu({
   readonly loading: boolean;
   readonly load: () => void;
   readonly choose: (run: ThreadCloudRun | null) => void;
+}
+
+export function ComposerLocationMenu({
+  environmentId,
+  environments,
+  showMachine,
+  onEnvironmentChange,
+  autoEnvironmentLabel,
+  onAutoEnvironment,
+  addTargets,
+  onAddToMachine,
+  cloud,
+}: MachineChoiceProps & {
+  /** `null` when this connection may not list the machine's cloud environments. */
+  readonly cloud: CloudChoice | null;
 }) {
+  const gt = useGT();
+  const menuProps = useComposerMenuProps();
+  const [open, setOpen] = useState(false);
+  const machineMenu = useMachineMenu(environments, open);
+  const shortcutLabel = shortcutLabelForCommand(
+    useAtomValue(primaryServerKeybindingsAtom),
+    "composer.host",
+  );
+  if (cloud === null && !showMachine) return null;
+
+  const machine = environments.find((env) => env.environmentId === environmentId);
+  const usable = cloud?.usable ?? null;
+  const label =
+    usable?.environmentName ?? autoEnvironmentLabel ?? machine?.label ?? String(environmentId);
+  const chip = (
+    <>
+      {usable ? (
+        <CloudIcon className="size-3" />
+      ) : autoEnvironmentLabel ? (
+        <ScaleIcon className="size-3" />
+      ) : (
+        <EnvironmentMachineIcon kind={machine?.machine ?? "server"} className="size-3" />
+      )}
+      <ComposerContextLabel collapses={false}>
+        <span dir={textDirection(label)}>{label}</span>
+      </ComposerContextLabel>
+    </>
+  );
+  if (cloud === null && onEnvironmentChange === undefined && addTargets.length === 0) {
+    return (
+      <SharedTooltipTrigger
+        render={
+          <span className="inline-flex min-w-0 items-center gap-1.5" data-composer-context-control>
+            {chip}
+          </span>
+        }
+        label={label}
+      />
+    );
+  }
+
+  const chooseCloud = ({ cloud: provider, id, name, kind }: CloudEnvironment) => {
+    if (cloud?.selectedDriver !== DRIVER[provider]) return;
+    // The environment belongs to this machine's sign-in, so auto balance must not move the thread.
+    if (autoEnvironmentLabel) onEnvironmentChange?.(environmentId, machine?.projectId ?? null);
+    cloud.choose({ cloud: provider, environmentId: id, environmentName: name, kind });
+  };
+  return (
+    <Menu open={open} onOpenChange={setOpen}>
+      <SharedTooltipTrigger
+        render={
+          <MenuTrigger
+            render={<ComposerControl size="xs" className="min-w-0 max-w-full shrink" />}
+            aria-label={gt`Runs on: ${{ place: label }}`}
+            data-composer-shortcut="composer.host"
+            data-composer-context-control
+          />
+        }
+        label={
+          <>
+            {label}
+            {shortcutLabel ? ` · ${shortcutLabel}` : null}
+          </>
+        }
+      >
+        {chip}
+      </SharedTooltipTrigger>
+      <MenuPopup
+        align="start"
+        side="top"
+        width="content"
+        variant="compact"
+        onKeyDown={machineMenu.onKeyDown}
+        {...menuProps}
+      >
+        <MenuGroup>
+          <MenuGroupLabel>
+            <T>Work in</T>
+          </MenuGroupLabel>
+          <MenuSeparator />
+          <MenuRadioGroup
+            value={
+              usable
+                ? valueOf(usable.cloud, usable.environmentId)
+                : autoEnvironmentLabel
+                  ? AUTO_MACHINE_VALUE
+                  : machineValue(environmentId, machine?.projectId ?? null)
+            }
+            onValueChange={(value: string) => {
+              if (value === AUTO_MACHINE_VALUE) return onAutoEnvironment?.();
+              const choice = findMachineChoice(environments, value);
+              const cloudEnvironment = cloud?.listed?.environments.find(
+                (item) => valueOf(item.cloud, item.id) === value,
+              );
+              if (cloudEnvironment) chooseCloud(cloudEnvironment);
+              else if (choice && onEnvironmentChange)
+                onEnvironmentChange(choice.environmentId, choice.projectId);
+              // With no machine to change to, the row stands for leaving the cloud.
+              else if (choice && cloud?.current) cloud.choose(null);
+            }}
+          >
+            <MachineMenuItems
+              menu={machineMenu}
+              environmentId={environmentId}
+              canChange={onEnvironmentChange !== undefined}
+              checkmark
+              autoEnvironmentLabel={autoEnvironmentLabel}
+              onAutoEnvironment={onAutoEnvironment}
+            />
+            {cloud ? <CloudSubmenu {...cloud} /> : null}
+          </MenuRadioGroup>
+          <AddToMachineSubmenu
+            targets={addTargets}
+            onAdd={onAddToMachine}
+            popupProps={{ width: "content", variant: "compact", ...menuProps }}
+          />
+        </MenuGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function CloudSubmenu({ selectedDriver, listed, loading, load }: CloudChoice) {
   const gt = useGT();
   const menuProps = useComposerMenuProps();
   const environments = listed?.environments ?? [];
@@ -220,100 +369,46 @@ export function ComposerLocationMenu({
     );
   };
 
-  const label = usable ? usable.environmentName : gt`This computer`;
   return (
-    <div className="pointer-events-auto relative mx-3 -mb-4 rounded-t-2xl bg-foreground/[0.065] px-1.5 pt-1.5 pb-5.5">
-      <Menu
-        onOpenChange={(open) => {
-          if (open && !loading) void load();
-        }}
+    <MenuSub
+      onOpenChange={(open) => {
+        if (open && !loading) load();
+      }}
+    >
+      <MenuSubTrigger>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <CloudIcon className="-mx-0.5 size-3" />
+          <span className="min-w-0 truncate">
+            <T>Cloud</T>
+          </span>
+        </span>
+      </MenuSubTrigger>
+      <MenuSubPopup
+        align="end"
+        ref={providerPopup}
+        alignOffset={-6}
+        sideOffset={8}
+        width="content"
+        variant="compact"
+        {...menuProps}
       >
-        <MenuTrigger
-          render={
-            <ComposerControl
-              size="xs"
-              className="max-w-full rounded-full bg-foreground/[0.085] px-2.5 text-foreground sm:h-7 sm:text-xs dark:text-foreground"
-            />
-          }
-          aria-label={gt`Runs on: ${{ place: label }}`}
-          data-composer-context-control
-        >
-          {usable ? <CloudIcon className="size-3" /> : <LaptopIcon className="size-3" />}
-          <ComposerContextLabel>{label}</ComposerContextLabel>
-        </MenuTrigger>
-        <MenuPopup align="start" side="top" width="content" variant="compact" {...menuProps}>
-          <MenuGroup>
-            <MenuGroupLabel>
-              <T>Work in</T>
-            </MenuGroupLabel>
-            <MenuSeparator />
-            <MenuRadioGroup
-              value={usable ? valueOf(usable.cloud, usable.environmentId) : LOCAL}
-              onValueChange={(value) => {
-                if (value === LOCAL) {
-                  if (current !== null) choose(null);
-                  return;
-                }
-                const environment = environments.find(
-                  (item) => valueOf(item.cloud, item.id) === value,
-                );
-                if (!environment || selectedDriver !== DRIVER[environment.cloud]) return;
-                choose({
-                  cloud: environment.cloud,
-                  environmentId: environment.id,
-                  environmentName: environment.name,
-                  kind: environment.kind,
-                });
-              }}
+        {providers.map(({ cloud, title }) => (
+          <MenuSub key={cloud}>
+            <MenuSubTrigger>{title}</MenuSubTrigger>
+            <MenuPopup
+              side={narrow ? "top" : "inline-end"}
+              anchor={narrow ? providerPopup : undefined}
+              align="end"
+              sideOffset={4}
+              width="content"
+              variant="compact"
+              {...menuProps}
             >
-              <MenuRadioItem value={LOCAL} closeOnClick>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <LaptopIcon className="size-3" />
-                  <span className="min-w-0 truncate">
-                    <T>This computer</T>
-                  </span>
-                </span>
-              </MenuRadioItem>
-              <MenuSub>
-                <MenuSubTrigger>
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <CloudIcon className="size-3" />
-                    <span className="min-w-0 truncate">
-                      <T>Cloud</T>
-                    </span>
-                  </span>
-                </MenuSubTrigger>
-                <MenuSubPopup
-                  align="end"
-                  ref={providerPopup}
-                  alignOffset={-6}
-                  sideOffset={8}
-                  width="content"
-                  variant="compact"
-                  {...menuProps}
-                >
-                  {providers.map(({ cloud, title }) => (
-                    <MenuSub key={cloud}>
-                      <MenuSubTrigger>{title}</MenuSubTrigger>
-                      <MenuPopup
-                        side={narrow ? "top" : "inline-end"}
-                        anchor={narrow ? providerPopup : undefined}
-                        align="end"
-                        sideOffset={4}
-                        width="content"
-                        variant="compact"
-                        {...menuProps}
-                      >
-                        {renderGroup(cloud)}
-                      </MenuPopup>
-                    </MenuSub>
-                  ))}
-                </MenuSubPopup>
-              </MenuSub>
-            </MenuRadioGroup>
-          </MenuGroup>
-        </MenuPopup>
-      </Menu>
-    </div>
+              {renderGroup(cloud)}
+            </MenuPopup>
+          </MenuSub>
+        ))}
+      </MenuSubPopup>
+    </MenuSub>
   );
 }

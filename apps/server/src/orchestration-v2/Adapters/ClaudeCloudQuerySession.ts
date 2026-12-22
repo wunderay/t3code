@@ -21,7 +21,7 @@ import {
   ClaudeAgentSdkQueryRunnerError,
   type ClaudeAgentSdkQueryOptions,
   type ClaudeAgentSdkQuerySession,
-} from "./ClaudeAdapterV2.ts";
+} from "./ClaudeAdapterSupport.ts";
 
 const POLL_INTERVAL = "1500 millis";
 const EVENT_PAGE = 100;

@@ -4,7 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   isolationMode,
   isolationModePatch,
+  isolationEntries,
   isolationNeedsAttention,
+  isVariableEntry,
   unavailableBackends,
 } from "./thread-isolation-settings";
 
@@ -46,4 +48,13 @@ describe("isolation status", () => {
       isolationNeedsAttention({ ...status, srt: { notIsolated: { opencode: "not supported" } } }),
     ).toBe(true);
   });
+});
+
+it("keeps a folder and a NAME=value whole, and splits names", () => {
+  expect(isolationEntries("/a b\r\n/c\n/c", "readableFolders")).toEqual(["/a b", "/c"]);
+  const typed = "JAVA_HOME EXTRA\nSDK=C:\\Users\\Some One\\Sdk";
+  const entries = isolationEntries(typed, "environment");
+  expect(entries).toEqual(["JAVA_HOME", "EXTRA", "SDK=C:\\Users\\Some One\\Sdk"]);
+  expect(entries.every(isVariableEntry)).toBe(true);
+  expect(isVariableEntry("A-B=1")).toBe(false);
 });

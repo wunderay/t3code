@@ -287,6 +287,7 @@ function ModelPickerList({
   extraData: unknown;
   renderItem: (props: { item: string; index: number }) => ReactNode;
 }) {
+  const gt = useGT();
   const [showTopScrollFade, setShowTopScrollFade] = useState(false);
   const [showBottomScrollFade, setShowBottomScrollFade] = useState(false);
   const updateScrollFades = () => {
@@ -304,7 +305,7 @@ function ModelPickerList({
         itemKeys.length > 0 ? "flex-1" : "h-0",
       )}
     >
-      <ComboboxListVirtualized>
+      <ComboboxListVirtualized aria-label={gt`Models`}>
         <LegendList<string>
           ref={scrollRef}
           data={itemKeys}
@@ -902,6 +903,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const iconAccounts = new Map(
     instanceEntries.map((entry) => [entry.instanceId, providerIconAccount(entry, instanceEntries)]),
   );
+  const badgeTextByInstanceId = new Map(
+    [...iconAccounts].flatMap(([id, { badgeText }]) =>
+      badgeText === undefined ? [] : [[id, badgeText] as const],
+    ),
+  );
   const modelListExtraData = {
     iconAccounts,
     favoritesSet,
@@ -1006,6 +1012,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 }
               : {})}
             canSelectAccount={(account) => matchesLockedProvider(account)}
+            badgeTextByInstanceId={badgeTextByInstanceId}
             showFavorites
             {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
@@ -1277,6 +1284,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     }
                     favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
                     showInstanceBadge={iconAccount?.showBadge ?? false}
+                    providerBadgeText={iconAccount?.badgeText}
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}

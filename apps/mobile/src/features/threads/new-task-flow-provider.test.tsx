@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   repositoryChoices: vi.fn(),
   refreshRepositoryChoices: vi.fn(),
   appActive: new Set<() => void>(),
+  connections: {} as Record<string, { readonly environmentLabel: string }>,
 }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
@@ -67,15 +68,12 @@ vi.mock("../../state/session", () => ({
   environmentSession: { sessionStateAtom: mocks.session },
 }));
 vi.mock("../../state/presentation", () => ({
-  useEnvironmentPresentation: mocks.presentation,
+  useEnvironmentConnection: mocks.presentation,
 }));
 vi.mock("../../state/orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("../../state/threads", () => ({ olderSettledThreads: {}, threadFamilies: {} }));
 vi.mock("../../state/pull-requests", () => ({ composerPullRequests: {} }));
 vi.mock("../../state/olderSettledShelf", () => ({ useOlderSettledCount: () => 0 }));
-vi.mock("../../state/project-grouping", () => ({
-  useMobileProjectGroupingSettings: () => ({ sidebarProjectGroupingMode: "none" }),
-}));
 vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("../../state/preferences", () => ({
   mobilePreferencesAtom: Atom.make(
@@ -92,7 +90,7 @@ vi.mock("../../state/use-atom-command", () => ({
 }));
 vi.mock("../triage/usePrepareTriage", () => ({ usePrepareTriage: () => mocks.prepareTriage }));
 vi.mock("../../state/use-remote-environment-registry", () => ({
-  useSavedRemoteConnections: () => ({ savedConnectionsById: {} }),
+  useSavedRemoteConnections: () => ({ savedConnectionsById: mocks.connections }),
   useRemoteConnectionStatus: () => ({ connectedEnvironments: [] }),
   setPendingConnectionError: vi.fn(),
 }));
@@ -174,7 +172,7 @@ function setup() {
   mocks.projects.mockReturnValue(projects);
   mocks.presentation.mockReturnValue({
     isReady: true,
-    presentation: { connection: { phase: "connected", error: null } },
+    connection: { phase: "connected", error: null },
   });
   const events: string[] = [];
   let checkout = "main";
@@ -274,7 +272,7 @@ function setup() {
     offline() {
       mocks.presentation.mockReturnValue({
         isReady: true,
-        presentation: { connection: { phase: "offline", error: null } },
+        connection: { phase: "offline", error: null },
       });
       holdStatus = true;
     },
@@ -338,7 +336,7 @@ it("keeps the latest local base choice when a previously rendered branch is pick
   });
 });
 
-it("does not send a saved draft to another project after its project is removed", async () => {
+it.each(["new", "saved"])("blocks a %s draft after its project is removed", async (source) => {
   using screen = setup();
   mocks.serverConfig.mockReturnValue({
     settings: DEFAULT_SERVER_SETTINGS,
@@ -356,16 +354,23 @@ it("does not send a saved draft to another project after its project is removed"
   });
   const originalProject = screen.projects[0]!;
   const project = screen.projects[1]!;
-  const draftId = mocks.createDraft({
-    environmentId: originalProject.environmentId,
-    projectId: originalProject.id,
-  });
-  mocks.writeSettings(draftId, {
-    text: "Update the billing logic in this repository",
-    modelSelection: { instanceId: "codex", model: "test-model" },
-    workspaceSelection: { mode: "local", branch: "main", worktreePath: null },
-  });
-  await screen.render(true, undefined, draftId);
+  const routeDraftId =
+    source === "saved"
+      ? mocks.createDraft({
+          environmentId: originalProject.environmentId,
+          projectId: originalProject.id,
+        })
+      : undefined;
+  await screen.render(true, source === "new" ? originalProject : undefined, routeDraftId);
+  const draftId = screen.current.draftKey!;
+  const text = "Update the billing logic in this repository";
+  act(() =>
+    mocks.writeSettings(draftId, {
+      text,
+      modelSelection: { instanceId: "codex", model: "test-model" },
+      workspaceSelection: { mode: "local", branch: "main", worktreePath: null },
+    }),
+  );
   expect(screen.current.selectedProject).toEqual(originalProject);
   act(() => screen.current.setProject(project));
   expect(screen.current.selectedProject).toEqual(project);
@@ -378,13 +383,30 @@ it("does not send a saved draft to another project after its project is removed"
   expect(screen.current.buildPendingTaskMessage(metadata)?.creation?.projectId).toBe(project.id);
 
   mocks.projects.mockReturnValue(screen.projects.filter((candidate) => candidate !== project));
-  await screen.render(true, undefined, draftId);
+  await screen.render(true, undefined, routeDraftId);
 
   expect(screen.snapshot(draftId).project).toEqual({
     environmentId: project.environmentId,
     projectId: project.id,
   });
   expect(screen.current.buildPendingTaskMessage(metadata)).toBeNull();
+  expect(screen.current.selectedProject).toBeNull();
+  expect(screen.current.unopenableRouteDraft).toEqual({
+    flowKey: "test-flow",
+    kind: "pickProject",
+    draftId,
+  });
+  expect(screen.current.prompt).toBe(text);
+
+  await act(async () => screen.current.switchEnvironment(EnvironmentId.make("two")));
+  expect(screen.current.selectedProject).toBeNull();
+  act(() => screen.current.setProject(originalProject));
+  expect(screen.current.draftKey).toBe(draftId);
+  expect(screen.current.unopenableRouteDraft).toBeNull();
+  expect(screen.current.buildPendingTaskMessage(metadata)).toMatchObject({
+    text,
+    creation: { projectId: originalProject.id },
+  });
 });
 
 it("keeps the first line's indentation in a multiline first message", async () => {
@@ -703,4 +725,61 @@ it("saves the effort chosen in the picker over the previously remembered effort"
     ...selection,
     options,
   });
+});
+
+it("runs a project on any machine that has it, keeping the draft and one project name", async () => {
+  using screen = setup();
+  const copy = (environment: string, id: string, workspaceRoot: string) => ({
+    ...project(environment, id),
+    workspaceRoot,
+    repositoryIdentity: {
+      canonicalKey: "github.com/acme/shop",
+      displayName: "acme/shop",
+      rootPath: workspaceRoot,
+      locator: {
+        source: "git-remote" as const,
+        remoteName: "origin",
+        remoteUrl: "https://github.com/acme/shop.git",
+      },
+    },
+  });
+  const shop = copy("one", "shop", "/shop");
+  const store = copy("two", "store", "/store");
+  const second = copy("two", "store-2", "/store-2");
+  const unrelated = project("three", "notes");
+  mocks.projects.mockReturnValue([unrelated, shop, store, second]);
+  for (const id of ["one", "two", "three"]) mocks.connections[id] = { environmentLabel: id };
+
+  await screen.render(true, shop);
+  act(() => screen.current.setPrompt("keep this draft"));
+  const { draftKey } = screen.current;
+  const titleOf = (chosen: EnvironmentProject) =>
+    screen.current.projectScopes.find((scope) => scope.projects.includes(chosen))?.title;
+
+  expect(
+    screen.current.environments.map(({ environmentId, copies }) => [
+      environmentId,
+      copies.map(({ workspaceRoot }) => workspaceRoot),
+    ]),
+  ).toEqual([
+    ["one", ["/shop"]],
+    ["two", ["/store", "/store-2"]],
+  ]);
+  expect(titleOf(shop)).toBe("acme/shop");
+
+  await act(async () => screen.current.switchEnvironment(store.environmentId));
+  expect(screen.current.selectedProject).toEqual(store);
+  // The order holds, so stepping through the machines reaches each of them.
+  expect(screen.current.environments.map(({ environmentId }) => environmentId)).toEqual([
+    "one",
+    "two",
+  ]);
+  await act(async () => screen.current.switchEnvironment(second.environmentId, second));
+  expect(screen.current.selectedProject).toEqual(second);
+  expect(titleOf(second)).toBe("acme/shop");
+  expect(screen.current.draftKey).toBe(draftKey);
+  expect(screen.current.prompt).toBe("keep this draft");
+
+  await act(async () => screen.current.switchEnvironment(unrelated.environmentId));
+  expect(screen.current.selectedProject).toEqual(second);
 });

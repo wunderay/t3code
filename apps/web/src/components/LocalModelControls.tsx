@@ -5,11 +5,10 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, LocalModel, ProviderInstanceId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { PowerIcon, ServerOffIcon } from "lucide-react";
 import { useState } from "react";
 
-import { m } from "~/i18n/messages";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -41,6 +40,7 @@ export function useLiveLocalModels(
 
 function useStopLocalModel(environmentId: EnvironmentId) {
   const gt = useGT();
+  const m = useMessages();
   const canStop = useAtomValue(serverEnvironment.stopLocalModel.permissionAtom(environmentId));
   const stopModel = useAtomCommand(serverEnvironment.stopLocalModel, {
     label: "local model stop",

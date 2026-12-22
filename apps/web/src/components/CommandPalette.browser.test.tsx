@@ -1,4 +1,5 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -7,6 +8,7 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
+import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
 import { CommandPalette } from "./CommandPalette";
@@ -17,6 +19,11 @@ const entities = vi.hoisted(() => ({
   coordinator: null as { environmentId: string; threadId: string; name: string } | null,
   activeThread: undefined as Thread | undefined,
   handleNewThread: vi.fn(async () => undefined),
+  preloadThreadPullRequestsPanel: vi.fn(),
+}));
+vi.mock("./chat/rightPanelSurfacePreload", async (original) => ({
+  ...(await original<typeof import("./chat/rightPanelSurfacePreload")>()),
+  preloadThreadPullRequestsPanel: entities.preloadThreadPullRequestsPanel,
 }));
 vi.mock("../state/server", async (original) => {
   const actual = await original<typeof import("../state/server")>();
@@ -46,7 +53,10 @@ vi.mock("../hooks/useHandleNewThread", async (original) => {
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   useProjects: () => entities.projects,
-  useVisibleThreadShells: () => entities.threads,
+  usePaletteThreadShells: () => entities.threads,
+  readVisibleThreadShells: () => entities.threads,
+  useServerConfigs: () =>
+    new Map([[EnvironmentId.make("local"), { environment: { capabilities: {} } }]]),
 }));
 vi.mock("./settings/CoordinatorBoundary", () => ({
   useCoordinatorThread: () => entities.coordinator,
@@ -63,6 +73,26 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.coordinator = null;
   entities.activeThread = state.activeThread;
   entities.handleNewThread.mockClear();
+  entities.preloadThreadPullRequestsPanel.mockClear();
+}
+
+function setupThreadWithLinkedPullRequest() {
+  const thread = makeThreadFixture({
+    environmentId: EnvironmentId.make("local"),
+    pullRequests: [
+      {
+        host: "github.com",
+        repository: "acme/app",
+        number: 1,
+        url: "https://github.com/acme/app/pull/1",
+        source: "manual",
+        linkedAt: "2026-03-01T00:00:00.000Z",
+        snapshot: null,
+        stack: null,
+      },
+    ],
+  });
+  setup({ threads: [thread], activeThread: thread });
 }
 
 function makeProject(title: string): Project {
@@ -162,6 +192,68 @@ describe("CommandPalette open intents", () => {
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
   });
 
+  it.each(["repository", "repository_path", "separate"] as const)(
+    "finds a project on two machines once and opens its latest thread on either (%s)",
+    async (sidebarProjectGroupingMode) => {
+      const previous = getClientSettings();
+      using stack = new DisposableStack();
+      stack.defer(() => __setClientSettingsForTests(previous));
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarProjectGroupingMode });
+      const local = makeProject("shop");
+      const remote = { ...makeProject("shop"), environmentId: EnvironmentId.make("remote") };
+      const thread = (project: Project, latestUserMessageAt: string) =>
+        makeThreadFixture({
+          id: ThreadId.make(`thread-${project.environmentId}`),
+          environmentId: project.environmentId,
+          projectId: project.id,
+          latestUserMessageAt,
+        });
+      setup({
+        projects: [local, remote],
+        threads: [
+          thread(local, "2026-03-02T00:00:00.000Z"),
+          thread(remote, "2026-03-03T00:00:00.000Z"),
+        ],
+      });
+      await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+      openCommandPalette({ query: "shop" });
+      const rows = page.getByRole("option", { name: /^shop/ });
+      await expect.element(rows).toBeVisible();
+      await rows.click();
+
+      await vi.waitFor(() =>
+        expect(screen.router?.state.location.pathname).toBe("/remote/thread-remote"),
+      );
+    },
+  );
+
+  it("searching for the project in use highlights the project, not a new thread in it", async () => {
+    const shop: Project = {
+      ...makeProject("shop"),
+      repositoryIdentity: {
+        canonicalKey: "example.com/acme/shop",
+        displayName: "acme/shop",
+        rootPath: "/work/shop",
+        locator: { source: "git-remote", remoteName: "origin", remoteUrl: "" },
+      },
+    };
+    const thread = makeThreadFixture({ environmentId: shop.environmentId, projectId: shop.id });
+    setup({
+      projects: [shop, { ...shop, environmentId: EnvironmentId.make("remote"), title: "store" }],
+      threads: [thread],
+      activeThread: thread,
+    });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({ query: "shop" });
+    await expect
+      .element(page.getByRole("option", { name: /New thread in acme\/shop/ }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("option", { name: /^acme\/shop/ }))
+      .toHaveAttribute("data-highlighted");
+  });
+
   it("numbers filtered New thread in... rows from 1 and jumps to them", async () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     setup({ projects: [makeProject("server"), makeProject("lima")] });
@@ -221,5 +313,32 @@ describe("CommandPalette open intents", () => {
     const option = page.getByRole("option", { name: /Scratchpad investigation/ });
     await expect.element(option).toBeVisible();
     await expect.element(option.getByText("Remote")).toBeVisible();
+  });
+
+  it("preloads the linked items panel when hover after typing highlights its row", async () => {
+    setupThreadWithLinkedPullRequest();
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({});
+    await userEvent.fill(page.getByRole("combobox"), "linked");
+    const option = page.getByRole("option", { name: /Show linked items/ });
+    await option.hover();
+
+    await expect.element(option).toHaveAttribute("data-highlighted");
+    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
+  });
+
+  it("preloads the linked items panel when ArrowDown after typing highlights its row", async () => {
+    setupThreadWithLinkedPullRequest();
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({});
+    await userEvent.fill(page.getByRole("combobox"), "linked");
+    const option = page.getByRole("option", { name: /Show linked items/ });
+    await expect.element(option).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}");
+
+    await expect.element(option).toHaveAttribute("data-highlighted");
+    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
   });
 });

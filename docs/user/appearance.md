@@ -17,6 +17,14 @@ device or browser.
 
 To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
 
+## Mobile toolbars
+
+On mobile, choose the buttons at the bottom of the home screen and at the top of a thread under **Settings → Appearance → Toolbars**. You can also touch and hold the home bar (on Android, the thread bar too), or choose **Customize toolbar…** in the thread's **…** menu.
+
+- Touch and hold a button to drag it onto the bar, off it, or to another place. Or tap it: a button below the bar is added, and one on the bar shows arrows to move it and a minus to remove it.
+- Buttons that are off the bar, or that don't fit, are in its **…** menu. In a thread, Pin, Snooze and Settle stay in the title's menu, and agents, side chats, background work and the single Git actions in the Git menu. Settings always stays on the home bar.
+- Changes apply at once, on this device only. **Restore defaults** brings back the original bar.
+
 ## Background image
 
 On web and desktop, choose **Choose image** under **Settings → Appearance → Background image** to
@@ -26,7 +34,7 @@ light mode. The image is saved on this device only. **Remove** brings back the t
 
 ## Composer context
 
-Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.
+On web and desktop, a new thread shows its choices above the composer: **Work in** (the machine or cloud environment it runs in), checkout or worktree, repositories, and branch. Permissions stay below it. Turn on **Settings → Appearance → Composer context** to keep these choices visible below the composer after the thread starts.
 
 ## Math
 
@@ -55,7 +63,7 @@ Open **Custom CSS** in the theme editor for styling beyond palette colors. Custo
 
 ### Ask an agent
 
-An agent running on the same machine as the server in **Full access** mode can restyle T3 Code for you (for example, "give T3 Code a solarized theme"). It publishes an [environment theme](#environment-themes) and switches connected web and desktop clients to it. Ask the agent to switch back to a built-in theme to undo.
+An agent running on the same machine as the server in **Full access** mode can restyle T3 Code for you (for example, "give T3 Code a solarized theme"). It publishes an [environment theme](#environment-themes) and switches connected web and desktop clients to it. Ask the agent to switch back to a built-in theme to undo. It can also arrange thread rows in the sidebar and the mobile thread list (for example, "put the branch on the top line and hide the project name"). Each device applies the layout once; your own later edits in **Settings → Appearance** (mobile: **Settings → Thread rows**) win.
 
 ## Environment themes
 

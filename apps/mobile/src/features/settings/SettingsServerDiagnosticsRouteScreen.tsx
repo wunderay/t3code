@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { T, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useState } from "react";
 import { View } from "react-native";
@@ -31,10 +32,8 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { m } from "../../i18n/messages";
 import { useNowMinuteMs } from "../../lib/clock";
 import { formatBytes } from "@t3tools/shared/formatBytes";
-import { relativeTime } from "../../lib/time";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import {
@@ -187,7 +186,7 @@ function RefreshPill(props: {
 function useReadAgo(readAt: DateTime.Utc | null | undefined) {
   const messages = useMessages();
   const now = useNowMinuteMs();
-  return readAt ? relativeTime(DateTime.formatIso(readAt), now, messages) : null;
+  return readAt ? formatCompactRelativeTime(DateTime.formatIso(readAt), messages, now) : null;
 }
 
 function ResourceMonitorSection(props: {
@@ -197,6 +196,7 @@ function ResourceMonitorSection(props: {
   readonly canMaintain: boolean;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const { environmentId } = props;
   const telemetry = useEnvironmentQuery(
     serverEnvironment.resourceTelemetry({ environmentId, input: {} }),
@@ -242,7 +242,7 @@ function ResourceMonitorSection(props: {
     const failure = squashAtomCommandFailure(result);
     setError(
       failure instanceof Error
-        ? (errorDisplayMessage(failure, m) ?? failure.message)
+        ? (errorDisplayMessage(failure, messages) ?? failure.message)
         : gt`The resource monitor retry failed.`,
     );
   };
@@ -309,6 +309,7 @@ function ProcessesSection(props: {
   readonly canMaintain: boolean;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const { environmentId } = props;
   const query = useEnvironmentQuery(
     serverEnvironment.processDiagnostics({ environmentId, input: {} }),
@@ -337,7 +338,7 @@ function ProcessesSection(props: {
       const failure = squashAtomCommandFailure(result);
       setMessage(
         failure instanceof Error
-          ? (errorDisplayMessage(failure, m) ?? failure.message)
+          ? (errorDisplayMessage(failure, messages) ?? failure.message)
           : gt`Failed to send ${{ signal }}.`,
       );
       return;
@@ -495,7 +496,8 @@ function TraceSections(props: { readonly environmentId: EnvironmentId }) {
   const traceError = data ? Option.getOrNull(data.error) : null;
   const partial = data ? Option.getOrElse(data.partialFailure, () => false) : false;
   const loading = query.isPending && !data;
-  const ended = (at: DateTime.Utc) => relativeTime(DateTime.formatIso(at), now, messages);
+  const ended = (at: DateTime.Utc) =>
+    formatCompactRelativeTime(DateTime.formatIso(at), messages, now);
   // Without data, a failed load says why instead of reading as empty.
   const empty = (loadingLabel: string, emptyLabel: string) => (
     <Row label={loading ? loadingLabel : data ? emptyLabel : (query.error ?? emptyLabel)} />

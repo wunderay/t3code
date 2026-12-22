@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
-import { m as resolveMessage } from "../../i18n/messages";
+
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -24,9 +24,12 @@ import { releaseProjectDraftUploads } from "../../lib/composerDraftUploads";
 import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
 import { readLocalApi } from "../../localApi";
 import {
+  deriveLogicalProjectKeyFromSettings,
   derivePhysicalProjectKey,
-  SCRATCH_PROJECT_TITLE,
+  isPickableProjectMember,
+  selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
+import { SCRATCH_PROJECT_TITLE } from "@t3tools/client-runtime/state/scratch-project-title";
 import {
   PROJECT_GROUPING_MODE_LABELS,
   withProjectGroupingOverride,
@@ -34,7 +37,7 @@ import {
   type SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { useThreadShells, waitForProjectRemoval } from "../../state/entities";
+import { readThreadShells, waitForProjectRemoval } from "../../state/entities";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { projectEnvironment } from "../../state/projects";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -66,6 +69,9 @@ import {
 } from "./ProjectSettingsPanel.logic";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
 import { readUnloadedThreadCount } from "../../state/olderSettledShelf";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentShell } from "../../state/shell";
+import { shellSnapshotSequence } from "@t3tools/client-runtime/state/shell";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { TooltipPath } from "../ui/tooltip";
@@ -114,7 +120,7 @@ function CheckoutGroupingSelect({ member }: { member: SidebarProjectGroupMember 
               title: gt`Could not save grouping rule`,
               description:
                 error instanceof Error
-                  ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+                  ? (thrownErrorMessage(error, m) ?? error.message)
                   : gt`An error occurred.`,
             }),
           );
@@ -185,7 +191,7 @@ export function ProjectSettingsPanel({
   unavailable?: ReactNode;
 }) {
   const gt = useGT();
-  const groups = useSettingsProjectGroups();
+  const { groups } = useSettingsProjectGroups();
   const pathname = useLocation({ select: (location) => location.pathname });
 
   const selected = groups.find((group) => group.projectKey === projectKey) ?? null;
@@ -268,10 +274,10 @@ function ProjectDetail({
   hasOtherMembers,
 }: {
   group: SidebarProjectSnapshot;
-  /** Pin and archive belong to the whole project, even when one machine is picked. */
   allMembers: ReadonlyArray<SidebarProjectGroupMember>;
   hasOtherMembers: boolean;
 }) {
+  const resolveMessage = useMessages();
   const gt = useGT();
   const navigate = useNavigate({ from: "/settings" });
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -287,7 +293,6 @@ function ProjectDetail({
     group.memberProjects.find(
       (member) => environmentById.get(member.environmentId)?.serverConfig != null,
     ) ?? group.memberProjects[0]!;
-  const threads = useThreadShells();
   const deleteProject = useOrchestrationCommand(projectEnvironment.delete, {
     reportFailure: false,
   });
@@ -305,18 +310,30 @@ function ProjectDetail({
       ? window.desktopBridge?.pickProjectFavicon
       : undefined;
 
+  const groupingSettings = useClientSettings(selectProjectGroupingSettings);
+  const sidebarKeyOf = (member: SidebarProjectGroupMember) =>
+    deriveLogicalProjectKeyFromSettings(member, groupingSettings);
+  // Pin and archive belong to the whole project as the sidebar shows it, even when one machine is
+  // picked. This page also joins copies the sidebar keeps apart.
+  const pickedSidebarKeys = new Set(group.memberProjects.map(sidebarKeyOf));
+  const organizedMembers = allMembers.filter((member) =>
+    pickedSidebarKeys.has(sidebarKeyOf(member)),
+  );
+  const pinned = organizedMembers.some((member) => member.pinnedAt != null);
+  const archived = !organizedMembers.some(isPickableProjectMember);
+
   const { updateProjectGroup, canOrganizeProjectGroup } = useProjectGroupUpdate();
   const updateAllMembers = (
     input: ProjectGroupUpdate | ((member: SidebarProjectGroupMember) => ProjectGroupUpdate),
     failureTitle: string,
   ) => updateProjectGroup(group.memberProjects, input, failureTitle);
   const canOrganize =
-    allMembers.every((member) => editableIds.has(member.environmentId)) &&
-    canOrganizeProjectGroup(allMembers);
+    organizedMembers.every((member) => editableIds.has(member.environmentId)) &&
+    canOrganizeProjectGroup(organizedMembers);
   const [isOrganizing, setIsOrganizing] = useState(false);
   const organize = async (input: ProjectGroupUpdate, failureTitle: string) => {
     setIsOrganizing(true);
-    await updateProjectGroup(allMembers, input, failureTitle);
+    await updateProjectGroup(organizedMembers, input, failureTitle);
     setIsOrganizing(false);
   };
 
@@ -359,11 +376,12 @@ function ProjectDetail({
     group.memberProjects.some((member) => member.title !== SCRATCH_PROJECT_TITLE);
 
   const removeMembers = async (members: ReadonlyArray<SidebarProjectGroupMember>) => {
-    if (checkProjectAccess(members, gt`Failed to remove project`)) return;
+    if (checkProjectAccess(members, gt`Failed to remove project`, resolveMessage)) return;
     const api = readLocalApi();
     if (!api) return;
 
-    const { projectThreads, isWholeGroup, confirmationMessage } = planProjectRemoval(
+    const threads = readThreadShells();
+    const { projectThreads, confirmationMessage, confirmedThreads } = planProjectRemoval(
       {
         members,
         groupMemberCount: group.memberProjects.length,
@@ -371,6 +389,10 @@ function ProjectDetail({
         displayName: group.displayName,
         threads,
         unloadedThreadCount: readUnloadedThreadCount(members, threads),
+        snapshotSequence: (environmentId) =>
+          shellSnapshotSequence(
+            appAtomRegistry.get(environmentShell.stateValueAtom(environmentId)),
+          ),
       },
       resolveMessage,
     );
@@ -378,10 +400,10 @@ function ProjectDetail({
       api.dialogs.confirm(confirmationMessage, { variant: "destructive" }),
     );
     if (confirmed._tag === "Failure" || !confirmed.value) return;
-    if (checkProjectAccess(members, gt`Failed to remove project`)) return;
+    if (checkProjectAccess(members, gt`Failed to remove project`, resolveMessage)) return;
 
     const draftStore = useComposerDraftStore.getState();
-    const remainingMember = allMembers.find(
+    const remainingMembers = allMembers.filter(
       (candidate) =>
         !members.some(
           (member) =>
@@ -389,7 +411,7 @@ function ProjectDetail({
         ),
     );
     for (const member of members) {
-      if (checkProjectAccess([member], gt`Failed to remove project`)) return;
+      if (checkProjectAccess([member], gt`Failed to remove project`, resolveMessage)) return;
       const memberThreads = projectThreads.filter(
         (thread) => thread.environmentId === member.environmentId && thread.projectId === member.id,
       );
@@ -399,12 +421,17 @@ function ProjectDetail({
           input: {
             projectId: member.id,
             force: true,
+            ...confirmedThreads(member),
           },
         }),
         () => undefined,
       );
       if (result._tag === "Failure") {
-        reportProjectFailure(gt`Failed to remove "${{ title: member.title }}"`, result);
+        reportProjectFailure(
+          gt`Failed to remove "${{ title: member.title }}"`,
+          result,
+          resolveMessage,
+        );
         return;
       }
       const projectRef = scopeProjectRef(member.environmentId, member.id);
@@ -412,6 +439,9 @@ function ProjectDetail({
       releaseProjectDraftUploads(
         projectRef,
         memberThreads.map((thread) => scopeThreadRef(thread.environmentId, thread.id)),
+      );
+      const remainingMember = remainingMembers.find(
+        (candidate) => sidebarKeyOf(candidate) === sidebarKeyOf(member),
       );
       // A checkout holds its ordinary draft plus one draft per thread group; move them all.
       if (remainingMember) {
@@ -431,7 +461,7 @@ function ProjectDetail({
       draftStore.clearProjectDraftThreadId(projectRef);
     }
 
-    if (isWholeGroup && !hasOtherMembers) {
+    if (!organizedMembers.some((member) => remainingMembers.includes(member))) {
       void navigate({
         to: "/settings/projects",
         search: ({ machine }) => ({ project: undefined, machine, checkout: undefined }),
@@ -505,7 +535,7 @@ function ProjectDetail({
                 ) : null}
                 {!hasMultiple ? (
                   <SharedTooltipTrigger
-                    render={<span className="block truncate" />}
+                    render={<span dir="ltr" className="block truncate" />}
                     label={<TooltipPath>{firstMember.workspaceRoot}</TooltipPath>}
                   >
                     {firstMember.workspaceRoot}
@@ -524,7 +554,10 @@ function ProjectDetail({
                   >
                     <SharedTooltipTrigger
                       render={
-                        <span className="min-w-0 max-w-full truncate text-xs text-muted-foreground/80" />
+                        <span
+                          dir="ltr"
+                          className="min-w-0 max-w-full truncate text-xs text-muted-foreground/80"
+                        />
                       }
                       label={<TooltipPath>{member.workspaceRoot}</TooltipPath>}
                     >
@@ -583,7 +616,6 @@ function ProjectDetail({
                 key={`${group.projectKey}:${group.displayName}`}
                 size="sm"
                 className="w-full sm:w-64"
-                dir="auto"
                 aria-label={gt`Project name`}
                 disabled={!canEditGroup}
                 defaultValue={group.displayName}
@@ -597,6 +629,12 @@ function ProjectDetail({
                 }}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                  if (event.key === "Escape" && projectNameEditedRef.current) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    projectNameEditedRef.current = false;
+                    event.currentTarget.value = group.displayName;
+                  }
                   if (event.key === "Enter") event.currentTarget.blur();
                 }}
               />
@@ -655,7 +693,7 @@ function ProjectDetail({
                 description={gt`Pinned projects come first in project pickers.`}
                 control={
                   <Switch
-                    checked={group.pinned}
+                    checked={pinned}
                     disabled={isOrganizing}
                     onCheckedChange={(checked) =>
                       void organize(
@@ -670,7 +708,7 @@ function ProjectDetail({
               <SettingsRow
                 title={gt`Archive`}
                 description={
-                  group.archived
+                  archived
                     ? gt`Hidden from project pickers. Threads and files are kept.`
                     : gt`Hides the project from project pickers. Threads and files are kept.`
                 }
@@ -681,14 +719,12 @@ function ProjectDetail({
                     disabled={isOrganizing}
                     onClick={() =>
                       void organize(
-                        { archived: !group.archived },
-                        group.archived
-                          ? gt`Failed to unarchive project`
-                          : gt`Failed to archive project`,
+                        { archived: !archived },
+                        archived ? gt`Failed to unarchive project` : gt`Failed to archive project`,
                       )
                     }
                   >
-                    {group.archived
+                    {archived
                       ? gt`Unarchive`
                       : gt({ context: "verb, archives a project" })`Archive`}
                   </Button>

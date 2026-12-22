@@ -15,7 +15,7 @@ import {
   type EnvironmentId,
   type ProviderInstanceConfig,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, View } from "react-native";
 
@@ -25,7 +25,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
-import { m } from "../../i18n/messages";
 import { uuidv4 } from "../../lib/uuid";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -52,6 +51,7 @@ export function SettingsProviderAddRouteScreen({
   route,
 }: StaticScreenProps<{ readonly environmentId: EnvironmentId }>) {
   const gt = useGT();
+  const messages = useMessages();
   const navigation = useNavigation();
   const { environmentId } = route.params;
   const { environment, canManage } = useProviderEnvironment(environmentId);
@@ -117,7 +117,7 @@ export function SettingsProviderAddRouteScreen({
       open(
         instanceId,
         failure instanceof Error
-          ? (errorDisplayMessage(failure, m) ?? failure.message)
+          ? (errorDisplayMessage(failure, messages) ?? failure.message)
           : gt`Could not start the Codex install.`,
       );
       return;

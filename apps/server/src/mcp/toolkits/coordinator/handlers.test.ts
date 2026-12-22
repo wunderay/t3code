@@ -247,3 +247,80 @@ it.effect("an approval the store keeps for the owner is refused", () =>
     },
   ).pipe(Effect.map(({ result }) => expect(result).toMatchObject({ code: "invalid_request" }))),
 );
+
+it.effect(
+  "keeps the server-owned Coordinator store bound when its status tool runs outside construction context",
+  () => {
+    const page = {
+      paused: false,
+      counts: { goals: 2, threads: 3, assignments: 1, permissionRequests: 0, blocked: 1 },
+      blocked: [{ kind: "goal" as const, id: "goal-1", reason: "Review failed" }],
+      nextCursor: null,
+    };
+    const registration = McpHttpServer.toolkitRegistration(
+      CoordinatorToolkit,
+      CoordinatorHandlers.layer,
+    ).pipe(
+      Layer.provide(
+        Layer.mock(CoordinatorRole.CoordinatorRole)({
+          status: () => Effect.succeed(page),
+          state: Effect.succeed({
+            enabled: true,
+            coordinatorThreadId: threadId,
+            paused: false,
+            ceiling: "auto-accept-edits",
+            scope: new Set(),
+            manageOthers: false,
+          }),
+        }),
+      ),
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provideMerge(Layer.mock(ThreadManagement.ThreadManagementService)({})),
+      Layer.provideMerge(NodeCrypto.layer),
+    );
+    const status = (capabilities: McpInvocationContext.McpInvocationScope["capabilities"]) =>
+      Effect.flatMap(McpServer.McpServer, (server) =>
+        server.callTool({ name: "coordinator_status", arguments: {} }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...coordinator,
+            capabilities,
+          }),
+          Effect.provideService(McpSchema.McpServerClient, mcpClient),
+        ),
+      );
+    return Effect.gen(function* () {
+      // The store belongs only to registration construction, never to this caller's context.
+      expect((yield* Effect.serviceOption(CoordinatorRole.CoordinatorRole))._tag).toBe("None");
+      const role = yield* status(new Set(["orchestration", "coordinator"] as const));
+      expect(role.isError).toBe(false);
+      expect(role.structuredContent).toMatchObject(page);
+      // An ordinary thread does not see the Coordinator's tools.
+      const ordinary = yield* status(new Set(["orchestration"] as const)).pipe(Effect.flip);
+      expect(ordinary.message).toContain("not found");
+      // A client from outside a thread does not see the deliverable read either.
+      const outside = yield* Effect.flatMap(McpServer.McpServer, (server) =>
+        server
+          .callTool({
+            name: "coordinator_deliverable",
+            arguments: { assignmentId: "assignment-1", projectId: "project-1" },
+          })
+          .pipe(
+            Effect.flip,
+            Effect.provideService(McpInvocationContext.McpInvocationContext, {
+              ...coordinator,
+              thread: undefined,
+              requestNamespace: "client:session-1",
+              client: {
+                sessionId: "session-1",
+                label: "Claude Code",
+                access: "read-only" as const,
+              },
+              capabilities: new Set(["orchestration"] as const),
+            }),
+            Effect.provideService(McpSchema.McpServerClient, mcpClient),
+          ),
+      );
+      expect(outside.message).toContain("Tool 'coordinator_deliverable' not found");
+    }).pipe(Effect.provide(registration), Effect.scoped);
+  },
+);

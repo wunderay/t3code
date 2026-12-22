@@ -11,6 +11,12 @@ import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  deletesChildren,
+  deniesOnly,
+  examines,
+  inheritsAccess,
+  foldersHolding,
+  inheritsFolderDeny,
   NODE_KEEPS_PATHS,
   npmNodeShimScript,
   SRT_WIN_LAUNCHER,
@@ -203,6 +209,69 @@ it("srt-win: the launch's variables and argv go in its spec, never on a command 
   assert.include(launch({ wrapped: ["srt-win.exe", "exec"] }), "separator");
 });
 
+it("reads an access list as icacls saves it, in either form of its rights", () => {
+  const account = "S-1-5-21-1-2-3-1001";
+  const denial = (flags: string, rights: string, sid = account) =>
+    inheritsFolderDeny(`folder\r\nD:AI(D;${flags};${rights};;;${sid})(A;OICIID;FA;;;SY)`, account);
+  assert.isTrue(denial("OICIID", "DCLCRPDTCRSDWDWO"));
+  assert.isTrue(denial("OICIID", "0xd0156"));
+  assert.isFalse(denial("OICI", "0xd0156"));
+  assert.isFalse(denial("OICIID", "0x40"));
+  assert.isFalse(denial("OICIID", "0xd0156", `${account}0`));
+  const deletes = (flags: string, rights: string, sid: string) =>
+    deletesChildren(`folder\r\nD:AI(A;${flags};${rights};;;${sid})(A;OICIID;FA;;;BA)`, account);
+  assert.isTrue(deletes("OICIID", "FA", "BU"));
+  assert.isTrue(deletes("", "0x40", "WD"));
+  assert.isTrue(deletes("", "DCDT", account));
+  // The grant T3 Code makes, the owner's own access, and one only for what lies below.
+  assert.isFalse(deletes("OICI", "0x1301bf", account));
+  assert.isFalse(deletes("OICIID", "FA", "S-1-5-21-1-2-3-500"));
+  assert.isFalse(deletes("OICIIOID", "FA", "BU"));
+  assert.isTrue(deletesChildren("", account));
+  const examined = (flags: string, rights: string, sid: string) =>
+    examines(`folder\r\nD:AI(A;${flags};${rights};;;${sid})`, account);
+  assert.isTrue(examined("", "0x100080", account));
+  assert.isTrue(examined("OICIID", "0x1200a9", "BU"));
+  assert.isFalse(examined("OICIID", "0x1301bf", account));
+  assert.isFalse(examined("OICIIO", "0x1200a9", "BU"));
+  assert.isFalse(examined("", "0x100080", "S-1-5-21-1-2-3-500"));
+  assert.isFalse(examined("", "0x100000", account));
+  const denies = (entries: string, rights: string) =>
+    deniesOnly(`folder\r\nD:AI${entries}`, account, rights);
+  assert.isTrue(denies(`(D;;SDDT;;;${account})(D;OICIID;0xd0156;;;${account})`, "DE,DC"));
+  assert.isTrue(denies(`(D;;0x10000;;;${account})`, "DE"));
+  assert.isFalse(denies(`(D;;SD;;;${account})`, "DE,DC"));
+  assert.isFalse(denies(`(D;OICI;SD;;;${account})`, "DE"));
+  assert.isFalse(denies(`(D;;SD;;;${account})(D;OICI;0xd0156;;;${account})`, "DE"));
+  assert.isFalse(denies(`(D;ID;SD;;;${account})`, "DE"));
+  const inherits = (list: string) => inheritsAccess(`folder\r\nD:${list}`, account);
+  assert.isTrue(inherits(`AI(A;OICIID;0x1301bf;;;${account})`));
+  assert.isTrue(inherits(`(D;OICI;0xd0156;;;${account})`));
+  assert.isFalse(inherits(`PAI(A;OICI;FA;;;BA)`));
+  assert.isFalse(inherits(`AI(D;OICIID;0xd0156;;;${account})`));
+  assert.isFalse(inheritsAccess("", account));
+});
+
+it.effect("srt-win: the folders above a protected entry stop below the thread's own folder", () =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const holding = (entries: Array<string>, cwd: string, writable: Array<string>) =>
+      [...foldersHolding(path, entries, cwd, writable)].toSorted();
+    assert.deepEqual(holding(["/p/.git/hooks", "/p/.git"], "/p", ["/p/.git"]), []);
+    assert.deepEqual(holding(["/p/.git/hooks", "/p/a/b/c"], "/p", ["/p/.git"]), [
+      "/p/.git",
+      "/p/a",
+      "/p/a/b",
+    ]);
+    // A worktree's: up to the shared git folder, never the main checkout around it.
+    assert.deepEqual(
+      holding(["/m/.git/worktrees/w/commondir"], "/w", ["/m/.git", "/m/.git/worktrees/w"]),
+      ["/m/.git", "/m/.git/worktrees", "/m/.git/worktrees/w"],
+    );
+    assert.deepEqual(holding(["/elsewhere/file"], "/p", []), []);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it("srt-win: a kept folder is neither granted nor handed back, a thread's folder in it only handed back", () => {
   const kept = srtWinKept("\\", ["C:\\kept"], {
     read: ["C:\\kept\\docs", "C:\\node", "C:\\kept-other"],
@@ -344,6 +413,38 @@ it("srt-win: the launcher starts the spec's program as given, and deletes the sp
     NodeFS.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+it.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
+  "srt-win: waits through lock timeouts only before the launcher consumes its spec",
+  () => {
+    const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-lock-"));
+    try {
+      const launcher = NodePath.join(folder, "launcher.cjs");
+      const spec = NodePath.join(folder, "launch.json");
+      NodeFS.writeFileSync(launcher, SRT_WIN_LAUNCHER);
+      NodeFS.writeFileSync(spec, "");
+      const fake = `
+        const fs = require("node:fs");
+        const spec = process.argv[2];
+        if (!fs.existsSync(spec)) process.exit(42);
+        fs.appendFileSync(spec, "x");
+        if (fs.statSync(spec).size === 4) fs.unlinkSync(spec);
+        console.log("attempt");
+        console.error("srt-win: error: init lock .acl-init.lock not acquired within 60000ms");
+        process.exitCode = 1;
+      `;
+      const result = NodeChildProcess.spawnSync(
+        process.execPath,
+        [launcher, "relay", process.execPath, "-e", fake, launcher, spec],
+        { env: { ...process.env, [SRT_WIN_STDIN]: srtWinStdin() }, timeout: 10000 },
+      );
+      assert.strictEqual(result.status, 1, result.stderr.toString());
+      assert.strictEqual(result.stdout.toString().trim().split(/\r?\n/).length, 4);
+    } finally {
+      NodeFS.rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);
 
 // Only Windows has the pipes the relay serves.
 it.skipIf(HostProcess.Platform.defaultValue() !== "win32")(

@@ -38,8 +38,9 @@ export const continuesAfterLimit = (
     readonly settledOverride: "settled" | "active" | null;
     readonly pendingRuntimeRequest: unknown;
     readonly updatedAt: DateTime.Utc;
+    readonly latestRunId?: RunId | null | undefined;
     readonly limitRecovery?:
-      | { readonly resetAt: string; readonly autoResume: boolean }
+      | { readonly runId: RunId; readonly resetAt: string; readonly autoResume: boolean }
       | null
       | undefined;
   },
@@ -53,6 +54,15 @@ export const continuesAfterLimit = (
     thread.pendingRuntimeRequest != null
   )
     return false;
+  // A continuation the provider refused names no reset; its armed retry says when it goes on.
+  const retry = thread.limitRecovery;
+  if (
+    thread.usageLimitResetAt == null &&
+    retry?.autoResume === true &&
+    retry.runId === thread.latestRunId &&
+    nowMs <= Date.parse(retry.resetAt) + MAX_OVERDUE_ARM_MS
+  )
+    return true;
   const resetMs = thread.usageLimitResetAt == null ? null : Date.parse(thread.usageLimitResetAt);
   const from = resetMs ?? DateTime.toEpochMillis(thread.updatedAt);
   if (!(nowMs <= from + MAX_OVERDUE_ARM_MS)) return false;
@@ -102,8 +112,10 @@ export function limitSwitchCommand(
   )
     return null;
   const resetMs = thread.usageLimitResetAt == null ? null : Date.parse(thread.usageLimitResetAt);
-  // Past its reset the thread's own account works again.
-  if (resetMs !== null && !(resetMs > nowMs)) return null;
+  // Past its reset the thread's own account works again. A refused continuation has only a time
+  // to try again, not a reset.
+  if (resetMs !== null && thread.refusedContinuationOfRunId === undefined && !(resetMs > nowMs))
+    return null;
   const snoozedMs =
     thread.snoozedUntil == null ? null : DateTime.toEpochMillis(thread.snoozedUntil);
   // A snooze the user set holds the thread; one the limit set ends with the limit.
@@ -155,7 +167,7 @@ const makeSweep = Effect.gen(function* () {
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const due = DueHint.make();
   yield* forkParked(
-    Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
+    Stream.runForEach(orchestrator.streamReactorEvents("withTurnItems"), (event) =>
       affectsLimitRecovery(event) ? due.invalidate : Effect.void,
     ),
   );
@@ -194,7 +206,7 @@ const makeSweep = Effect.gen(function* () {
       : [];
     for (const thread of candidates) {
       const key = limitKey(thread.providerInstanceId, thread.modelSelection.model);
-      if (thread.usageLimitResetAt == null) {
+      if (thread.usageLimitResetAt == null || thread.refusedContinuationOfRunId !== undefined) {
         const failedAt = DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt);
         limitsWithoutReset.set(key, Math.max(limitsWithoutReset.get(key) ?? -Infinity, failedAt));
         continue;

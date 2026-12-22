@@ -16,6 +16,7 @@ const MEDIA_MENU_ACTIONS: MenuAction[] = [
   { id: "photos", title: msg("Photo Library"), image: "photo" },
 ];
 const FILES_MENU_ACTION: MenuAction = { id: "files", title: msg("Choose Files"), image: "folder" };
+const SECRET_MENU_ACTION: MenuAction = { id: "secret", title: msg("Add Secret"), image: "lock" };
 
 export function ComposerAttachmentButton(props: {
   readonly disabled?: boolean;
@@ -26,11 +27,13 @@ export function ComposerAttachmentButton(props: {
   readonly onPickFiles?: () => Promise<void>;
   readonly threadImport?: ThreadTranscriptImport | null;
   readonly stash?: ComposerStash | null;
+  /** Present when the environment can keep a key out of chat. */
+  readonly onAddSecret?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const { scale } = useAndroidControlSizing();
-  const { camera, takePhoto } = useComposerCamera();
+  const { camera, captureMedia } = useComposerCamera();
   const stash = props.stash ?? null;
   const label = props.children ? gt`Add image` : gt`Add attachment`;
   const button = props.children ?? (
@@ -51,10 +54,11 @@ export function ComposerAttachmentButton(props: {
     </Pressable>
   );
 
-  const actions =
-    props.supportsFiles && props.onPickFiles
-      ? [...MEDIA_MENU_ACTIONS, FILES_MENU_ACTION]
-      : MEDIA_MENU_ACTIONS;
+  const actions = [
+    ...MEDIA_MENU_ACTIONS,
+    ...(props.supportsFiles && props.onPickFiles ? [FILES_MENU_ACTION] : []),
+    ...(props.onAddSecret ? [SECRET_MENU_ACTION] : []),
+  ];
 
   return (
     <>
@@ -67,7 +71,14 @@ export function ComposerAttachmentButton(props: {
           accessibilityLabel={label}
           accessibilityRole="button"
           actions={[
-            ...actions.map((action) => ({ ...action, title: m(action.title) })),
+            ...actions.map((action) => ({
+              ...action,
+              title: m(
+                action.id === "camera" && props.supportsFiles
+                  ? msg("Take Photo or Video")
+                  : action.title,
+              ),
+            })),
             ...(props.threadImport
               ? [{ id: "thread", title: gt`Thread from another environment`, image: "bubble.left" }]
               : []),
@@ -110,7 +121,7 @@ export function ComposerAttachmentButton(props: {
           ]}
           onPressAction={({ nativeEvent }) => {
             if (nativeEvent.event === "camera") {
-              void props.onPickMedia({ takePhoto });
+              void props.onPickMedia({ captureMedia });
             } else if (nativeEvent.event === "photos") {
               void props.onPickMedia("library");
             } else if (nativeEvent.event === "files") {
@@ -123,6 +134,8 @@ export function ComposerAttachmentButton(props: {
               stash?.onDelete(nativeEvent.event.slice("stash-delete:".length));
             } else if (nativeEvent.event === "thread") {
               props.threadImport?.onOpen();
+            } else if (nativeEvent.event === "secret") {
+              props.onAddSecret?.();
             }
           }}
         >

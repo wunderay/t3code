@@ -3,9 +3,7 @@ import type {
   ServerSettingsPatch,
   UsageModelPriceOverride,
 } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
-
-import { mFallback, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 export interface UsagePriceTarget {
   readonly environmentId: EnvironmentId;
@@ -35,7 +33,7 @@ export async function writeUsagePrices(input: {
   }) => Promise<{ readonly _tag: "Success" | "Failure" }>;
   readonly onResult: (environmentId: EnvironmentId, result: UsagePriceWriteResult) => void;
 }) {
-  const m = input.resolve ?? mFallback;
+  const m = input.resolve ?? mSource;
   await Promise.all(
     input.targets.map(async (target) => {
       let result: UsagePriceWriteResult;

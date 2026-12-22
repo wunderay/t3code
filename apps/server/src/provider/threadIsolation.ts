@@ -17,8 +17,11 @@ import type { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import {
   DEFAULT_SHARED_PORTS,
   type ProviderDriverKind,
+  isManagedSettingPath,
   isThreadIsolationRequired,
+  type ManagedPolicySummary,
   type ThreadIsolationBackendChoice,
+  type ThreadIsolationGroup,
   type ThreadIsolationOverride,
   type ThreadIsolationPolicy,
   type ThreadIsolationStatus,
@@ -61,6 +64,13 @@ import {
   SRT_WIN_LAUNCH_COMMAND,
   SRT_WIN_EXAMINE,
   SRT_WIN_LAUNCHER,
+  deletesChildren,
+  deniesOnly,
+  examines,
+  foldersHolding,
+  inheritsAccess,
+  inheritsFolderDeny,
+  SRT_WIN_FOLDER_DENY,
   srtWinHandBack,
   srtWinKept,
   SRT_WIN_VARIABLES,
@@ -70,7 +80,11 @@ import {
   unpackedPath,
   windowsSandboxProblem,
 } from "./windowsSandbox.ts";
-import { addIsolatedFolder, setIsolationActive } from "../vcs/isolatedFolders.ts";
+import {
+  addIsolatedFolder,
+  setFolderPreparation,
+  setIsolationActive,
+} from "../vcs/isolatedFolders.ts";
 
 /**
  * The hosts an agent needs (its provider, GitHub, PyPI, npm), plus the hosts Claude uses
@@ -119,30 +133,85 @@ const DEFAULT_POLICY: ThreadIsolationPolicy = {
   readableFolders: [],
   gitCredentialHosts: [],
   keptFolders: [],
+  groups: [],
 };
 
 /**
- * A thread's policy: the global one, with whatever its own choices replace. A thread with no
- * choices of its own, such as a delegated child, takes its nearest ancestor's.
+ * A thread's policy: the global one, with whatever its own choices replace, plus what its groups
+ * allow. A thread with no choices of its own, such as a delegated child, takes its nearest
+ * ancestor's. A group's folder in `missing` is left out, and a variable set to it or named by
+ * the thread or the global policy itself.
  */
-function effectivePolicy(
+export function effectivePolicy(
   settings:
     | {
         readonly threadIsolationPolicy: ThreadIsolationPolicy;
         readonly threadIsolationOverrides: Readonly<Record<string, ThreadIsolationOverride>>;
+        readonly threadIsolationGroups: Readonly<Record<string, ThreadIsolationGroup>>;
       }
     | undefined,
   threads: ReadonlyArray<string>,
-): { readonly policy: ThreadIsolationPolicy; readonly own: ThreadIsolationOverride | undefined } {
-  if (settings === undefined) return { policy: DEFAULT_POLICY, own: undefined };
+  missing: ReadonlySet<string> = new Set(),
+  managed?: Pick<ManagedPolicySummary, "lockedSettings">,
+): {
+  readonly policy: ThreadIsolationPolicy;
+  readonly own: ThreadIsolationOverride | undefined;
+  readonly groups: ReadonlyArray<ThreadIsolationGroup>;
+} {
+  if (settings === undefined) return { policy: DEFAULT_POLICY, own: undefined, groups: [] };
   const owner = threads.find((thread) => settings.threadIsolationOverrides[thread] !== undefined);
   const own = owner === undefined ? undefined : settings.threadIsolationOverrides[owner];
   const { keptFolders, deniedPaths, sharedPorts } = settings.threadIsolationPolicy;
+  const base = { ...settings.threadIsolationPolicy, ...own, keptFolders, deniedPaths, sharedPorts };
+  const groups = base.groups.flatMap((id) => settings.threadIsolationGroups[id] ?? []);
+  // Windows reads a variable's name in any case.
+  const named = new Set(base.environment.map((entry) => variable(entry)[0].toUpperCase()));
+  // An administrator's lock on the shared ports holds, unless the groups are the administrator's.
+  const portsHeld =
+    isManagedSettingPath(managed, "threadIsolationPolicy.sharedPorts") &&
+    !managed?.lockedSettings.includes("threadIsolationGroups");
+  const adds = (field: keyof ThreadIsolationGroup, entry: string) => {
+    if (field === "sharedPorts") return !portsHeld;
+    if (field !== "environment") return !missing.has(entry);
+    const [name, value] = variable(entry);
+    return !missing.has(value) && !named.has(name.toUpperCase());
+  };
+  const plus = (field: Exclude<keyof ThreadIsolationGroup, "name">) => [
+    ...new Set([
+      ...base[field],
+      ...groups.flatMap((group) => group[field]).filter((entry) => adds(field, entry)),
+    ]),
+  ];
+  // Docker refuses a folder mounted twice, so each keeps its widest access.
+  const writableFolders = plus("writableFolders").filter((entry) => !keptFolders.includes(entry));
+  const wider = new Set([...writableFolders, ...keptFolders]);
   return {
-    policy: { ...settings.threadIsolationPolicy, ...own, keptFolders, deniedPaths, sharedPorts },
+    policy: {
+      ...base,
+      groups: [],
+      hosts: plus("hosts"),
+      environment: plus("environment"),
+      sharedPorts: plus("sharedPorts"),
+      writableFolders,
+      readableFolders: plus("readableFolders").filter((entry) => !wider.has(entry)),
+    },
     own,
+    groups,
   };
 }
+
+/** A variable entry's name, and its value where the entry is `NAME=value`. */
+const variable = (entry: string): readonly [name: string, value: string] => {
+  const at = entry.indexOf("=");
+  return at === -1 ? [entry, ""] : [entry.slice(0, at), entry.slice(at + 1)];
+};
+const variablesOf = (entries: ReadonlyArray<string>, env: NodeJS.ProcessEnv) =>
+  Object.fromEntries(
+    entries.flatMap((entry) => {
+      const [name, value] = entry.includes("=") ? variable(entry) : [entry, env[entry]];
+      return value === undefined ? [] : [[name, value]];
+    }),
+  );
 
 /** The dimensions of a policy that differ from thread isolation's defaults. */
 function changedDimensions(policy: ThreadIsolationPolicy): ReadonlyArray<string> {
@@ -174,6 +243,16 @@ export function reachableHosts(
   }
 }
 
+/**
+ * Variables the host-side programs of a launch act on: the shells and the dynamic linker, glibc's
+ * converters, systemd-run (which runs what a D-Bus `unixexec:` address names) and Docker's client.
+ * They get the thread's variables too, so a value could run a file a thread wrote unsandboxed.
+ */
+const LAUNCHER_VARIABLES =
+  /^(?:PATH|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|PS4|GCONV_PATH|XDG_RUNTIME_DIR|(?:LD|DYLD|DBUS|DOCKER)_.*)$/i;
+const launcherProblem = (name: string) =>
+  `${name} cannot be given a value, which would also apply to the program that starts the sandbox, outside it`;
+
 /** Why a policy cannot be applied as written, if it cannot. */
 type PolicyField = Exclude<keyof ThreadIsolationPolicy, "deniedPaths">;
 
@@ -195,19 +274,36 @@ function policyProblem(
       detail: `the shared port "${port}" is not written as PORT or PORT=VARIABLE`,
     };
   }
+  const portVariable = policy.sharedPorts
+    .flatMap((entry) => sharedPortEntry(entry)?.variable?.[0] ?? [])
+    .find((name) => LAUNCHER_VARIABLES.test(name));
+  if (portVariable !== undefined) {
+    return { field: "sharedPorts", detail: launcherProblem(portVariable) };
+  }
   const gitHost = policy.gitCredentialHosts.find(
     (entry) => !/^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(entry),
   );
   if (gitHost !== undefined) {
     return { field: "gitCredentialHosts", detail: `"${gitHost}" is not a host name` };
   }
-  const name = policy.environment.find((entry) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry));
+  const names = policy.environment.map((entry) => variable(entry)[0]);
+  const name = names.find((entry) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry));
   if (name !== undefined) {
     return { field: "environment", detail: `"${name}" is not an environment variable name` };
   }
-  const fixed = policy.environment.find((entry) => setHere.has(entry));
+  const fixed = names.find((entry) => setHere.has(entry));
   if (fixed !== undefined) {
     return { field: "environment", detail: `${fixed} is set by thread isolation itself` };
+  }
+  const valued = policy.environment
+    .filter((entry) => entry.includes("="))
+    .map((entry) => variable(entry)[0])
+    .find((entry) => LAUNCHER_VARIABLES.test(entry));
+  if (valued !== undefined) {
+    return {
+      field: "environment",
+      detail: `${launcherProblem(valued)}; ${valued} alone passes the server's value`,
+    };
   }
   return undefined;
 }
@@ -1584,6 +1680,7 @@ export function installRoot(path: Path.Path, file: string, home: string): string
     : root;
 }
 
+const isThreadIsolationError = Schema.is(ThreadIsolationError);
 const decodeObject = Schema.decodeOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
@@ -2122,6 +2219,26 @@ const make = Effect.gen(function* () {
         Effect.map((result) => (result.code === 0 ? result.stdout : undefined)),
         Effect.orElseSucceed(() => undefined),
       );
+  // Folders srt-win's account may already examine: each is asked for once a server.
+  const examined = new Set<string>();
+  /** Takes back all an account has on a folder by entries of its own, looking at it included. */
+  const takeBack = (folder: string, account: string) => {
+    examined.delete(folder);
+    return icacls([folder, "/remove:g", `*${account}`, "/Q"]);
+  };
+  /** Folders that sandboxes in use have by an entry made here, not by srt-win. */
+  const handGiven = new Set<string>();
+  const noteAccess = (account: string, folder: string) =>
+    fs
+      .makeDirectory(keptRoot, { recursive: true })
+      .pipe(
+        Effect.andThen(
+          writeAtomically(
+            path.join(keptRoot, keyOf(`${account}\n${folder}`)),
+            `${account}\n${folder}`,
+          ),
+        ),
+      );
   /**
    * Takes back the sandbox account's access to every folder a record names that is no longer
    * kept. A removal that fails keeps its record, so the next change or start tries again.
@@ -2135,12 +2252,12 @@ const make = Effect.gen(function* () {
     for (const name of held) {
       const file = path.join(keptRoot, name);
       const [was, folder] = (yield* fs.readFileString(file)).split("\n");
-      if (folder !== undefined && folders.includes(folder)) continue;
+      if (folder !== undefined && (folders.includes(folder) || handGiven.has(folder))) continue;
       // A record that names no folder, or one since deleted, holds nothing to take back.
       if (
         folder === undefined ||
         !(yield* exists(folder)) ||
-        (yield* icacls([folder, "/remove:g", `*${was}`, "/Q"])) !== undefined
+        (yield* takeBack(folder, was!)) !== undefined
       ) {
         yield* fs.remove(file);
       } else {
@@ -2151,12 +2268,9 @@ const make = Effect.gen(function* () {
     }
     return held;
   });
-  /** Whether the folder's own access list holds the kept grant itself, not any entry of the account. */
-  const holdsKept = Effect.fn("ThreadIsolation.holdsKept")(function* (
-    account: string,
-    folder: string,
-  ) {
-    yield* fs.makeDirectory(serverFolder, { recursive: true });
+  /** A folder's own access list, as icacls saves it; empty when it cannot be read. */
+  const accessList = Effect.fn("ThreadIsolation.accessList")(function* (folder: string) {
+    yield* fs.makeDirectory(serverFolder, { recursive: true }).pipe(Effect.ignore);
     const list = path.join(serverFolder, `${unguessable()}.acl`);
     const saved = yield* icacls([folder, "/save", list]);
     const text = yield* fs.readFile(list).pipe(
@@ -2164,16 +2278,24 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => ""),
     );
     yield* fs.remove(list, { force: true }).pipe(Effect.ignore);
-    return (
-      saved !== undefined &&
-      text.toLowerCase().includes(`(a;oici;0x1301bf;;;${account.toLowerCase()})`)
-    );
+    return saved === undefined ? "" : text;
   });
+  /** Whether the folder's own access list holds the kept grant itself, not any entry of the account. */
+  const holdsKept = (account: string, folder: string) =>
+    accessList(folder).pipe(
+      Effect.map((text) =>
+        text.toLowerCase().includes(`(a;oici;0x1301bf;;;${account.toLowerCase()})`),
+      ),
+    );
   /**
    * Gives the sandbox account the kept folders once and takes back the ones no longer listed.
    * A file here names each folder the account holds, so a removal finds it at a later start.
    */
-  const keepAccess = (account: string, folders: ReadonlyArray<string>) =>
+  const keepAccess = <E, R>(
+    account: string,
+    folders: ReadonlyArray<string>,
+    before: Effect.Effect<void, E, R>,
+  ) =>
     keptLock.withPermits(1)(
       Effect.gen(function* () {
         const held = yield* takeBackUnkept(folders);
@@ -2182,18 +2304,18 @@ const make = Effect.gen(function* () {
           // Asked of the folder itself at every start, not taken from the record: the revoke of
           // a thread that held the folder before it was kept takes the kept access with it.
           if (held.includes(name) && (yield* holdsKept(account, folder))) continue;
+          yield* before;
           // Modify without deleting the folder's children by its own right: srt-win's write grant.
           if ((yield* icacls([folder, "/grant", `*${account}:(OI)(CI)(M)`, "/Q"])) === undefined) {
             return yield* fail(
               `Thread isolation could not keep the sandbox's access to ${folder}. Turn off Keep access for it in Settings → Threads, ${TURN_OFF}.`,
             );
           }
-          yield* fs.makeDirectory(keptRoot, { recursive: true });
-          yield* writeAtomically(path.join(keptRoot, name), `${account}\n${folder}`);
+          yield* noteAccess(account, folder);
         }
       }).pipe(
         Effect.mapError((error) =>
-          error._tag === "ThreadIsolationError"
+          isThreadIsolationError(error)
             ? error
             : new ThreadIsolationError({
                 detail: "Thread isolation could not record the folders the sandbox keeps.",
@@ -2394,8 +2516,6 @@ const make = Effect.gen(function* () {
     );
   // What srt-win's own check last found, whatever starting it then did.
   let srtWinInstalled = false;
-  // Folders srt-win's account may already examine: each is asked for once a server.
-  const examined = new Set<string>();
   const windowsProblem = Effect.fn("ThreadIsolation.windowsProblem")(function* (
     windows: WindowsSandboxRuntime,
   ) {
@@ -3095,6 +3215,27 @@ const make = Effect.gen(function* () {
   const identity = yield* Effect.cached(gitIdentity.pipe(Effect.option));
 
   // What each key's launches left to undo; a key with no entry was never wrapped.
+  /** On Windows: a process srt-win holds grants for. */
+  interface Holder {
+    readonly pid: number;
+    readonly release: () => void;
+    readonly program: string;
+    readonly account: string;
+    /**
+     * Every folder it was to be given, which srt-win's revoke writes again: the identity it had,
+     * whether it was given, the access that is left of that, and whether that is an entry of
+     * T3 Code's own instead.
+     */
+    readonly rows: Map<
+      string,
+      {
+        readonly access: "read" | "write" | "none";
+        readonly id: string | undefined;
+        readonly given: boolean;
+        readonly byHand: boolean;
+      }
+    >;
+  }
   interface Launched {
     readonly folderName: string;
     readonly proxyIds: Array<string>;
@@ -3110,22 +3251,31 @@ const make = Effect.gen(function* () {
     /** On Windows: the start of this key's srt-win holder, shared by its launches. */
     holding?: Promise<{ readonly pid: number; readonly release: () => void }> | undefined;
     /** On Windows: the process this key's srt-win grants are held by. */
-    holder?: {
-      readonly pid: number;
-      readonly release: () => void;
-      readonly program: string;
-      readonly account: string;
-    };
-    /** On Windows: every folder this key's holder has been granted, and each one's identity. */
-    granted?: {
-      readonly read: ReadonlyArray<string>;
-      readonly write: ReadonlyArray<string>;
-      readonly ids: ReadonlyMap<string, string | undefined>;
-    };
+    holder?: Holder;
+    /** On Windows: the folders this key's sandbox has, whoever's grant or the kept access gives. */
+    uses?: { readonly read: ReadonlyArray<string>; readonly write: ReadonlyArray<string> };
+    /** On Windows: those the settings took meanwhile, across its launches: not kept for idle time. */
+    lost?: NonNullable<Launched["uses"]>;
     /** On Windows: srt-win's command that hands the owner back what the sandbox left. */
     handBack?: { readonly argv: Array<string>; readonly cwd: string } | undefined;
-    /** On Windows: by protected file, the watch that denies it again when it is replaced. */
-    guards?: Map<string, NodeFS.FSWatcher>;
+    /** On Windows: by protected entry, the watch that denies it again when it is replaced. */
+    guards?: Map<string, { readonly close: () => void }>;
+    /** On Windows: those of the thread's last session, until this one's stand. */
+    lastGuards?: ReadonlyMap<string, { readonly close: () => void }> | undefined;
+    /** On Windows, by identity: its own worktrees' git folders, which no other launch denies. */
+    worktreeGitDirs?: ReadonlyMap<string, string>;
+    /** On Windows, by identity: git folders whose HEAD and index are this key's thread's own. */
+    ownCheckouts?: ReadonlySet<string>;
+    /** On Windows: the HEAD and index it must not write, by file, with their folder's identity. */
+    otherCheckouts?: Map<string, string>;
+    /** On Windows: ends this key's claim on them, denying them again to the sandboxes left. */
+    leaveWorktrees?: Effect.Effect<void>;
+    /** On Windows: the same for `ownCheckouts`. */
+    leaveCheckouts?: Effect.Effect<void>;
+    /** On Windows, by folder identity: what this key's sandbox must not do to the folder. */
+    heldFolders?: ReadonlyMap<string, string>;
+    /** On Windows: the empty .git files this key needs in folders without git. */
+    placeholders?: Set<string>;
     thread?: string | undefined;
   }
   const launches = new Map<string, Launched>();
@@ -3693,6 +3843,230 @@ const make = Effect.gen(function* () {
     yield* writeAtomically(foldersFile, `${[...lines].join("\n")}\n`);
   });
 
+  // The denies launches write on what git reads or runs, and the empty .git files they need,
+  // are decided and written one launch at a time: another's release or start changes both.
+  const denyLock = yield* Semaphore.make(1);
+  /** Names each empty .git file made here, so one left by a killed server goes at the next start. */
+  const placeholderRoot = path.join(stateDir, "isolation-placeholders");
+  const placeholderRecord = (file: string) => path.join(placeholderRoot, keyOf(file));
+  /**
+   * Holds the place of the .git a folder has not got, so a thread cannot make one the server's
+   * git would obey. srt-win can hold it too, but rewrites every file's access below the folder
+   * to do so, at each start and exit. Whether the file is there.
+   */
+  const takePlaceholder = (launched: Launched, file: string) =>
+    denyLock.withPermits(1)(
+      Effect.gen(function* () {
+        const record = placeholderRecord(file);
+        if (!(yield* exists(file))) {
+          yield* fs.makeDirectory(placeholderRoot, { recursive: true });
+          yield* writeAtomically(record, file);
+          yield* createIfMissing(file, "");
+        }
+        if (yield* exists(record)) (launched.placeholders ??= new Set()).add(file);
+        return yield* exists(file);
+      }).pipe(Effect.orElseSucceed(() => false)),
+    );
+  /**
+   * An idle thread's folder without git stays open to every sandbox. While one runs, the empty
+   * .git is there that keeps it from making one; once none does it is gone, for the owner's own
+   * `git init`. A folder that has a .git of its own by now is let go: nothing guards that.
+   */
+  const holdIdlePlaceholders = (account: string) =>
+    denyLock.withPermits(1)(
+      Effect.gen(function* () {
+        for (const [pid, { placeholders }] of lingering) {
+          for (const file of placeholders ?? []) {
+            const stat = yield* fs.stat(file).pipe(Effect.option);
+            if (stat._tag === "Some" && stat.value.type === "File" && Number(stat.value.size) === 0)
+              continue;
+            const held =
+              stat._tag === "None" &&
+              (yield* fs.makeDirectory(placeholderRoot, { recursive: true }).pipe(
+                Effect.andThen(writeAtomically(placeholderRecord(file), file)),
+                Effect.andThen(createIfMissing(file, "")),
+                Effect.andThen(icacls(denyWrites(account, file, FILE_DENY))),
+                Effect.map((said) => said !== undefined),
+                Effect.orElseSucceed(() => false),
+              ));
+            const entry = lingering.get(pid);
+            if (!held && entry !== undefined) lingering.set(pid, { ...entry, ending: true });
+          }
+        }
+      }),
+    );
+  const dropPlaceholders = (files: Iterable<string>) =>
+    denyLock.withPermits(1)(
+      Effect.forEach(
+        files,
+        (file) =>
+          Effect.gen(function* () {
+            const idle = [...lingering.values()].filter(({ ending }) => ending !== true);
+            const needing = launches.size > 0 ? [...launches.values(), ...idle] : [];
+            if (needing.some((other) => other.placeholders?.has(file))) return;
+            const stat = yield* fs.stat(file).pipe(Effect.option);
+            if (stat._tag === "Some" && stat.value.type === "File" && Number(stat.value.size) === 0)
+              yield* fs.remove(file);
+            yield* fs.remove(placeholderRecord(file), { force: true });
+          }).pipe(Effect.ignore),
+        { discard: true },
+      ),
+    );
+  if (platform === "win32") {
+    yield* fs.readDirectory(placeholderRoot).pipe(
+      Effect.flatMap((names) =>
+        Effect.forEach(names, (name) => fs.readFileString(path.join(placeholderRoot, name))),
+      ),
+      Effect.flatMap(dropPlaceholders),
+      Effect.ignore,
+      Effect.forkIn(layerScope),
+    );
+  }
+
+  // Each folder's identity (volume and file ID), or undefined where it cannot be read.
+  const folderIds = (folders: ReadonlyArray<string>) =>
+    Effect.forEach(
+      folders,
+      (folder) =>
+        fs.stat(folder).pipe(
+          Effect.map((info): readonly [string, string | undefined] => [
+            folder,
+            Option.isSome(info.ino) ? `${info.dev}:${info.ino.value}` : undefined,
+          ]),
+          Effect.orElseSucceed((): readonly [string, string | undefined] => [folder, undefined]),
+        ),
+      { concurrency: 8 },
+    ).pipe(Effect.map((pairs) => new Map(pairs)));
+  /** Names each folder denied to the sandbox account, for a later launch that may write it. */
+  const denialRoot = path.join(stateDir, "isolation-denials");
+  const undeny = (account: string, entry: string) => [entry, "/remove:d", `*${account}`];
+  // Its earlier denial is removed in the same command: icacls adds a second one otherwise.
+  const FILE_DENY = "(WD,AD,WEA,WA,DE,WDAC,WO)";
+  const denyWrites = (account: string, entry: string, rights = SRT_WIN_FOLDER_DENY) => [
+    ...undeny(account, entry),
+    "/deny",
+    `*${account}:${rights}`,
+  ];
+  /** False once it was taken away, or the owner's `git init` came in its place. */
+  const isEmptyFile = (file: string) => {
+    try {
+      const stat = NodeFS.statSync(file, { throwIfNoEntry: false });
+      return stat !== undefined && stat.isFile() && stat.size === 0;
+    } catch {
+      return true;
+    }
+  };
+  /** The watches that deny a protected entry again, with how many sessions need each. */
+  const watches = new Map<string, { owners: number; close: () => void }>();
+  const isWorktreeGitDir = (folder: string) => path.basename(path.dirname(folder)) === "worktrees";
+  /** Whether a live launch works in this git folder: its denial would stop that thread's git. */
+  const isWorkedIn = (identity: string) =>
+    [...launches.values()].some((launched) => launched.worktreeGitDirs?.has(identity) === true);
+  const checkoutState = (gitFolder: string) =>
+    ["HEAD", "index"].map((name) => path.join(gitFolder, name));
+  /** Whether a live launch works in the checkout of this git folder: its git replaces both. */
+  const isCheckoutWorkedIn = (identity: string) =>
+    [...launches.values()].some((launched) => launched.ownCheckouts?.has(identity) === true);
+  /** Denies again, to the live sandboxes that must not write them, what ended launches had. */
+  const denyCheckoutsAgain = Effect.fn("ThreadIsolation.denyCheckoutsAgain")(function* (
+    account: string,
+    left: ReadonlySet<string>,
+  ) {
+    const held = () =>
+      [...launches.values()].flatMap(({ otherCheckouts }) =>
+        [...(otherCheckouts ?? [])].flatMap(([file, identity]) =>
+          left.has(identity) && !isCheckoutWorkedIn(identity) ? [file] : [],
+        ),
+      );
+    // Nothing to deny waits for no other launch.
+    if (held().length === 0) return;
+    yield* denyLock.withPermits(1)(
+      Effect.suspend(() =>
+        Effect.forEach(
+          new Set(held()),
+          (file) =>
+            Effect.gen(function* () {
+              if ((yield* icacls(denyWrites(account, file, FILE_DENY))) === undefined)
+                yield* Effect.logWarning("Thread isolation could not deny a file again", { file });
+            }),
+          { discard: true },
+        ),
+      ),
+    );
+  });
+  const isHeld = (identity: string) => deniedRights(identity) !== undefined;
+  /** The denial live launches need on a folder: all writing, unless one of them works in it. */
+  const deniedRights = (identity: string) => {
+    const held = [...launches.values()].flatMap(
+      (launched) => launched.heldFolders?.get(identity) ?? [],
+    );
+    if (held.includes(SRT_WIN_FOLDER_DENY) && !isWorkedIn(identity)) return SRT_WIN_FOLDER_DENY;
+    const inPlace = held.filter((rights) => rights !== SRT_WIN_FOLDER_DENY).join();
+    const rights = ["DE", "DC"].filter((right) => inPlace.includes(right));
+    return rights.length > 0 ? `(${rights.join(",")})` : undefined;
+  };
+  /**
+   * Denies again what live sandboxes must not write among folders another launch had: none
+   * denied a worktree in use.
+   */
+  const denyAgain = Effect.fn("ThreadIsolation.denyAgain")(function* (
+    account: string,
+    folders: Iterable<string>,
+  ) {
+    const held = [...(yield* folderIds([...folders]))].filter(([folder, id]) =>
+      isHeld(id ?? folder),
+    );
+    // Nothing to deny waits for no other launch.
+    if (held.length === 0) return;
+    yield* denyLock.withPermits(1)(
+      Effect.forEach(
+        held,
+        ([folder, id]) =>
+          Effect.gen(function* () {
+            const rights = deniedRights(id ?? folder);
+            if (rights === undefined) return;
+            if (
+              rights !== SRT_WIN_FOLDER_DENY &&
+              deniesOnly(yield* accessList(folder), account, rights)
+            )
+              return;
+            if ((yield* icacls(denyWrites(account, folder, rights))) === undefined)
+              yield* Effect.logWarning("Thread isolation could not deny a folder again", {
+                folder,
+              });
+          }),
+        { discard: true },
+      ),
+    );
+  });
+
+  /**
+   * Ends the denials an earlier launch left on folders in these that no live launch holds: a
+   * provider's own project folder is held only from that provider's threads.
+   */
+  const returnFolders = Effect.fn("ThreadIsolation.returnFolders")(function* (
+    account: string,
+    writable: ReadonlyArray<string>,
+    ownWorktrees: Launched["worktreeGitDirs"],
+  ) {
+    const records = yield* fs.readDirectory(denialRoot).pipe(Effect.orElseSucceed(() => []));
+    for (const name of records) {
+      const record = path.join(denialRoot, name);
+      const folder = yield* fs.readFileString(record).pipe(Effect.orElseSucceed(() => ""));
+      const there = yield* exists(folder);
+      if (there) {
+        if (!writable.some((outer) => deniedHolds(outer, folder, platform))) continue;
+        const identity = (yield* folderIds([folder])).get(folder) ?? folder;
+        // A worktree's is lifted by its own thread's start alone, which has denied what git reads.
+        if (isHeld(identity) || (isWorktreeGitDir(folder) && !ownWorktrees?.has(identity)))
+          continue;
+      }
+      if (there && (yield* icacls(undeny(account, folder))) === undefined)
+        yield* Effect.logWarning("Thread isolation could not end a folder's denial", { folder });
+      else yield* fs.remove(record, { force: true }).pipe(Effect.ignore);
+    }
+  });
+
   // A released thread's srt-win holder lingers, its grants with it, until the thread's next
   // launch, which takes it over: srt-win writes every file's access on each grant and revoke,
   // held or not, so only a grant left in place spares a resume that walk. No timer (the owner,
@@ -3700,14 +4074,109 @@ const make = Effect.gen(function* () {
   const lingering = new Map<
     number,
     {
-      readonly thread: string;
-      readonly holder: NonNullable<Launched["holder"]>;
-      readonly granted: NonNullable<Launched["granted"]>;
-      readonly revoke: Effect.Effect<void>;
+      readonly thread: string | undefined;
+      readonly holder: Holder;
+      readonly uses: NonNullable<Launched["uses"]>;
+      /** The sandbox account keeps the folders, so what git reads there stays denied to it. */
+      readonly guards?: Launched["guards"];
+      readonly placeholders?: Launched["placeholders"];
+      /** Its sandbox still hands back what it left: neither taken over nor let go. */
+      readonly busy?: boolean;
+      /** To be let go once nobody uses its folders. */
+      readonly ending?: boolean;
+      readonly lost?: Launched["lost"];
+      /** The settings took folders from it: what nobody else uses is taken back. */
+      readonly reduced?: boolean;
     }
   >();
-  const revokeHolder = (holder: NonNullable<Launched["holder"]>) =>
+  // One grant or revoke at a time, as srt-win itself does them: a start that chooses whose grants
+  // serve it sees every other's finished.
+  const grantLock = yield* Semaphore.make(1);
+  const grantFolders = (
+    holder: Holder,
+    folders: { readonly read: ReadonlyArray<string>; readonly write: ReadonlyArray<string> },
+  ) =>
     runner
+      .run({
+        command: holder.program,
+        args: [
+          "acl",
+          "grant",
+          "--holder-pid",
+          String(holder.pid),
+          "--sandbox-user-sid",
+          holder.account,
+        ],
+        stdin: encodeJson(folders),
+        // srt-win writes every file's access below a granted folder, so the time grows with the
+        // project: a root of 460,000 files never finished inside a limit of 60 seconds, and no
+        // thread in it started. The turn's own interruption ends it.
+        timeout: Duration.infinity,
+        timeoutBehavior: "timedOutResult",
+      })
+      .pipe(
+        Effect.option,
+        // Another grant can outlast srt-win's 60 s wait for its lock: nothing was applied yet.
+        Effect.repeat({
+          while: (result) =>
+            result._tag === "Some" &&
+            result.value.code !== 0 &&
+            !result.value.timedOut &&
+            result.value.stderr.includes(".acl-init.lock not acquired within"),
+        }),
+      );
+  const isGranted = (result: Effect.Success<ReturnType<typeof grantFolders>>) =>
+    result._tag === "Some" && result.value.code === 0 && !result.value.timedOut;
+  /**
+   * Grants a holder these folders and records them: at once as named, as given once they are.
+   * Undefined once done, or why not.
+   */
+  const give = Effect.fn("ThreadIsolation.give")(function* (
+    holder: Holder,
+    folders: Parameters<typeof grantFolders>[1],
+    ids: ReadonlyMap<string, string | undefined>,
+  ) {
+    // srt-win refuses a folder made again at its path while any holder has the one before, which
+    // may be in use for long: such a folder gets the same entry without srt-win.
+    const holders = [...launches.values(), ...lingering.values()].flatMap((other) =>
+      other.holder === undefined ? [] : [other.holder],
+    );
+    const byHand = (folder: string) =>
+      [...holders, holder].some(({ rows }) => {
+        const row = rows.get(folder);
+        return row !== undefined && (row.byHand || row.id !== ids.get(folder));
+      });
+    const wanted = (["read", "write"] as const).flatMap((access) =>
+      folders[access].map((folder) => ({ folder, access, byHand: byHand(folder) })),
+    );
+    const record = (given: boolean) => {
+      for (const { folder, ...row } of wanted)
+        holder.rows.set(folder, { ...row, id: ids.get(folder), given });
+    };
+    record(false);
+    const named = (kind: "read" | "write") =>
+      wanted.flatMap(({ access, byHand, folder }) => (byHand || access !== kind ? [] : [folder]));
+    const native = { read: named("read"), write: named("write") };
+    if (native.read.length + native.write.length > 0) {
+      const result = yield* grantFolders(holder, native);
+      if (!isGranted(result)) return result._tag === "Some" ? result.value.stderr.trim() : "";
+    }
+    for (const { access, byHand, folder } of wanted) {
+      if (!byHand) continue;
+      // Recorded like a kept folder, so a server that was killed takes it back at a later start.
+      handGiven.add(folder);
+      const noted = yield* noteAccess(holder.account, folder).pipe(Effect.option);
+      const rights = access === "write" ? "M" : "RX";
+      const entry = `*${holder.account}:(OI)(CI)(${rights})`;
+      if (noted._tag === "None" || (yield* icacls([folder, "/grant:r", entry, "/Q"])) === undefined)
+        return folder;
+    }
+    record(true);
+    return undefined;
+  });
+  const revokeHolder = (holder: Holder) => {
+    for (const row of holder.rows.keys()) examined.delete(row);
+    return runner
       .run({
         command: holder.program,
         args: [
@@ -3724,40 +4193,238 @@ const make = Effect.gen(function* () {
         timeoutBehavior: "timedOutResult",
       })
       .pipe(Effect.ignore, Effect.ensuring(Effect.sync(() => holder.release())));
-  // Each folder's identity (volume and file ID), or undefined where it cannot be read.
-  const folderIds = (folders: ReadonlyArray<string>) =>
-    Effect.forEach(
-      folders,
-      (folder) =>
-        fs.stat(folder).pipe(
-          Effect.map((info): readonly [string, string | undefined] => [
-            folder,
-            Option.isSome(info.ino) ? `${info.dev}:${info.ino.value}` : undefined,
-          ]),
-          Effect.orElseSucceed((): readonly [string, string | undefined] => [folder, undefined]),
-        ),
-      { concurrency: 8 },
-    ).pipe(Effect.map((pairs) => new Map(pairs)));
-  const endLingering = (pid: number) =>
+  };
+  const holdsFolder = (outer: string, inner: string) => deniedHolds(outer, inner, platform);
+  /**
+   * Lets the holders that end go. While a sandbox uses a folder, no grant or revoke may name it,
+   * one in it or one around it: for the length of its walk srt-win drops the entries that keep
+   * .git in its place there, with an agent running. Until then a holder only loses what nobody
+   * uses.
+   */
+  const closeGuards = (guards: Launched["lastGuards"]) => {
+    for (const guard of guards?.values() ?? []) guard.close();
+  };
+  const letsGo = () =>
+    [...lingering.values()].some(({ busy, ending, reduced }) => !busy && (ending || reduced));
+  const letGoLocked = Effect.gen(function* () {
+    for (const [pid, entry] of lingering) {
+      const { busy, ending, guards, holder } = entry;
+      if (busy || !(ending || entry.reduced)) continue;
+      const users = [
+        ...[...launches.values()].map(({ uses }) => ({ uses, idle: false })),
+        ...[...lingering.values()].map(({ busy, ending, uses }) => ({
+          uses: ending ? undefined : uses,
+          idle: !busy,
+        })),
+      ].flatMap(({ uses, idle }) => (uses === undefined ? [] : [{ ...uses, idle }]));
+      const used = users.flatMap(({ read, write }) => [...read, ...write]);
+      const touches = (row: string) =>
+        used.some((folder) => holdsFolder(row, folder) || holdsFolder(folder, row));
+      if (ending && ![...holder.rows.keys()].some(touches)) {
+        lingering.delete(pid);
+        closeGuards(guards);
+        for (const [row, { access, byHand }] of holder.rows) {
+          if (!byHand || access === "none") continue;
+          yield* takeBack(row, holder.account);
+          handGiven.delete(row);
+        }
+        yield* revokeHolder(holder);
+        yield* dropPlaceholders(entry.placeholders ?? []);
+        continue;
+      }
+      // What only others still use goes once they end, whose own holders do not have it.
+      let owes = false;
+      for (const [row, had] of holder.rows) {
+        const { access } = had;
+        const neededBy = (some: typeof users) => {
+          // One around an idle thread's folder goes too: its next session is granted its own.
+          const needs = (kind: (user: (typeof users)[number]) => ReadonlyArray<string>) =>
+            some.some((user) =>
+              kind(user).some(
+                (folder) => folder === row || (!user.idle && holdsFolder(row, folder)),
+              ),
+            );
+          return needs(({ write }) => write)
+            ? access
+            : access !== "none" && needs(({ read, write }) => [...read, ...write])
+              ? "read"
+              : "none";
+        };
+        const left = neededBy(users);
+        if (left !== neededBy([{ ...entry.uses, idle: true }])) owes = true;
+        if (left === access) continue;
+        const reduce =
+          left === "read"
+            ? icacls([row, "/grant:r", `*${holder.account}:(OI)(CI)(RX)`, "/Q"])
+            : takeBack(row, holder.account);
+        // A past session's own folders are gone: nothing to ask Windows for.
+        if ((yield* exists(row)) && (yield* reduce) === undefined) {
+          owes = true;
+          yield* Effect.logWarning("Thread isolation could not take a folder back yet", {
+            folder: row,
+          });
+        } else {
+          // srt-win still counts it as given: a later grant of its own would give all back.
+          holder.rows.set(row, { ...had, access: left, byHand: true });
+          if (left === "none") handGiven.delete(row);
+        }
+      }
+      if (lingering.get(pid) === entry) lingering.set(pid, { ...entry, reduced: owes });
+    }
+  });
+  const letGo = Effect.suspend(() =>
+    letsGo() ? grantLock.withPermits(1)(letGoLocked) : Effect.void,
+  );
+  const endLingering = (ends: (thread: string | undefined, holder: Holder) => boolean) =>
     Effect.suspend(() => {
-      const entry = lingering.get(pid);
-      if (entry === undefined) return Effect.void;
-      lingering.delete(pid);
-      return entry.revoke;
-    });
-  const endLingeringWhere = (keep: (thread: string) => boolean) =>
-    Effect.suspend(() => {
-      const ending = [...lingering].filter(([, entry]) => !keep(entry.thread));
-      return Effect.forEach(ending, ([pid]) => endLingering(pid), { discard: true }).pipe(
-        Effect.as(ending.length),
-      );
+      for (const [pid, entry] of lingering)
+        if (ends(entry.thread, entry.holder)) lingering.set(pid, { ...entry, ending: true });
+      return letGo;
     });
   const endLingeringOf = (thread: string | undefined) =>
-    thread === undefined ? Effect.void : Effect.asVoid(endLingeringWhere((o) => o !== thread));
+    endLingering((other) => thread !== undefined && other === thread);
+  // For a start that needs none of it: another thread's grant can take minutes.
+  const endLingeringApart = (thread: string | undefined) =>
+    endLingeringOf(thread).pipe(Effect.forkIn(layerScope, { startImmediately: true }));
   yield* Scope.addFinalizer(
     layerScope,
-    endLingeringWhere(() => false),
+    // The threads that use them end with the server.
+    Effect.suspend(() =>
+      Effect.forEach([...lingering.values()], ({ holder }) => revokeHolder(holder), {
+        discard: true,
+      }),
+    ),
   );
+
+  /**
+   * Keeps the sandboxes that may write a repository's .git from a worktree just made there: their
+   * starts denied only the ones there were. Whether git's own file there is still as it wrote it;
+   * a sandbox could have led git elsewhere before the denial.
+   */
+  const holdWorktree = Effect.fn("ThreadIsolation.holdWorktree")(function* (worktree: string) {
+    const account = sandbox?.windows?.account;
+    if (account === undefined) return true;
+    const pointer = yield* fs
+      .readFileString(path.join(worktree, ".git"))
+      .pipe(Effect.orElseSucceed(() => ""));
+    const written = /^gitdir: (.+)$/m.exec(pointer)?.[1]?.trim();
+    if (written === undefined || !isWorktreeGitDir(written)) return true;
+    const gitDir = yield* realPath(path.resolve(worktree, written));
+    yield* fs.makeDirectory(denialRoot, { recursive: true });
+    yield* createIfMissing(path.join(denialRoot, keyOf(gitDir)), gitDir);
+    // Where Windows keeps no access lists, no sandbox can start either.
+    if ((yield* icacls(denyWrites(account, gitDir))) === undefined) return true;
+    // Null for one that is there and cannot be read: a sandbox may have closed it to others.
+    const read = (file: string) =>
+      fs
+        .readFileString(file)
+        .pipe(
+          Effect.catch((error) =>
+            Effect.succeed(error.reason._tag === "NotFound" ? undefined : null),
+          ),
+        );
+    const lines = (text: string | null | undefined) =>
+      (text ?? "").split("\n").map((line) => line.trim());
+    const [commondir, config] = ["commondir", "config.worktree"].map((name) =>
+      path.join(gitDir, name),
+    ) as [string, string];
+    const [common, own] = [yield* read(commondir), yield* read(config)];
+    // Git copies the repository's own there, less what is only for its main checkout.
+    const given = lines(yield* read(path.join(gitDir, "..", "..", "config.worktree")));
+    if (
+      common?.trim() !== "../.." ||
+      own === null ||
+      lines(own).some((line) => line !== "" && !given.includes(line))
+    )
+      return false;
+    // Windows asks at the opening of a file only: a sandbox that has one of these open keeps the
+    // file that was, not the one put in its place.
+    const replace = (file: string, text: string) =>
+      // Made beside it, so that it has the denial, and on the same drive.
+      fs
+        .writeFileString(`${file}.new`, text, { flag: "wx" })
+        .pipe(Effect.andThen(fs.rename(`${file}.new`, file)));
+    return yield* replace(commondir, common).pipe(
+      Effect.andThen(own === undefined ? Effect.void : replace(config, own)),
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+  });
+  /**
+   * Ends idle threads' claims on a worktree about to be removed: Windows moves no folder while
+   * something in it is watched. Their access goes once the removal is over.
+   */
+  const leaveFolder = (removed: string) =>
+    Effect.acquireRelease(
+      Effect.map(realPath(removed), (folder) => {
+        for (const [pid, entry] of lingering) {
+          if (!entry.uses.write.some((used) => holdsFolder(folder, used))) continue;
+          closeGuards(entry.guards);
+          lingering.set(pid, { ...entry, guards: undefined, ending: true });
+        }
+      }),
+      () => letGo.pipe(Effect.forkIn(layerScope)),
+    );
+  // A new worktree's grant lingers as if its thread had ended, for that thread to take over.
+  const prepareFolder = Effect.fn("ThreadIsolation.prepareFolder")(function* (
+    wanted: string,
+    thread: string,
+  ) {
+    const windows = sandbox?.windows;
+    if (windows === undefined) return;
+    const folder = yield* realPath(wanted);
+    if (deletesChildren(yield* accessList(folder), windows.account)) return;
+    // Sandboxed threads can write there from now on, so the server's git there is hardened, and
+    // what tells git where the repository is stays as git wrote it.
+    yield* markFolder([folder]);
+    const git = path.join(folder, ".git");
+    if ((yield* icacls(denyWrites(windows.account, git, FILE_DENY))) === undefined) return;
+    const holder: Holder = {
+      ...(yield* attempt("", () => windows.runtime.hold())),
+      program: windows.runtime.program,
+      account: windows.account,
+      rows: new Map(),
+    };
+    const uses = { read: [], write: [folder] };
+    // Behind a large grant this would wait for minutes, which the thread's own start then does.
+    yield* folderIds([folder]).pipe(
+      Effect.flatMap((ids) => grantLock.withPermits(1)(give(holder, uses, ids))),
+      Effect.timeoutOption("5 seconds"),
+      Effect.map((failed) => Option.isSome(failed) && failed.value === undefined),
+      Effect.tap((given) =>
+        Effect.sync(() => {
+          if (given) lingering.set(holder.pid, { thread, holder, uses });
+        }),
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (!lingering.has(holder.pid)) holder.release();
+        }),
+      ),
+    );
+  });
+  const preparesFolder = Effect.fn("ThreadIsolation.preparesFolder")(function* (thread: string) {
+    if (sandbox?.windows === undefined) return false;
+    const stored = yield* settings.getSettings;
+    const { policy, own } = effectivePolicy(stored, threadsOf(thread));
+    if (!stored.threadIsolation || (own?.disabled && !isolationRequired)) return false;
+    return chooseBackend(yield* current, platform, policy.backend).backend === "srt";
+  });
+  if (platform === "win32") {
+    setFolderPreparation({
+      wanted: (thread) => preparesFolder(thread).pipe(Effect.orElseSucceed(() => false)),
+      prepare: (folder, thread) => prepareFolder(folder, thread).pipe(Effect.ignore),
+      holds: Effect.suspend(() =>
+        sandbox?.windows === undefined ? Effect.succeed(false) : enabled,
+      ),
+      hold: (worktree) => holdWorktree(worktree).pipe(Effect.orElseSucceed(() => true)),
+      leave: leaveFolder,
+    });
+    yield* Scope.addFinalizer(
+      layerScope,
+      Effect.sync(() => setFolderPreparation()),
+    );
+  }
 
   const handBackNow = (launched: Launched) =>
     launched.handBack === undefined || launched.holder === undefined
@@ -3780,13 +4447,48 @@ const make = Effect.gen(function* () {
       { discard: true },
     );
 
+  /** What is left of a sandbox's folders once the settings took some. */
+  const stillNamed = (
+    { read, write }: NonNullable<Launched["uses"]>,
+    lost: Launched["lost"],
+  ): NonNullable<Launched["uses"]> => {
+    const gone = (kind: "read" | "write") => (folder: string) =>
+      lost?.[kind].some((outer) => holdsFolder(outer, folder)) === true;
+    return {
+      read: [...read, ...write.filter(gone("write"))].filter((folder) => !gone("read")(folder)),
+      write: write.filter((folder) => !gone("write")(folder)),
+    };
+  };
   const releaseNow = Effect.fn("ThreadIsolation.release")(function* (
     stateKey: string,
     launched: Launched,
   ) {
+    const isolates = yield* enabled;
     if (launches.get(stateKey) !== launched) return;
     launches.delete(stateKey);
-    for (const guard of launched.guards?.values() ?? []) guard.close();
+    const { holder, thread, uses } = launched;
+    // A start that ended before its own guards stood leaves the last session's.
+    for (const [file, guard] of launched.lastGuards ?? [])
+      if (launched.guards?.has(file)) guard.close();
+      else (launched.guards ??= new Map()).set(file, guard);
+    // Its private folder goes below, which Windows does not remove while something there is watched.
+    for (const [file, guard] of launched.guards ?? []) {
+      if (!holdsFolder(root, file)) continue;
+      guard.close();
+      launched.guards?.delete(file);
+    }
+    // In one step with the end of the launch: a start meanwhile must find what it holds.
+    const entry = {
+      thread,
+      uses: stillNamed(uses ?? { read: [], write: [] }, launched.lost),
+      guards: launched.guards,
+      placeholders: launched.placeholders,
+      lost: launched.lost,
+      reduced: launched.lost !== undefined,
+      ending: !isolates || thread === undefined || uses === undefined,
+    };
+    if (holder === undefined) closeGuards(entry.guards);
+    else lingering.set(holder.pid, { ...entry, holder, busy: true });
     for (const id of launched.proxyIds) {
       proxyHosts.delete(id);
       proxyShared.delete(id);
@@ -3795,7 +4497,6 @@ const make = Effect.gen(function* () {
     launched.sharedPorts.length = 0;
     // srt removes the placeholders it made for absent protected paths once no sandbox runs.
     for (; launched.srtWraps > 0; launched.srtWraps -= 1) sandbox?.manager.cleanupAfterCommand();
-    const { holder } = launched;
     // A holder still starting when its key ends is let go once it has.
     if (holder === undefined && launched.holding !== undefined) {
       const holding = launched.holding;
@@ -3806,17 +4507,37 @@ const make = Effect.gen(function* () {
     }
     if (holder !== undefined) {
       // While the sandbox account still has its folders: it alone can open what it kept private.
-      yield* handBackNow(launched);
-      if (launched.thread === undefined || launched.granted === undefined)
-        yield* revokeHolder(holder);
-      else
-        lingering.set(holder.pid, {
-          thread: launched.thread,
-          holder,
-          granted: launched.granted,
-          revoke: revokeHolder(holder),
-        });
+      yield* handBackNow(launched).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            const now = lingering.get(holder.pid);
+            if (now !== undefined) lingering.set(holder.pid, { ...now, busy: false });
+          }),
+        ),
+      );
     }
+    const settle = Effect.suspend(() => (letsGo() ? letGoLocked : Effect.void)).pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          dropPlaceholders(
+            new Set(
+              [launched, ...(launches.size === 0 ? lingering.values() : [])].flatMap(
+                ({ placeholders }) => [...(placeholders ?? [])],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // Closing a session never waits for another thread's grant, which can take minutes.
+    if (holder !== undefined || launched.placeholders !== undefined) {
+      const settled = yield* grantLock.withPermitsIfAvailable(1)(settle);
+      if (settled._tag === "None")
+        yield* grantLock.withPermits(1)(settle).pipe(Effect.forkIn(layerScope));
+    }
+    // Also after a start that failed: others left these folders alone while it lasted.
+    if (launched.leaveWorktrees !== undefined) yield* launched.leaveWorktrees;
+    if (launched.leaveCheckouts !== undefined) yield* launched.leaveCheckouts;
     const docker = launched.containers.length > 0 ? yield* which("docker") : null;
     if (docker !== null) yield* run(docker, ["rm", "-f", ...launched.containers]);
     if (launched.credential !== undefined) yield* leaveAccount(launched.credential);
@@ -3858,15 +4579,68 @@ const make = Effect.gen(function* () {
         marks.set(key, { thread, reason });
       }
     });
+  const foldersIn = (stored: Effect.Success<typeof settings.getSettings>) => {
+    const policies = [
+      [],
+      ...Object.keys(stored.threadIsolationOverrides).map((thread) => [thread]),
+    ].map((threads) => effectivePolicy(stored, threads).policy);
+    return {
+      read: policies.flatMap(({ readableFolders }) => readableFolders),
+      write: policies.flatMap(({ keptFolders, writableFolders }) => [
+        ...keptFolders,
+        ...writableFolders,
+      ]),
+    };
+  };
+  let namedFolders = foldersIn(yield* settings.getSettings);
   // Turned off, no session is isolated, so none is marked; turned on again, none is stale. The
   // status read while it is off clears them too, for a server whose changes are not streamed.
   yield* settings.subscribeChanges.pipe(
     Effect.flatMap((stream) =>
       Stream.runForEach(stream, (current) =>
         Effect.gen(function* () {
+          // Folders taken off the settings: an idle thread's claim must not keep them reachable.
+          const named = foldersIn(current);
+          const change = (kind: "read" | "write") => {
+            const of = ({ read, write }: typeof named) =>
+              kind === "write" ? write : [...read, ...write];
+            const [before, now] = [of(namedFolders), of(named)];
+            return Effect.all({
+              gone: Effect.forEach(
+                before.filter((folder) => !now.includes(folder)),
+                realPath,
+              ),
+              back: Effect.forEach(
+                now.filter((folder) => !before.includes(folder)),
+                realPath,
+              ),
+            });
+          };
+          const took = { read: yield* change("read"), write: yield* change("write") };
+          namedFolders = named;
+          const lose = (lost: Launched["lost"]) => {
+            const of = (kind: "read" | "write") => [
+              ...(lost?.[kind] ?? []).filter(
+                (folder) => !took[kind].back.some((outer) => holdsFolder(outer, folder)),
+              ),
+              ...took[kind].gone,
+            ];
+            return { read: of("read"), write: of("write") };
+          };
+          const less = took.read.gone.length + took.write.gone.length > 0;
+          for (const [pid, entry] of lingering) {
+            if (!less && entry.lost === undefined) continue;
+            const lost = lose(entry.lost);
+            const uses = stillNamed(entry.uses, lost);
+            lingering.set(pid, { ...entry, lost, uses, reduced: less || entry.reduced === true });
+          }
+          for (const launched of launches.values())
+            if (less || launched.lost !== undefined) launched.lost = lose(launched.lost);
+          // Apart from this stream, whose other edits must not wait for a grant that runs.
+          yield* letGo.pipe(Effect.forkIn(layerScope));
           if (!current.threadIsolation) {
             yield* changing(() => marks.clear());
-            yield* endLingeringWhere(() => false);
+            yield* endLingering(() => true).pipe(Effect.forkIn(layerScope));
           }
           // A folder taken off the kept list loses the access now, not at some later start. The
           // list is read once the lock is held: a start may have been granting for minutes.
@@ -3879,7 +4653,7 @@ const make = Effect.gen(function* () {
                 );
               }),
             )
-            .pipe(Effect.ignore);
+            .pipe(Effect.ignore, Effect.forkIn(layerScope));
         }),
       ),
     ),
@@ -3956,6 +4730,7 @@ const make = Effect.gen(function* () {
     return {
       ...statusOf(yield* shown, platform, choice),
       supportsOptOut: true,
+      supportsGroups: true,
       ...(marks.size === 0 ? {} : { threads: markedThreads() }),
     };
   });
@@ -3982,8 +4757,14 @@ const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan("ThreadIsolation.recoverWindowsGrants"));
 
   // Where the owner set the value a refusal names: the thread's own choices or Settings.
-  const placeOf = (own: ThreadIsolationOverride | undefined) => (field: PolicyField) =>
-    own?.[field] === undefined ? "Settings" : "this thread's Isolation choices, in its menu";
+  const placeOf =
+    (own: ThreadIsolationOverride | undefined, groups: ReadonlyArray<ThreadIsolationGroup>) =>
+    (field: PolicyField) =>
+      own?.[field] === undefined
+        ? "Settings"
+        : groups.length === 0
+          ? "this thread's Isolation choices, in its menu"
+          : "this thread's Isolation choices, in its menu, or its groups, in Settings";
 
   // Isolation is on or off (the owner, 2026-12-17): a thread it is on for runs sandboxed or not
   // at all, whatever an older `refuseUnisolated: false` says. Runs outside a thread (titles,
@@ -4075,19 +4856,24 @@ const make = Effect.gen(function* () {
       yield* mark(input.key, undefined, undefined);
       return undefined;
     }
-    const { policy, own } = effectivePolicy(
-      Option.getOrUndefined(current_),
-      threadsOf(input.thread),
-    );
+    const stored = Option.getOrUndefined(current_);
+    const threads = threadsOf(input.thread);
+    const { own, groups } = effectivePolicy(stored, threads);
     if (own?.disabled && !isolationRequired) {
-      yield* endLingeringOf(input.thread);
+      yield* endLingeringApart(input.thread);
       yield* mark(input.key, input.thread, disabledReason);
       return;
     }
-    const place = placeOf(own);
+    const writable = groups.flatMap((group) => group.writableFolders);
+    yield* Effect.forEach(writable.filter(path.isAbsolute), makeFolderIfMissing);
+    const named = [...writable, ...groups.flatMap((group) => group.readableFolders)];
+    const here = yield* existing(named);
+    const missing = new Set(named.filter((folder) => !here.includes(folder)));
+    const { policy } = effectivePolicy(stored, threads, missing, settings.managedPolicy);
+    const place = placeOf(own, groups);
     const detection = chooseBackend(yield* current, platform, policy.backend);
     // Only a Windows srt launch takes a thread's lingering grants over; any other ends them.
-    if (platform !== "win32" || detection.backend !== "srt") yield* endLingeringOf(input.thread);
+    if (platform !== "win32" || detection.backend !== "srt") yield* endLingeringApart(input.thread);
     // Whole drives are held by Maintenance's drive protection, which only srt-win checks.
     const denied = driveRoots(policy.deniedPaths ?? []);
     if (denied.length && (platform !== "win32" || detection.backend !== "srt"))
@@ -4417,12 +5203,7 @@ const make = Effect.gen(function* () {
         ]),
       ),
       ...xdg,
-      ...Object.fromEntries(
-        chosen.environment.flatMap((name) => {
-          const value = baseEnv[name];
-          return value === undefined ? [] : [[name, value]];
-        }),
-      ),
+      ...variablesOf(chosen.environment, baseEnv),
       HOME: privateHome,
       ...(gitconfig ? { GIT_CONFIG_GLOBAL: gitconfig } : {}),
     };
@@ -4560,12 +5341,7 @@ const make = Effect.gen(function* () {
     };
     const env = {
       ...access.env,
-      ...Object.fromEntries(
-        chosen.environment.flatMap((name) => {
-          const value = baseEnv[name];
-          return value === undefined ? [] : [[name, value]];
-        }),
-      ),
+      ...variablesOf(chosen.environment, baseEnv),
       // A packaged T3 Code is Electron: what Codex starts of it (its token command)
       // runs as Node only with this, as it does outside a sandbox.
       ...(input.provider !== "codex" || baseEnv.ELECTRON_RUN_AS_NODE === undefined
@@ -4656,6 +5432,29 @@ const make = Effect.gen(function* () {
     },
   ) {
     const { policy, launched } = input;
+    // First, so no launch from here on denies them; what an earlier one denied ends below.
+    const ownGitDirs = policy.writable.filter(isWorktreeGitDir);
+    if (ownGitDirs.length > 0) {
+      launched.worktreeGitDirs = new Map([
+        ...(launched.worktreeGitDirs ?? []),
+        ...[...(yield* folderIds(ownGitDirs))].map(
+          ([folder, id]) => [id ?? folder, folder] as const,
+        ),
+      ]);
+      launched.leaveWorktrees = denyAgain(windows.account, launched.worktreeGitDirs.values());
+    }
+    // By any spelling: Windows does not tell letter cases apart.
+    const denied = new Set(policy.protected.map((entry) => entry.toLowerCase()));
+    const ownCheckouts = policy.writable.filter(
+      (folder) =>
+        !isWorktreeGitDir(folder) &&
+        !checkoutState(folder).some((file) => denied.has(file.toLowerCase())),
+    );
+    launched.ownCheckouts = new Set([
+      ...(launched.ownCheckouts ?? []),
+      ...[...(yield* folderIds(ownCheckouts))].map(([folder, id]) => id ?? folder),
+    ]);
+    launched.leaveCheckouts = denyCheckoutsAgain(windows.account, launched.ownCheckouts);
     const blocked = policy.blockedDrives ?? [];
     if (blocked.length) {
       const grants = [
@@ -4676,22 +5475,47 @@ const make = Effect.gen(function* () {
         ),
       );
     }
-    // srt-win refuses a path whose file was replaced while another command still denies it, and
-    // git replaces its configuration on every write, as T3 Code does for each thread's branch:
-    // the files are denied below, by their own entry, and only folders are left to srt-win.
-    const protectedFiles: Array<string> = [];
-    const protectedFolders: Array<string> = [];
+    // Denied below, each by its own entry, except a blocked folder. srt-win refuses a file that
+    // was replaced under another command's denial, as git's are on every write. For a folder it
+    // rewrites the access of every file under the folder's PARENT, at each start and exit: all
+    // of .git, or the whole checkout where that holds the hooks.
+    const protectedEntries: Array<string> = [];
     const deniedFiles: Array<string> = [];
-    const deniedFolders: Array<string> = [];
-    for (const [entries, files, folders] of [
-      [policy.protected, protectedFiles, protectedFolders],
-      [policy.denied ?? [], deniedFiles, deniedFolders],
-    ] as const) {
-      for (const entry of entries) {
-        const stat = yield* fs.stat(entry).pipe(Effect.option);
-        (stat._tag === "Some" && stat.value.type === "File" ? files : folders).push(entry);
-      }
+    const execDenied: Array<string> = [];
+    const isFolder = new Set<string>();
+    for (const entry of policy.protected) {
+      const stat = yield* fs.stat(entry).pipe(Effect.option);
+      if (stat._tag === "Some" && stat.value.type !== "File") isFolder.add(entry);
+      const empty = !isFolder.has(entry) && Number(Option.getOrUndefined(stat)?.size ?? 0) === 0;
+      const held =
+        empty && path.basename(entry) === ".git"
+          ? yield* takePlaceholder(launched, entry)
+          : stat._tag === "Some";
+      if (held) protectedEntries.push(entry);
+      // Another worktree removed meanwhile has nothing left to keep from the thread.
+      else if (!isWorktreeGitDir(entry)) execDenied.push(entry);
     }
+    // An entry's own denial does not keep the sandbox from moving a folder above it away and
+    // putting its own there, a .git with other hooks: those folders stay in place too.
+    const above = foldersHolding(path, protectedEntries, policy.cwd, policy.writable);
+    // Nor from replacing it where every user may delete what the folder around it holds.
+    const around = new Set([...protectedEntries, ...above].map((entry) => path.dirname(entry)));
+    for (const entry of protectedEntries) around.delete(entry);
+    const blockedFolders: Array<string> = [];
+    for (const entry of policy.denied ?? []) {
+      const stat = yield* fs.stat(entry).pipe(Effect.option);
+      (stat._tag === "Some" && stat.value.type === "File" ? deniedFiles : blockedFolders).push(
+        entry,
+      );
+    }
+    const identities = yield* folderIds([...isFolder]);
+    // Denying a blocked folder, srt-win drops the account's other entries on its parent.
+    execDenied.push(
+      ...protectedEntries.filter((entry) =>
+        blockedFolders.some((folder) => path.dirname(folder) === entry),
+      ),
+      ...blockedFolders,
+    );
     // Per-exec denies are what srt-win can hold for one command; grants are made below.
     const wrapped = yield* attempt("Thread isolation could not build the sandbox command.", () =>
       manager.wrapWithSandboxArgv(
@@ -4699,9 +5523,9 @@ const make = Effect.gen(function* () {
         undefined,
         {
           filesystem: {
-            denyRead: deniedFolders.map(literal),
+            denyRead: blockedFolders.map(literal),
             allowWrite: [],
-            denyWrite: [...protectedFolders, ...deniedFolders].map(literal),
+            denyWrite: execDenied.map(literal),
           },
         },
         undefined,
@@ -4761,19 +5585,185 @@ const make = Effect.gen(function* () {
     // A kept folder and what lies in it is the account's already: granting it again would
     // write every file's access once more, and the revoke would take the kept access with it.
     const kept = policy.kept ?? [];
-    yield* keepAccess(windows.account, kept);
-    const { read, write, returned } = srtWinKept(path.sep, kept, {
-      read: yield* existing(
-        srtWinReadGrants(path, {
-          readable: policy.readable,
-          launcher,
-          runtime: windows.runtime.node[0]!,
-          homes,
-          data: [baseDir, stateDir],
-        }),
-      ),
-      writable: yield* existing([policy.cwd, ...policy.writable]),
+    const runFork = Effect.runForkWith(yield* Effect.context<never>());
+    // A blocked file is denied reading as well: generic all, over any grant.
+    const blockedFiles = new Set(deniedFiles);
+    const deny = (entry: string) =>
+      denyWrites(
+        windows.account,
+        entry,
+        blockedFiles.has(entry) ? "(F)" : isFolder.has(entry) ? SRT_WIN_FOLDER_DENY : FILE_DENY,
+      );
+    const holdBack = Effect.fn("ThreadIsolation.holdBack")(function* (entry: string) {
+      const elsewhere = isWorktreeGitDir(entry);
+      if (elsewhere && isWorkedIn(identities.get(entry) ?? entry)) return;
+      // The main checkout's own state, denied to a worktree's thread.
+      const checkout =
+        !blockedFiles.has(entry) && checkoutState(path.dirname(entry)).includes(entry)
+          ? ((yield* folderIds([path.dirname(entry)])).get(path.dirname(entry)) ??
+            path.dirname(entry))
+          : undefined;
+      if (checkout !== undefined) (launched.otherCheckouts ??= new Map()).set(entry, checkout);
+      const leave = () => checkout !== undefined && isCheckoutWorkedIn(checkout);
+      // A folder of the launch's own private state goes with it.
+      if (isFolder.has(entry) && !deniedHolds(root, entry, platform))
+        yield* createIfMissing(path.join(denialRoot, keyOf(entry)), entry);
+      // Written at every start: it reaches what was moved in since, or an earlier one cut short.
+      if (!leave() && (yield* icacls(deny(entry))) === undefined) {
+        if (elsewhere && !(yield* exists(entry))) return;
+        return yield* fail(
+          `Thread isolation could not keep the sandbox from ${blockedFiles.has(entry) ? "reaching" : "writing"} ${entry}. Try again, ${TURN_OFF}.`,
+        );
+      }
+      if (elsewhere) return;
+      // A replaced entry, as git's configuration is on every write, inherits its folder's access:
+      // it is denied again as soon as its folder reports it, for as long as the sandbox lives.
+      launched.guards ??= new Map();
+      if (!launched.guards.has(entry)) {
+        const name = path.basename(entry).toLowerCase();
+        const unguarded = (cause: unknown) =>
+          runFork(
+            Effect.logWarning("Thread isolation could not deny a replaced file again", {
+              file: entry,
+              cause,
+            }),
+          );
+        const placeholder = launched.placeholders?.has(entry) === true;
+        const parent = path.dirname(entry);
+        // One watch for all that need it, each icacls being the same: by the folder it watches,
+        // which another may have replaced.
+        const watched = [(yield* folderIds([parent])).get(parent), ...deny(entry)].join("\n");
+        const watch = watches.get(watched) ?? { owners: 0, close: () => {} };
+        // Only a rename puts another file there; the denial itself reports a change.
+        const guard = watches.has(watched)
+          ? undefined
+          : NodeFS.watch(parent, (event, changed) => {
+              if (event !== "rename" || changed?.toLowerCase() !== name || leave()) return;
+              if (placeholder && !isEmptyFile(entry)) return;
+              NodeChildProcess.execFile(
+                icaclsProgram,
+                deny(entry),
+                { windowsHide: true },
+                (error) => {
+                  if (error) unguarded(error);
+                  // A thread that began to work there meanwhile may have ended the denial before it stood.
+                  else if (leave())
+                    NodeChildProcess.execFile(icaclsProgram, undeny(windows.account, entry), {
+                      windowsHide: true,
+                    });
+                },
+              );
+            });
+        if (guard !== undefined) {
+          watch.close = () => {
+            if (watches.get(watched) === watch) watches.delete(watched);
+            guard.close();
+          };
+          watches.set(watched, watch);
+          guard.on("error", (error) => {
+            unguarded(error);
+            watch.close();
+          });
+          // The watch is the launches', not a reason for the server to stay up.
+          guard.unref();
+        }
+        watch.owners += 1;
+        launched.guards.set(entry, {
+          close: () => {
+            if ((watch.owners -= 1) === 0) watch.close();
+          },
+        });
+      }
     });
+    const protect = (granting: ReadonlyArray<string> = []) =>
+      denyLock.withPermits(1)(
+        Effect.gen(function* () {
+          const inPlace = yield* Effect.forEach(
+            // The grant drops what a folder it is given has.
+            [...new Set([...above, ...around])].filter((folder) => !granting.includes(folder)),
+            (folder) =>
+              Effect.map(accessList(folder), (list) => ({
+                folder,
+                list,
+                rights: [
+                  ...(above.has(folder) ? ["DE"] : []),
+                  ...(around.has(folder) && deletesChildren(list, windows.account) ? ["DC"] : []),
+                ].join(","),
+              })),
+            { concurrency: 8 },
+          );
+          const needed = inPlace.filter(({ rights }) => rights !== "");
+          const neededIds = yield* folderIds(needed.map(({ folder }) => folder));
+          launched.heldFolders = new Map([
+            ...(launched.heldFolders ?? []),
+            ...[...identities].map(([folder, id]) => [id ?? folder, SRT_WIN_FOLDER_DENY] as const),
+            ...needed.map(
+              ({ folder, rights }) => [neededIds.get(folder) ?? folder, `(${rights})`] as const,
+            ),
+          ]);
+          yield* fs.makeDirectory(denialRoot, { recursive: true }).pipe(Effect.ignore);
+          // Before the folders above, one of which may be a new worktree's, denied as a whole.
+          yield* Effect.forEach(new Set([...protectedEntries, ...deniedFiles]), holdBack, {
+            concurrency: 8,
+            discard: true,
+          });
+          for (const { folder, list } of needed) {
+            // One entry for all: another live launch may need more of it.
+            const rights = deniedRights(neededIds.get(folder) ?? folder);
+            // Left alone where it stands: icacls writes the access of every file below.
+            if (rights === undefined || deniesOnly(list, windows.account, rights)) continue;
+            if ((yield* icacls(denyWrites(windows.account, folder, rights))) === undefined)
+              return yield* fail(
+                `Thread isolation could not keep ${folder} in its place. Try again, ${TURN_OFF}.`,
+              );
+          }
+          yield* returnFolders(
+            windows.account,
+            [policy.cwd, ...policy.writable],
+            launched.worktreeGitDirs,
+          );
+        }),
+      );
+    // Whoever left it, an older version too: denied, neither can be replaced by git here.
+    yield* denyLock.withPermits(1)(
+      Effect.forEach(
+        yield* existing(ownCheckouts.flatMap(checkoutState)),
+        (file) =>
+          Effect.gen(function* () {
+            if ((yield* icacls(undeny(windows.account, file))) === undefined)
+              yield* Effect.logWarning("Thread isolation could not end a file's denial", { file });
+          }),
+        { concurrency: 2, discard: true },
+      ),
+    );
+    // Before any new access too: every sandbox is one account, so an agent that runs already could
+    // write git's hooks until their denial came.
+    const protectFirst = yield* Effect.cached(protect());
+    const writable = yield* existing([policy.cwd, ...policy.writable]);
+    const reads = yield* existing(
+      srtWinReadGrants(path, {
+        readable: policy.readable,
+        launcher,
+        runtime: windows.runtime.node[0]!,
+        homes,
+        data: [baseDir, stateDir],
+      }),
+    );
+    // Before the kept access is asked for: from here on no other thread's end takes it back.
+    const relaunched = launched.uses !== undefined;
+    launched.uses = { read: reads, write: writable };
+    yield* keepAccess(windows.account, kept, protectFirst);
+    // A denial another thread's launch left on a folder above one of these (a repository's
+    // .git/modules, above this submodule's) outranks the kept access: srt-win's own does not lose.
+    const outranked = yield* Effect.filter(kept.length === 0 ? [] : writable, (folder) =>
+      accessList(folder).pipe(Effect.map((list) => inheritsFolderDeny(list, windows.account))),
+    );
+    const {
+      read,
+      write: ungranted,
+      returned,
+    } = srtWinKept(path.sep, kept, { read: reads, writable });
+    const write = [...new Set([...ungranted, ...outranked])];
     const handBack = srtWinHandBack({
       wrapped: wrapped.argv,
       node: windows.runtime.node,
@@ -4783,38 +5773,29 @@ const make = Effect.gen(function* () {
     launched.handBack =
       handBack === undefined ? undefined : { argv: handBack, cwd: policy.workdir ?? policy.cwd };
     const thread = launched.thread;
+    const ids = yield* folderIds([...read, ...write]);
     // A resume takes over its thread's last holder, granting only what that lacks (this launch's
     // own folders), so the project's files are not written again. Only where all it had that
     // this launch is not given is gone: a folder the settings dropped must not stay reachable.
-    let toGrant: { readonly read: ReadonlyArray<string>; readonly write: ReadonlyArray<string> } = {
-      read,
-      write,
-    };
-    // srt-win refuses a folder held under another file ID: a folder made again at its path is
-    // let go by every lingering holder first, which takes kept access with it, made again below.
-    const ids = yield* folderIds([...read, ...write]);
-    const substituted = [...lingering].filter(([, entry]) =>
-      [...ids].some(
-        ([folder, id]) => entry.granted.ids.has(folder) && entry.granted.ids.get(folder) !== id,
-      ),
-    );
-    yield* Effect.forEach(substituted, ([pid]) => endLingering(pid), { discard: true });
-    let revokedLingering = substituted.length > 0;
     if (thread !== undefined && launched.holder === undefined && launched.holding === undefined) {
       const reusable = [...lingering].find(
         ([, entry]) =>
           entry.thread === thread &&
+          !entry.busy &&
+          !entry.ending &&
           entry.holder.program === windows.runtime.program &&
           entry.holder.account === windows.account,
       );
       if (reusable !== undefined) {
         const [pid, entry] = reusable;
-        const reads = new Set(read);
-        const writes = new Set(write);
-        const dropped = [
-          ...entry.granted.read.filter((folder) => !reads.has(folder) && !writes.has(folder)),
-          ...entry.granted.write.filter((folder) => !writes.has(folder)),
-        ];
+        const dropped = [...entry.holder.rows].flatMap(([folder, { access }]) =>
+          access === "none" ||
+          (access === "write" ? writable : [...reads, ...writable]).some((outer) =>
+            holdsFolder(outer, folder),
+          )
+            ? []
+            : [folder],
+        );
         const stillThere = yield* Effect.forEach(dropped, (folder) =>
           fs.exists(folder).pipe(Effect.orElseSucceed(() => true)),
         );
@@ -4822,21 +5803,7 @@ const make = Effect.gen(function* () {
         if (!stillThere.includes(true) && lingering.get(pid) === entry) {
           lingering.delete(pid);
           launched.holder = entry.holder;
-          const hadRead = new Set(
-            [...entry.granted.read, ...entry.granted.write].filter(
-              (f) => reads.has(f) || writes.has(f),
-            ),
-          );
-          const hadWrite = new Set(entry.granted.write.filter((folder) => writes.has(folder)));
-          launched.granted = {
-            read: [...hadRead].filter((folder) => !hadWrite.has(folder)),
-            write: [...hadWrite],
-            ids: new Map([...entry.granted.ids].filter(([folder]) => hadRead.has(folder))),
-          };
-          toGrant = {
-            read: read.filter((folder) => !hadRead.has(folder)),
-            write: write.filter((folder) => !hadWrite.has(folder)),
-          };
+          launched.lastGuards = entry.guards;
         }
       }
     }
@@ -4848,120 +5815,97 @@ const make = Effect.gen(function* () {
         try: () => launched.holding!,
         catch: failWith("Thread isolation could not start the process its folder grants need."),
       }).pipe(Effect.tapError(() => Effect.sync(() => (launched.holding = undefined))));
-      launched.holder ??= { ...held, program: windows.runtime.program, account: windows.account };
+      launched.holder ??= {
+        ...held,
+        program: windows.runtime.program,
+        account: windows.account,
+        rows: new Map(),
+      };
     }
     const holder = launched.holder;
-    const grant = runner
-      .run({
-        command: windows.runtime.program,
-        args: [
-          "acl",
-          "grant",
-          "--holder-pid",
-          String(holder.pid),
-          "--sandbox-user-sid",
-          windows.account,
-        ],
-        stdin: encodeJson(toGrant),
-        // srt-win writes every file's access below a granted folder, so the time grows with the
-        // project: a root of 460,000 files never finished inside a limit of 60 seconds, and no
-        // thread in it started. The turn's own interruption ends it.
-        timeout: Duration.infinity,
-        timeoutBehavior: "timedOutResult",
-      })
-      .pipe(Effect.option);
-    // Concurrent restores can outlast the helper’s 60s initialization lock wait. No ACLs were applied yet.
-    const nothingToGrant = toGrant.read.length === 0 && toGrant.write.length === 0;
-    let granted = nothingToGrant
-      ? Option.some({ code: 0, timedOut: false, stdout: "", stderr: "" })
-      : yield* grant;
-    for (
-      let retry = 0;
-      retry < 2 &&
-      granted._tag === "Some" &&
-      granted.value.code !== 0 &&
-      !granted.value.timedOut &&
-      granted.value.stderr.includes(".acl-init.lock not acquired within");
-      retry++
-    ) {
-      granted = yield* grant;
-    }
-    if (granted._tag === "None" || granted.value.code !== 0 || granted.value.timedOut) {
-      const detail = granted._tag === "Some" ? granted.value.stderr.trim() : "";
-      return yield* fail(
-        `Thread isolation could not give the sandbox this thread's folders${detail ? `: ${detail}` : ""}. Try again, ${TURN_OFF}.`,
-      );
-    }
-    launched.granted = {
-      read: [...new Set([...(launched.granted?.read ?? []), ...read])],
-      write: [...new Set([...(launched.granted?.write ?? []), ...write])],
-      ids: new Map([...(launched.granted?.ids ?? []), ...ids]),
-    };
     // What the thread's last session held and this one did not take over is let go before it
-    // starts. That revoke takes a kept folder's access too, so the kept grant is made again.
-    if (thread !== undefined && (yield* endLingeringWhere((other) => other !== thread)) > 0)
-      revokedLingering = true;
-    if (revokedLingering) yield* keepAccess(windows.account, kept);
-    // After the grant, which a file inherits; the entry stays on the file, and harms nothing
-    // there, until the file is replaced.
-    const icacls = icaclsProgram;
-    const runFork = Effect.runForkWith(yield* Effect.context<never>());
-    // Its earlier entry is removed in the same command: icacls adds a second one otherwise.
-    // A blocked file is denied reading as well: generic all, over any grant.
-    const blockedFiles = new Set(deniedFiles);
-    const deny = (file: string) => [
-      file,
-      "/remove:d",
-      `*${windows.account}`,
-      "/deny",
-      `*${windows.account}:${blockedFiles.has(file) ? "(F)" : "(WD,AD,WEA,WA,DE,WDAC,WO)"}`,
-    ];
-    for (const file of [...protectedFiles, ...deniedFiles]) {
-      const denied = yield* runner
-        .run({
-          command: icacls,
-          args: deny(file),
-          timeout: "60 seconds",
-          timeoutBehavior: "timedOutResult",
-        })
-        .pipe(Effect.option);
-      if (denied._tag === "None" || denied.value.code !== 0 || denied.value.timedOut) {
-        return yield* fail(
-          `Thread isolation could not keep the sandbox from ${blockedFiles.has(file) ? "reaching" : "writing"} ${file}. Try again, ${TURN_OFF}.`,
+    // starts.
+    yield* holdIdlePlaceholders(windows.account);
+    yield* endLingeringOf(thread);
+    yield* grantLock.withPermits(1)(
+      Effect.gen(function* () {
+        // What any holder has serves this thread too, the account being one, and in the folders
+        // below it that inherit: srt-win would write every file's access once more.
+        const wanted = [...read, ...write];
+        const given = [...launches.values(), ...lingering.values()].flatMap((other) =>
+          other.holder?.program === holder.program && other.holder.account === holder.account
+            ? [...other.holder.rows].flatMap(([folder, { access, given, id }]) =>
+                access !== "none" &&
+                given &&
+                id !== undefined &&
+                wanted.some((inner) => holdsFolder(folder, inner))
+                  ? [{ folder, id, writes: access === "write" }]
+                  : [],
+              )
+            : [],
         );
-      }
-      // A replaced file, as git's configuration is on every write, inherits its folder's access:
-      // it is denied again as soon as its folder reports it, for as long as the sandbox lives.
-      launched.guards ??= new Map();
-      if (!launched.guards.has(file)) {
-        const name = path.basename(file).toLowerCase();
-        const unguarded = (cause: unknown) =>
-          runFork(
-            Effect.logWarning("Thread isolation could not deny a replaced file again", {
-              file,
-              cause,
-            }),
-          );
-        // Only a rename puts another file there; the denial itself reports a change.
-        const guard = NodeFS.watch(path.dirname(file), (event, changed) => {
-          if (event !== "rename" || changed?.toLowerCase() !== name) return;
-          NodeChildProcess.execFile(icacls, deny(file), { windowsHide: true }, (error) => {
-            if (error) unguarded(error);
+        const now = yield* folderIds([...new Set(given.map(({ folder }) => folder))]);
+        const standing = given.filter(({ folder, id }) => now.get(folder) === id);
+        const inherits = new Set(
+          yield* Effect.filter(
+            wanted.filter((folder) =>
+              [...write, ...standing.map((outer) => outer.folder)].some(
+                (outer) => outer !== folder && holdsFolder(outer, folder),
+              ),
+            ),
+            (folder) =>
+              Effect.map(accessList(folder), (list) => inheritsAccess(list, windows.account)),
+            { concurrency: 8 },
+          ),
+        );
+        const gives = (outer: string, folder: string) =>
+          outer === folder || (inherits.has(folder) && holdsFolder(outer, folder));
+        const lacking = (folders: ReadonlyArray<string>, writes: boolean) =>
+          folders.filter((folder) => {
+            // A folder this launch also writes needs no grant of its own to be read, nor one in it.
+            if (write.some((outer) => (outer !== folder || !writes) && gives(outer, folder)))
+              return false;
+            // Its own grant of the other kind is made again: writing before, only reading now.
+            const own = holder.rows.get(folder);
+            if (own !== undefined && (own.access === "write") !== writes) return true;
+            return !standing.some(
+              (other) => (other.writes || !writes) && gives(other.folder, folder),
+            );
           });
-        });
-        guard.on("error", (error) => {
-          unguarded(error);
-          guard.close();
-        });
-        // The watch is the launch's, not a reason for the server to stay up.
-        guard.unref();
-        launched.guards.set(file, guard);
-      }
-    }
-    const above = srtWinFoldersAbove(path, [policy.cwd, ...(policy.examine ?? [])], homes).filter(
-      (folder) => !examined.has(folder),
+        const toGrant = { read: lacking(read, false), write: lacking(write, true) };
+        if (toGrant.read.length === 0 && toGrant.write.length === 0) return;
+        // An agent runs meanwhile: this key's own, or another's.
+        if (
+          (relaunched || [...launches.values()].some((o) => o !== launched && o.uses)) &&
+          toGrant.write.some((folder) => !holdsFolder(root, folder))
+        )
+          yield* protect(toGrant.write);
+        const detail = yield* give(holder, toGrant, ids);
+        if (detail === undefined) return;
+        return yield* fail(
+          `Thread isolation could not give the sandbox this thread's folders${detail ? `: ${detail}` : ""}. Try again, ${TURN_OFF}.`,
+        );
+      }),
     );
-    if (above.length > 0) {
+    // After the grant, which drops the entries it did not make on the folders it is given; the
+    // denial stays on an entry, and harms nothing there, until it is replaced.
+    yield* protect();
+    closeGuards(launched.lastGuards);
+    launched.lastGuards = undefined;
+    // Git looks at each folder above its own before it moves a branch: a worktree's is elsewhere.
+    const resolved = [policy.cwd, ...ownGitDirs, ...(policy.examine ?? [])];
+    // The entry outlives the server; asking for it takes milliseconds, PowerShell seconds.
+    const outer = yield* Effect.filter(
+      srtWinFoldersAbove(path, resolved, homes).filter((folder) => !examined.has(folder)),
+      (folder) =>
+        Effect.map(accessList(folder), (list) => {
+          const known = examines(list, windows.account);
+          if (known) examined.add(folder);
+          return !known;
+        }),
+      { concurrency: 8 },
+    );
+    if (outer.length > 0) {
       const script = path.join(serverFolder, "srt-win-examine.ps1");
       const done = yield* writeAtomically(script, SRT_WIN_EXAMINE).pipe(
         Effect.andThen(
@@ -4975,19 +5919,19 @@ const make = Effect.gen(function* () {
               "-File",
               script,
               windows.account,
-              ...above,
+              ...outer,
             ],
           ),
         ),
         Effect.map((result) => result.ok),
         Effect.orElseSucceed(() => false),
       );
-      if (done) for (const folder of above) examined.add(folder);
+      if (done) for (const folder of outer) examined.add(folder);
       // The thread starts all the same: it runs commands, though its tools refuse its files.
       else
         yield* Effect.logWarning(
           "Thread isolation: the folders above a thread's could not be opened to srt-win's account",
-          { folders: above },
+          { folders: outer },
         );
     }
     // Written after the grant, so it inherits the sandbox account's access to the private tmp;

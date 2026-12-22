@@ -29,7 +29,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
-import { m } from "../../i18n/messages";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -86,6 +85,7 @@ export function SettingsProviderInstanceRouteScreen({
   readonly installError?: string;
 }>) {
   const gt = useGT();
+  const messages = useMessages();
   const navigation = useNavigation();
   const { environmentId, instanceId } = route.params;
   const { environment, providers, canWrite, canManage } = useProviderEnvironment(environmentId);
@@ -154,7 +154,7 @@ export function SettingsProviderInstanceRouteScreen({
       Dialog.alert(
         gt`${{ name }} was removed, but its installed files remain`,
         failure instanceof Error
-          ? (errorDisplayMessage(failure, m) ?? failure.message)
+          ? (errorDisplayMessage(failure, messages) ?? failure.message)
           : gt`T3 Code could not delete the agent it installed.`,
       );
     }
@@ -228,7 +228,7 @@ export function SettingsProviderInstanceRouteScreen({
         >
           <SettingsSwitchRow
             label={gt`Read usage`}
-            subtitle={usageAccessReadsLabel(row.instance.driver, m)}
+            subtitle={usageAccessReadsLabel(row.instance.driver, messages)}
             value={row.instance.usageAccess === "allowed"}
             disabled={disabled}
             onValueChange={(value) =>
@@ -612,6 +612,7 @@ function LocalModels(props: {
   readonly instanceId: ProviderInstanceId;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const query = useEnvironmentQuery(
     serverEnvironment.localModels({ environmentId: props.environmentId, input: {} }),
   );
@@ -651,7 +652,7 @@ function LocalModels(props: {
       const failure = squashAtomCommandFailure(result);
       setError(
         failure instanceof Error
-          ? (errorDisplayMessage(failure, m) ?? failure.message)
+          ? (errorDisplayMessage(failure, messages) ?? failure.message)
           : gt`Could not stop the local model.`,
       );
     }

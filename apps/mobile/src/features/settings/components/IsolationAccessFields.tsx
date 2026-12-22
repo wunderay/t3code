@@ -1,8 +1,10 @@
 import { type ThreadIsolationPolicy, type ThreadIsolationOverride } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { VARIABLES_DESCRIPTION } from "@t3tools/client-runtime/threadIsolation";
+import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 import { Button } from "../../../components/ui/Button";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { isolationEntries, isVariableEntry } from "../thread-isolation-settings";
 import { SettingField } from "./SettingField";
 import { SettingsSection } from "./SettingsSection";
 
@@ -13,6 +15,35 @@ type ListKey =
   | "readableFolders"
   | "writableFolders"
   | "keptFolders";
+
+/** One list of the isolation policy or of a group: folders by line, names by line or space. */
+export function IsolationListField(props: {
+  readonly listKey: ListKey | "sharedPorts";
+  readonly label: string;
+  readonly description?: string | undefined;
+  readonly entries: ReadonlyArray<string>;
+  readonly disabled: boolean;
+  readonly onSave: (entries: ReadonlyArray<string>) => void;
+}) {
+  const m = useMessages();
+  const { listKey } = props;
+  const parse = (text: string) => isolationEntries(text, listKey);
+  return (
+    <SettingField
+      label={props.label}
+      disabled={props.disabled}
+      description={props.description}
+      value={props.entries.join("\n")}
+      validate={
+        listKey === "environment"
+          ? (text) => (parse(text).every(isVariableEntry) ? null : m(VARIABLES_DESCRIPTION))
+          : undefined
+      }
+      onSave={(text) => props.onSave(parse(text))}
+    />
+  );
+}
+
 export function IsolationAccessFields(props: {
   readonly policy: ThreadIsolationPolicy;
   readonly override?: ThreadIsolationOverride;
@@ -21,39 +52,19 @@ export function IsolationAccessFields(props: {
   readonly reset?: (key: ListKey) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const rules = { ...props.policy, ...props.override };
   const list = (key: ListKey, label: string, description?: string) => {
-    const names = key === "hosts" || key === "environment" || key === "gitCredentialHosts";
     const disabled = props.disabled(key);
     return (
       <View key={key}>
-        <SettingField
+        <IsolationListField
+          listKey={key}
           label={label}
           disabled={disabled}
           description={description}
-          value={rules[key].join("\n")}
-          validate={
-            key === "environment"
-              ? (text) =>
-                  text
-                    .split(/[\s,]+/)
-                    .every((name) => !name || /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
-                    ? null
-                    : gt`Enter variable names only. Values come from the server.`
-              : undefined
-          }
-          onSave={(text) =>
-            props.onChange({
-              [key]: [
-                ...new Set(
-                  text
-                    .split(names ? /[\s,]+/ : /\r?\n/)
-                    .map((item) => item.trim())
-                    .filter(Boolean),
-                ),
-              ],
-            })
-          }
+          entries={rules[key]}
+          onSave={(entries) => props.onChange({ [key]: entries })}
         />
         {props.reset && props.override?.[key] !== undefined ? (
           <Button
@@ -91,11 +102,7 @@ export function IsolationAccessFields(props: {
         )}
       </SettingsSection>
       <SettingsSection>
-        {list(
-          "environment",
-          gt`Environment variables`,
-          gt`Enter variable names only. Values come from the server.`,
-        )}
+        {list("environment", gt`Environment variables`, m(VARIABLES_DESCRIPTION))}
         {list(
           "gitCredentialHosts",
           gt`Git sign-in`,

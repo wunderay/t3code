@@ -2,6 +2,7 @@ import {
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   ThreadId,
+  type ThreadIsolationGroup,
   type UnifiedSettings,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
@@ -10,12 +11,15 @@ import { page } from "vite-plus/test/browser";
 import { ThreadIsolationSection } from "../settings/ThreadIsolationSettings";
 
 import { render } from "../../../test/render";
-import { ComposerPromptActions } from "./ComposerAttachmentStrip";
+import type { ComposerFileAttachment } from "../../composerDraftStore";
+import { DraftId } from "../../composerDraftStore";
+import { ComposerAttachmentFileList, ComposerPromptActions } from "./ComposerAttachmentStrip";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { ThreadIsolationDialogHost } from "./ThreadIsolationDialog";
 
 const policy = { ...DEFAULT_UNIFIED_SETTINGS.threadIsolationPolicy, keptFolders: ["/srv/cache"] };
 const sandboxDisabled = vi.hoisted(() => ({ value: false }));
+const groups = vi.hoisted(() => ({ value: {} as Record<string, ThreadIsolationGroup> }));
 const updateSettings = vi.hoisted(() =>
   vi.fn((_patch: unknown, options?: { onSaved?: () => void }) => options?.onSaved?.()),
 );
@@ -30,6 +34,7 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
       ...DEFAULT_UNIFIED_SETTINGS,
       threadIsolation: true,
       threadIsolationPolicy: policy,
+      threadIsolationGroups: groups.value,
       threadIsolationOverrides: sandboxDisabled.value
         ? { [ThreadId.make("thread")]: { disabled: true } }
         : {},
@@ -43,8 +48,11 @@ vi.mock("../../state/entities", async (importOriginal) => ({
       [
         EnvironmentId.make("environment"),
         {
+          environment: { platform: { os: "windows" } },
+          homeDirectory: "C:\\Users\\Some One",
           threadIsolation: {
             supportsOptOut: true,
+            supportsGroups: true,
             backend: "srt",
             srt: { notIsolated: {} },
             docker: { notIsolated: {}, unavailable: "Docker is not running" },
@@ -295,4 +303,98 @@ it("blocks a path for every sandboxed thread from Settings", async () => {
     { threadIsolationPolicy: { deniedPaths: [".env"] } },
     expect.anything(),
   );
+});
+
+it("adds, edits and switches on an allow group in Settings, and in a thread with one click", async () => {
+  sandboxDisabled.value = false;
+  groups.value = {};
+  updateSettings.mockClear();
+  const environmentId = EnvironmentId.make("environment");
+  {
+    await using screen = await render(<ThreadIsolationSection environmentId={environmentId} />);
+    // Nothing is allowed until the owner adds it, and adding it switches it on nowhere.
+    expect(updateSettings).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Mobile app (Android)" }).click();
+    const [patch] = updateSettings.mock.lastCall as [
+      { threadIsolationGroups: Record<string, ThreadIsolationGroup> },
+    ];
+    expect(Object.keys(patch)).toEqual(["threadIsolationGroups"]);
+    const sdk = "C:\\Users\\Some One\\AppData\\Local\\Android\\Sdk";
+    const [added] = Object.values(patch.threadIsolationGroups);
+    expect(added).toMatchObject({
+      name: "Mobile app (Android)",
+      readableFolders: [sdk],
+      writableFolders: ["C:\\Users\\Some One\\.gradle-sandbox"],
+      sharedPorts: ["5037"],
+    });
+    expect(added?.environment).toContain("ANDROID_HOME=" + sdk);
+    groups.value = { mobile: added! };
+  }
+  {
+    await using screen = await render(<ThreadIsolationSection environmentId={environmentId} />);
+    await screen.getByRole("switch", { name: "Mobile app (Android)" }).click();
+    expect(updateSettings).toHaveBeenLastCalledWith(
+      { threadIsolationPolicy: { groups: ["mobile"] } },
+      expect.anything(),
+    );
+    await screen.getByText("Edit Mobile app (Android)").click();
+    await screen.getByRole("button", { name: "Remove api.expo.dev:443" }).click();
+    const name = screen.getByRole("textbox", { name: "Group name" });
+    await name.fill("Phone");
+    (name.element() as HTMLInputElement).blur();
+    expect(updateSettings).toHaveBeenLastCalledWith(
+      {
+        threadIsolationGroups: {
+          mobile: {
+            ...groups.value.mobile,
+            name: "Phone",
+            hosts: groups.value.mobile!.hosts.filter((host) => host !== "api.expo.dev:443"),
+          },
+        },
+      },
+      expect.anything(),
+    );
+  }
+  const threadRef = { environmentId, threadId: ThreadId.make("thread") };
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <ThreadIsolationDialogHost />
+      <ComposerPromptActions showAttach isolationThread={threadRef} onOpenPicker={() => {}} />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: /^Sandbox\./ }).click();
+  await expect.element(page.getByText("Edit Mobile app (Android)")).not.toBeInTheDocument();
+  await page.getByRole("switch", { name: "Mobile app (Android)" }).click();
+  expect(updateSettings).toHaveBeenLastCalledWith(
+    { threadIsolationOverrides: { [threadRef.threadId]: { groups: ["mobile"] } } },
+    expect.anything(),
+  );
+  groups.value = {};
+});
+
+it("lays a right-to-left attached file name out right to left", async () => {
+  const name = "تقرير المبيعات للربع الأول من السنة المالية الحالية.pdf";
+  const file = {
+    type: "file",
+    id: "file-1",
+    name,
+    mimeType: "application/pdf",
+    sizeBytes: 5,
+    file: new File(["%PDF-"], name, { type: "application/pdf" }),
+  } satisfies ComposerFileAttachment;
+  await using screen = await render(
+    <ComposerAttachmentFileList
+      files={[file]}
+      resolvedTheme="light"
+      supportsAttachmentUploads={false}
+      maxFileAttachmentBytes={null}
+      fileStagingLimit={null}
+      environmentId={EnvironmentId.make("environment")}
+      attachmentDraftTarget={DraftId.make("draft")}
+      canOperateThread
+      onPreviewFile={() => {}}
+      onRemoveFile={() => {}}
+    />,
+  );
+  await expect.element(screen.getByText(name, { exact: true })).toHaveAttribute("dir", "rtl");
 });

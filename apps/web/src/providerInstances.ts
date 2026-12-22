@@ -3,7 +3,7 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   PROVIDER_DISPLAY_NAMES,
-  resolveProjectProviderInstanceEnabled,
+  resolveReportedProviderEnabled,
   type ModelSelection,
   type ProjectId,
   ProviderDriverKind,
@@ -17,10 +17,11 @@ import { accountBalancingEnabled } from "@t3tools/shared/usageLimits";
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
+  resolveProviderInstanceInitials,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 
-export { normalizeProviderAccentColor, shouldShowInstanceBadge };
+export { normalizeProviderAccentColor, resolveProviderInstanceInitials, shouldShowInstanceBadge };
 
 /** Placeholder for untargetable drafts. Never persist or dispatch it; disable send until replaced. */
 export const NO_PROVIDER_MODEL_SELECTION: ModelSelection = {
@@ -52,10 +53,13 @@ export function providerIconAccount(
 ) {
   const account =
     entry.balancedAccounts?.find((candidate) => candidate.instanceId === entry.instanceId) ?? entry;
+  const siblings = entry.balancedAccounts ?? entries;
+  const showBadge = shouldShowInstanceBadge(account, siblings);
   return {
     displayName: account.displayName,
     accentColor: account.accentColor,
-    showBadge: shouldShowInstanceBadge(account, entry.balancedAccounts ?? entries),
+    showBadge,
+    badgeText: showBadge ? resolveProviderInstanceInitials(account, siblings) : undefined,
   };
 }
 
@@ -166,7 +170,7 @@ export function applyProviderInstanceSettings(
   projectId: ProjectId | null,
 ): ReadonlyArray<ProviderInstanceEntry> {
   return entries.map((entry) => {
-    const enabled = resolveProjectProviderInstanceEnabled(settings, projectId, entry.instanceId);
+    const enabled = resolveReportedProviderEnabled(settings, projectId, entry.snapshot);
     return applyProviderInstanceBranding(
       enabled === entry.enabled ? entry : { ...entry, enabled },
       settings,
@@ -202,7 +206,6 @@ function applyProviderInstanceBranding(
   };
 }
 
-/** Picker order: each driver's default instance first, then its custom instances. */
 export function providerInstanceEntriesFor(
   providers: ReadonlyArray<ServerProvider>,
   settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">,
@@ -270,7 +273,8 @@ export function collapseBalancedAccounts(
   return chatGpt ? [chatGpt, ...collapsed.filter((entry) => entry !== chatGpt)] : collapsed;
 }
 
-function sortProviderInstanceEntries(
+/** Picker order: each driver's default instance first, then its custom instances. */
+export function sortProviderInstanceEntries(
   entries: ReadonlyArray<ProviderInstanceEntry>,
 ): ReadonlyArray<ProviderInstanceEntry> {
   const byKind = new Map<ProviderDriverKind, ProviderInstanceEntry[]>();

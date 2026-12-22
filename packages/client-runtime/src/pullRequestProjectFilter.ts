@@ -1,9 +1,11 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 
-interface FilterProject {
+import type { EnvironmentProject } from "./state/models.ts";
+import { buildProjectGroups } from "./state/projectGrouping.ts";
+
+export interface FilterProject {
   readonly id: ProjectId;
   readonly environmentId: EnvironmentId;
-  readonly repositoryIdentity?: { readonly canonicalKey?: string | undefined } | null | undefined;
   readonly title: string;
   readonly workspaceRoot: string;
 }
@@ -23,25 +25,13 @@ function distinguishTitles<Project extends FilterProject>(
   );
 }
 
-export function pullRequestFilterProjects<Project extends FilterProject>(
+/** Titles made distinct by machine, then path, then id, in title order. */
+export function nameFilterProjects<Project extends FilterProject>(
   projects: ReadonlyArray<Project>,
   environmentLabels: ReadonlyMap<EnvironmentId, string>,
-  selectedProject?: Pick<FilterProject, "id" | "environmentId">,
 ) {
-  const byRepository = new Map<string, Project>();
-  for (const project of projects) {
-    const repository = project.repositoryIdentity?.canonicalKey?.toLowerCase();
-    const key = JSON.stringify([
-      project.environmentId,
-      repository ? ["repository", repository] : ["project", project.id],
-    ]);
-    const selected =
-      project.id === selectedProject?.id && project.environmentId === selectedProject.environmentId;
-    if (!byRepository.has(key) || selected) byRepository.set(key, project);
-  }
-
   const byServer = distinguishTitles(
-    [...byRepository.values()],
+    projects,
     (project) => environmentLabels.get(project.environmentId) ?? project.environmentId,
   );
   const byPath = distinguishTitles(byServer, (project) => project.workspaceRoot);
@@ -49,4 +39,37 @@ export function pullRequestFilterProjects<Project extends FilterProject>(
   return distinguishTitles(byEnvironment, (project) => project.id).sort((left, right) =>
     left.title.localeCompare(right.title),
   );
+}
+
+/**
+ * One choice per known repository, whichever machines hold it: they all read the same pull
+ * requests. It stands for the selected copy, else one on a machine that can answer.
+ */
+export function pullRequestFilterProjects<Project extends EnvironmentProject>(
+  projects: ReadonlyArray<Project>,
+  environmentLabels: ReadonlyMap<EnvironmentId, string>,
+  input: {
+    readonly selected: Pick<FilterProject, "id" | "environmentId"> | undefined;
+    readonly canAnswer: (project: Project) => boolean;
+  },
+) {
+  const { selected, canAnswer } = input;
+  const choices = buildProjectGroups({
+    projects,
+    settings: {
+      sidebarProjectGroupingMode: "repository",
+      sidebarProjectGroupingOverrides: {},
+      acrossMachines: "repository",
+    },
+  }).map((group) => {
+    const copies = group.members.map((member) => member.project);
+    const project =
+      copies.find(
+        (copy) => copy.id === selected?.id && copy.environmentId === selected.environmentId,
+      ) ??
+      copies.find(canAnswer) ??
+      group.representative;
+    return { ...project, title: group.label };
+  });
+  return nameFilterProjects(choices, environmentLabels);
 }

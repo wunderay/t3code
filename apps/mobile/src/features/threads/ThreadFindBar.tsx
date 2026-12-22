@@ -1,7 +1,6 @@
 import { type EnvironmentId, MessageId, type ThreadId } from "@t3tools/contracts";
 import { searchableMessageSegments } from "@t3tools/shared/threadFindText";
 import { useEnvironmentServerConfig } from "../../state/entities";
-import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { type TextInputInstance, View } from "react-native";
@@ -12,6 +11,7 @@ import { SearchField } from "../../components/ui/SearchField";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useDebouncedValue } from "../../state/queries";
 import { useEnvironmentQuery } from "../../state/query";
+import { useThreadVisibleTurnItems } from "../../state/use-thread-detail";
 import type { SelectableMarkdownSkill } from "../../native/SelectableMarkdownText.types";
 import {
   closeThreadFind,
@@ -23,12 +23,31 @@ import { requestThreadMessageJump } from "./threadMessageJump";
 
 const MAX_QUERY_LENGTH = 200;
 
+function findMessage(
+  items: ReturnType<typeof useThreadVisibleTurnItems>,
+  messageId: string,
+): Parameters<typeof searchableMessageSegments>[0] | null {
+  for (const { item } of items) {
+    if (item.type === "user_message" && item.messageId === messageId) {
+      return { role: "user", text: item.text, streaming: false, context: item.context };
+    }
+    if (item.type === "assistant_message" && item.messageId === messageId) {
+      return {
+        role: "assistant",
+        text: item.text,
+        streaming: item.streaming,
+        context: undefined,
+      };
+    }
+  }
+  return null;
+}
+
 /** Finds text in the open thread on its server and scrolls the feed to each match. */
 export function ThreadFindBar(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly threadKey: string;
-  readonly feed: readonly ThreadFeedEntry[];
   /** Skill chips match by display name, as on web. */
   readonly skills: ReadonlyArray<SelectableMarkdownSkill>;
 }) {
@@ -72,11 +91,12 @@ export function ThreadFindBar(props: {
   const activeIndex = shown?.activeIndex ?? 0;
 
   const entryId = match?.entryId ?? null;
-  const entry = match && props.feed.find((row) => row.id === match.entryId);
+  const items = useThreadVisibleTurnItems(props);
+  const message = match ? findMessage(items, match.entryId) : null;
   const excerpt =
-    match && entry?.type === "message"
+    match && message
       ? matchExcerpt(
-          searchableMessageSegments(entry.message, undefined, skills) ?? [],
+          searchableMessageSegments(message, undefined, skills) ?? [],
           normalized,
           match.occurrence,
         )

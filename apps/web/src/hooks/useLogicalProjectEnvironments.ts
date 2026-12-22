@@ -9,12 +9,11 @@ import {
 
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import {
-  deriveLogicalProjectKeyFromSettings,
-  selectProjectGroupingSettings,
+  isSameRepository,
+  projectCopiesAcrossMachines,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { useProjects } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
-import { useClientSettings } from "./useSettings";
 
 export function useLogicalProjectEnvironments(
   activeProject: EnvironmentProject | null,
@@ -23,14 +22,17 @@ export function useLogicalProjectEnvironments(
   const { environments } = useEnvironments();
   const allProjects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
 
   if (!activeProject) return [];
   const environmentById = new Map(
     environments.map((environment) => [environment.environmentId, environment]),
   );
   const envs: EnvironmentOption[] = [];
-  const pushEnvironment = (environmentId: EnvironmentId, projectId: ProjectId | null) => {
+  const pushEnvironment = (
+    environmentId: EnvironmentId,
+    projectId: ProjectId | null,
+    copies: Pick<EnvironmentOption, "checkouts" | "sharesRepository"> = {},
+  ) => {
     const environment = environmentById.get(environmentId) ?? null;
     envs.push({
       environmentId,
@@ -39,6 +41,7 @@ export function useLogicalProjectEnvironments(
       isPrimary: environmentId === primaryEnvironmentId,
       pinned: environment?.pinned === true,
       machine: resolveEnvironmentMachineKind(environment?.serverConfig ?? null),
+      ...copies,
     });
   };
   if (scratchDraft) {
@@ -59,13 +62,17 @@ export function useLogicalProjectEnvironments(
       pushEnvironment(environment.environmentId, scratchProject?.id ?? null);
     }
   } else {
-    const logicalKey = deriveLogicalProjectKeyFromSettings(activeProject, projectGroupingSettings);
-    const seen = new Set<string>();
-    for (const p of allProjects) {
-      if (seen.has(p.environmentId)) continue;
-      if (deriveLogicalProjectKeyFromSettings(p, projectGroupingSettings) !== logicalKey) continue;
-      seen.add(p.environmentId);
-      pushEnvironment(p.environmentId, p.id);
+    const copies = projectCopiesAcrossMachines(activeProject, allProjects);
+    for (const copy of copies) {
+      const onMachine = copies.filter((other) => other.environmentId === copy.environmentId);
+      if (onMachine[0] !== copy) continue;
+      pushEnvironment(copy.environmentId, copy.id, {
+        // By path, so the draft's own checkout keeps its place in the list.
+        checkouts: onMachine
+          .map(({ id, workspaceRoot }) => ({ projectId: id, workspaceRoot }))
+          .toSorted((left, right) => left.workspaceRoot.localeCompare(right.workspaceRoot)),
+        sharesRepository: isSameRepository(copy, activeProject),
+      });
     }
   }
   envs.sort((a, b) => {

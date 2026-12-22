@@ -1,5 +1,6 @@
+import { useMessages } from "gt-react";
 import { useClientSettings } from "../../hooks/useSettings";
-import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
+import { buildSettingsProjectGroups } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useProjects } from "../../state/entities";
 
@@ -14,11 +15,19 @@ export function useSettingsProjectGroups() {
   );
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
+  const m = useMessages();
   const labels = new Map(environments.map((entry) => [entry.environmentId, entry.label]));
-  return buildSidebarProjectSnapshots({
-    projects,
-    settings: { sidebarProjectGroupingMode, sidebarProjectGroupingOverrides },
-    primaryEnvironmentId,
-    resolveEnvironmentLabel: (id) => labels.get(id) ?? null,
-  }).sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const { groups, choices } = buildSettingsProjectGroups(
+    {
+      projects,
+      settings: { sidebarProjectGroupingMode, sidebarProjectGroupingOverrides },
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: (id) => labels.get(id) ?? null,
+    },
+    m,
+  );
+  return {
+    groups,
+    choices: choices.toSorted((a, b) => a.displayName.localeCompare(b.displayName)),
+  };
 }

@@ -1,11 +1,13 @@
 import {
   PROVIDER_DISPLAY_NAMES,
   type ProviderDriverKind,
+  type ExecutionEnvironmentPlatformOs,
   type ThreadIsolationBackendChoice,
+  type ThreadIsolationGroup,
   type ThreadIsolationNetwork,
   type ThreadIsolationStatus,
 } from "@t3tools/contracts";
-import { mFallback, msg, part, plural } from "gt-i18n";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export const NETWORK_CHOICES: ReadonlyArray<{
@@ -39,13 +41,124 @@ export const FALLBACK_DESCRIPTION = {
   refuse: msg("If the sandbox is unavailable, the session cannot start."),
 };
 
+export const VARIABLES_DESCRIPTION = msg("NAME passes the server's variable; NAME=value sets one.");
+
+export const GROUP_COPY = {
+  title: msg("Allow groups"),
+  description: msg(
+    "A group adds its folders, ports, variables and hosts to what is allowed here. Hosts count only with Common hosts. Blocked paths stay blocked.",
+  ),
+  android: msg("Mobile app (Android)"),
+  androidHint: msg("Android builds need srt on Linux or WSL for now."),
+};
+
+/** The lists of a group, in the order an editor shows them. */
+export const GROUP_FIELDS = [
+  { key: "readableFolders", label: msg("Readable folders"), placeholder: "/srv/shared" },
+  {
+    key: "writableFolders",
+    label: msg("Writable folders"),
+    placeholder: "/srv/shared",
+    hint: msg(
+      "A folder this machine does not have is skipped, unless it is writable and its parent folder exists: then it is created.",
+    ),
+  },
+  { key: "hosts", label: msg("Allowed hosts"), placeholder: "api.example.com:443" },
+  {
+    key: "sharedPorts",
+    label: msg("Shared ports"),
+    placeholder: "8081",
+    hint: msg(
+      "On Windows, every sandboxed thread can reach these ports while a thread with this group runs.",
+    ),
+  },
+  {
+    key: "environment",
+    label: msg("Environment variables"),
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- a variable's name
+    placeholder: "JAVA_HOME",
+    hint: VARIABLES_DESCRIPTION,
+  },
+] as const satisfies ReadonlyArray<{
+  readonly key: Exclude<keyof ThreadIsolationGroup, "name">;
+  readonly label: string;
+  readonly placeholder: string;
+  readonly hint?: string;
+}>;
+
+export const emptyIsolationGroup = (name: string): ThreadIsolationGroup => ({
+  name,
+  hosts: [],
+  sharedPorts: [],
+  readableFolders: [],
+  writableFolders: [],
+  environment: [],
+});
+
+/** The chosen groups with one switched, without those deleted since. */
+export function toggleIsolationGroup(
+  chosen: ReadonlyArray<string>,
+  id: string,
+  groups: Readonly<Record<string, ThreadIsolationGroup>>,
+): ReadonlyArray<string> {
+  const others = chosen.filter((entry) => entry !== id && groups[entry] !== undefined);
+  return chosen.includes(id) ? others : [...others, id];
+}
+
+/**
+ * What an Android build and an emulator need, as a group to start from. The variables carry
+ * paths because a sandboxed thread's own home folder is empty: tools look there otherwise.
+ */
+export function androidIsolationGroup(
+  name: string,
+  os: ExecutionEnvironmentPlatformOs,
+  home: string,
+): ThreadIsolationGroup {
+  const at = (...parts: ReadonlyArray<string>) =>
+    [home, ...parts].join(os === "windows" ? "\\" : "/");
+  const sdk =
+    os === "windows"
+      ? at("AppData", "Local", "Android", "Sdk")
+      : os === "darwin"
+        ? at("Library", "Android", "sdk")
+        : at("Android", "Sdk");
+  // Never the owner's ~/.gradle: their own builds run its init scripts and cached jars, and its
+  // gradle.properties can hold signing keys.
+  const gradle = at(".gradle-sandbox");
+  return {
+    name,
+    // JDKs install to system folders a sandbox reads already; Android Studio's own does not.
+    readableFolders: [
+      sdk,
+      ...(os === "darwin" ? ["/Applications/Android Studio.app/Contents/jbr"] : []),
+    ],
+    writableFolders: [gradle],
+    environment: ["JAVA_HOME", `ANDROID_HOME=${sdk}`, `GRADLE_USER_HOME=${gradle}`],
+    // adb's server, which runs outside the sandbox. Not Metro's 8081: a request to the owner's
+    // Metro acts on the host, and one started in the thread could not take the port.
+    sharedPorts: ["5037"],
+    // Google's, Maven Central's, Gradle's and JitPack's downloads with where they redirect to,
+    // and Expo's CLI.
+    hosts: [
+      "dl.google.com",
+      "repo.maven.apache.org",
+      "services.gradle.org",
+      "release-assets.githubusercontent.com",
+      "plugins.gradle.org",
+      "plugins-artifacts.gradle.org",
+      "www.jitpack.io",
+      "api.expo.dev",
+    ].map((host) => `${host}:443`),
+  };
+}
+
 /**
  * The status line: the backend threads start under, or why none; and the providers that start
  * without isolation under it, grouped by reason.
  */
 export function threadIsolationStatusText(
   status: ThreadIsolationStatus | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | undefined {
   if (status === undefined) return undefined;
   const head =

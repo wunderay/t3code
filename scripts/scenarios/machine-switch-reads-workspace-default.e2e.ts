@@ -39,10 +39,9 @@ test(
       await screen.getByRole("button", "More actions for Scenario").waitFor({ timeout: 60_000 });
       await app.open(draftPath);
 
-      const runOn = screen.getByRole("combobox", "Run on", { exact: true });
-      await runOn.tap();
+      await screen.getByRole("button", /^Runs on:/).tap();
       // Both servers use the scenario label. The primary machine is listed first.
-      const remote = screen.getByRole("option", "Scenario", { exact: true }).nth(1);
+      const remote = screen.getByRole("menuitemradio", /^Scenario/).nth(1);
       await remote.tap();
       await screen
         .getByRole("combobox", /^Branch: (From )?remote-base/)

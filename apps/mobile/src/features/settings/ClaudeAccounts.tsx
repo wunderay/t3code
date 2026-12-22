@@ -1,5 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { msg, useGT } from "gt-react-native";
+import { msg, useGT, useMessages } from "gt-react-native";
 import type { MenuAction } from "@react-native-menu/menu";
 import {
   ACCOUNT_DRIVERS,
@@ -21,7 +21,6 @@ import {
 } from "@t3tools/contracts";
 import { useRef, useState } from "react";
 import { TextInput, View } from "react-native";
-import { m } from "../../i18n/messages";
 
 import { uuidv4 } from "../../lib/uuid";
 import * as Dialog from "../../components/ui/Dialog";
@@ -41,6 +40,7 @@ import {
 import type { SettingsTarget } from "./settings-environment-filter";
 
 export function useProviderInstanceMutation(environment: Pick<SettingsTarget, "environmentId">) {
+  const m = useMessages();
   const mutate = useAtomCommand(serverEnvironment.mutateProviderInstance, {
     reportFailure: false,
     reportDefect: false,
@@ -300,6 +300,7 @@ export function AccountForm({
   readonly driver: ProviderDriverKind;
   readonly onDone: () => void;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const instance = environment.serverConfig.settings.providerInstances[instanceId];
   const isClaude = driver === CLAUDE_DRIVER;
@@ -310,13 +311,16 @@ export function AccountForm({
   });
   const { run, pending, error, setError } = useProviderInstanceMutation(environment);
   function save(next: ClaudeAccountDraft = draft) {
-    const plan = planClaudeAccountSave({
-      providerInstances: environment.serverConfig.settings.providerInstances,
-      policy: environment.serverConfig.managedPolicy,
-      instanceId,
-      driver,
-      draft: next,
-    });
+    const plan = planClaudeAccountSave(
+      {
+        providerInstances: environment.serverConfig.settings.providerInstances,
+        policy: environment.serverConfig.managedPolicy,
+        instanceId,
+        driver,
+        draft: next,
+      },
+      m,
+    );
     if ("error" in plan) {
       setError(plan.error);
       return;

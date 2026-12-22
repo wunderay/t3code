@@ -1,12 +1,14 @@
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
-import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  groupIconFallbacks,
+  isPickableProjectMember,
+} from "@t3tools/client-runtime/state/project-grouping";
 import { projectSearchPathTerm } from "@t3tools/shared/paletteSearch";
 import { T, useGT } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import { projectPlace } from "../lib/newThreadProject";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
 import {
-  buildCommandPaletteProjectMetadata,
   buildProjectActionItems,
   type CommandPaletteItemPin,
   type CommandPaletteProject,
@@ -15,6 +17,7 @@ import {
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { COMMAND_PALETTE_META_ICON_CLASS, CommandPaletteMetaDot } from "./ThreadCommandSubtitle";
+import { textDirection } from "~/textDirection";
 
 export interface CommandPaletteProjectLocation {
   readonly kind: "local" | "remote";
@@ -23,11 +26,13 @@ export interface CommandPaletteProjectLocation {
 }
 
 interface ProjectItemsInput {
+  readonly valuePrefix: "project" | "new-thread-in";
   readonly projects: ReadonlyArray<CommandPaletteProject>;
   readonly projectGroupByTargetKey: ReadonlyMap<string, SidebarProjectSnapshot>;
   readonly locationByEnvironmentId: ReadonlyMap<EnvironmentId, CommandPaletteProjectLocation>;
   readonly runProject: (project: CommandPaletteProject) => Promise<void>;
-  readonly pin?: (project: CommandPaletteProject) => CommandPaletteItemPin | null;
+  readonly pin: (project: CommandPaletteProject) => CommandPaletteItemPin | null;
+  readonly currentProjectKey?: string | null;
 }
 
 /** A grouped project shows a nested checkout's icon when its own has none, as the sidebar does. */
@@ -45,76 +50,58 @@ function projectFaviconIcon(input: ProjectItemsInput) {
   );
 }
 
-/** Projects as root search results; a grouped project matches on every member. */
-export function buildProjectSearchItems(input: ProjectItemsInput, resolve: MessageResolver = m) {
-  const membersOf = (project: CommandPaletteProject) =>
-    input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`)?.memberProjects ?? [
-      project,
-    ];
+/** Projects as rows, one for every machine's copies, matching on each copy and its machine. */
+export function buildProjectItems(input: ProjectItemsInput) {
   return buildProjectActionItems({
     projects: input.projects,
-    valuePrefix: "project",
-    searchTerms: (project) =>
-      buildCommandPaletteProjectMetadata(
-        {
-          projects: membersOf(project),
-          locationByEnvironmentId: input.locationByEnvironmentId,
-        },
-        resolve,
-      ).searchTerms,
+    valuePrefix: input.valuePrefix,
+    searchTerms: (project) => {
+      const group = input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
+      return (group?.memberProjects ?? []).flatMap((member) => {
+        const terms = [
+          member.title,
+          projectSearchPathTerm(member.workspaceRoot),
+          input.locationByEnvironmentId.get(member.environmentId)?.label,
+          member.environmentLabel,
+        ];
+        return terms.filter((term): term is string => Boolean(term));
+      });
+    },
+    names: (project) =>
+      input.projectGroupByTargetKey
+        .get(`${project.environmentId}:${project.id}`)
+        ?.memberProjects.map((member) => member.title) ?? [],
     renderDescription: (project) => {
-      const members = membersOf(project);
-      const metadata = buildCommandPaletteProjectMetadata(
-        {
-          projects: members,
-          locationByEnvironmentId: input.locationByEnvironmentId,
-        },
-        resolve,
-      );
-      return members.length > 1 ? (
-        <span className="truncate">{metadata.environmentLabels.join(" · ")}</span>
+      const group = input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
+      const current = input.currentProjectKey === `${project.environmentId}:${project.id}`;
+      return group && group.memberProjects.filter(isPickableProjectMember).length > 1 ? (
+        <span className="flex min-w-0 items-center gap-1">
+          {current ? <CurrentProjectMark /> : null}
+          <span className="min-w-0 truncate">{projectPlace(group)}</span>
+        </span>
       ) : (
         <ProjectLocationDescription
           location={input.locationByEnvironmentId.get(project.environmentId)}
           workspaceRoot={project.workspaceRoot}
+          current={current}
         />
       );
     },
     icon: projectFaviconIcon(input),
     runProject: input.runProject,
-    ...(input.pin ? { pin: input.pin } : {}),
+    pin: input.pin,
   });
 }
 
-/** Projects as targets of the "New thread in..." submenu. */
-export function buildNewThreadInProjectItems(
-  input: ProjectItemsInput & { readonly currentProjectKey: string | null },
-) {
-  return buildProjectActionItems({
-    projects: input.projects,
-    valuePrefix: "new-thread-in",
-    searchTerms: (project) => {
-      const group = input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
-      const location = input.locationByEnvironmentId.get(project.environmentId);
-      return [
-        ...(group?.memberProjects.flatMap((member) => {
-          const pathTerm = projectSearchPathTerm(member.workspaceRoot);
-          return pathTerm ? [member.title, pathTerm] : [member.title];
-        }) ?? []),
-        ...(location ? [location.label] : []),
-      ];
-    },
-    renderDescription: (project) => (
-      <ProjectLocationDescription
-        location={input.locationByEnvironmentId.get(project.environmentId)}
-        workspaceRoot={project.workspaceRoot}
-        current={input.currentProjectKey === `${project.environmentId}:${project.id}`}
-      />
-    ),
-    icon: projectFaviconIcon(input),
-    runProject: input.runProject,
-    ...(input.pin ? { pin: input.pin } : {}),
-  });
+function CurrentProjectMark() {
+  return (
+    <>
+      <span className="shrink-0">
+        <T context="this project is the current one">Current</T>
+      </span>
+      <CommandPaletteMetaDot />
+    </>
+  );
 }
 
 function ProjectLocationDescription(props: {
@@ -130,14 +117,7 @@ function ProjectLocationDescription(props: {
   };
   return (
     <span className="flex min-w-0 items-center gap-1">
-      {props.current ? (
-        <>
-          <span className="shrink-0">
-            <T context="this project is the current one">Current</T>
-          </span>
-          <CommandPaletteMetaDot />
-        </>
-      ) : null}
+      {props.current ? <CurrentProjectMark /> : null}
       <span className="inline-flex min-w-0 items-center gap-1">
         {location.kind === "remote" ? (
           <EnvironmentMachineIcon
@@ -146,10 +126,14 @@ function ProjectLocationDescription(props: {
             className={COMMAND_PALETTE_META_ICON_CLASS}
           />
         ) : null}
-        <span className="truncate">{location.label}</span>
+        <span className="truncate" dir={textDirection(location.label)}>
+          {location.label}
+        </span>
       </span>
       <CommandPaletteMetaDot />
-      <span className="min-w-0 flex-1 truncate">{props.workspaceRoot}</span>
+      <span dir="ltr" className="min-w-0 flex-1 truncate">
+        {props.workspaceRoot}
+      </span>
     </span>
   );
 }

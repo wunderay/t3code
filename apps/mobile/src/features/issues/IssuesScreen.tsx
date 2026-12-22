@@ -8,9 +8,13 @@ import {
   issueOrder,
   issueProjectChoiceKey,
   issueProjectChoices,
+  issueProjectEnvironments,
+  issueProjectTargets,
   createIssuePageRereader,
+  selectedIssueProject,
   type EnvironmentIssueEntry,
   type HeldIssuePage,
+  type IssueProjectFilter,
 } from "@t3tools/client-runtime/issue-list";
 import { issueTrackerDetailText } from "@t3tools/client-runtime/state/issue-trackers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -37,7 +41,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { usePaneRole } from "../../components/ui/Pane";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useContentTopInset } from "../../components/ui/useBarInset";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { type MessageResolver } from "../../i18n/messages";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
@@ -108,6 +112,30 @@ const rowKey = (item: EnvironmentIssueEntry) =>
     issueKey: item.key,
   });
 
+/** The project filter's choices, and the chosen project's copies: `null` for all projects. */
+function useIssueProjectChoices(selected: IssueProjectFilter | null) {
+  const { environments } = useWorkspaceState();
+  const configs = useAtomValue(environmentPresentations.serverConfigsAtom);
+  const projectChoices = useProjectsInSidebarOrder(
+    issueProjectChoices(useProjects(), {
+      environmentLabels: new Map(
+        environments.map((environment) => [
+          environment.environmentId,
+          environment.environmentLabel,
+        ]),
+      ),
+      servesIssues: (id) => configs.get(id)?.environment.capabilities.issues === true,
+      selected,
+    }),
+  );
+  const selectedProject = selectedIssueProject(projectChoices, selected);
+  return {
+    projectChoices,
+    selectedProject,
+    copies: selected === null ? null : (selectedProject?.copies ?? [selected]),
+  };
+}
+
 export function IssuesScreen(
   props: {
     readonly sidebar?: boolean;
@@ -148,11 +176,11 @@ export function IssuesScreen(
   const [{ labels, assignee }, setFilters] = useAtom(issueListFiltersAtom);
   const { themeAppearance } = useAppearancePreferences();
   const [sort, setSort] = useState<IssueListSort>("updated");
+  const { projectChoices, selectedProject, copies } = useIssueProjectChoices(project);
   const listInput: IssueListInput = {
     ...DEFAULT_ISSUE_LIST_INPUT,
     state,
     involvement,
-    ...(project === null ? {} : { projectId: project.projectId }),
     ...(query ? { query } : {}),
     ...(labels.length > 0 ? { labels } : {}),
     ...(assignee === null ? {} : { assignee: assignee.login }),
@@ -163,17 +191,11 @@ export function IssuesScreen(
       configs.get(environment.environmentId)?.environment.capabilities.issues === true,
   );
   const connected = capable.filter((environment) => environment.connectionState === "connected");
-  const scopedCapable =
-    project === null
-      ? capable
-      : capable.filter((environment) => environment.environmentId === project.environmentId);
-  const scopedConnected =
-    project === null
-      ? connected
-      : connected.filter((environment) => environment.environmentId === project.environmentId);
-  const targets = scopedConnected
-    .map((environment) => ({ environmentId: environment.environmentId, input: listInput }))
-    .sort((left, right) => left.environmentId.localeCompare(right.environmentId));
+  const scopedCapable = issueProjectEnvironments(capable, copies);
+  const scopedConnected = issueProjectEnvironments(connected, copies);
+  const targets = [...issueProjectTargets(scopedConnected, copies, listInput)].sort((left, right) =>
+    left.environmentId.localeCompare(right.environmentId),
+  );
   const list = useIssueList(targets);
 
   const [pagesAtom] = useState(() =>
@@ -192,11 +214,12 @@ export function IssuesScreen(
   }, [listKey]);
   const loadPage = useAtomCommand(issueEnvironment.listPage, { reportFailure: false });
   const readPage = async (environmentId: EnvironmentId, cursors: IssueListCursors) => {
-    const result = await loadPage({ environmentId, input: { ...listInput, cursors } });
+    const input = targets.find((target) => target.environmentId === environmentId)?.input;
+    const result = await loadPage({ environmentId, input: { ...(input ?? listInput), cursors } });
     if (!AsyncResult.isFailure(result)) return result.value;
     const failure = squashAtomCommandFailure(result);
     return {
-      failure: failure instanceof Error ? failure.message : m(msg("The next page failed.")),
+      failure: failure instanceof Error ? failure.message : messages(msg("The next page failed.")),
     };
   };
   const [rereadPages] = useState(createIssuePageRereader);
@@ -232,34 +255,17 @@ export function IssuesScreen(
   };
 
   const scopedProjects =
-    project === null
+    copies === null
       ? projects
-      : projects.filter(
-          (candidate) =>
-            candidate.environmentId === project.environmentId && candidate.id === project.projectId,
+      : projects.filter((candidate) =>
+          copies.some(
+            (copy) =>
+              copy.environmentId === candidate.environmentId && copy.projectId === candidate.id,
+          ),
         );
   const groups = groupIssues(held, query, scopedProjects, sort);
   const entries = groups.flatMap((group) => group.rows).sort(issueOrder(sort));
   const filterScopes = issueFilterScopes(held, scopedProjects);
-  const orderedProjects = useProjectsInSidebarOrder(
-    issueProjectChoices(projects, {
-      environmentLabels: new Map(
-        environments.map((environment) => [
-          environment.environmentId,
-          environment.environmentLabel,
-        ]),
-      ),
-      servesIssues: (id) => configs.get(id)?.environment.capabilities.issues === true,
-      selected: project,
-    }),
-  );
-  const selectedProject =
-    project === null
-      ? undefined
-      : orderedProjects.find(
-          (candidate) =>
-            candidate.environmentId === project.environmentId && candidate.id === project.projectId,
-        );
   const notices = [
     // An environment that failed while another answered: its issues are missing from the rows.
     ...(entries.length > 0 && list.error ? [list.error] : []),
@@ -308,15 +314,12 @@ export function IssuesScreen(
       title: gt`All projects`,
       state: project === null ? ("on" as const) : ("off" as const),
     },
-    ...orderedProjects.map((candidate) => {
+    ...projectChoices.map((candidate) => {
       const value = issueProjectChoiceKey(candidate.environmentId, candidate.id);
       return {
         id: prefix ? `${prefix}:${value}` : value,
         title: candidate.title,
-        state:
-          project?.environmentId === candidate.environmentId && project.projectId === candidate.id
-            ? ("on" as const)
-            : ("off" as const),
+        state: candidate === selectedProject ? ("on" as const) : ("off" as const),
       };
     }),
   ];
@@ -324,7 +327,7 @@ export function IssuesScreen(
     if (value === "all") {
       setProject(null);
     } else {
-      const chosen = orderedProjects.find(
+      const chosen = projectChoices.find(
         (candidate) => issueProjectChoiceKey(candidate.environmentId, candidate.id) === value,
       );
       setProject(chosen ? { environmentId: chosen.environmentId, projectId: chosen.id } : null);

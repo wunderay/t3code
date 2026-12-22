@@ -1,5 +1,5 @@
 import { withClaudeApiKey } from "@t3tools/client-runtime/provider-accounts";
-import { msg } from "gt-react-native";
+import { type M, mSource, msg } from "gt-react-native";
 import {
   isManagedSettingPath,
   ProviderDriverKind,
@@ -9,8 +9,6 @@ import {
   type ProviderInstanceMutation,
   type ServerSettings,
 } from "@t3tools/contracts";
-
-import { m } from "../../i18n/messages";
 
 export const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 
@@ -32,14 +30,17 @@ export function claudeConfigDir(instance: ProviderInstanceConfig | undefined): s
 }
 
 /** Edits an account's name, folder and Claude API key, keeping every field the form doesn't show. */
-export function planClaudeAccountSave(input: {
-  readonly providerInstances: ServerSettings["providerInstances"];
-  readonly policy: ManagedPolicySummary | undefined;
-  readonly instanceId: ProviderInstanceId;
-  /** The row's driver: a default instance not yet in settings keeps it. */
-  readonly driver: ProviderDriverKind;
-  readonly draft: ClaudeAccountDraft;
-}): { readonly mutation: ProviderInstanceMutation } | { readonly error: string } {
+export function planClaudeAccountSave(
+  input: {
+    readonly providerInstances: ServerSettings["providerInstances"];
+    readonly policy: ManagedPolicySummary | undefined;
+    readonly instanceId: ProviderInstanceId;
+    /** The row's driver: a default instance not yet in settings keeps it. */
+    readonly driver: ProviderDriverKind;
+    readonly draft: ClaudeAccountDraft;
+  },
+  m: M = mSource,
+): { readonly mutation: ProviderInstanceMutation } | { readonly error: string } {
   const name = input.draft.name.trim();
   const configDir = input.draft.configDir.trim();
   const instanceId = input.instanceId;

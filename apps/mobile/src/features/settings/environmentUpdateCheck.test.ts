@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import { AtomRegistry } from "effect/reactivity";
+import { mSource } from "gt-react-native";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -89,7 +90,7 @@ describe("environmentReleaseCheckAtom", () => {
 
     await vi.advanceTimersByTimeAsync(20_000);
     expect(signal.aborted).toBe(true);
-    expect(releaseCheckError(registry.get(atom))).toBe(
+    expect(releaseCheckError(registry.get(atom), mSource)).toBe(
       "Checking for updates timed out. Try again.",
     );
     unmount();

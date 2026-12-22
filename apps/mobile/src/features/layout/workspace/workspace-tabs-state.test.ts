@@ -192,6 +192,12 @@ vi.mock("../adaptive-workspace-context", () => ({
 vi.mock("./navigation-tabs", () => ({
   useEnabledNavigationTabs: () => ["threads", "pullRequests", "usage"],
 }));
+vi.mock("../../toolbars/use-home-toolbar", () => ({
+  useHomeToolbar: () => ({
+    barItems: ["threads", "pullRequests", "usage", "settings"],
+    showsNewThread: true,
+  }),
+}));
 vi.mock("./WorkspaceTabsContext", async () => {
   const { createContext, useContext } = await import("react");
   const Context = createContext<{

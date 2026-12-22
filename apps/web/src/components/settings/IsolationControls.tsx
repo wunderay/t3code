@@ -3,6 +3,7 @@ import type {
   ThreadIsolationOverride,
   ThreadIsolationPolicy,
 } from "@t3tools/contracts";
+import { VARIABLES_DESCRIPTION } from "@t3tools/client-runtime/threadIsolation";
 import { msg, useGT, useMessages } from "gt-react";
 import {
   BanIcon,
@@ -19,6 +20,7 @@ import type { ReactNode } from "react";
 import { useNativeFolderPicker } from "../../hooks/useNativeFolderPicker";
 import { Button, InlineButton } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { IsolationGroups } from "./IsolationGroups";
 import { SettingResetButton } from "./settingsLayout";
 import {
   BACKEND_CHOICES,
@@ -325,6 +327,18 @@ export function IsolationControls({
             <p className="text-xs text-muted-foreground">{m(NETWORK_DESCRIPTIONS[network])}</p>
             {network === "listed" ? list("hosts", gt`Allowed hosts`, "api.example.com:443") : null}
           </div>
+          <IsolationGroups
+            environmentId={environmentId}
+            chosen={value.groups ?? policy.groups}
+            editable={!thread}
+            disabled={disabled}
+            inheritance={(label) => inheritance(label, "groups")}
+            onChange={(update) =>
+              edit((current) =>
+                withOverride(current, "groups", update(current.groups ?? policy.groups)),
+              )
+            }
+          />
           <SharedPrograms
             ports={thread ? policy.sharedPorts : (value.sharedPorts ?? policy.sharedPorts)}
             editable={!thread}
@@ -507,7 +521,7 @@ export function IsolationControls({
               ) : null}
               {runtimeStatus}
               {list("environment", gt`Environment variables`, "GITHUB_TOKEN")}
-              <p className="text-xs text-muted-foreground">{gt`Enter variable names only. Values come from the server.`}</p>
+              <p className="text-xs text-muted-foreground">{m(VARIABLES_DESCRIPTION)}</p>
               {list("gitCredentialHosts", gt`Git sign-in`, "github.com")}
               <p className="text-xs text-muted-foreground">{gt`Threads can push to these hosts with this machine's Git sign-in, and can read that token.`}</p>
             </div>

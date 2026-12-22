@@ -33,11 +33,6 @@ vi.mock(
   },
 );
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 // The fake environment serves no Coordinator: its snapshot names the first thread as its own.
 vi.mock(import("../../state/coordinator"), () => ({
   coordinatorEnvironment: {

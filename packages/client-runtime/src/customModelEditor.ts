@@ -4,8 +4,7 @@ import {
   type ProviderOptionDescriptor,
 } from "@t3tools/contracts";
 import { type CustomModelDefinition, createModelCapabilities } from "@t3tools/shared/model";
-import { mFallback, msg, type Msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { mSource, msg, type M, type Msg } from "gt-i18n";
 
 export interface EditorChoice {
   readonly key: string;
@@ -136,7 +135,7 @@ function newEditorKey(): string {
 /** A preset with its labels in the UI language, which is what the editor copies into a model. */
 export function resolveDescriptorPreset(
   preset: DescriptorPreset<string | Msg>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): DescriptorPreset {
   const { choices, ...rest } = preset;
   return {
@@ -271,7 +270,7 @@ export function descriptorsFromCapabilities(
     .map(descriptorToEditor);
 }
 
-export function validateDraft(draft: CustomModelDraft, resolve: M = mFallback): string | null {
+export function validateDraft(draft: CustomModelDraft, resolve: M = mSource): string | null {
   const seenIds = new Set<string>();
   for (const [index, descriptor] of draft.descriptors.entries()) {
     const position = index + 1;

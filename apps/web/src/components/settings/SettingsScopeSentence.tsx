@@ -58,6 +58,7 @@ import {
   settingsScopeEnvironmentLabel,
   settingsScopeEnvironmentLabels,
   settingsScopeProjectMachines,
+  settingsScopeProjectPlace,
 } from "./settingsScopeAxis";
 import { useRenderedSettingsPathname } from "./useRenderedSettingsPathname";
 
@@ -78,6 +79,7 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
 interface SettingsScopeMenuProps {
   readonly value: SettingsScopeSearch;
   readonly groups: readonly SidebarProjectSnapshot[];
+  readonly choices: readonly SidebarProjectSnapshot[];
   readonly environments: readonly EnvironmentPresentation[];
   readonly singleEnvironment: boolean;
   readonly onChange: (next: SettingsScopeSearch) => void;
@@ -92,6 +94,7 @@ export function SettingsScopeSentence() {
     value: scope.search,
     singleEnvironment: scope.singleEnvironment,
     groups: scope.groups,
+    choices: scope.choices,
     environments,
     onChange: scope.selectScope,
   };
@@ -203,7 +206,9 @@ function ScopeOptionLabel({
         }
         description={
           option.secondary ? (
-            <span className="truncate text-xs text-muted-foreground">{option.secondary}</span>
+            <span dir="ltr" className="truncate text-xs text-muted-foreground">
+              {option.secondary}
+            </span>
           ) : null
         }
       />
@@ -614,10 +619,16 @@ function CheckoutScopeMenu({ value, groups, onChange }: SettingsScopeMenuProps) 
   );
 }
 
-function ProjectScopeMenu({ value, groups, environments, onChange }: SettingsScopeMenuProps) {
+function ProjectScopeMenu({
+  value,
+  groups,
+  choices,
+  environments,
+  onChange,
+}: SettingsScopeMenuProps) {
   const gt = useGT();
   const selected = groups.find((group) => group.projectKey === value.project);
-  const filteredGroups = projectScopeMenuGroups(groups, value);
+  const filteredGroups = projectScopeMenuGroups(choices, value);
   return (
     <ScopeMenu
       ariaLabel={gt`Project scope`}
@@ -645,7 +656,7 @@ function ProjectScopeMenu({ value, groups, environments, onChange }: SettingsSco
             hasSameName && (nameMachineCounts.get(`${group.displayName}\0${machines}`) ?? 0) > 1;
           const location = !hasSameName
             ? environments.length > 1
-              ? group.workspaceRoot
+              ? settingsScopeProjectPlace(group)
               : ""
             : hasSameNameAndMachines
               ? `${machines} · ${group.workspaceRoot}`

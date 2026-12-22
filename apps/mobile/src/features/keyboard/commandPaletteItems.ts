@@ -21,6 +21,8 @@ export interface CommandPaletteItem {
   readonly title: string;
   readonly detail?: string;
   readonly searchTerms: ReadonlyArray<string>;
+  /** What else a project is called; one typed in full ranks as the title. */
+  readonly names?: ReadonlyArray<string>;
   /** Thread rows rank by match quality and use instead of by `searchTerms`. */
   readonly threadSearch?: ThreadSearchSubject;
   /** Listed last in its group, as the thread already open. */
@@ -62,7 +64,10 @@ export function filterCommandPaletteItems(
     ): (SearchTermsMatch & { explain?: () => SearchMatchHint | undefined }) | null => {
       const match = item.threadSearch
         ? scoreThreadSearch(normalizedQuery, item.threadSearch, now, options)
-        : scoreSearchTerms(normalizedQuery, [item.title, ...item.searchTerms], options);
+        : scoreSearchTerms(normalizedQuery, [item.title, ...item.searchTerms], {
+            ...options,
+            names: item.names,
+          });
       // The open thread, listed last, does not decide where its group sits.
       return match && item.secondary ? { ...match, groupQuality: 0 } : match;
     },

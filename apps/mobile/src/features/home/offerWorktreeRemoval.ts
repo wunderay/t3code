@@ -1,8 +1,7 @@
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { appAtomRegistry as registry } from "../../state/atom-registry";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { environmentProjects } from "../../state/projects";
@@ -36,6 +35,7 @@ export async function offerWorktreeRemoval(
     );
   };
   if (!(await vacant())) return;
+  const m = await getMessages();
   const remove = async () => {
     if (!(await vacant())) {
       Dialog.alert(
@@ -51,7 +51,10 @@ export async function offerWorktreeRemoval(
       { reportFailure: false },
     );
     if (result._tag === "Failure")
-      Dialog.alert(m(msg("Could not remove worktree")), formatEnvironmentQueryError(result.cause));
+      Dialog.alert(
+        m(msg("Could not remove worktree")),
+        formatEnvironmentQueryError(result.cause, m),
+      );
   };
   Dialog.confirm({
     title: m(msg("Remove unused worktree?")),

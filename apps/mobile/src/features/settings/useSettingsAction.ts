@@ -4,14 +4,14 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
-import { m } from "../../i18n/messages";
 
 export const settingsActionOptions = { reportFailure: false, reportDefect: false };
 
 export function useSettingsAction(initialError: string | null = null) {
   const gt = useGT();
+  const messages = useMessages();
   const lock = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
@@ -33,7 +33,7 @@ export function useSettingsAction(initialError: string | null = null) {
       failed?.(cause);
       setError(
         cause instanceof Error
-          ? (errorDisplayMessage(cause, m) ?? cause.message)
+          ? (errorDisplayMessage(cause, messages) ?? cause.message)
           : gt`The environment request failed.`,
       );
     }

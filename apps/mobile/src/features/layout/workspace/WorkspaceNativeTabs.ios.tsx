@@ -19,6 +19,7 @@ import { Tabs, type TabSelectedEvent, type TabSelectionRejectedEvent } from "rea
 
 import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
 import type { NavigationTab } from "./navigation-tab-order";
+import { useHomeToolbar } from "../../toolbars/use-home-toolbar";
 import {
   NATIVE_WORKSPACE_TAB_SLOTS,
   pinnedWorkspaceTabsAtom,
@@ -162,12 +163,18 @@ export function WorkspaceNativeTabs(props: {
   const gt = useGT();
   const m = useMessages();
   const workspace = useWorkspaceTabs()!;
-  const order = useEnabledNavigationTabs();
+  const systemTabBar = useSystemWorkspaceTabBar();
+  const enabledTabs = useEnabledNavigationTabs();
+  const homeToolbar = useHomeToolbar();
+  // Elsewhere the dock draws the customised bar over these slots. The system bar is these slots,
+  // with Settings last; Settings lists the sections taken off it.
+  const order = systemTabBar
+    ? homeToolbar.tabs.filter((tab): tab is NavigationTab => tab !== "settings")
+    : enabledTabs;
   const primaryTabs = order.slice(0, 4);
   const overflow = order[4];
   const selectTab = useSelectWorkspaceTab();
   const [provenance, setProvenance] = useState(0);
-  const systemTabBar = useSystemWorkspaceTabBar();
   const deviceType = useDeviceType();
   const compactTabs = useCompactWorkspaceTabs();
   const { layout } = useAdaptiveWorkspaceLayout();

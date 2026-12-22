@@ -179,7 +179,7 @@ export function sandboxFailure(log: string, atMs: number) {
       const match = cause.match(
         /per-exec deny: (\d+) of (\d+) path\(s\) could not be stamped; rolled back/u,
       );
-      if (age <= 1500 && /^CodexAdapterV2\./u.test(name) && match)
+      if (age <= 1500 && /^CodexAdapter(?:V2)?\./u.test(name) && match)
         rollback = { failed: Number(match[1]), total: Number(match[2]) };
       if (
         name === "ThreadIsolation.windowsCommand" &&

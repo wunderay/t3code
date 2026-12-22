@@ -18,7 +18,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import {
-  createTextComposerAttachment,
+  createGeneratedComposerAttachment,
   removePersistedComposerAttachmentFile,
 } from "../../lib/composerImages";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -101,8 +101,8 @@ export function ThreadTranscriptImportScreen({ route }: StaticScreenProps<Transc
       return false;
     }
     const file = threadTranscriptAttachment(thread.environmentId, result.value);
-    const attachment = await createTextComposerAttachment({
-      text: file.text,
+    const attachment = await createGeneratedComposerAttachment({
+      contents: file.text,
       name: file.name,
       mimeType: file.mimeType,
       maxBytes: clampFileAttachmentUploadBytes(maxBytes),

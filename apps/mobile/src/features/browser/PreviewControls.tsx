@@ -7,8 +7,7 @@ import { View } from "react-native";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { formatEnvironmentQueryError } from "../../state/query";
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 
 export function PreviewControls(props: {
   title: string;
@@ -50,9 +49,11 @@ export function previewSucceeded<A, E>(
   result: AtomCommandResult<A, E>,
 ): result is Extract<AtomCommandResult<A, E>, { _tag: "Success" }> {
   if (result._tag === "Failure") {
-    Dialog.alert(
-      m(msg("The environment request failed.")),
-      formatEnvironmentQueryError(result.cause),
+    void getMessages().then((m) =>
+      Dialog.alert(
+        m(msg("The environment request failed.")),
+        formatEnvironmentQueryError(result.cause, m),
+      ),
     );
     return false;
   }

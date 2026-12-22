@@ -90,6 +90,7 @@ const harness = (
         }),
         Layer.mock(GitWorkflowService.GitWorkflowService)({}),
         Layer.mock(PullRequestService.PullRequestService)({
+          pollsChecks: () => false,
           detail: () => Effect.succeed({ capabilities: { pinnedMerge } } as never),
           invalidate: (input) => Effect.sync(() => void invalidated.push(input.reference?.number)),
           summary: (ref) =>

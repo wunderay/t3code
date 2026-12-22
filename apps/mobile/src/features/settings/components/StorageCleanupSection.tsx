@@ -4,6 +4,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -11,10 +12,8 @@ import { View } from "react-native";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
-import { m } from "../../../i18n/messages";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { formatBytes } from "@t3tools/shared/formatBytes";
-import { relativeTime } from "../../../lib/time";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -65,7 +64,7 @@ function CleanupEnvironmentRows(props: {
   const [expanded, setExpanded] = useState(false);
   const rules = hasStorageCleanupRules(props.target.serverConfig.settings);
   const report = query.data;
-  const when = report ? relativeTime(report.finishedAt, now, messages) : "";
+  const when = report ? formatCompactRelativeTime(report.finishedAt, messages, now) : "";
   const bytes = report ? formatBytes(report.bytesFreed) : "";
   const summary = !rules
     ? gt`Turn on a cleanup rule to use this.`
@@ -99,7 +98,7 @@ function CleanupEnvironmentRows(props: {
     const failure = squashAtomCommandFailure(result);
     setError(
       failure instanceof Error
-        ? (errorDisplayMessage(failure, m) ?? failure.message)
+        ? (errorDisplayMessage(failure, messages) ?? failure.message)
         : gt`Could not run cleanup on ${{ label }}`,
     );
   };

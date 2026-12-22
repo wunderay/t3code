@@ -90,14 +90,15 @@ test(
       await screen.getByRole("button", "More actions for Scenario").waitFor();
 
       await app.open("/");
-      const projectPicker = browser.locator("[data-draft-project-trigger]");
+      const projectPicker = browser.locator("[data-draft-project-trigger=hero]");
       const dialog = screen.getByRole("dialog", "Add to another machine");
       const openFor = async (name: string) => {
         await projectPicker.tap();
-        await screen.getByRole("option", name, { exact: true }).tap();
+        await screen.getByRole("option", new RegExp(`^${name} `)).tap();
         await projectPicker.getByText(name, { exact: true }).waitFor();
-        await screen.getByRole("combobox", "Run on", { exact: true }).tap();
-        await screen.getByRole("option", "Add to another machine", { exact: true }).tap();
+        await screen.getByRole("button", /^Runs on:/).tap();
+        await screen.getByRole("menuitem", "Add to another machine", { exact: true }).tap();
+        await screen.getByRole("menuitem", "Scenario", { exact: true }).tap();
         await dialog
           .getByText(`Clone scenario/${name} and bring the local files git does not track.`, {
             exact: true,

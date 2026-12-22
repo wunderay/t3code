@@ -2,6 +2,7 @@ import type {
   EnvironmentId,
   IssueListCursors,
   IssueListEntry,
+  IssueListInput,
   IssueListProjectError,
   IssueListResult,
   IssueListSort,
@@ -12,8 +13,9 @@ import type {
 } from "@t3tools/contracts";
 
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import { pullRequestFilterProjects } from "./pullRequestProjectFilter.ts";
-import { mergeIssueListPage } from "./state/issues.ts";
+import { nameFilterProjects } from "./pullRequestProjectFilter.ts";
+import { mergeIssueListPage, type IssueListTarget } from "./state/issues.ts";
+import { ACROSS_MACHINES, buildProjectGroups } from "./state/projectGrouping.ts";
 import { sourceControlClients } from "./sourceControlClients.ts";
 import type { EnvironmentProject } from "./state/shell.ts";
 
@@ -66,6 +68,8 @@ function freshIssuePage(answer: IssueListResult, list: string): HeldIssuePage {
   };
 }
 
+type IssueListKeys = string | ReadonlyMap<EnvironmentId, string>;
+
 /**
  * Continuations are laid over the first page they continue. A new first page of the same list
  * (`list` names its filters) keeps showing the pages held, marked `rereading`, until
@@ -74,10 +78,11 @@ function freshIssuePage(answer: IssueListResult, list: string): HeldIssuePage {
 export function holdIssuePages(
   answers: ReadonlyArray<readonly [EnvironmentId, IssueListResult]>,
   pages: ReadonlyMap<EnvironmentId, HeldIssuePage>,
-  list = "",
+  keys: IssueListKeys = "",
 ): ReadonlyMap<EnvironmentId, HeldIssuePage> {
   const next = new Map<EnvironmentId, HeldIssuePage>();
   for (const [environmentId, answer] of answers) {
+    const list = typeof keys === "string" ? keys : (keys.get(environmentId) ?? "");
     const previous = pages.get(environmentId);
     next.set(
       environmentId,
@@ -97,7 +102,7 @@ export function holdIssuePages(
 export function applyIssueContinuations(
   pages: ReadonlyMap<EnvironmentId, HeldIssuePage>,
   answers: ReadonlyArray<readonly [EnvironmentId, IssueListResult]>,
-  list: string,
+  keys: IssueListKeys,
   continuations: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly page: HeldIssuePage;
@@ -105,7 +110,7 @@ export function applyIssueContinuations(
     readonly cursors?: IssueListCursors;
   }>,
 ): ReadonlyMap<EnvironmentId, HeldIssuePage> {
-  const held = holdIssuePages(answers, pages, list);
+  const held = holdIssuePages(answers, pages, keys);
   let updated: Map<EnvironmentId, HeldIssuePage> | undefined;
   for (const { environmentId, page, result, cursors } of continuations) {
     const current = held.get(environmentId);
@@ -235,6 +240,9 @@ export function issueOrder(sort: IssueListSort) {
   return (left: IssueListEntry, right: IssueListEntry) => date(right) - date(left);
 }
 
+const issueScopeKey = ({ host, scope }: Pick<IssueScopeRef, "host" | "scope">) =>
+  `${host} ${scope}`.toLowerCase();
+
 export function groupIssues(
   held: ReadonlyMap<EnvironmentId, HeldIssuePage>,
   query: string,
@@ -251,6 +259,12 @@ export function groupIssues(
     }
   >();
   const listed = new Set<string>();
+  // A saved list can be weeks old, so it adds nothing to a scope that another environment answered.
+  const answered = new Set(
+    [...held.values()].flatMap(({ answer }) =>
+      "saved" in answer ? [] : (answer.scopes ?? answer.entries).map(issueScopeKey),
+    ),
+  );
   const reported = new Map<string, EnvironmentId>();
   const needle = query.toLowerCase();
   for (const [environmentId, page] of held) {
@@ -265,7 +279,7 @@ export function groupIssues(
     for (const entry of page.entries) {
       const key = issueTrackerKey(entry);
       const group = byTracker.get(key);
-      if (!group) continue;
+      if (!group || ("saved" in page.answer && answered.has(issueScopeKey(entry)))) continue;
       // A tracker that cannot search is narrowed here instead.
       if (
         needle.length > 0 &&
@@ -316,6 +330,8 @@ export function issueFilterScopes(
   // accounts, or two servers, may both have an ENG team, so those are deduplicated per server only.
   const fromRepository = new Set<IssueScopeRef>();
   for (const [environmentId, page] of held) {
+    // Offering a saved scope would ask its tracker before the list has answered.
+    if ("saved" in page.answer) continue;
     for (const project of projects) {
       if (project.environmentId !== environmentId) continue;
       for (const { tracker: kind, host, scope } of sourceControlClients.issueBindings(
@@ -398,17 +414,16 @@ export interface IssueProjectFilter {
   readonly projectId: ProjectId;
 }
 
-type IssueFilterProject = Parameters<typeof pullRequestFilterProjects>[0][number];
-
 export function issueProjectChoiceKey(environmentId: EnvironmentId, projectId: ProjectId): string {
   return JSON.stringify([environmentId, projectId]);
 }
 
 /**
- * One choice per project on an issues-capable environment: projects on one repository can read
- * different Linear or Jira bindings, and scratch projects stay since Settings can bind one.
+ * One choice per project on an issues-capable environment: `copies` names one on each machine that
+ * holds it, since each reads its own Linear or Jira binding. A second checkout on one machine stays
+ * its own choice for the same reason, and scratch projects stay since Settings can bind one.
  */
-export function issueProjectChoices<Project extends IssueFilterProject>(
+export function issueProjectChoices<Project extends EnvironmentProject>(
   projects: ReadonlyArray<Project>,
   input: {
     readonly environmentLabels: ReadonlyMap<EnvironmentId, string>;
@@ -419,12 +434,68 @@ export function issueProjectChoices<Project extends IssueFilterProject>(
   const isSelected = (project: Project) =>
     project.id === input.selected?.projectId &&
     project.environmentId === input.selected?.environmentId;
-  return pullRequestFilterProjects(
-    projects
-      .filter((project) => input.servesIssues(project.environmentId) || isSelected(project))
-      .map((project) => ({ ...project, repositoryIdentity: null })),
-    input.environmentLabels,
+  const refOf = ({ environmentId, id }: Project): IssueProjectFilter => ({
+    environmentId,
+    projectId: id,
+  });
+  const groups = buildProjectGroups({
+    projects: projects.filter(
+      (project) => input.servesIssues(project.environmentId) || isSelected(project),
+    ),
+    settings: ACROSS_MACHINES,
+  });
+  const choices = groups.flatMap((group) => {
+    const machines = new Set<EnvironmentId>();
+    const copies: Project[] = [];
+    const secondCheckouts: Project[] = [];
+    for (const { project } of group.members) {
+      (machines.has(project.environmentId) ? secondCheckouts : copies).push(project);
+      machines.add(project.environmentId);
+    }
+    return [
+      { ...copies[0]!, title: group.label, copies: copies.map(refOf) },
+      ...secondCheckouts.map((project) => ({ ...project, copies: [refOf(project)] })),
+    ];
+  });
+  return nameFilterProjects(choices, input.environmentLabels);
+}
+
+/** The choice that holds a picked or saved project, whichever machine's copy it names. */
+export function selectedIssueProject<
+  Choice extends { readonly copies: ReadonlyArray<IssueProjectFilter> },
+>(choices: ReadonlyArray<Choice>, selected: IssueProjectFilter | null): Choice | undefined {
+  return choices.find(({ copies }) =>
+    copies.some(
+      (copy) =>
+        copy.environmentId === selected?.environmentId && copy.projectId === selected.projectId,
+    ),
   );
+}
+
+/** The environments the project filter reads: all of them, or those with a copy of the project. */
+export function issueProjectEnvironments<
+  Environment extends { readonly environmentId: EnvironmentId },
+>(
+  environments: ReadonlyArray<Environment>,
+  copies: ReadonlyArray<IssueProjectFilter> | null,
+): ReadonlyArray<Environment> {
+  return copies === null
+    ? environments
+    : environments.filter(({ environmentId }) =>
+        copies.some((copy) => copy.environmentId === environmentId),
+      );
+}
+
+/** What each of those environments is asked for: its own copy of the project, if one is chosen. */
+export function issueProjectTargets(
+  environments: ReadonlyArray<{ readonly environmentId: EnvironmentId }>,
+  copies: ReadonlyArray<IssueProjectFilter> | null,
+  input: IssueListInput,
+): ReadonlyArray<IssueListTarget> {
+  return issueProjectEnvironments(environments, copies).map(({ environmentId }) => {
+    const copy = copies?.find((candidate) => candidate.environmentId === environmentId);
+    return { environmentId, input: copy ? { ...input, projectId: copy.projectId } : input };
+  });
 }
 
 /** A pasted wall of text searches by its start rather than failing the server's 200-unit limit. */

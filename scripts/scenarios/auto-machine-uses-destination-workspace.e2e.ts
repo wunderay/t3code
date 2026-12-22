@@ -1,7 +1,7 @@
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 
-import { SECOND_HOME, startSecondServer } from "./second-server.ts";
+import { SECOND_HOME, startSecondServer, stubHostResources } from "./second-server.ts";
 import { run } from "./shell.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
@@ -28,6 +28,7 @@ test(
         ),
       );
 
+      await stubHostResources(browser);
       await t3.open();
       const workspace = screen.getByRole("combobox", "Workspace", { exact: true });
       await workspace.getByText("Current checkout").waitFor({ timeout: 60_000 });
@@ -46,7 +47,7 @@ test(
       await screen.getByRole("option", "Manual only", { exact: true }).tap();
 
       await app.open(draftPath);
-      const runOn = screen.getByRole("combobox", "Run on", { exact: true });
+      const runOn = screen.getByRole("button", /^Runs on:/);
       await runOn.getByText("Auto balance", { exact: true }).waitFor({ timeout: 60_000 });
       await screen
         .getByRole("combobox", /^Branch: (From )?remote-base/)

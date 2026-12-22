@@ -12,6 +12,7 @@ import {
   ProviderInstanceId,
   type AuthEnvironmentScope,
   type AuthSessionState,
+  type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
@@ -24,6 +25,7 @@ import {
 } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -34,6 +36,9 @@ type SessionResult = AsyncResult.AsyncResult<AuthSessionState, Error>;
 const state = vi.hoisted(() => ({
   sessions: new Map<EnvironmentId, Atom.Writable<SessionResult>>(),
   projects: [] as Project[],
+  projectListeners: new Set<() => void>(),
+  grouping: "repository" as SidebarProjectGroupingMode,
+  groupingOverrides: {} as Record<string, SidebarProjectGroupingMode>,
   update:
     vi.fn<
       (request: {
@@ -48,10 +53,11 @@ const state = vi.hoisted(() => ({
         input: DeleteProjectInput;
       }) => Promise<AsyncResult.Success<void>>
     >(),
-  confirm: vi.fn<() => Promise<boolean>>(),
+  confirm: vi.fn<(message: string) => Promise<boolean>>(),
   releaseUploads: vi.fn(),
   clearDraft: vi.fn(),
   toast: vi.fn(),
+  refreshFavicon: vi.fn(),
 }));
 
 // Session grants come from the server; each test drives them through these atoms.
@@ -67,6 +73,10 @@ vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
     })) as typeof actual.createEnvironmentSessionAtoms,
   };
 });
+vi.mock(import("../../state/assets"), async (original) => ({
+  ...(await original()),
+  refreshProjectFaviconUrl: state.refreshFavicon,
+}));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
   useEnvironments: (() => ({ environments })) as never,
@@ -76,11 +86,27 @@ vi.mock(import("~/state/environments"), async (original) => ({
 }));
 vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
-  useProjects: (() => state.projects) as never,
-  useThreadShells: () => [],
+  useProjects: (() =>
+    useSyncExternalStore(
+      (listener) => {
+        state.projectListeners.add(listener);
+        return () => state.projectListeners.delete(listener);
+      },
+      () => state.projects,
+    )) as never,
+  readThreadShells: () => [],
   useServerConfigs: (() =>
     new Map(
       environments.map((environment) => [environment.environmentId, environment.serverConfig]),
+    )) as never,
+  useProjectOrganizationEnvironmentIds: (() =>
+    new Set(
+      environments
+        .filter(
+          (environment) =>
+            environment.serverConfig?.environment.capabilities.projectOrganization === true,
+        )
+        .map((environment) => environment.environmentId),
     )) as never,
   waitForProjectRemoval: async () => true,
 }));
@@ -102,7 +128,7 @@ vi.mock(import("~/state/use-atom-command"), async (original) => ({
 vi.mock(import("~/hooks/useSettings"), async (original) => ({
   ...(await original()),
   useClientSettings: ((selector?: (settings: typeof DEFAULT_CLIENT_SETTINGS) => unknown) =>
-    selector ? selector(DEFAULT_CLIENT_SETTINGS) : DEFAULT_CLIENT_SETTINGS) as never,
+    selector ? selector(clientSettings()) : clientSettings()) as never,
 }));
 vi.mock(import("~/localApi"), async (original) => ({
   ...(await original()),
@@ -135,7 +161,11 @@ vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
+import {
+  buildSidebarProjectSnapshots,
+  projectSettingsKey,
+  sidebarProjectSettingsKey,
+} from "../../sidebarProjectGrouping";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 import { ProjectsSettings } from "./ProjectsSettings";
 import { SettingsScopeProvider } from "./SettingsScopeContext";
@@ -166,6 +196,11 @@ const session = (scopes: ReadonlyArray<AuthEnvironmentScope>): AuthSessionState 
   },
 });
 const writable = () => AsyncResult.success(session([AuthOrchestrationOperateScope]));
+const clientSettings = () => ({
+  ...DEFAULT_CLIENT_SETTINGS,
+  sidebarProjectGroupingMode: state.grouping,
+  sidebarProjectGroupingOverrides: state.groupingOverrides,
+});
 const missingProjectFile = Atom.make(AsyncResult.initial<never, never>());
 
 function deferred<T>() {
@@ -178,6 +213,8 @@ function deferred<T>() {
 
 function setup() {
   vi.clearAllMocks();
+  state.grouping = "repository";
+  state.groupingOverrides = {};
   state.sessions.clear();
   for (const id of [primaryId, remoteId])
     state.sessions.set(id, Atom.make<SessionResult>(writable()).pipe(Atom.keepAlive));
@@ -314,6 +351,13 @@ async function grant(id: EnvironmentId, result: SessionResult) {
   await act(async () => appAtomRegistry.set(state.sessions.get(id)!, result));
 }
 
+async function showProjects(projects: Project[]) {
+  await act(async () => {
+    state.projects = projects;
+    for (const listener of state.projectListeners) listener();
+  });
+}
+
 async function rename(screen: Screen, title: string) {
   await userEvent.fill(nameInput(screen), title);
   await userEvent.keyboard("{Enter}");
@@ -344,6 +388,122 @@ describe("project organization", () => {
     ).toEqual([
       [primaryId, true],
       [remoteId, true],
+    ]);
+  });
+
+  it.each([
+    { name: "by the setting", grouping: "separate", overrides: {} },
+    {
+      name: "by the checkout's own rule",
+      grouping: "repository",
+      overrides: { "primary:/work/primary": "separate" },
+    },
+  ] as const)(
+    "changes only the copy its page was opened for when another machine joins (kept apart $name)",
+    async ({ grouping, overrides }) => {
+      setup();
+      state.grouping = grouping;
+      state.groupingOverrides = overrides;
+      const [primaryProject, remoteProject] = state.projects as [Project, Project];
+      state.projects = [primaryProject];
+      const [row] = buildSidebarProjectSnapshots({
+        projects: state.projects,
+        settings: clientSettings(),
+        primaryEnvironmentId: primaryId,
+        resolveEnvironmentLabel: (id) => id,
+      });
+      const project = projectSettingsKey(primaryProject, clientSettings(), state.projects);
+      for (const ref of [undefined, scopeProjectRef(primaryId, primaryProject.id)]) {
+        expect(sidebarProjectSettingsKey(row!, clientSettings(), state.projects, ref)).toBe(
+          project,
+        );
+      }
+      const draftId = DraftId.make(`draft-kept-apart-${grouping}`);
+      useComposerDraftStore
+        .getState()
+        .setLogicalProjectDraftThreadId(
+          row!.projectKey,
+          scopeProjectRef(primaryId, primaryProject.id),
+          draftId,
+        );
+      await using screen = await mountSettings({ project });
+      await vi.waitFor(() => expect(nameInput(screen)).not.toBeNull());
+      await showProjects([primaryProject, remoteProject]);
+
+      await rename(screen, "Renamed");
+      screen.container.querySelector<HTMLElement>('[aria-label="Pin project"]')!.click();
+      await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(2));
+      await userEvent.click(page.getByRole("button", { name: "Archive" }));
+      await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(3));
+      expect(state.update.mock.calls.map(([request]) => request.environmentId)).toEqual([
+        primaryId,
+        primaryId,
+        primaryId,
+      ]);
+
+      await userEvent.click(page.getByRole("button", { name: "Remove project", exact: true }));
+      await vi.waitFor(() =>
+        expect(screen.router.state.location.search).not.toHaveProperty("project"),
+      );
+      expect(state.confirm.mock.calls[0]![0]).toContain(
+        "Path: /work/primary\nEnvironment: primary",
+      );
+      expect(state.delete.mock.calls.map(([request]) => request.environmentId)).toEqual([
+        primaryId,
+      ]);
+      // The other machine's project keeps drafts of its own.
+      expect(useComposerDraftStore.getState().getDraftSession(draftId)?.environmentId).toBe(
+        primaryId,
+      );
+    },
+  );
+
+  it("stays on a copy kept apart when it gains a remote and another machine has it", async () => {
+    setup();
+    state.grouping = "separate";
+    const [primaryProject, remoteProject] = state.projects as [Project, Project];
+    const local = { ...primaryProject, repositoryIdentity: null };
+    state.projects = [local];
+    const project = projectSettingsKey(local, clientSettings(), state.projects);
+    {
+      await using screen = await mountSettings({ project });
+      await vi.waitFor(() => expect(nameInput(screen)).not.toBeNull());
+      await showProjects([primaryProject, remoteProject]);
+      await rename(screen, "Renamed");
+      await vi.waitFor(() => expect(state.update).toHaveBeenCalled());
+    }
+    // The address opened before still names it after a reload.
+    await using screen = await mountSettings({ project });
+    await vi.waitFor(() => expect(nameInput(screen)).not.toBeNull());
+    await rename(screen, "Renamed again");
+    await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(2));
+    expect(state.update.mock.calls.map(([request]) => request.environmentId)).toEqual([
+      primaryId,
+      primaryId,
+    ]);
+  });
+
+  it("renames every copy from the entry Settings offers for a repository kept apart", async () => {
+    setup();
+    state.grouping = "separate";
+    await using screen = await mountSettings({});
+    await userEvent.click(page.getByRole("button", { name: "Project scope: All projects" }));
+    await vi.waitFor(() =>
+      expect(
+        page
+          .getByRole("menuitemradio")
+          .elements()
+          .map((entry) => entry.textContent),
+      ).toEqual(["All projects", expect.stringMatching(/Shared repoprimary, remote$/)]),
+    );
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(page.getByRole("button", { name: /Shared repo ?primary, remote$/ }));
+    await vi.waitFor(() => expect(nameInput(screen)).not.toBeNull());
+    await rename(screen, "Renamed");
+    await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(2));
+    expect(state.update.mock.calls.map(([request]) => request.environmentId)).toEqual([
+      primaryId,
+      remoteId,
     ]);
   });
 });

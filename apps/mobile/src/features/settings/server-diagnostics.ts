@@ -4,9 +4,9 @@ import type {
   ServerSignalProcessResult,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 /** The periods web's diagnostics offer, with the bucket each is summed in. */
 export const DIAGNOSTICS_HISTORY_WINDOWS = [
@@ -16,7 +16,7 @@ export const DIAGNOSTICS_HISTORY_WINDOWS = [
   { windowMs: 60 * 60_000, bucketMs: 5 * 60_000 },
 ] as const;
 
-export function historyWindowLabel(windowMs: number, resolve: MessageResolver = m): string {
+export function historyWindowLabel(windowMs: number, resolve: MessageResolver = mSource): string {
   const minutes = Math.round(windowMs / 60_000);
   return minutes < 60
     ? resolve(msg({ context: "diagnostics history period in minutes" })`${{ value: minutes }}m`)
@@ -89,7 +89,7 @@ export const isHttpUrl = (url: string) => /^https?:\/\/./i.test(url);
 export function otlpRunningOverride(
   running: ServerObservability | undefined,
   { key, sourceKey, variableKey }: OtlpSignalDescriptor,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ) {
   const url = running?.[key];
   const source = running?.[sourceKey];
@@ -126,7 +126,7 @@ export function initialOtlpChecks(
 export function otlpEndpointStatus(
   url: string,
   check: OtlpEndpointCheck | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly label: string; readonly tone: "muted" | "pending" | "ok" | "danger" } {
   if (url === "")
     return { label: resolve(msg({ context: "export disabled" })`Off`), tone: "muted" };

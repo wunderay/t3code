@@ -12,22 +12,24 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   type ThreadIsolationBackendChoice,
+  type ThreadIsolationGroup,
   type ThreadIsolationOverride,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import type * as Scope from "effect/Scope";
@@ -38,7 +40,14 @@ import * as ServerConfig from "../config.ts";
 import { localMcpAuthority } from "../mcp/localMcpAuthority.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { isolatedGitConfig } from "../vcs/isolatedFolders.ts";
+import {
+  isolatedGitConfig,
+  holdNewWorktree,
+  holdsNewWorktrees,
+  leaveIsolatedFolder,
+  prepareIsolatedFolder,
+  preparesIsolatedFolder,
+} from "../vcs/isolatedFolders.ts";
 import { resolveAntigravityInstanceDirectories } from "./antigravityAuthSupport.ts";
 import { antigravityUserSkillDirectories } from "./Drivers/AntigravitySkills.ts";
 import {
@@ -86,8 +95,9 @@ import {
   ThreadIsolation,
   warm,
   type WrapInput,
+  effectivePolicy,
 } from "./threadIsolation.ts";
-import { SRT_WIN_LAUNCHER, SRT_WIN_PROXY_PORTS } from "./windowsSandbox.ts";
+import { SRT_WIN_FOLDER_DENY, SRT_WIN_LAUNCHER, SRT_WIN_PROXY_PORTS } from "./windowsSandbox.ts";
 
 const policy: IsolationPolicy = {
   cwd: "/home/ada/worktrees/feature",
@@ -626,6 +636,8 @@ interface Recorded {
   installs: number;
   /** What each srt-win grant gave the sandbox account. */
   readonly grants: Array<{ readonly read: Array<string>; readonly write: Array<string> }>;
+  /** The folders each `acl grant` in `commands` named. */
+  readonly grantedBy: Map<ReadonlyArray<string>, ReadonlyArray<string>>;
   /** The processes srt-win's grants were held by, and whether each was let go. */
   readonly holders: Array<{ readonly pid: number; released: boolean }>;
   /** Settles when srt has been started a second time. */
@@ -690,6 +702,16 @@ const isolation = (options: {
   readonly firstHold?: { readonly started: () => void; readonly answer: Promise<void> };
   /** srt-win's first grant says it started, then waits for `answer`. */
   readonly firstGrant?: { readonly started: () => void; readonly answer: Promise<void> };
+  /** The first command with this text, in its input or arguments, waits for `answer`. */
+  readonly waits?: {
+    readonly text: string;
+    readonly started: () => void;
+    readonly answer: Promise<void>;
+  };
+  /** On Windows: folders in which every user has full control. */
+  readonly openToAll?: Set<string>;
+  /** Windows folders that inherit no access. */
+  readonly closed?: Set<string>;
   readonly recovery?: { readonly started: () => void; readonly answer: Promise<void> };
 }) =>
   Effect.gen(function* () {
@@ -763,6 +785,7 @@ const isolation = (options: {
       loaded: 0,
       installs: 0,
       grants: [],
+      grantedBy: new Map(),
       holders: [],
     };
     const srtWin = options.srtWin ?? { ready: false };
@@ -862,6 +885,7 @@ const isolation = (options: {
       },
     } as unknown as SandboxRuntime;
     let grantsAsked = 0;
+    let waited = false;
     const runner = Layer.succeed(ProcessRunner.ProcessRunner, {
       run: (input) =>
         (input.args[1] === "recover" && options.recovery !== undefined
@@ -872,7 +896,14 @@ const isolation = (options: {
             ? Effect.sync(options.firstGrant.started).pipe(
                 Effect.andThen(Effect.promise(() => options.firstGrant!.answer)),
               )
-            : Effect.void
+            : options.waits !== undefined &&
+                !waited &&
+                [input.stdin ?? "", ...input.args].join(" ").includes(options.waits.text)
+              ? Effect.sync(() => {
+                  waited = true;
+                  options.waits!.started();
+                }).pipe(Effect.andThen(Effect.promise(() => options.waits!.answer)))
+              : Effect.void
         ).pipe(
           Effect.andThen(
             Effect.sync(() => {
@@ -900,6 +931,10 @@ const isolation = (options: {
                   write?: Array<string>;
                 };
                 recorded.grants.push(granted as (typeof recorded.grants)[number]);
+                recorded.grantedBy.set(recorded.commands.at(-1)!, [
+                  ...(granted.read ?? []),
+                  ...(granted.write ?? []),
+                ]);
                 const stderr = srtWin.grantErrors?.[recorded.grants.length - 1];
                 if (stderr) return { ...ok("", 1), stderr };
                 // As srt-win: a path held under one file ID is refused under another.
@@ -966,7 +1001,39 @@ const isolation = (options: {
                   .at(-1);
                 const entry =
                   last?.[2] === "/grant" ? `(A;OICI;0x1301bf;;;${last[3]!.slice(1, -12)})` : "";
-                NodeFS.writeFileSync(input.args[2]!, `folder\r\nD:AI${entry}\r\n`, "utf16le");
+                // And the denial the folder above has from its last icacls run.
+                const denial = (folder: string) =>
+                  recorded.commands
+                    .findLast((line) => line[1] === folder && line[2] === "/remove:d")?.[5]
+                    ?.endsWith(SRT_WIN_FOLDER_DENY) === true;
+                const own = /:\(((?:DE|DC)(?:,DC)?)\)$/.exec(
+                  recorded.commands
+                    .slice(
+                      // srt-win's grant drops every entry of the account it did not make.
+                      recorded.commands.findLastIndex(
+                        (line) =>
+                          line[2] === "grant" &&
+                          recorded.grantedBy.get(line)?.includes(input.args[0]!) === true,
+                      ) + 1,
+                    )
+                    .findLast(
+                      (line) => line[1] === input.args[0] && line[2] === "/remove:d",
+                    )?.[5] ?? "",
+                )?.[1];
+                const kept =
+                  own === undefined
+                    ? ""
+                    : `(D;;${own.replace("DE", "SD").replace(",", "").replace("DC", "DT")};;;S-1-5-21-1-2-3-1001)`;
+                const rights = "DCLCRPDTCRSDWDWO;;;S-1-5-21-1-2-3-1001";
+                const denies = denial(NodePath.dirname(input.args[0]!))
+                  ? `(D;OICIID;${rights})`
+                  : "";
+                const open = options.openToAll?.has(input.args[0]!) ? "(A;OICIID;FA;;;BU)" : "";
+                NodeFS.writeFileSync(
+                  input.args[2]!,
+                  `folder\r\nD:${options.closed?.has(input.args[0]!) ? "PAI" : "AI"}${kept}${denies}${entry}${open}\r\n`,
+                  "utf16le",
+                );
               }
               return ok();
             }),
@@ -996,7 +1063,7 @@ const isolation = (options: {
           Layer.provide(Layer.succeed(FileSystem.FileSystem, spied)),
           Layer.provideMerge(
             Layer.mergeAll(
-              options.streamsSettings ? streamed(storedSettings) : storedSettings,
+              options.streamsSettings ? storedSettings : unstreamed(storedSettings),
               runner,
               ServerConfig.layerTest(cwd, options.baseDir ?? { prefix: "t3-thread-isolation-" }),
             ),
@@ -1068,20 +1135,15 @@ const cursor = ProviderDriverKind.make("cursor");
 const opencode = ProviderDriverKind.make("opencode");
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
-/** The test settings with their changes published, which the shared test layer leaves out. */
-const streamed = (stored: ReturnType<typeof ServerSettings.layerTest>) =>
+/** The test settings without their changes published, as a server that does not stream them. */
+const unstreamed = (stored: ReturnType<typeof ServerSettings.layerTest>) =>
   Layer.effect(
     ServerSettings.ServerSettingsService,
-    Effect.gen(function* () {
-      const base = yield* ServerSettings.ServerSettingsService;
-      const changes = yield* PubSub.unbounded<Effect.Success<typeof base.getSettings>>();
-      return {
-        ...base,
-        updateSettings: (patch) =>
-          base.updateSettings(patch).pipe(Effect.tap((next) => PubSub.publish(changes, next))),
-        subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),
-      } satisfies ServerSettings.ServerSettingsService["Service"];
-    }),
+    Effect.map(ServerSettings.ServerSettingsService, (base) => ({
+      ...base,
+      streamChanges: Stream.empty,
+      subscribeChanges: Effect.succeed(Stream.empty),
+    })),
   ).pipe(Layer.provide(stored));
 
 const lastWrap = (recorded: Recorded) => recorded.wraps.at(-1)!.filesystem;
@@ -2570,7 +2632,7 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
         environment: { PATH: `${packageStore};${toolBin}`, USERPROFILE: userProfile },
         streamsSettings: true,
         onCommand: (line) => {
-          if (line.includes("revoke") && ++revoked === 6) everyRevoked();
+          if (line.includes("revoke") && ++revoked === 4) everyRevoked();
         },
         includes: [[".git/config", "../shared-config"]],
       });
@@ -2616,23 +2678,19 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       assert.strictEqual(parts.node, "C:\\Program Files\\nodejs\\node.exe");
       assert.strictEqual(NodeFS.readFileSync(parts.launcher, "utf8"), SRT_WIN_LAUNCHER);
       const launcherFileId = NodeFS.statSync(parts.launcher, { bigint: true }).ino;
-      // What git runs stays read-only, for this command.
-      assert.include(parts.denyWrite, path.join(cwd, ".git", "hooks"));
-      // A file is denied by its own entry: srt-win refuses one that was replaced, as git's are.
-      assert.notInclude(parts.denyWrite, path.join(cwd, "shared-config"));
-      assert.include(
+      // What git reads or runs stays read-only, each by its own entry: srt-win would refuse a
+      // file that was replaced, as git's are, and for a folder rewrite its parent's every file.
+      assert.deepEqual(parts.denyWrite, []);
+      assert.includeMembers(
         recorded.commands.filter((line) => line.includes("/deny")).map((line) => line[1]),
-        path.join(cwd, "shared-config"),
+        [path.join(cwd, "shared-config"), path.join(cwd, ".git", "hooks")],
       );
       assert.strictEqual(yield* fs.readFileString(path.join(cwd, "shared-config")), "");
       // The folders it writes, and of what it reads only what Windows does not let it already.
       const grant = recorded.grants.at(-1)!;
-      assert.includeMembers(grant.write, [
-        cwd,
-        parts.env.HOME!,
-        parts.env.TEMP!,
-        path.join(cwd, ".git"),
-      ]);
+      assert.includeMembers(grant.write, [cwd, parts.env.HOME!, parts.env.TEMP!]);
+      // One inside another has its access already, and keeps the entry that holds it in place.
+      assert.notInclude(grant.write, path.join(cwd, ".git"));
       assert.include(grant.read, path.dirname(claudeExe));
       assert.include(grant.read, parts.launcher);
       assert.notInclude(grant.read, bin);
@@ -2654,7 +2712,7 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       const guardName = ".codex-provisioning-a1b2.guard";
       const hostGuard = path.join(home, ".codex", guardName);
       yield* fs.writeFileString(hostGuard, "host provisioning is active");
-      const codex = yield* wrap({ command: shim, key: "session-2" });
+      const codex = yield* wrap({ command: shim, key: "session-2", thread: "thread-beside" });
       // srt-win refuses a grant on a file replaced while an earlier grant of it is held.
       assert.isTrue(yield* service.validatePreparedWorkspace!("session-2", cwd));
       assert.isFalse(yield* service.validatePreparedWorkspace!("session-2", bin));
@@ -2718,36 +2776,27 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
         [false, false],
       );
       yield* wrap({ command: shim, key: "session-4" });
-      const revoke = recorded.commands.find((line) => line.includes("revoke"))!;
-      assert.deepEqual(revoke, [
-        srtWinProgram,
-        "acl",
-        "revoke",
-        "--holder-pid",
-        String(recorded.holders[0]!.pid),
-        "--sandbox-user-sid",
-        "S-1-5-21-1-2-3-1001",
-        "--json",
-      ]);
-      assert.deepEqual(
-        recorded.holders.map((holder) => holder.released),
-        [true, false, false],
-      );
+      // The other thread, live, still works in the project by the first one's grants: only what
+      // Claude alone read is taken back.
+      const revokes = () => recorded.commands.filter((line) => line.includes("revoke"));
+      const takenBack = () =>
+        recorded.commands.filter((line) => line[2] === "/remove:g").map((line) => line[1]);
+      assert.deepEqual(revokes(), []);
+      assert.include(takenBack(), path.dirname(claudeExe));
+      assert.notInclude(takenBack(), cwd);
 
       // The same provider's next session takes the last one's holder over: no new holder, no
       // revoke, and a grant of only its own new folders, never the project's again.
-      const revokes = () => recorded.commands.filter((line) => line.includes("revoke")).length;
       const grantsBefore = recorded.grants.length;
       yield* service.release("session-4");
       yield* wrap({ command: shim, key: "session-5" });
       assert.strictEqual(recorded.holders.length, 3);
-      assert.strictEqual(revokes(), 1);
+      assert.deepEqual(revokes(), []);
       for (const grant of recorded.grants.slice(grantsBefore)) {
         assert.notInclude(grant.write, cwd);
       }
       // A folder made again at the same path is another folder, which srt-win refuses while a
-      // holder has the old one: that holder is revoked before a new one is granted it. One the
-      // settings dropped that still exists stops the takeover too: a new holder, the old revoked.
+      // holder has the old one: it gets an entry without srt-win.
       const extra = path.join(home, "extra-share");
       yield* fs.makeDirectory(extra, { recursive: true });
       yield* harness.settings.updateSettings({
@@ -2762,34 +2811,49 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       yield* fs.remove(extra, { recursive: true });
       yield* fs.rename(`${extra}-new`, extra);
       yield* wrap({ command: shim, key: "session-5c" });
-      assert.include(recorded.grants.at(-1)!.read, extra);
-      assert.strictEqual(recorded.holders.length, 4);
-      assert.strictEqual(revokes(), 2);
-      assert.isTrue(recorded.holders[2]!.released);
-      const lastGrant = recorded.commands.findLastIndex((line) => line.includes("grant"));
-      const lastRevoke = recorded.commands.findLastIndex((line) => line.includes("revoke"));
-      assert.isBelow(lastRevoke, lastGrant);
+      assert.deepEqual(
+        recorded.commands.filter((line) => line[2] === "/grant:r").map((line) => line.slice(1)),
+        [[extra, "/grant:r", "*S-1-5-21-1-2-3-1001:(OI)(CI)(RX)", "/Q"]],
+      );
+      assert.strictEqual(recorded.holders.length, 3);
+      assert.deepEqual(revokes(), []);
       yield* service.release("session-5c");
+      // Dropped by the settings, it is taken back from the idle thread, whose next session still
+      // has the rest.
       yield* harness.settings.updateSettings({ threadIsolationPolicy: { readableFolders: [] } });
+      yield* settles(() => takenBack().includes(extra));
       yield* wrap({ command: shim, key: "session-5d" });
-      assert.strictEqual(recorded.holders.length, 5);
-      assert.strictEqual(revokes(), 3);
-      assert.isTrue(recorded.holders[3]!.released);
+      assert.strictEqual(recorded.holders.length, 3);
       // Another thread's launch leaves it lingering.
       yield* service.release("session-5d");
       yield* wrap({ command: shim, key: "other-1", thread: "thread-2" });
-      assert.strictEqual(revokes(), 3);
-      // The thread's sandbox turned off for it: its next launch ends what lingers.
+      assert.deepEqual(revokes(), []);
+      // The thread's sandbox turned off for it: its next launch lets go of what nobody uses.
       yield* harness.settings.updateSettings({
         threadIsolationOverrides: byThread({ "thread-1": { disabled: true } }),
       });
       assert.isUndefined(yield* wrap({ command: shim, key: "session-6" }));
-      assert.strictEqual(revokes(), 4);
-      assert.isTrue(recorded.holders[4]!.released);
-      // Isolation off ends every thread's.
+      assert.deepEqual(
+        revokes().map((line) => line.slice(1)),
+        [
+          [
+            "acl",
+            "revoke",
+            "--holder-pid",
+            String(recorded.holders[2]!.pid),
+            "--sandbox-user-sid",
+            "S-1-5-21-1-2-3-1001",
+            "--json",
+          ],
+        ],
+      );
+      assert.deepEqual(
+        recorded.holders.map((holder) => holder.released),
+        [false, false, true, false],
+      );
       yield* service.release("session-2");
       yield* service.release("other-1");
-      assert.strictEqual(revokes(), 4);
+      // Isolation off ends every thread's.
       yield* harness.settings.updateSettings({ threadIsolation: false });
       yield* Effect.promise(() => allRevoked);
       assert.sameMembers(
@@ -2835,6 +2899,69 @@ it.effect("examines for Claude and Codex on Windows only the folders above the t
   ),
 );
 
+it.effect("examines on Windows the folders above a worktree's git folder, which git looks at", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, recorded, home, path } = yield* twoWorktrees();
+      yield* start("first", "thread-1");
+      const examined = recorded.commands.find((line) =>
+        line.some((part) => part.endsWith("srt-win-examine.ps1")),
+      );
+      assert.include(examined as Array<string>, path.join(home, "main"));
+    }),
+  ),
+);
+
+it.effect("opens a project to a Windows worktree's git again once another's access has ended", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, service, recorded, home, fs, path } = yield* twoWorktrees();
+      const main = path.join(home, "main");
+      const elsewhere = path.join(home, "elsewhere");
+      yield* fs.makeDirectory(elsewhere);
+      const opened = () =>
+        recorded.commands.filter(
+          (line) =>
+            line.some((part) => part.endsWith("srt-win-examine.ps1")) && line.includes(main),
+        ).length;
+      yield* start("main", "thread-2", main);
+      yield* start("worktree", "thread-1");
+      yield* service.release("worktree");
+      yield* start("resumed", "thread-1");
+      assert.strictEqual(opened(), 1);
+      for (const key of ["resumed", "main"]) yield* service.release(key);
+      yield* start("moved", "thread-2", elsewhere);
+      yield* start("again", "thread-1");
+      assert.strictEqual(opened(), 2);
+    }),
+  ),
+);
+
+it.effect("asks Windows for a standing examine entry before it starts PowerShell for one", () =>
+  live(
+    Effect.gen(function* () {
+      const openToAll = new Set<string>();
+      const { start, recorded, home, fs, path } = yield* windowsClaude({ openToAll });
+      const examined = () =>
+        recorded.commands
+          .filter((line) => line.some((part) => part.endsWith("srt-win-examine.ps1")))
+          .map((line) => line.at(-1));
+      const [open, closed] = ["open", "closed"].map((name) => path.join(home, name));
+      openToAll.add(open!);
+      for (const [index, outer] of [open!, closed!].entries()) {
+        const project = path.join(outer, "project");
+        yield* fs.makeDirectory(project, { recursive: true });
+        yield* start(`session-${index}`, `thread-${index}`, project);
+      }
+      assert.deepEqual(examined(), [closed]);
+    }),
+  ),
+);
+
+/** Waits for what happens apart from the call that sets it off. */
+const settles = (done: () => boolean) =>
+  Effect.promise(() => expect.poll(done, { timeout: 5_000, interval: 5 }).toBe(true));
+
 it.effect("grants srt-win's folders outside the lock every launch takes, one holder a key", () =>
   live(
     Effect.gen(function* () {
@@ -2845,7 +2972,7 @@ it.effect("grants srt-win's folders outside the lock every launch takes, one hol
         started: () => started(),
         answer: new Promise<void>((resolve) => (release = resolve)),
       };
-      const { claude, recorded, home, fs, path } = yield* isolation({
+      const { claude, recorded, home, cwd, fs, path } = yield* isolation({
         enabled: true,
         tools: [],
         platform: "win32",
@@ -2857,10 +2984,18 @@ it.effect("grants srt-win's folders outside the lock every launch takes, one hol
       yield* fs.writeFileString(claudeExe, "");
       const slow = yield* claude({ command: claudeExe, key: "slow" }).pipe(Effect.forkChild);
       yield* Effect.promise(() => grantStarted);
-      // Another key starts while the first key's grant has not answered.
-      assert.strictEqual((yield* claude({ command: claudeExe, key: "other" }))?.backend, "srt");
+      // Another key is past that lock while the first key's grant has not answered: it waits for
+      // that grant alone, as srt-win would, and then has what it gave.
+      const other = yield* claude({ command: claudeExe, key: "other" }).pipe(Effect.forkChild);
+      yield* settles(() => recorded.holders.length === 2);
+      assert.lengthOf(recorded.grants, 0);
       release();
       assert.strictEqual((yield* Fiber.join(slow))?.backend, "srt");
+      assert.strictEqual((yield* Fiber.join(other))?.backend, "srt");
+      assert.lengthOf(
+        recorded.grants.filter((grant) => grant.write.includes(cwd)),
+        1,
+      );
       // A key launched again keeps its holder.
       yield* claude({ command: claudeExe, key: "slow" });
       assert.strictEqual(recorded.holders.length, 2);
@@ -3059,7 +3194,7 @@ it.effect("does not reuse srt-win grants for recreated server files or account s
 );
 
 it.effect(
-  "retries only srt-win initialization lock contention with the same holder and a bound",
+  "retries only srt-win initialization lock contention, with the same holder, until it clears",
   () =>
     live(
       Effect.gen(function* () {
@@ -3067,7 +3202,7 @@ it.effect(
           "srt-win: error: init lock C:\\sandbox\\.acl-init.lock not acquired within 60000ms";
         for (const grantErrors of [
           [busy],
-          [busy, busy, busy],
+          [busy, busy, busy, busy],
           ["file_id changed since prior grant"],
         ]) {
           const { wrap, service, home, fs, path, recorded } = yield* isolation({
@@ -3079,10 +3214,10 @@ it.effect(
           const command = path.join(home, "bin", "codex.exe");
           yield* fs.makeDirectory(path.dirname(command), { recursive: true });
           yield* fs.writeFileString(command, "");
-          if (grantErrors.length === 1 && grantErrors[0] === busy) {
+          if (grantErrors[0] === busy) {
             assert.strictEqual((yield* wrap({ command }))?.backend, "srt");
-            assert.strictEqual(recorded.grants.length, 2);
-            assert.deepEqual(recorded.grants[0], recorded.grants[1]);
+            assert.strictEqual(recorded.grants.length, grantErrors.length + 1);
+            for (const grant of recorded.grants) assert.deepEqual(grant, recorded.grants[0]);
           } else {
             const error = yield* Effect.flip(wrap({ command }));
             assert.include(error.message, grantErrors[0]!);
@@ -3105,7 +3240,7 @@ it.effect("starts one srt-win holder for two launches of one key at once", () =>
         started: () => started(),
         answer: new Promise<void>((resolve) => (release = resolve)),
       };
-      const { claude, recorded, home, fs, path } = yield* isolation({
+      const { claude, recorded, home, cwd, fs, path } = yield* isolation({
         enabled: true,
         tools: [],
         platform: "win32",
@@ -3124,9 +3259,1391 @@ it.effect("starts one srt-win holder for two launches of one key at once", () =>
       yield* Fiber.join(second);
       assert.strictEqual(recorded.holders.length, 1);
       const pids = recorded.commands.filter((line) => line[2] === "grant").map((line) => line[4]);
-      assert.deepEqual(pids, [String(recorded.holders[0]!.pid), String(recorded.holders[0]!.pid)]);
+      assert.deepEqual([...new Set(pids)], [String(recorded.holders[0]!.pid)]);
+      // What the key has already is not granted again: srt-win would rewrite every file's access.
+      const before = recorded.grants.length;
+      yield* claude({ command: claudeExe, key: "k" });
+      for (const grant of recorded.grants.slice(before)) {
+        assert.notInclude(grant.write, cwd);
+        assert.notInclude(grant.write, path.join(cwd, ".git"));
+      }
+      // Nor a folder in it that was made again: it has what the folder around it gives.
+      const git = path.join(cwd, ".git");
+      yield* fs.rename(git, `${git}-old`);
+      yield* fs.copy(`${git}-old`, git);
+      const made = recorded.grants.length;
+      yield* claude({ command: claudeExe, key: "k" });
+      assert.lengthOf(recorded.grants, made);
     }),
   ),
+);
+
+/** A Windows harness with a Claude to start, and what icacls did to one path. */
+const windowsClaude = (options: Partial<Parameters<typeof isolation>[0]> = {}) =>
+  Effect.gen(function* () {
+    const harness = yield* isolation({
+      enabled: true,
+      tools: [],
+      platform: "win32",
+      srtWin: { ready: true },
+      ...options,
+    });
+    const { home, fs, path, recorded } = harness;
+    const command = path.join(home, ".local", "bin", "claude.exe");
+    yield* fs.makeDirectory(path.dirname(command), { recursive: true });
+    yield* fs.writeFileString(command, "");
+    // Before the folders go: a guard would still run the stand-in while its own are removed.
+    const system = options.environment?.SystemRoot;
+    if (system !== undefined)
+      yield* Effect.addFinalizer(() =>
+        fs.remove(`${system}\\System32\\icacls.exe`, { force: true }).pipe(Effect.ignore),
+      );
+    const denials = (entry: string) =>
+      recorded.commands
+        .filter((line) => line[1] === entry && line[2] === "/remove:d")
+        .map((line) => line[5]?.slice(line[5].indexOf(":") + 1));
+    return {
+      ...harness,
+      command,
+      denials,
+      start: (key: string, thread: string | undefined, cwd = harness.cwd) =>
+        harness.claude({ command, key, thread, cwd }),
+    };
+  });
+
+it.effect("denies a folder on Windows by its own entry, never through srt-win's exec", () =>
+  live(
+    Effect.gen(function* () {
+      // Hooks kept in the checkout, as a repository with a tracked hooks folder has them.
+      const { start, denials, recorded, service, cwd, path } = yield* windowsClaude({
+        hooks: "agents/git-hooks",
+      });
+      const held = ["hooks", "info", "modules"].map((name) => path.join(cwd, ".git", name));
+      held.push(path.join(cwd, "agents"));
+      yield* start("first", "thread-1");
+      yield* service.release("first");
+      yield* start("second", "thread-1");
+      for (const wrapped of recorded.wraps) {
+        if (wrapped.command === "") assert.deepEqual(paths(wrapped.filesystem.denyWrite), []);
+      }
+      // At every start: a file moved in since, or a denial cut short, is reached by the next.
+      for (const folder of held) {
+        assert.deepEqual(denials(folder), [SRT_WIN_FOLDER_DENY, SRT_WIN_FOLDER_DENY]);
+      }
+    }),
+  ),
+);
+
+it.effect("keeps protected folders on Windows where every user may delete what lies beside", () =>
+  live(
+    Effect.gen(function* () {
+      const openToAll = new Set<string>();
+      const { start, denials, recorded, service, cwd, path } = yield* windowsClaude({ openToAll });
+      const git = path.join(cwd, ".git");
+      openToAll.add(git).add(cwd);
+      yield* start("first", "thread-1");
+      assert.deepEqual([...paths(lastWrap(recorded).denyWrite)], []);
+      assert.deepEqual(denials(git), ["(DE,DC)"]);
+      assert.deepEqual(denials(cwd), ["(DC)"]);
+      // Written again only once a grant dropped it: icacls walks every file below.
+      yield* service.release("first");
+      yield* start("second", "thread-1");
+      assert.lengthOf(denials(git), 1);
+      assert.lengthOf(denials(cwd), 1);
+    }),
+  ),
+);
+
+it.effect("keeps on Windows the folders above what git reads in their place", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, denials, own, common, cwd, path } = yield* twoWorktrees();
+      yield* start("first", "thread-1");
+      for (const folder of [common, path.join(common, "worktrees"), own])
+        assert.deepEqual(denials(folder), ["(DE)"]);
+      assert.deepEqual(denials(cwd), []);
+    }),
+  ),
+);
+
+it.effect("keeps a missing .git's place on Windows where every user may delete it", () =>
+  live(
+    Effect.gen(function* () {
+      const openToAll = new Set<string>();
+      const { start, denials, recorded, cwd } = yield* windowsClaude({ openToAll, git: "none" });
+      openToAll.add(cwd);
+      yield* start("first", "thread-1");
+      assert.deepEqual([...paths(lastWrap(recorded).denyWrite)], []);
+      assert.deepEqual(denials(cwd), ["(DC)"]);
+    }),
+  ),
+);
+
+/** Each srt-win grant and revoke, as the holder's pid and the folders a grant names. */
+const holderCommands = (recorded: Recorded) =>
+  recorded.commands
+    .filter((line) => line[1] === "acl" && (line[2] === "grant" || line[2] === "revoke"))
+    .map((line) => ({
+      kind: line[2],
+      pid: line[line.indexOf("--holder-pid") + 1],
+      folders: recorded.grantedBy.get(line) ?? [],
+    }));
+
+it.effect("keeps on Windows the grants of a run without a thread while a thread uses them", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, service, claude, command, recorded, cwd } = yield* windowsClaude();
+      yield* claude({ command, key: "run", thread: undefined });
+      yield* start("first", "thread-1");
+      yield* service.release("run");
+      const kinds = () =>
+        holderCommands(recorded)
+          .filter(({ kind, folders }) => kind === "revoke" || folders.includes(cwd))
+          .map(({ kind }) => kind);
+      assert.deepEqual(kinds(), ["grant"]);
+      // The thread's next session, which has them too, starts at once.
+      yield* service.release("first");
+      yield* start("second", "thread-1");
+      assert.deepEqual(kinds(), ["grant"]);
+      yield* service.release("second");
+      yield* claude({ command, key: "other", thread: undefined });
+      yield* service.release("other");
+      assert.deepEqual(kinds(), ["grant", "revoke"]);
+    }),
+  ),
+);
+
+it.effect("takes writing back on Windows from a thread that now only reads, lent or not", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, command, recorded, home, fs, path } = yield* windowsClaude();
+      const folder = path.join(home, "extra");
+      yield* fs.makeDirectory(folder);
+      yield* claude({ command, key: "second", thread: "thread-2", readable: [folder] });
+      yield* claude({ command, key: "first", thread: "thread-1", writable: [folder] });
+      const before = recorded.grants.length;
+      yield* claude({ command, key: "first", thread: "thread-1", readable: [folder] });
+      assert.include(recorded.grants.slice(before).at(-1)!.read, folder);
+    }),
+  ),
+);
+
+it.effect("starts a thread on Windows with the grants another thread's holder has", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, command, start, recorded, service, denials, cwd, home, fs, path } =
+        yield* windowsClaude();
+      const [elsewhere, dropped] = ["elsewhere", "dropped"].map((name) => path.join(home, name));
+      for (const folder of [elsewhere!, dropped!]) yield* fs.makeDirectory(folder);
+      yield* claude({ command, key: "first", thread: "thread-1", writable: [dropped!] });
+      yield* start("second", "thread-2");
+      yield* service.release("first");
+      const grants = () => holderCommands(recorded).filter(({ folders }) => folders.includes(cwd));
+      const revokes = () => holderCommands(recorded).filter(({ kind }) => kind === "revoke");
+      // The lender's thread moves on while another works there: srt-win's revoke or a new grant
+      // would drop what keeps its .git in place, so only what nobody uses is taken back now.
+      const inPlace = denials(path.join(cwd, ".git")).length;
+      yield* start("fourth", "thread-1", elsewhere!);
+      assert.deepEqual(revokes(), []);
+      const takenBack = recorded.commands
+        .filter((line) => line[2] === "/remove:g")
+        .map((line) => line[1]);
+      assert.include(takenBack, dropped);
+      assert.notInclude(takenBack, cwd);
+      assert.lengthOf(denials(path.join(cwd, ".git")), inPlace);
+      // What it still gives serves others too; what was taken back is granted again.
+      yield* start("fifth", "thread-4");
+      assert.lengthOf(grants(), 1);
+      yield* claude({ command, key: "sixth", thread: "thread-5", writable: [dropped!] });
+      // By an entry of its own: srt-win counts it as given still, and would give all it once gave.
+      assert.isTrue(
+        recorded.commands.some(
+          (line) => line[1] === dropped && line[2] === "/grant:r" && line[3]!.endsWith("(M)"),
+        ),
+      );
+      assert.lengthOf(grants(), 1);
+      // Until the last threads there move on too.
+      const taken = () =>
+        recorded.commands.some((line) => line[1] === cwd && line[2] === "/remove:g");
+      for (const [key, thread] of [
+        ["second", "thread-2"],
+        ["fifth", "thread-4"],
+        ["sixth", "thread-5"],
+      ] as const) {
+        assert.isFalse(taken());
+        yield* service.release(key);
+        yield* start(`${key}-elsewhere`, thread, elsewhere!);
+      }
+      assert.isTrue(taken());
+    }),
+  ),
+);
+
+it.effect("starts Windows threads in a worktree made again while another uses its repository", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, service, recorded, stateDir, home, cwd, second, fs, path } =
+        yield* twoWorktrees();
+      yield* start("first", "thread-1");
+      yield* start("second", "thread-2", second);
+      yield* service.release("first");
+      const pointer = yield* fs.readFileString(path.join(cwd, ".git"));
+      yield* fs.makeDirectory(`${cwd}-new`);
+      yield* fs.writeFileString(path.join(`${cwd}-new`, ".git"), pointer);
+      yield* fs.remove(cwd, { recursive: true });
+      yield* fs.rename(`${cwd}-new`, cwd);
+      const given = () =>
+        recorded.commands.filter((line) => line[1] === cwd && line[2] === "/grant:r");
+      yield* start("again", "thread-1");
+      assert.deepEqual(
+        given().map((line) => line[3]),
+        ["*S-1-5-21-1-2-3-1001:(OI)(CI)(M)"],
+      );
+      // Like any other access, it serves other threads and goes with its last user. A record
+      // names it for the next server, should this one be killed.
+      yield* start("beside", "thread-3");
+      assert.lengthOf(given(), 1);
+      const kept = path.join(stateDir, "isolation-kept");
+      const records = yield* fs.readDirectory(kept);
+      const named = yield* Effect.forEach(records, (name) =>
+        fs.readFileString(path.join(kept, name)),
+      );
+      assert.isTrue(named.some((record) => record.endsWith(`\n${cwd}`)));
+      const elsewhere = path.join(home, "elsewhere");
+      yield* fs.makeDirectory(elsewhere);
+      const taken = () =>
+        recorded.commands.some((line) => line[1] === cwd && line[2] === "/remove:g");
+      for (const [key, thread] of [
+        ["again", "thread-1"],
+        ["beside", "thread-3"],
+      ] as const) {
+        assert.isFalse(taken());
+        yield* service.release(key);
+        yield* start(`${key}-elsewhere`, thread, elsewhere);
+      }
+      assert.isTrue(taken());
+    }),
+  ),
+);
+
+it.effect("asks Windows nothing about the private folders of a thread's past sessions", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, service, recorded, home, fs, path } = yield* windowsClaude();
+      for (const key of ["one", "two", "three"]) {
+        yield* start(key, "thread-1");
+        yield* service.release(key);
+      }
+      // Has the project by the idle thread's grant, which so cannot go as a whole.
+      yield* start("beside", "thread-2");
+      const elsewhere = path.join(home, "elsewhere");
+      yield* fs.makeDirectory(elsewhere);
+      yield* start("moved", "thread-1", elsewhere);
+      const taken = recorded.commands.flatMap((line) =>
+        line[2] === "/remove:g" ? [line[1]!] : [],
+      );
+      assert.isFalse(holderCommands(recorded).some(({ kind }) => kind === "revoke"));
+      assert.deepEqual(yield* Effect.filter(taken, (folder) => fs.exists(folder)), taken);
+    }),
+  ),
+);
+
+it.effect("closes a Windows session while another thread's grant runs", () =>
+  live(
+    Effect.gen(function* () {
+      let answer = () => {};
+      let started = () => {};
+      const granting = new Promise<void>((resolve) => (started = resolve));
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      const harness = yield* windowsClaude({
+        waits: { text: "/slow", started: () => started(), answer: answered },
+      });
+      const { start, claude, command, service, recorded, home, cwd, fs, path } = harness;
+      const slow = path.join(home, "slow");
+      yield* fs.makeDirectory(slow);
+      yield* claude({ command, key: "run", thread: undefined });
+      const waiting = yield* start("other", "thread-2", slow).pipe(Effect.forkChild);
+      yield* Effect.promise(() => granting);
+      yield* service.release("run");
+      const taken = () =>
+        recorded.commands.some((line) => line[1] === cwd && line[2] === "/remove:g");
+      assert.isFalse(taken());
+      answer();
+      yield* Fiber.join(waiting);
+      yield* settles(taken);
+    }),
+  ),
+);
+
+it.effect("lends on Windows what a session has while it still hands its files back", () =>
+  live(
+    Effect.gen(function* () {
+      let answer = () => {};
+      let started = () => {};
+      const handing = new Promise<void>((resolve) => (started = resolve));
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      const { start, service, recorded, cwd, home, fs, path } = yield* windowsClaude({
+        waits: { text: "hand-back", started: () => started(), answer: answered },
+      });
+      yield* start("first", "thread-1");
+      const release = yield* service.release("first").pipe(Effect.forkChild);
+      yield* Effect.promise(() => handing);
+      yield* start("second", "thread-2");
+      // Its own thread takes nothing over that is still in use, and has it all the same.
+      yield* start("again", "thread-1");
+      assert.lengthOf(
+        recorded.grants.filter((grant) => grant.write.includes(cwd)),
+        1,
+      );
+      assert.lengthOf(recorded.holders, 3);
+      // Nor is it taken back meanwhile, with everyone gone elsewhere.
+      const elsewhere = path.join(home, "elsewhere");
+      yield* fs.makeDirectory(elsewhere);
+      for (const [key, thread] of [
+        ["second", "thread-2"],
+        ["again", "thread-1"],
+      ] as const) {
+        yield* service.release(key);
+        yield* start(`${key}-elsewhere`, thread, elsewhere);
+      }
+      // The end of a run without a thread lets go of what nobody uses.
+      yield* start("run", undefined, elsewhere);
+      yield* service.release("run");
+      const taken = () =>
+        recorded.commands.some((line) => line[1] === cwd && line[2] === "/remove:g");
+      assert.isFalse(taken());
+      answer();
+      yield* Fiber.join(release);
+      yield* settles(taken);
+    }),
+  ),
+);
+
+it.effect("keeps denying on Windows what git reads while a thread is idle", () =>
+  live(
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem;
+      const system = yield* files.makeTempDirectoryScoped();
+      const answers = yield* files.makeTempDirectoryScoped();
+      yield* files.writeFileString(
+        `${system}\\System32\\icacls.exe`,
+        `#!/bin/sh\necho "$1" >> "${answers}/denied"\n`,
+        { mode: 0o755 },
+      );
+      const { start, service, cwd, fs, path } = yield* windowsClaude({
+        environment: { SystemRoot: system },
+      });
+      const denied = () => {
+        const file = path.join(answers, "denied");
+        return NodeFS.existsSync(file) ? NodeFS.readFileSync(file, "utf8").split("\n") : [];
+      };
+      const hooks = path.join(cwd, ".git", "hooks");
+      yield* start("first", "thread-1");
+      yield* service.release("first");
+      yield* fs.rename(hooks, `${hooks}-old`);
+      yield* settles(() => denied().includes(hooks));
+      // Its next session watches in its place, once for each.
+      yield* start("second", "thread-1");
+      const inGit = (name: string) => path.join(cwd, ".git", name);
+      const replace = Effect.fn("replace")(function* (name: string) {
+        yield* fs.rename(inGit(name), `${inGit(name)}-old`);
+        yield* fs.makeDirectory(inGit(name));
+      });
+      yield* replace("modules");
+      yield* replace("info");
+      yield* settles(() => denied().includes(inGit("info")));
+      // Its private home went with its session, unwatched by then.
+      assert.isTrue(denied().every((entry) => entry === "" || entry.startsWith(cwd)));
+      assert.lengthOf(
+        denied().filter((entry) => entry === inGit("modules")),
+        // Moved away and made again.
+        2,
+      );
+      yield* service.release("second");
+      // Windows moves no folder in which something is watched: a removal ends that first.
+      const before = denied().filter((entry) => entry === inGit("modules")).length;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* leaveIsolatedFolder(cwd);
+          yield* replace("modules");
+          yield* start("third", "thread-1");
+          const seen = denied().filter((entry) => entry === inGit("info")).length;
+          yield* replace("info");
+          yield* settles(() => denied().filter((entry) => entry === inGit("info")).length > seen);
+          assert.lengthOf(
+            denied().filter((entry) => entry === inGit("modules")),
+            before,
+          );
+        }),
+      );
+    }),
+  ),
+);
+
+it.effect("keeps denying on Windows what git reads after a start failed to take over", () =>
+  live(
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem;
+      const system = yield* files.makeTempDirectoryScoped();
+      const answers = yield* files.makeTempDirectoryScoped();
+      yield* files.writeFileString(
+        `${system}\\System32\\icacls.exe`,
+        `#!/bin/sh\necho "$1" >> "${answers}/denied"\n`,
+        { mode: 0o755 },
+      );
+      const { start, claude, command, service, cwd, home, fs, path } = yield* windowsClaude({
+        environment: { SystemRoot: system },
+        srtWin: { ready: true, grantErrors: ["", "cut short"] },
+      });
+      const extra = path.join(home, "extra");
+      yield* fs.makeDirectory(extra);
+      yield* start("first", "thread-1");
+      yield* service.release("first");
+      yield* Effect.flip(claude({ command, key: "second", thread: "thread-1", writable: [extra] }));
+      yield* service.release("second");
+      const hooks = path.join(cwd, ".git", "hooks");
+      yield* fs.rename(hooks, `${hooks}-old`);
+      const denied = path.join(answers, "denied");
+      yield* settles(
+        () => NodeFS.existsSync(denied) && NodeFS.readFileSync(denied, "utf8").includes(hooks),
+      );
+    }),
+  ),
+);
+
+it.effect(
+  "leaves on Windows only reading of a folder the settings no longer let threads write",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const { start, service, settings, recorded, home, fs, path } = yield* windowsClaude({
+          streamsSettings: true,
+        });
+        const folder = path.join(home, "extra");
+        yield* fs.makeDirectory(folder);
+        yield* settings.updateSettings({ threadIsolationPolicy: { writableFolders: [folder] } });
+        yield* start("first", "thread-1");
+        yield* service.release("first");
+        yield* settings.updateSettings({
+          threadIsolationPolicy: { writableFolders: [], readableFolders: [folder] },
+        });
+        yield* settles(() =>
+          recorded.commands.some(
+            (line) => line[1] === folder && line[2] === "/grant:r" && line[3]!.endsWith("(RX)"),
+          ),
+        );
+      }),
+    ),
+);
+
+it.effect("leaves on Windows a kept folder to a thread that is being started with it", () =>
+  live(
+    Effect.gen(function* () {
+      let answer = () => {};
+      let started = () => {};
+      const keeping = new Promise<void>((resolve) => (started = resolve));
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      const harness = yield* windowsClaude({
+        waits: { text: "(OI)(CI)(M)", started: () => started(), answer: answered },
+      });
+      const { start, claude, command, service, settings, recorded, home, fs, path } = harness;
+      const folder = path.join(home, "caches");
+      yield* fs.makeDirectory(folder);
+      yield* claude({ command, key: "run", thread: undefined, writable: [folder] });
+      yield* settings.updateSettings({ threadIsolationPolicy: { keptFolders: [folder] } });
+      const starting = yield* start("first", "thread-1").pipe(Effect.forkChild);
+      yield* Effect.promise(() => keeping);
+      yield* service.release("run");
+      answer();
+      yield* Fiber.join(starting);
+      assert.isFalse(
+        recorded.commands.some((line) => line[1] === folder && line[2] === "/remove:g"),
+      );
+      assert.isFalse(holderCommands(recorded).some(({ kind }) => kind === "revoke"));
+    }),
+  ),
+);
+
+it.effect("resumes on Windows in a folder without git without granting it again", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, service, recorded, denials, home, fs, path } = yield* windowsClaude();
+      const [plain, other] = ["plain", "other"].map((name) => path.join(home, name)) as [
+        string,
+        string,
+      ];
+      for (const folder of [plain, other]) yield* fs.makeDirectory(folder);
+      const git = path.join(plain, ".git");
+      const kinds = () =>
+        holderCommands(recorded).flatMap(({ kind, folders }) =>
+          kind === "revoke" || folders.includes(plain) ? [kind] : [],
+        );
+      yield* start("first", "thread-1", plain);
+      yield* service.release("first");
+      // With no sandbox left the owner's own `git init` works there.
+      assert.isFalse(yield* fs.exists(git));
+      yield* start("second", "thread-1", plain);
+      assert.deepEqual(kinds(), ["grant"]);
+      assert.isTrue(yield* fs.exists(git));
+      yield* service.release("second");
+      // Another sandbox could write there: the empty .git is back, denied, while it runs.
+      const denied = denials(git).length;
+      yield* start("third", "thread-2", other);
+      assert.isTrue(yield* fs.exists(git));
+      assert.lengthOf(denials(git), denied + 1);
+      yield* service.release("third");
+      assert.isFalse(yield* fs.exists(git));
+      // Made a repository meanwhile, nothing guards it: its access goes before another starts.
+      yield* fs.makeDirectory(git);
+      const taken = () =>
+        recorded.commands.some((line) => line[1] === plain && line[2] === "/remove:g");
+      assert.isFalse(taken());
+      yield* start("fourth", undefined, other);
+      assert.isTrue(taken());
+      assert.isTrue(yield* fs.exists(git));
+    }),
+  ),
+);
+
+it.effect("takes back on Windows a folder the settings dropped while its thread ran", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, service, settings, recorded, home, fs, path } = yield* windowsClaude({
+        streamsSettings: true,
+      });
+      const [folder, marker] = ["extra", "marker"].map((name) => path.join(home, name)) as [
+        string,
+        string,
+      ];
+      for (const made of [folder, marker]) yield* fs.makeDirectory(made);
+      yield* settings.updateSettings({ threadIsolationPolicy: { writableFolders: [folder] } });
+      yield* start("first", "thread-1");
+      // An idle thread's own marker says when the stream has seen the change.
+      const own = (writableFolders: ReadonlyArray<string>) =>
+        byThread({ "thread-2": { writableFolders } });
+      yield* settings.updateSettings({ threadIsolationOverrides: own([marker]) });
+      yield* start("second", "thread-2");
+      yield* service.release("second");
+      yield* settings.updateSettings({
+        threadIsolationPolicy: { writableFolders: [] },
+        threadIsolationOverrides: own([]),
+      });
+      const taken = (name: string) =>
+        recorded.commands.some((line) => line[1] === name && line[2] === "/remove:g");
+      yield* settles(() => taken(marker));
+      assert.isFalse(taken(folder));
+      // The provider may start its command again under the same session, now without the folder.
+      yield* start("first", "thread-1");
+      yield* service.release("first");
+      yield* settles(() => taken(folder));
+    }),
+  ),
+);
+
+it.effect.each([
+  ["whose thread ends first", ["lender", "borrower"], []],
+  ["whose thread ends last", ["borrower", "lender"], []],
+  ["whose thread was idle", ["borrower"], ["lender"]],
+] as const)("takes back on Windows a dropped folder two threads used, %s", ([, ends, idle]) =>
+  live(
+    Effect.gen(function* () {
+      const { start, service, settings, recorded, home, fs, path } = yield* windowsClaude({
+        streamsSettings: true,
+      });
+      const [folder, marker] = ["extra", "marker"].map((name) => path.join(home, name)) as [
+        string,
+        string,
+      ];
+      for (const made of [folder, marker]) yield* fs.makeDirectory(made);
+      const taken = (name: string) =>
+        recorded.commands.some((line) => line[1] === name && line[2] === "/remove:g");
+      // An idle thread's own marker says when the stream has seen the change.
+      const own = (writableFolders: ReadonlyArray<string>) =>
+        settings.updateSettings({
+          threadIsolationOverrides: byThread({ "thread-3": { writableFolders } }),
+        });
+      yield* own([marker]);
+      yield* start("marker", "thread-3");
+      yield* service.release("marker");
+      yield* settings.updateSettings({ threadIsolationPolicy: { writableFolders: [folder] } });
+      yield* start("lender", "thread-1");
+      yield* start("borrower", "thread-2");
+      assert.lengthOf(
+        recorded.grants.filter((grant) => grant.write.includes(folder)),
+        1,
+      );
+      for (const key of idle) yield* service.release(key);
+      yield* settings.updateSettings({
+        threadIsolationPolicy: { writableFolders: [] },
+        threadIsolationOverrides: byThread({ "thread-3": { writableFolders: [] } }),
+      });
+      yield* settles(() => taken(marker));
+      for (const key of ends) {
+        assert.isFalse(taken(folder));
+        yield* service.release(key);
+      }
+      yield* settles(() => taken(folder));
+    }),
+  ),
+);
+
+it.effect("grants on Windows a folder of its own that takes nothing from the one around it", () =>
+  live(
+    Effect.gen(function* () {
+      const closed = new Set<string>();
+      const { claude, start, command, recorded, cwd, fs, path } = yield* windowsClaude({ closed });
+      const [open, shut] = ["open", "shut"].map((name) => path.join(cwd, name)) as [string, string];
+      for (const folder of [open, shut]) yield* fs.makeDirectory(folder);
+      closed.add(shut);
+      yield* start("first", "thread-1");
+      yield* claude({ command, key: "second", thread: "thread-2", writable: [open, shut] });
+      const given = recorded.grants.flatMap(({ write }) => write);
+      assert.include(given, shut);
+      assert.notInclude(given, open);
+    }),
+  ),
+);
+
+it.effect("runs one icacls on Windows for a file that many idle threads guard", () =>
+  live(
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem;
+      const system = yield* files.makeTempDirectoryScoped();
+      const answers = yield* files.makeTempDirectoryScoped();
+      yield* files.writeFileString(
+        `${system}\\System32\\icacls.exe`,
+        `#!/bin/sh\necho "$1" >> "${answers}/denied"\n`,
+        { mode: 0o755 },
+      );
+      const { start, service, cwd, fs, path } = yield* windowsClaude({
+        environment: { SystemRoot: system },
+      });
+      for (const thread of ["thread-1", "thread-2", "thread-3"]) {
+        yield* start(thread, thread);
+        yield* service.release(thread);
+      }
+      const said = path.join(answers, "denied");
+      const runs = (file: string) =>
+        NodeFS.existsSync(said)
+          ? NodeFS.readFileSync(said, "utf8")
+              .split("\n")
+              .filter((line) => line === file).length
+          : 0;
+      const git = path.join(cwd, ".git");
+      // The second file's answer comes after every one of the first's.
+      for (const name of ["config", "config.worktree"]) {
+        const file = path.join(git, name);
+        yield* fs.writeFileString(`${file}.lock`, "");
+        yield* fs.rename(`${file}.lock`, file);
+        yield* settles(() => runs(file) > 0);
+      }
+      assert.strictEqual(runs(path.join(git, "config")), 1);
+    }),
+  ),
+);
+
+it.effect("keeps on Windows what another thread needs denied on a folder that both hold", () =>
+  live(
+    Effect.gen(function* () {
+      const openToAll = new Set<string>();
+      const { start, denials, cwd, fs, path } = yield* windowsClaude({
+        openToAll,
+        hooks: "pkg/inner/hooks",
+      });
+      const inner = path.join(cwd, "pkg", "inner");
+      yield* fs.makeDirectory(path.join(inner, "hooks"), { recursive: true });
+      for (const folder of [cwd, path.join(cwd, "pkg"), inner]) openToAll.add(folder);
+      yield* start("first", "thread-1");
+      const needed = denials(path.join(cwd, "pkg")).at(-1);
+      assert.isDefined(needed);
+      yield* start("second", "thread-2", path.join(cwd, "pkg"));
+      assert.strictEqual(denials(path.join(cwd, "pkg")).at(-1), needed);
+    }),
+  ),
+);
+
+it.effect("leaves no Windows access to a session closed after isolation was turned off", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, service, settings, recorded } = yield* windowsClaude();
+      yield* start("first", "thread-1");
+      yield* settings.updateSettings({ threadIsolation: false });
+      yield* service.release("first");
+      assert.strictEqual(holderCommands(recorded).at(-1)?.kind, "revoke");
+    }),
+  ),
+);
+
+it.effect("starts on Windows without a sandbox while another thread's folders are given", () =>
+  live(
+    Effect.gen(function* () {
+      const { shared } = yield* ownerFolders;
+      let started = () => {};
+      let answer = () => {};
+      const giving = new Promise<void>((resolve) => (started = resolve));
+      const { start, service, settings, recorded, cwd } = yield* windowsClaude({
+        waits: {
+          text: JSON.stringify(shared),
+          started: () => started(),
+          answer: new Promise<void>((resolve) => (answer = resolve)),
+        },
+      });
+      yield* start("first", "thread-1");
+      yield* service.release("first");
+      const other = yield* start("other", "thread-2", shared).pipe(Effect.forkChild);
+      yield* Effect.promise(() => giving);
+      yield* settings.updateSettings({
+        threadIsolationOverrides: byThread({ "thread-1": { disabled: true } }),
+      });
+      yield* start("off", "thread-1");
+      const taken = () =>
+        recorded.commands.some((line) => line[1] === cwd && line[2] === "/remove:g");
+      assert.isFalse(taken());
+      answer();
+      yield* Fiber.join(other);
+      yield* settles(taken);
+    }),
+  ),
+);
+
+it.effect("takes a folder around an idle thread's back on Windows once nobody runs in it", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, service, recorded, home, fs, path } = yield* windowsClaude();
+      const outer = path.join(home, "repos");
+      const [inner, elsewhere] = [path.join(outer, "inner"), path.join(home, "elsewhere")];
+      for (const folder of [path.join(outer, ".git"), path.join(inner, ".git"), elsewhere])
+        yield* fs.makeDirectory(folder, { recursive: true });
+      yield* start("outer", "thread-1", outer);
+      yield* start("inner", "thread-2", inner);
+      yield* service.release("outer");
+      const taken = () =>
+        recorded.commands.some((line) => line[1] === outer && line[2] === "/remove:g");
+      yield* start("moved", "thread-1", elsewhere);
+      assert.isFalse(taken());
+      yield* service.release("inner");
+      assert.isTrue(taken());
+      yield* start("inner-again", "thread-2", inner);
+      assert.include(recorded.grants.at(-1)!.write, inner);
+    }),
+  ),
+);
+
+it.effect("keeps a worktree made during a start on Windows from that start's thread", () =>
+  live(
+    Effect.gen(function* () {
+      let answer = () => {};
+      let started = () => {};
+      const granting = new Promise<void>((resolve) => (started = resolve));
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      const { start, recorded, common, home, fs, path } = yield* twoWorktrees({
+        waits: { text: "acl grant", started: () => started(), answer: answered },
+      });
+      // It listed the worktrees there were, then waits for its grant.
+      const starting = yield* start("first", "thread-1").pipe(Effect.forkChild);
+      yield* Effect.promise(() => granting);
+      const [gitDir, worktree] = [path.join(common, "worktrees", "new"), path.join(home, "new")];
+      for (const folder of [gitDir, worktree]) yield* fs.makeDirectory(folder);
+      yield* fs.writeFileString(path.join(gitDir, "commondir"), "../..\n");
+      yield* fs.writeFileString(path.join(worktree, ".git"), `gitdir: ${gitDir}\n`);
+      assert.isTrue(yield* holdNewWorktree(worktree));
+      const before = recorded.holders.length;
+      const own = yield* start("own", "thread-2", worktree).pipe(Effect.forkChild);
+      yield* settles(() => recorded.holders.length > before);
+      answer();
+      yield* Fiber.join(starting);
+      yield* Fiber.join(own);
+      // Its own start alone lifts the denial, once what git reads there has one.
+      const lifted = recorded.commands.flatMap((line, at) =>
+        line[1] === gitDir && line[2] === "/remove:d" && !line.at(-1)!.endsWith(SRT_WIN_FOLDER_DENY)
+          ? [at]
+          : [],
+      );
+      const denied = recorded.commands.findIndex(
+        (line) => line[1] === path.join(gitDir, "commondir") && line.includes("/deny"),
+      );
+      assert.isAbove(lifted[0]!, denied);
+      assert.isAbove(denied, 0);
+    }),
+  ),
+);
+
+it.effect("denies on Windows a new worktree's git folder to the sandboxes that run", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, denials, common, home, fs, path } = yield* twoWorktrees();
+      yield* start("first", "thread-1");
+      assert.isTrue(yield* holdsNewWorktrees);
+      const made = Effect.fn("made")(function* (name: string, points: string) {
+        const gitDir = path.join(common, "worktrees", name);
+        const worktree = path.join(home, name);
+        yield* fs.makeDirectory(gitDir);
+        yield* fs.makeDirectory(worktree);
+        yield* fs.writeFileString(path.join(gitDir, "commondir"), points);
+        yield* fs.writeFileString(path.join(worktree, ".git"), `gitdir: ${gitDir}\n`);
+        return { gitDir, worktree };
+      });
+      const { gitDir, worktree } = yield* made("third", "../..\n");
+      const open = NodeFS.openSync(path.join(gitDir, "commondir"), "r+");
+      assert.isTrue(yield* holdNewWorktree(worktree));
+      // What a sandbox opened before the denial is no longer the file git reads.
+      NodeFS.writeSync(open, "/planted", 0);
+      NodeFS.closeSync(open);
+      assert.strictEqual(yield* fs.readFileString(path.join(gitDir, "commondir")), "../..\n");
+      assert.deepEqual(denials(gitDir), [SRT_WIN_FOLDER_DENY]);
+      // Its own thread may write there, and no other.
+      yield* start("third", "thread-3", worktree);
+      assert.notStrictEqual(denials(gitDir).at(-1), SRT_WIN_FOLDER_DENY);
+      // One that a sandbox pointed elsewhere before the denial is not used.
+      const led = yield* made("fourth", `${home}/planted`);
+      assert.isFalse(yield* holdNewWorktree(led.worktree));
+      // Nor one it gave configuration the repository has not got; Git copies what it has.
+      yield* fs.writeFileString(path.join(common, "config.worktree"), "[core]\n\tbare = true\n");
+      const copied = yield* made("fifth", "../..\n");
+      const config = path.join(copied.gitDir, "config.worktree");
+      yield* fs.writeFileString(config, "[core]\n");
+      assert.isTrue(yield* holdNewWorktree(copied.worktree));
+      yield* fs.writeFileString(config, '[filter "x"]\n\tclean = planted\n');
+      assert.isFalse(yield* holdNewWorktree(copied.worktree));
+      // Nor one whose configuration is there but cannot be read.
+      yield* fs.remove(config);
+      yield* fs.makeDirectory(config);
+      assert.isFalse(yield* holdNewWorktree(copied.worktree));
+      yield* fs.remove(config, { recursive: true });
+      assert.isTrue(yield* holdNewWorktree(copied.worktree));
+    }),
+  ),
+);
+
+it.effect("leaves on Windows a folder in one that a live thread works in out of grants", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, recorded, denials, home, common } = yield* twoWorktrees();
+      // The main checkout first: its .git is kept in place while the worktree's thread starts.
+      yield* start("main", "thread-1", NodePath.join(home, "main"));
+      const inPlace = denials(common).length;
+      yield* start("worktree", "thread-2");
+      assert.isFalse(recorded.grants.some((grant) => grant.write.includes(common)));
+      assert.lengthOf(denials(common), inPlace);
+    }),
+  ),
+);
+
+it.effect("denies on Windows what git runs before a grant while another agent runs", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, recorded, home, fs, path } = yield* windowsClaude();
+      const project = path.join(home, "beside");
+      const hooks = path.join(project, ".git", "hooks");
+      yield* fs.makeDirectory(hooks, { recursive: true });
+      yield* start("first", "thread-1");
+      yield* start("second", "thread-2", project);
+      const given = recorded.commands.findIndex(
+        (line) => recorded.grantedBy.get(line)?.includes(project) === true,
+      );
+      assert.isTrue(
+        recorded.commands
+          .slice(0, given)
+          .some((line) => line[1] === hooks && line.includes("/deny")),
+      );
+    }),
+  ),
+);
+
+it.effect("takes back on Windows a folder whose grant did not finish", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, command, start, recorded, service, home, fs, path } = yield* windowsClaude({
+        srtWin: { ready: true, grantErrors: ["", "cut short"] },
+      });
+      const folder = path.join(home, "extra");
+      yield* fs.makeDirectory(folder);
+      yield* start("first", "thread-1");
+      yield* service.release("first");
+      const { pid } = holderCommands(recorded)[0]!;
+      yield* Effect.flip(
+        claude({ command, key: "second", thread: "thread-1", writable: [folder] }),
+      );
+      yield* service.release("second");
+      yield* start("third", "thread-1");
+      const takes = recorded.commands.filter(
+        (line) => line[1] === folder && line[2] === "/remove:g",
+      );
+      assert.lengthOf(takes, 1);
+      assert.isFalse(
+        holderCommands(recorded).some((line) => line.kind === "revoke" && line.pid === pid),
+      );
+    }),
+  ),
+);
+
+it.effect("leaves only reading on Windows to a thread whose folder another no longer writes", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, command, recorded, service, home, fs, path } = yield* windowsClaude();
+      const folder = path.join(home, "extra");
+      yield* fs.makeDirectory(folder);
+      const start = (key: string, thread: string, access: "writable" | "readable") =>
+        claude({ command, key, thread, [access]: [folder] });
+      const narrowed = () =>
+        recorded.commands.filter((line) => line[1] === folder && line[2] === "/grant:r");
+      yield* start("first", "thread-1", "writable");
+      yield* start("writer", "thread-2", "writable");
+      yield* service.release("first");
+      yield* start("second", "thread-1", "readable");
+      assert.deepEqual(narrowed(), []);
+      yield* service.release("writer");
+      yield* start("reader", "thread-2", "readable");
+      assert.deepEqual(
+        narrowed().map((line) => line[3]),
+        ["*S-1-5-21-1-2-3-1001:(OI)(CI)(RX)"],
+      );
+    }),
+  ),
+);
+
+it.effect("leaves a new Windows worktree to its thread's start behind another's long grant", () =>
+  live(
+    Effect.gen(function* () {
+      let answer = () => {};
+      let started = () => {};
+      const granting = new Promise<void>((resolve) => (started = resolve));
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      const { start, service, recorded, home, fs, path } = yield* windowsClaude({
+        waits: { text: "acl grant", started: () => started(), answer: answered },
+      });
+      yield* service.status;
+      const starting = yield* start("first", "thread-1").pipe(Effect.forkChild);
+      yield* Effect.promise(() => granting);
+      const fresh = path.join(home, "fresh");
+      yield* fs.makeDirectory(fresh);
+      yield* fs.writeFileString(path.join(fresh, ".git"), "gitdir: elsewhere\n");
+      const clock = yield* Clock.Clock;
+      const impatient: Clock.Clock = Object.create(clock, { sleep: { value: () => Effect.void } });
+      yield* prepareIsolatedFolder(fresh, "thread-2").pipe(
+        Effect.provideService(Clock.Clock, impatient),
+      );
+      assert.isFalse(recorded.grants.some(({ write }) => write.includes(fresh)));
+      answer();
+      yield* Fiber.join(starting);
+      yield* start("second", "thread-2", fresh);
+      assert.isTrue(recorded.grants.some(({ write }) => write.includes(fresh)));
+    }),
+  ),
+);
+
+it.effect("gives a Windows thread its new worktree before Git fills it", () =>
+  live(
+    Effect.gen(function* () {
+      const openToAll = new Set<string>();
+      const { start, recorded, service, settings, denials, home, path, fs } = yield* windowsClaude({
+        openToAll,
+      });
+      yield* service.status;
+      const grantsOf = (folder: string) =>
+        recorded.grants.filter((grant) => grant.write.includes(folder)).length;
+      const [fresh, open] = ["fresh", "open"].map((name) => path.join(home, name));
+      openToAll.add(open!);
+      for (const folder of [fresh!, open!]) {
+        yield* fs.makeDirectory(folder);
+        yield* fs.writeFileString(path.join(folder, ".git"), "gitdir: elsewhere\n");
+      }
+      assert.isTrue(yield* preparesIsolatedFolder("thread-1"));
+      yield* prepareIsolatedFolder(fresh!, "thread-1");
+      // Another sandboxed thread could write there from now on, but not where git's folder is.
+      const commands = recorded.commands.map((line) => [line[1], line.at(-1)].join(" "));
+      assert.isBelow(
+        commands.indexOf(`${path.join(fresh!, ".git")} ${denials(path.join(fresh!, ".git"))}`),
+        recorded.commands.findIndex((line) => recorded.grantedBy.get(line)?.includes(fresh!)),
+      );
+      assert.lengthOf(denials(path.join(fresh!, ".git")), 1);
+      assert.isNotEmpty(yield* isolatedGitConfig(fresh!));
+      const holders = recorded.holders.length;
+      yield* start("first", "thread-1", fresh!);
+      assert.strictEqual(grantsOf(fresh!), 1);
+      assert.lengthOf(recorded.holders, holders);
+      // Where every user may delete what a folder holds, a denial does not keep .git.
+      yield* prepareIsolatedFolder(open!, "thread-2");
+      assert.strictEqual(grantsOf(open!), 0);
+      // Not for a thread that runs without the sandbox, by its own choice or the setting.
+      yield* settings.updateSettings({
+        threadIsolationOverrides: byThread({ "thread-3": { disabled: true } }),
+      });
+      assert.isFalse(yield* preparesIsolatedFolder("thread-3"));
+      yield* settings.updateSettings({ threadIsolation: false });
+      assert.isFalse(yield* preparesIsolatedFolder("thread-4"));
+    }),
+  ),
+);
+
+/** A repository with two worktrees: the thread's, whose folder is the harness's, and `second`. */
+const twoWorktrees = (options: Partial<Parameters<typeof isolation>[0]> = {}) =>
+  Effect.gen(function* () {
+    const harness = yield* windowsClaude({ git: "worktree", ...options });
+    const { home, fs, path } = harness;
+    const other = path.join(home, "main", ".git", "worktrees", "other");
+    const second = path.join(home, "second");
+    yield* fs.makeDirectory(second);
+    yield* fs.writeFileString(path.join(other, "commondir"), "../..");
+    yield* fs.writeFileString(path.join(second, ".git"), `gitdir: ${other}\n`);
+    const common = path.join(home, "main", ".git");
+    return { ...harness, other, second, common, own: path.join(common, "worktrees", "project") };
+  });
+
+it.effect("grants a folder again on Windows each time a relaunch changes its kind of access", () =>
+  live(
+    Effect.gen(function* () {
+      const { claude, command, recorded, home, fs, path } = yield* windowsClaude();
+      const folder = path.join(home, "extra");
+      yield* fs.makeDirectory(folder);
+      for (const kind of ["writable", "readable", "writable"] as const) {
+        const before = recorded.grants.length;
+        yield* claude({ command, key: "k", [kind]: [folder] });
+        const grant = recorded.grants.slice(before).at(-1)!;
+        assert.include(kind === "writable" ? grant.write : grant.read, folder);
+      }
+    }),
+  ),
+);
+
+it.effect("denies a worktree's git folder again after a start in it failed", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, denials, service, other, second } = yield* twoWorktrees({
+        srtWin: { ready: true, grantErrors: ["", "no such folder"] },
+      });
+      yield* start("first", "thread-1");
+      const before = denials(other).length;
+      yield* Effect.flip(start("second", "thread-2", second));
+      yield* service.release("second");
+      assert.strictEqual(denials(other).at(-1), SRT_WIN_FOLDER_DENY);
+      assert.isAbove(denials(other).length, before);
+    }),
+  ),
+);
+
+it.effect("denies a kept worktree's git folder again after a run without a thread", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, claude, command, denials, service, settings, home, other, second, path } =
+        yield* twoWorktrees();
+      yield* settings.updateSettings({
+        threadIsolationPolicy: { keptFolders: [path.join(home, "main")] },
+      });
+      yield* start("first", "thread-1");
+      yield* claude({ command, key: "run", thread: undefined, cwd: second });
+      assert.strictEqual(denials(other).at(-1), "(DE)");
+      yield* service.release("run");
+      assert.strictEqual(denials(other).at(-1), SRT_WIN_FOLDER_DENY);
+    }),
+  ),
+);
+
+it.effect("records on Windows the project folders it denies, none of its own", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, service, stateDir, cwd, fs, path } = yield* windowsClaude();
+      const records = path.join(stateDir, "isolation-denials");
+      const recordedFolders = Effect.gen(function* () {
+        const names = yield* fs.readDirectory(records);
+        return yield* Effect.forEach(names, (name) => fs.readFileString(path.join(records, name)));
+      });
+      yield* fs.makeDirectory(records, { recursive: true });
+      yield* fs.writeFileString(path.join(records, "gone"), path.join(stateDir, "gone"));
+      for (const key of ["first", "second"]) {
+        yield* start(key, "thread-1");
+        yield* service.release(key);
+        assert.sameMembers(
+          yield* recordedFolders,
+          ["hooks", "info", "modules"].map((name) => path.join(cwd, ".git", name)),
+        );
+      }
+    }),
+  ),
+);
+
+it.effect("denies a folder again on Windows once it was replaced", () =>
+  live(
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem;
+      const system = yield* files.makeTempDirectoryScoped();
+      const answers = yield* files.makeTempDirectoryScoped();
+      // A stand-in for icacls.exe, at the path the server builds, that says what it was given.
+      yield* files.writeFileString(
+        `${system}\\System32\\icacls.exe`,
+        `#!/bin/sh\necho "$@" > "${answers}/new" && mv "${answers}/new" "${answers}/args"\n`,
+        { mode: 0o755 },
+      );
+      const { start, cwd, fs, path } = yield* windowsClaude({
+        environment: { SystemRoot: system },
+      });
+      const hooks = path.join(cwd, ".git", "hooks");
+      yield* start("first", "thread-1");
+      const answered = new Promise<void>((resolve) => {
+        const watch = NodeFS.watch(answers, (_event, name) => {
+          if (name !== "args") return;
+          watch.close();
+          resolve();
+        });
+      });
+      yield* fs.rename(hooks, `${hooks}-old`);
+      yield* Effect.promise(() => answered);
+      const args = yield* fs.readFileString(path.join(answers, "args"));
+      assert.isTrue(args.startsWith(`${hooks} /remove:d`));
+      assert.isTrue(args.trim().endsWith(SRT_WIN_FOLDER_DENY));
+    }),
+  ),
+);
+
+it.effect("leaves on Windows a checkout's index to its own thread, whatever worktrees deny", () =>
+  live(
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem;
+      const system = yield* files.makeTempDirectoryScoped();
+      const answers = yield* files.makeTempDirectoryScoped();
+      // What a guard runs. It says so at once, and ends once nothing named `hold` is there.
+      yield* files.writeFileString(
+        `${system}\\System32\\icacls.exe`,
+        `#!/bin/sh\necho "$@" >> "${answers}/icacls"\nwhile [ -e "${answers}/hold" ]; do sleep 0.02; done\n`,
+        { mode: 0o755 },
+      );
+      const { start, denials, service, home, fs, path } = yield* twoWorktrees({
+        environment: { SystemRoot: system },
+      });
+      const main = path.join(home, "main");
+      const [index, head, config] = ["index", "HEAD", "config"].map((name) =>
+        path.join(main, ".git", name),
+      ) as [string, string, string];
+      const said = path.join(answers, "icacls");
+      const lines = () => (NodeFS.existsSync(said) ? NodeFS.readFileSync(said, "utf8") : "");
+      const says = (text: string) =>
+        Effect.promise(() => expect.poll(lines, { timeout: 5_000 }).toContain(text));
+      const replace = (file: string) =>
+        fs
+          .writeFileString(`${file}.lock`, "")
+          .pipe(Effect.andThen(fs.rename(`${file}.lock`, file)));
+
+      // Ended whoever left it: an older version kept no note of it.
+      yield* start("main", "thread-2", main);
+      for (const state of [index, head]) assert.deepEqual(denials(state), [undefined]);
+      assert.isDefined(denials(config).at(-1));
+      // Nor does a worktree's thread deny it now, at its start or once git has put another there.
+      yield* start("worktree", "thread-1");
+      assert.lengthOf(denials(index), 1);
+      yield* replace(index);
+      yield* replace(config);
+      yield* says(config);
+      assert.notInclude(lines(), index);
+      // Once its own threads have left, the worktree's is denied it again.
+      yield* start("beside", "thread-3", main);
+      yield* service.release("main");
+      assert.isUndefined(denials(index).at(-1));
+      yield* service.release("beside");
+      for (const state of [index, head]) assert.isDefined(denials(state).at(-1));
+      // A guard that denies the next one while a thread starts there takes that back.
+      yield* fs.writeFileString(path.join(answers, "hold"), "");
+      yield* replace(index);
+      yield* says(`${index} /remove:d`);
+      yield* start("back", "thread-2", main);
+      assert.isUndefined(denials(index).at(-1));
+      yield* fs.remove(path.join(answers, "hold"));
+      yield* Effect.promise(() =>
+        expect
+          .poll(() => lines().trim().split("\n").at(-1), { timeout: 5_000 })
+          .toMatch(/index \/remove:d \S+$/),
+      );
+    }),
+  ),
+);
+
+it.effect("ends on Windows a denial no live launch holds, in a folder the thread may write", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, denials, stateDir, home, cwd, fs, path } = yield* windowsClaude();
+      const records = path.join(stateDir, "isolation-denials");
+      yield* fs.makeDirectory(records, { recursive: true });
+      const [left, elsewhere] = [path.join(cwd, ".opencode"), path.join(home, "other")];
+      for (const [index, folder] of [left, elsewhere].entries()) {
+        yield* fs.makeDirectory(folder);
+        yield* fs.writeFileString(path.join(records, String(index)), folder);
+      }
+      yield* start("first", "thread-1");
+      assert.deepEqual(denials(left), [undefined]);
+      assert.deepEqual(denials(elsewhere), []);
+      assert.isFalse(yield* fs.exists(path.join(records, "0")));
+      // What a live launch holds stays denied when another starts beside it.
+      yield* start("second", "thread-2");
+      assert.notInclude(denials(path.join(cwd, ".git", "hooks")), undefined);
+    }),
+  ),
+);
+
+it.effect("refuses a Windows start whose folder could not be denied", () =>
+  live(
+    Effect.gen(function* () {
+      const { start } = yield* windowsClaude({ timesOut: ["hooks /remove:d"] });
+      const refusal = yield* Effect.flip(start("first", "thread-1"));
+      assert.match(refusal.message, /could not keep the sandbox from writing .*hooks/);
+    }),
+  ),
+);
+
+it.effect(
+  "denies on Windows other worktrees' git folders, but not one a live thread works in",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const { start, denials, service, home, cwd, fs, path } = yield* windowsClaude({
+          git: "worktree",
+        });
+        const worktrees = path.join(home, "main", ".git", "worktrees");
+        const [own, other, idle] = ["project", "other", "idle"].map((n) => path.join(worktrees, n));
+        const second = path.join(home, "second");
+        yield* fs.makeDirectory(second);
+        yield* fs.makeDirectory(idle!);
+        yield* fs.writeFileString(path.join(other!, "commondir"), "../..");
+        yield* fs.writeFileString(path.join(second, ".git"), `gitdir: ${other}\n`);
+        yield* start("first", "thread-1");
+        assert.deepEqual(denials(own!), ["(DE)"]);
+        assert.deepEqual(denials(other!), [SRT_WIN_FOLDER_DENY]);
+        // The thread of the denied worktree gets its folder back, and leaves the first's alone.
+        yield* start("second", "thread-2", second);
+        assert.deepEqual(denials(other!).slice(1), ["(DE)"]);
+        assert.deepEqual(denials(own!), ["(DE)"]);
+        // Another start beside it does not take it again.
+        const before = denials(other!).length;
+        yield* start("third", "thread-1", cwd);
+        assert.lengthOf(denials(other!), before);
+        // Its release does at once, for the threads still running, unless another works there too.
+        yield* start("beside", "thread-3", second);
+        const beside = denials(other!).length;
+        yield* service.release("second");
+        assert.lengthOf(denials(other!), beside);
+        yield* service.release("beside");
+        assert.deepEqual(denials(other!).slice(beside), [SRT_WIN_FOLDER_DENY]);
+        assert.notInclude(denials(idle!), undefined);
+      }),
+    ),
+);
+
+it.effect("knows a live worktree's git folder on Windows by another spelling of its path", () =>
+  live(
+    Effect.gen(function* () {
+      const { start, denials, home, cwd, fs, path } = yield* windowsClaude({ git: "worktree" });
+      const other = path.join(home, "main", ".git", "worktrees", "other");
+      const second = path.join(home, "second");
+      yield* fs.makeDirectory(second);
+      yield* fs.symlink(path.join(home, "main"), path.join(home, "alias"));
+      yield* fs.writeFileString(path.join(other, "commondir"), "../..");
+      yield* fs.writeFileString(
+        path.join(second, ".git"),
+        `gitdir: ${path.join(home, "alias", ".git", "worktrees", "other")}\n`,
+      );
+      yield* start("first", "thread-2", second);
+      yield* start("second", "thread-1", cwd);
+      assert.deepEqual(denials(other), []);
+    }),
+  ),
+);
+
+it.effect(
+  "grants a kept worktree's git folder itself where a denial above outranks the kept one",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const { start, recorded, settings, home, cwd, fs, path } = yield* windowsClaude({
+          git: "separate",
+        });
+        // A submodule's checkout: its git folder lies in the repository's own .git/modules.
+        const modules = path.join(home, "super", ".git", "modules");
+        const gitDir = path.join(modules, "sub");
+        yield* fs.makeDirectory(gitDir, { recursive: true });
+        yield* fs.writeFileString(path.join(gitDir, "config"), "");
+        yield* fs.writeFileString(path.join(cwd, ".git"), `gitdir: ${gitDir}\n`);
+        yield* settings.updateSettings({
+          threadIsolationPolicy: { keptFolders: [cwd, path.join(home, "super")] },
+        });
+        yield* start("first", "thread-1");
+        // The repository's own protection, kept as well, denies its .git/modules.
+        assert.include(recorded.grants.at(-1)!.write, gitDir);
+        assert.notInclude(recorded.grants.at(-1)!.write, cwd);
+      }),
+    ),
+);
+
+it.effect(
+  "holds the .git of a Windows folder without git by an empty file, gone with its last use",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const { start, denials, recorded, service, stateDir, cwd, fs, path } = yield* windowsClaude(
+          {
+            git: "none",
+          },
+        );
+        const dotGit = path.join(cwd, ".git");
+        yield* start("first", "thread-1");
+        yield* start("second", "thread-2");
+        assert.strictEqual(yield* fs.readFileString(dotGit), "");
+        assert.lengthOf(denials(dotGit), 2);
+        assert.deepEqual(paths(lastWrap(recorded).denyWrite), []);
+        yield* service.release("first");
+        assert.isTrue(yield* fs.exists(dotGit));
+        yield* service.release("second");
+        assert.isFalse(yield* fs.exists(dotGit));
+        assert.deepEqual(
+          yield* fs.readDirectory(path.join(stateDir, "isolation-placeholders")),
+          [],
+        );
+      }),
+    ),
+);
+
+it.effect(
+  "keeps on Windows an empty .git it did not make, and leaves one it cannot to srt-win",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const { start, recorded, service, stateDir, home, cwd, fs, path } = yield* windowsClaude({
+          git: "none",
+        });
+        const dotGit = path.join(cwd, ".git");
+        yield* fs.writeFileString(dotGit, "");
+        yield* start("first", "thread-1");
+        yield* service.release("first");
+        assert.isTrue(yield* fs.exists(dotGit));
+        const bare = path.join(home, "bare");
+        yield* fs.makeDirectory(bare);
+        yield* fs.writeFileString(path.join(stateDir, "isolation-placeholders"), "");
+        yield* start("second", "thread-2", bare);
+        assert.deepEqual([...paths(lastWrap(recorded).denyWrite)], [path.join(bare, ".git")]);
+      }),
+    ),
+);
+
+it.effect(
+  "clears at the next Windows start the empty .git a killed server left, never a real one",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const files = yield* FileSystem.FileSystem;
+        const base = yield* files.realPath(yield* files.makeTempDirectoryScoped());
+        const [left, real] = [NodePath.join(base, "left"), NodePath.join(base, "real")];
+        yield* files.makeDirectory(left);
+        yield* files.makeDirectory(real);
+        yield* files.writeFileString(NodePath.join(left, ".git"), "");
+        yield* files.writeFileString(NodePath.join(real, ".git"), "gitdir: elsewhere\n");
+        const records = NodePath.join(base, "userdata", "isolation-placeholders");
+        yield* files.makeDirectory(records, { recursive: true });
+        yield* files.writeFileString(NodePath.join(records, "a"), NodePath.join(left, ".git"));
+        yield* files.writeFileString(NodePath.join(records, "b"), NodePath.join(real, ".git"));
+        const { start, stateDir } = yield* windowsClaude({ baseDir: base });
+        assert.strictEqual(NodePath.join(stateDir, "isolation-placeholders"), records);
+        yield* start("first", "thread-1");
+        assert.isFalse(yield* files.exists(NodePath.join(left, ".git")));
+        assert.isTrue(yield* files.exists(NodePath.join(real, ".git")));
+      }),
+    ),
 );
 
 it.effect("notices srt-win removed while the server runs, and offers Set up again", () =>
@@ -3509,6 +5026,142 @@ it.effect("gives srt threads the owner's folders and variables, and a thread its
       assert.isUndefined(second?.env.EXTRA_TOKEN);
     }),
   ),
+);
+
+const group = (allows: Partial<ThreadIsolationGroup>): ThreadIsolationGroup => ({
+  name: "Mobile",
+  hosts: [],
+  sharedPorts: [],
+  readableFolders: [],
+  writableFolders: [],
+  environment: [],
+  ...allows,
+});
+
+it("adds a thread's groups to its policy, and nothing for a group that is gone", () => {
+  const { threadIsolationPolicy, threadIsolationOverrides } = DEFAULT_SERVER_SETTINGS;
+  const settings = {
+    threadIsolationPolicy: {
+      ...threadIsolationPolicy,
+      groups: ["a"],
+      hosts: ["base.example:443"],
+      readableFolders: ["/both"],
+      keptFolders: ["/kept"],
+      deniedPaths: ["/secret"],
+    },
+    threadIsolationOverrides: {
+      ...threadIsolationOverrides,
+      ...byThread({
+        own: { groups: ["b", "gone"], hosts: [] },
+        none: { groups: ["gone"] },
+        valued: { groups: ["b"], environment: ["sdk=/mine", "JAVA_HOME"] },
+      }),
+    },
+    threadIsolationGroups: {
+      a: group({ hosts: ["a.example:443", "base.example:443"], sharedPorts: ["5037", "8081"] }),
+      b: group({
+        readableFolders: ["/kept", "/sdk"],
+        writableFolders: ["/both", "/absent"],
+        environment: ["SDK=/sdk", "ABSENT=/absent", "JAVA_HOME"],
+      }),
+    },
+  };
+  const inherited = effectivePolicy(settings, ["child"]).policy;
+  assert.deepEqual(inherited.hosts, ["base.example:443", "a.example:443"]);
+  assert.deepEqual(inherited.sharedPorts, ["5037", "9222", "8081"]);
+  // An administrator's lock on the shared ports holds against a group anyone may edit.
+  for (const [locked, ports] of [
+    [["threadIsolationPolicy.sharedPorts"], ["5037", "9222"]],
+    [["threadIsolationPolicy"], ["5037", "9222"]],
+    [
+      ["threadIsolationPolicy.sharedPorts", "threadIsolationGroups"],
+      ["5037", "9222", "8081"],
+    ],
+    [["threadIsolationPolicy.hosts"], ["5037", "9222", "8081"]],
+  ] as const) {
+    const { policy } = effectivePolicy(settings, ["child"], undefined, { lockedSettings: locked });
+    assert.deepEqual(policy.sharedPorts, ports);
+    assert.deepEqual(policy.hosts, ["base.example:443", "a.example:443"]);
+  }
+  // A thread's own groups replace the global ones, as its other lists do.
+  const own = effectivePolicy(settings, ["child", "own"], new Set(["/absent"])).policy;
+  assert.deepEqual(own.hosts, []);
+  assert.deepEqual(own.sharedPorts, ["5037", "9222"]);
+  // Each folder is given once, with its widest access.
+  assert.deepEqual(own.writableFolders, ["/both"]);
+  assert.deepEqual(own.readableFolders, ["/sdk"]);
+  assert.deepEqual(own.environment, ["SDK=/sdk", "JAVA_HOME"]);
+  assert.deepEqual(own.deniedPaths, ["/secret"]);
+  // The thread's own variable wins over its group's of that name.
+  assert.deepEqual(effectivePolicy(settings, ["valued"]).policy.environment, [
+    "sdk=/mine",
+    "JAVA_HOME",
+    "ABSENT=/absent",
+  ]);
+  assert.deepEqual(effectivePolicy(settings, ["none"]).policy, {
+    ...settings.threadIsolationPolicy,
+    groups: [],
+  });
+});
+
+it.effect(
+  "starts a thread with its group's allows, makes a writable folder, blocks still win",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const { shared, reference } = yield* ownerFolders;
+        const path = yield* Path.Path;
+        const made = path.join(shared, "made");
+        const orphan = path.join(shared, "none", "orphan");
+        const unread = path.join(shared, "unread");
+        const { wrap, recorded, bin, fs } = yield* isolation({
+          enabled: true,
+          tools: [],
+          settings: {
+            threadIsolationPolicy: { deniedPaths: [reference] },
+            threadIsolationGroups: {
+              mobile: group({
+                readableFolders: [reference, unread],
+                writableFolders: [made, orphan],
+                environment: ["SDK=/srv/My Sdk=1", `MADE=${made}`, `GONE=${orphan}`, "EXTRA_TOKEN"],
+              }),
+            },
+            threadIsolationOverrides: byThread({
+              "thread-1": { groups: ["mobile"], environment: [] },
+              "thread-2": { writableFolders: ["/not/on/this/machine"] },
+              "thread-3": { groups: ["mobile"], environment: ["A-B=1"] },
+              "thread-4": { groups: ["mobile"], disabled: true },
+            }),
+          },
+        });
+        const env = { PATH: bin, OPENAI_API_KEY: "o", EXTRA_TOKEN: "x" };
+        yield* wrap({ env, key: "session-4", thread: "thread-4" });
+        assert.isFalse(yield* fs.exists(made));
+        const launch = yield* wrap({ env, thread: "thread-1" });
+        const filesystem = lastWrap(recorded);
+        assert.isTrue(yield* fs.exists(made));
+        assert.include(paths(filesystem.allowWrite), made);
+        assert.strictEqual(launch?.env.MADE, made);
+        assert.isFalse(yield* fs.exists(path.dirname(orphan)));
+        assert.notInclude(paths(filesystem.allowWrite), orphan);
+        assert.isFalse(yield* fs.exists(unread));
+        assert.notInclude(paths(filesystem.allowRead), unread);
+        assert.notInclude(paths(filesystem.allowRead), reference);
+        assert.include(paths(filesystem.denyRead), reference);
+        assert.strictEqual(launch?.env.SDK, "/srv/My Sdk=1");
+        assert.strictEqual(launch?.env.EXTRA_TOKEN, "x");
+        assert.isUndefined(launch?.env.GONE);
+        // A folder the thread itself names is still refused when missing.
+        assert.include(
+          (yield* Effect.flip(wrap({ env, key: "session-2", thread: "thread-2" }))).message,
+          "it must be an existing absolute path",
+        );
+        assert.include(
+          (yield* Effect.flip(wrap({ env, key: "session-3", thread: "thread-3" }))).message,
+          `"A-B" is not an environment variable name. Correct it in this thread's Isolation choices, in its menu, or its groups, in Settings.`,
+        );
+      }),
+    ),
 );
 
 it.effect("gives Docker threads the owner's folders as mounts and variables by name", () =>
@@ -4004,6 +5657,7 @@ it("decides network access: the list, the provider alone, or every host but this
     readableFolders: [],
     keptFolders: [],
     gitCredentialHosts: [],
+    groups: [],
   });
   assert.includeMembers(reachableHosts(policy("listed"), codexHosts, signIn) as Array<string>, [
     ...ISOLATED_HOSTS,
@@ -4114,6 +5768,26 @@ it.effect(
           yield* refusal({ environment: ["A-B"] }),
           "not an environment variable name",
         );
+        // The launcher outside the sandbox gets the value too: each of these made it run a file.
+        const launcher = "would also apply to the program that starts the sandbox, outside it";
+        for (const name of [
+          "PATH",
+          "Bash_Env",
+          "LD_PRELOAD",
+          "DYLD_INSERT_LIBRARIES",
+          "DOCKER_CONFIG",
+          "GCONV_PATH",
+          "DBUS_SESSION_BUS_ADDRESS",
+          "XDG_RUNTIME_DIR",
+        ]) {
+          assert.include(yield* refusal({ environment: [`${name}=/x`] }), launcher);
+        }
+        yield* settings.updateSettings({
+          threadIsolationOverrides: { [thread]: { environment: ["PATH", "LD_LIBRARY_PATH"] } },
+        });
+        assert.strictEqual((yield* wrap())?.backend, "srt");
+        assert.include(yield* refusal({ sharedPorts: ["8080=BASH_ENV/x"] }, "global"), launcher);
+        yield* settings.updateSettings({ threadIsolationPolicy: { sharedPorts: [] } });
         const missing = path.join(stateDir, "..", "missing");
         for (const folder of ["relative/folder", missing]) {
           assert.include(
@@ -4924,7 +6598,7 @@ it.effect("tries again to take back a kept folder whose removal failed", () =>
       yield* claude({ command: claudeExe, key: "second" });
       yield* claude({ command: claudeExe, key: "third" });
       assert.lengthOf(removals(), 2);
-      assert.include(recorded.grants.at(-1)!.write, cwd);
+      assert.isTrue(recorded.grants.some((grant) => grant.write.includes(cwd)));
     }),
   ),
 );

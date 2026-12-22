@@ -5,10 +5,11 @@ import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operation
 import {
   isPickableProjectMember,
   isRepositoryRootProject,
+  isSameRepository,
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { repositoryGroupingKeyOf, type EnvironmentId, type ServerConfig } from "@t3tools/contracts";
-import { fileBasename, foldLatinDiacritics } from "@t3tools/shared/path";
+import type { EnvironmentId, ServerConfig } from "@t3tools/contracts";
+import { foldLatinDiacritics } from "@t3tools/shared/path";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import type { HomeProjectScope } from "../home/homeThreadList";
@@ -20,49 +21,6 @@ type DraftProjectSelectionResolution =
   | { readonly kind: "select"; readonly project: EnvironmentProject }
   | { readonly kind: "pick" }
   | { readonly kind: "dismiss" };
-
-function selectOpenProjectScopeMember(
-  scope: HomeProjectScope,
-  preferredEnvironmentId: EnvironmentId | null,
-  connectedEnvironmentIds: ReadonlySet<EnvironmentId>,
-  lastProject?: ProjectRef,
-): EnvironmentProject | undefined {
-  const open = scope.projects.filter(isPickableProjectMember);
-  const remembered =
-    lastProject &&
-    open.find(
-      (project) =>
-        project.environmentId === lastProject.environmentId && project.id === lastProject.projectId,
-    );
-  if (remembered) return remembered;
-
-  const rank = (project: EnvironmentProject) =>
-    project.environmentId === preferredEnvironmentId ? 0 : project === scope.representative ? 1 : 2;
-  open.sort(
-    (left, right) =>
-      rank(left) - rank(right) ||
-      Number(isRepositoryRootProject(right)) - Number(isRepositoryRootProject(left)),
-  );
-  return open.find((project) => connectedEnvironmentIds.has(project.environmentId)) ?? open[0];
-}
-
-/**
- * Picker scopes have an open copy; prefer a connected one, then the selected environment, with a
- * repository root ahead of a sub-folder.
- */
-export function getProjectScopeSelectionTarget(
-  scope: HomeProjectScope,
-  preferredEnvironmentId: EnvironmentId | null,
-  connectedEnvironmentIds: ReadonlySet<EnvironmentId>,
-): EnvironmentProject {
-  const project = selectOpenProjectScopeMember(
-    scope,
-    preferredEnvironmentId,
-    connectedEnvironmentIds,
-  );
-  if (!project) throw new Error("A pickable project group must have an open workspace");
-  return project;
-}
 
 export function filterProjectScopes(
   scopes: ReadonlyArray<HomeProjectScope>,
@@ -106,67 +64,6 @@ export function resolveNewTaskScratchOption(input: {
     candidates.find((candidate) => candidate.environmentId === input.selectedEnvironmentId) ??
     candidates[0];
   return environment ? { environmentId: environment.environmentId, ready: ready.length > 0 } : null;
-}
-
-/** A workspace root's folder name on any host OS. Empty placeholder roots and drive roots have none. */
-export function workspaceFolderName(workspaceRoot: string): string | null {
-  return /^(?:[a-zA-Z]:)?[/\\]*$/.test(workspaceRoot) ? null : fileBasename(workspaceRoot);
-}
-
-export function resolveEnvironmentProjectMatch(
-  projectsOnTarget: ReadonlyArray<EnvironmentProject>,
-  selectedProject: EnvironmentProject | null,
-): EnvironmentProject | null {
-  const repositoryKey = selectedProject?.repositoryIdentity
-    ? repositoryGroupingKeyOf(selectedProject.repositoryIdentity)
-    : null;
-  const workspaceBasename = selectedProject
-    ? workspaceFolderName(selectedProject.workspaceRoot)
-    : null;
-  // Use weaker signals only when identity is unknown; different known repositories never match by basename or title.
-  const isKnownMismatch = (project: EnvironmentProject) => {
-    const projectKey = project.repositoryIdentity
-      ? repositoryGroupingKeyOf(project.repositoryIdentity)
-      : null;
-    return repositoryKey !== null && projectKey !== null && projectKey !== repositoryKey;
-  };
-  return (
-    (repositoryKey !== null
-      ? projectsOnTarget.find(
-          (project) =>
-            (project.repositoryIdentity
-              ? repositoryGroupingKeyOf(project.repositoryIdentity)
-              : null) === repositoryKey,
-        )
-      : undefined) ??
-    (workspaceBasename !== null
-      ? projectsOnTarget.find(
-          (project) =>
-            !isKnownMismatch(project) &&
-            workspaceFolderName(project.workspaceRoot) === workspaceBasename,
-        )
-      : undefined) ??
-    (selectedProject !== null
-      ? projectsOnTarget.find(
-          (project) => !isKnownMismatch(project) && project.title === selectedProject.title,
-        )
-      : undefined) ??
-    projectsOnTarget[0] ??
-    null
-  );
-}
-
-/** Both projects have a known repository identity, and it is the same one. */
-export function isSameRepository(
-  left: EnvironmentProject | null,
-  right: EnvironmentProject | null,
-): boolean {
-  return (
-    left?.repositoryIdentity != null &&
-    right?.repositoryIdentity != null &&
-    repositoryGroupingKeyOf(left.repositoryIdentity) ===
-      repositoryGroupingKeyOf(right.repositoryIdentity)
-  );
 }
 
 export function resolveDraftProjectSelection(
@@ -220,12 +117,24 @@ export function newTaskFilteredProject(
   connectedEnvironmentIds: ReadonlySet<EnvironmentId>,
   lastProject: ProjectRef | undefined,
 ): ProjectRef | undefined {
-  const project = selectOpenProjectScopeMember(
-    scope,
-    preferredEnvironmentId,
-    connectedEnvironmentIds,
-    lastProject,
+  const open = scope.projects.filter(isPickableProjectMember);
+  const remembered =
+    lastProject &&
+    open.find(
+      (project) =>
+        project.environmentId === lastProject.environmentId && project.id === lastProject.projectId,
+    );
+  const rank = (project: EnvironmentProject) =>
+    project.environmentId === preferredEnvironmentId ? 0 : project === scope.representative ? 1 : 2;
+  open.sort(
+    (left, right) =>
+      rank(left) - rank(right) ||
+      Number(isRepositoryRootProject(right)) - Number(isRepositoryRootProject(left)),
   );
+  const project =
+    remembered ??
+    open.find((candidate) => connectedEnvironmentIds.has(candidate.environmentId)) ??
+    open[0];
   return project && { environmentId: project.environmentId, projectId: project.id };
 }
 
