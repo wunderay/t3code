@@ -78,6 +78,7 @@ import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import {
   SCHEDULED_TASK_SEND_MODE_COPY,
@@ -1753,9 +1754,7 @@ function EnvironmentTasks({
       {tasks.error ? (
         <Text className="p-4 text-base text-danger-foreground">{tasks.error}</Text>
       ) : !tasks.data ? (
-        <Text className="p-4 text-base text-foreground-muted">
-          <T>Loading tasks…</T>
-        </Text>
+        <SkeletonRows label={gt`Loading tasks…`} detail className="min-h-18" />
       ) : visibleTasks?.length === 0 ? (
         <>
           <Text className="p-4 text-base text-foreground-muted">

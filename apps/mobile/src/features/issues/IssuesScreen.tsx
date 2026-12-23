@@ -41,6 +41,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { usePaneRole } from "../../components/ui/Pane";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useContentTopInset } from "../../components/ui/useBarInset";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { type MessageResolver } from "../../i18n/messages";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
@@ -52,6 +53,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useWorkspaceState } from "../../state/workspace";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
+import { awaitsEnvironment } from "@t3tools/client-runtime/state/workspace";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -604,10 +606,16 @@ export function IssuesScreen(
           ) : undefined
         }
         ListEmptyComponent={
-          list.isPending && list.answers.length === 0 ? (
-            <View className="items-center py-12">
-              <AppActivityIndicator colorClassName="accent-icon" />
-            </View>
+          list.awaited ||
+          (scopedConnected.length === 0 &&
+            awaitsEnvironment(environments, configs, project?.environmentId)) ? (
+            <SkeletonRows
+              label={gt`Loading…`}
+              rows={6}
+              mark
+              detail
+              className={sidebar ? "min-h-21 px-3" : "min-h-21"}
+            />
           ) : (
             <View className="px-8 py-12">
               <EmptyState

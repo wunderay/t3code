@@ -66,6 +66,7 @@ import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useThreadCloudRun } from "../hooks/useThreadCloudRun";
 import { projectSettingsKey } from "../sidebarProjectGrouping";
+import { useHoldClientSwap } from "../hooks/useHoldClientSwap";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
@@ -371,6 +372,7 @@ import {
   useReopenedRemoteTasks,
   useThreadCheckpointSummaries,
 } from "../state/entities";
+import { useThreadLoadFailed } from "../state/threadLoad";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import {
@@ -501,7 +503,11 @@ import {
 } from "./chat/useSystemComposerBanners";
 import { useDraftHeroLayoutTransition } from "./chat/useDraftHeroLayoutTransition";
 import { useLocalDispatchState } from "./chat/useLocalDispatchState";
-import { draftFanoutSelectionsAtom, draftSendState } from "./chat/chatViewSend";
+import {
+  draftFanoutSelectionsAtom,
+  draftSendState,
+  keepFullHistoryAtom,
+} from "./chat/chatViewSend";
 import {
   isCompactCommandMessage,
   type LocalThreadErrorEntry,
@@ -738,11 +744,12 @@ export default function ChatView(props: ChatViewProps) {
     : null;
   const threadStatus = useThreadStatus(routeThreadDetailRef);
   const threadSyncError = useThreadError(routeThreadDetailRef);
+  const threadLoadFailed = useThreadLoadFailed(routeThreadDetailRef);
   const threadSyncPhase = resolveThreadSyncPhase({
     detailExists: serverProjection !== null,
     shellExists: serverThread !== null,
     status: threadStatus,
-    hasError: threadSyncError !== null,
+    hasError: serverProjection === null ? threadLoadFailed : threadSyncError !== null,
   });
   const syncingPrimaryThread =
     environmentId === primaryEnvironment?.environmentId &&
@@ -753,7 +760,8 @@ export default function ChatView(props: ChatViewProps) {
     () => (syncingPrimaryThread ? holdBrowserTraceUploads() : undefined),
     [syncingPrimaryThread],
   );
-  const threadDetailLoading = threadSyncPhase === "loading";
+  // A failed load is no proof either that the thread has no messages.
+  const threadDetailLoading = threadSyncPhase !== null && serverProjection === null;
   // Held back briefly, so a quick sync does not flash a status line at the end of the timeline.
   const delayedThreadSyncPhase = useDelayedStatus(routeThreadKey, threadSyncPhase);
   const activeProviderThread = serverProjection?.providerThreads.find(
@@ -2912,6 +2920,15 @@ export default function ChatView(props: ChatViewProps) {
   const envMode: DraftThreadEnvMode = canOverrideServerThreadEnvMode
     ? (pendingServerThreadEnvMode ?? draftThread?.envMode ?? derivedEnvMode)
     : derivedEnvMode;
+  // The server learns these with the first message.
+  useHoldClientSwap(
+    canOverrideServerThreadEnvMode &&
+      (envMode !== (draftThread?.envMode ?? derivedEnvMode) ||
+        (envMode === "worktree" &&
+          (pendingServerThreadStartFromOriginByThreadId[activeThread?.id ?? ""] ??
+            activeProjectSettings.settings.newWorktreesStartFromOrigin) !==
+            activeProjectSettings.settings.newWorktreesStartFromOrigin)),
+  );
   const activeThreadBranch =
     canOverrideServerThreadEnvMode && pendingServerThreadBranchEntryForThread !== null
       ? pendingServerThreadBranchEntryForThread.branch
@@ -3229,19 +3246,9 @@ export default function ChatView(props: ChatViewProps) {
   const resumeCompactionAvailable = useDeadlinePassed(resumeCompactionDeadlineMs);
   const resumeCompactionTokens =
     activeContextWindow && resumeCompactionAvailable ? activeContextWindow.usedTokens : null;
-  const [fullHistoryThreadKeys, setFullHistoryThreadKeys] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const keepFullHistory = fullHistoryThreadKeys.has(routeThreadKey);
-  const setKeepFullHistory = (threadKey: string, keep: boolean) => {
-    setFullHistoryThreadKeys((current) => {
-      if (current.has(threadKey) === keep) return current;
-      const next = new Set(current);
-      if (keep) next.add(threadKey);
-      else next.delete(threadKey);
-      return next;
-    });
-  };
+  const keepFullHistory = useAtomValue(keepFullHistoryAtom(routeThreadKey));
+  const setKeepFullHistory = (threadKey: string, keep: boolean) =>
+    appAtomRegistry.set(keepFullHistoryAtom(threadKey), keep);
   // While a question, approval or queued edit owns the composer, its text belongs to that, not the next send.
   const canRunThreadCommand =
     activePendingApproval === null && pendingUserInputs.length === 0 && !queuedRunEdit.isEditing;
@@ -4546,6 +4553,7 @@ export default function ChatView(props: ChatViewProps) {
                   activeThreadKey={activeThreadKey}
                   syncing={threadSyncPhase !== null}
                   detailLoading={threadDetailLoading}
+                  loadFailed={threadSyncPhase === "failed"}
                   citationRequest={citationRequest}
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}

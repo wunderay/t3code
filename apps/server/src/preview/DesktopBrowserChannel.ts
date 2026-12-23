@@ -25,6 +25,7 @@ import * as NodeNet from "node:net";
 
 import * as ServerConfig from "../config.ts";
 import { writeAllToFileDescriptor } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
+import * as Generation from "../hot/Generation.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(DesktopBrowserEvent);
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(DesktopBrowserCommand));
@@ -308,4 +309,6 @@ const make = Effect.gen(function* () {
   );
 });
 
-export const layer = Layer.effect(DesktopBrowserChannel, make);
+export const layer = Layer.effect(DesktopBrowserChannel, make).pipe(
+  Generation.hostLayer("desktop-browser-channel", 1),
+);

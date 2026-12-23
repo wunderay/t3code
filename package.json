@@ -27,6 +27,7 @@
     "icons:export:android": "node scripts/export-android-icons.ts",
     "build": "vp run --filter './apps/*' build",
     "build:marketing": "vp run --filter @t3tools/marketing build",
+    "build:live": "effect-tsgo vp check --no-fmt --no-lint apps/server/src apps/web/src apps/desktop/src packages && vp run --filter @t3tools/desktop build:live",
     "build:desktop": "vp run --filter @t3tools/desktop --filter t3 build",
     "build:desktop:bundle": "vp run --filter @t3tools/desktop build:bundle",
     "build:resource-monitor": "cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml",

@@ -227,7 +227,18 @@ describe("Spec: Server Self-Update Recovery", () => {
     return Story.make({ name: "update-boot-cancel", hosts: [host] })(
       Server.connect(host),
       Server.startUpdate(host, "0.0.31", { mode: "loss", loss: "cancel", awaitInstalling: true }),
+      // Another client's update, which waits until this client's own is over.
+      Story.Host.pushConfig(host, {
+        version: 1,
+        type: "serverUpdateNoticeUpdated",
+        payload: { targetVersion: "0.0.32" },
+      }),
+      Server.expectConfig(host, "holds the notice", () => {}, {
+        awaitPredicate: (config) => config.serverUpdateNotice === "0.0.32",
+      }),
+      Server.expectUpdateState(host, { stage: "installing", targetVersion: "0.0.31" }),
       Server.cancelUpdate(host),
+      Server.expectUpdateState(host, { stage: "resuming", targetVersion: "0.0.32" }),
     );
   });
 
@@ -489,6 +500,15 @@ describe("Spec: Server Config Cache and Provider Catalog Digests", () => {
       Server.expectConfigProjection(host, {
         source: "live",
         keybindingsConfigPath: "/live/keybindings.json",
+      }),
+      Story.advance("10 seconds"),
+      Story.Host.pushConfig(host, {
+        version: 1,
+        type: "serverUpdateNoticeUpdated",
+        payload: { targetVersion: "0.0.31" },
+      }),
+      Server.expectConfig(host, "holds the notice", () => {}, {
+        awaitPredicate: (config) => config.serverUpdateNotice === "0.0.31",
       }),
       Story.advance("10 seconds"),
       Server.expectConfigCache(host, {

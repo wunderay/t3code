@@ -43,6 +43,7 @@ import { useSelectedSplitDetail } from "../../navigation/rootNavigation.ts";
 import { selectSplitDetail, useIsSplitExpanded, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import {
+  awaitsForgeEnvironmentAtom,
   commandError,
   type ForgeEnvironment,
   forgeEnvironmentsAtom,
@@ -58,11 +59,11 @@ import { filterGroup, NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useForgeListTitle } from "../forge/forgeList.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import {
-  FORGE_LIST_SKELETON_ROWS,
+  FORGE_LIST_SKELETON,
   ForgeListMoreRow,
   ForgeListNotice,
   ForgeListRow,
-  ForgeListRowSkeleton,
+  ForgeListSkeleton,
 } from "../forge/ForgeListRow.tsx";
 import { ListMessage } from "../forge/ForgeUI.tsx";
 import { SavedViewsChip } from "../forge/SavedViews.tsx";
@@ -80,7 +81,7 @@ type Rows = {
     readonly nowMs: number;
     readonly selected: boolean;
   };
-  skeleton: { readonly index: number };
+  skeleton: Record<string, never>;
   notice: { readonly message: string };
   message: { readonly icon: string; readonly title: string; readonly detail: string };
   more: { readonly loading: boolean; readonly failure: string | null };
@@ -181,7 +182,7 @@ const renderers: ListRenderers<Rows> = {
   issue: ({ item }) => (
     <IssueRow entry={item.data.entry} nowMs={item.data.nowMs} selected={item.data.selected} />
   ),
-  skeleton: ({ item }) => <ForgeListRowSkeleton index={item.data.index} />,
+  skeleton: () => <ForgeListSkeleton />,
   notice: ({ item }) => <ForgeListNotice message={item.data.message} />,
   message: ({ item }) => (
     <ListMessage icon={item.data.icon} title={item.data.title} detail={item.data.detail} />
@@ -267,7 +268,6 @@ function issueListModel(input: {
     entries,
     notices,
     emptyMessage,
-    loadingFirst: list.isPending && list.answers.length === 0,
     moreFailure,
     continuable: [...held.values()].some((page) => Object.keys(page.nextCursors).length > 0),
   };
@@ -331,6 +331,7 @@ export function IssuesScreen() {
     input,
   );
   const list = useAtomValue(mergedIssueLists.atom(targets));
+  const awaited = useAtomValue(awaitsForgeEnvironmentAtom(project?.environmentId ?? null));
   // The pull-to-refresh spinner follows the reads it started.
   if (pulled && !list.isPending) setPulled(false);
 
@@ -592,6 +593,7 @@ export function IssuesScreen() {
     () =>
       new ListDataSource<Rows>({
         isContentEqualByType: {
+          skeleton: () => true,
           issue: (left, right) =>
             left.data.selected === right.data.selected &&
             left.data.entry.url === right.data.entry.url &&
@@ -639,8 +641,8 @@ export function IssuesScreen() {
               selected: selectedIssueKey === `${entry.environmentId}:${entry.scope}:${entry.key}`,
             },
           }))
-        : model.loadingFirst
-          ? FORGE_LIST_SKELETON_ROWS
+        : list.awaited || (targets.length === 0 && awaited)
+          ? [FORGE_LIST_SKELETON]
           : [{ type: "message" as const, key: "message", data: model.emptyMessage }]),
       ...(model.continuable && model.entries.length > 0
         ? [

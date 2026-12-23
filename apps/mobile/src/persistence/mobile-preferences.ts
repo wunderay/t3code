@@ -9,7 +9,9 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
+import { ThreadFamilySort } from "@t3tools/client-runtime/state/thread-family-sort";
 import { readSearchQueryHistory } from "@t3tools/client-runtime/search-query-history";
+import { readSavedToolbars, type SavedToolbars } from "@t3tools/client-runtime/toolbars";
 import {
   PullRequestListControls,
   PullRequestSavedView,
@@ -78,6 +80,7 @@ const LoadBalancing = Schema.Struct({
 export type LoadBalancing = typeof LoadBalancing.Type;
 const isTranscriptionOptions = Schema.is(SpeechTranscriptionOptions);
 const isNewThreadIsolation = Schema.is(NewThreadIsolation);
+const isThreadFamilySort = Schema.is(ThreadFamilySort);
 const isRuntimeMode = Schema.is(RuntimeMode);
 const isThreadEnvMode = Schema.is(ThreadEnvMode);
 const isLoadBalancing = Schema.is(LoadBalancing);
@@ -164,16 +167,12 @@ const ThreadProject = Schema.Struct({
 });
 const isThreadProject = Schema.is(ThreadProject);
 
-export type ToolbarName = "home" | "thread";
-type SavedToolbars = { readonly [Name in ToolbarName]?: ReadonlyArray<string> };
-
 export interface Preferences {
   readonly readAloud?: ReadAloudSettings;
   readonly navigationTabOrder?: readonly string[];
   readonly hiddenNavigationTabs?: readonly string[];
   /** Whether pull requests or issues last held the tab bar slot they share. */
   readonly sharedSlotTab?: "pullRequests" | "issues";
-  /** The buttons on each customised bar; a bar left out has the shipped ones. */
   readonly toolbars?: SavedToolbars;
   readonly pullRequestHideTestFiles?: boolean;
   readonly pullRequestHideViewedFiles?: boolean;
@@ -262,6 +261,8 @@ export interface Preferences {
   /** Thread groups collapsed or expanded away from how their section starts. */
   readonly threadListToggledGroups?: readonly string[];
   readonly threadListFilters?: ThreadListFilters;
+  /** Unset means newest first. */
+  readonly threadFamilySort?: ThreadFamilySort;
   readonly threadSearchHistory?: ReadonlyArray<string>;
   readonly pullRequestListFilters?: PullRequestListPreferences;
   readonly workspaceSelections?: WorkspaceSelections;
@@ -387,6 +388,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListCollapsedProjectFolders?: readonly string[];
     threadListToggledGroups?: readonly string[];
     threadListFilters?: ThreadListFilters;
+    threadFamilySort?: ThreadFamilySort;
     threadSearchHistory?: ReadonlyArray<string>;
     pullRequestListFilters?: PullRequestListPreferences;
     workspaceSelections?: WorkspaceSelections;
@@ -411,15 +413,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (parsed.sharedSlotTab === "pullRequests" || parsed.sharedSlotTab === "issues") {
     preferences.sharedSlotTab = parsed.sharedSlotTab;
   }
-  if (typeof parsed.toolbars === "object" && parsed.toolbars !== null) {
-    const { home, thread } = parsed.toolbars;
-    preferences.toolbars = {
-      ...(Array.isArray(home) ? { home: home.filter((id) => typeof id === "string") } : undefined),
-      ...(Array.isArray(thread)
-        ? { thread: thread.filter((id) => typeof id === "string") }
-        : undefined),
-    };
-  }
+  const toolbars = readSavedToolbars(parsed.toolbars);
+  if (toolbars) preferences.toolbars = toolbars;
 
   if (typeof parsed.pullRequestHideTestFiles === "boolean") {
     preferences.pullRequestHideTestFiles = parsed.pullRequestHideTestFiles;
@@ -661,6 +656,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (Array.isArray(parsed.threadListToggledGroups)) {
     preferences.threadListToggledGroups = uniqueKeys(parsed.threadListToggledGroups);
+  }
+  if (isThreadFamilySort(parsed.threadFamilySort)) {
+    preferences.threadFamilySort = parsed.threadFamilySort;
   }
   if (isThreadListFilters(parsed.threadListFilters)) {
     preferences.threadListFilters = parsed.threadListFilters;

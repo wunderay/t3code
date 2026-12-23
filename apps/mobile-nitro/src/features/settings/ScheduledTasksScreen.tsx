@@ -67,6 +67,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { copyText, pickDate, showAlert } from "../../ui/uikit.ts";
 import { openModelPickerForDraft, RUNTIME_MODE_CHOICES } from "../modelPicker/ModelPicker.tsx";
@@ -178,11 +179,9 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
       ? Cause.hasInterruptsOnly(result.cause)
         ? m(msg("The connection dropped before the tasks loaded."))
         : m(msg("Could not load scheduled tasks."))
-      : data === null
-        ? m(msg("Loading tasks…"))
-        : tasks.length === 0
-          ? m(msg("No scheduled tasks yet."))
-          : null;
+      : data !== null && tasks.length === 0
+        ? m(msg("No scheduled tasks yet."))
+        : null;
 
   const act = async (task: ScheduledTask, action: "run" | "toggle" | "delete") => {
     const input = { id: task.id };
@@ -215,6 +214,9 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
 
   return (
     <GroupedSection title={props.target.label}>
+      {data === null && status === null ? (
+        <SkeletonRows key="loading" label={m(msg("Loading tasks…"))} height={72} detail />
+      ) : null}
       {status === null ? null : (
         <TextBlock
           key="status"

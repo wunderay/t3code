@@ -19,6 +19,7 @@ import {
 import { missingDatabaseError } from "./databaseMigrationHead.ts";
 import { initializeV2Database } from "./initializeV2Database.ts";
 import * as ServerConfig from "../config.ts";
+import * as Generation from "../hot/Generation.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 
 const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
@@ -180,7 +181,7 @@ const makeLayerConfig = <E, R>(
     }),
   );
 
-export const layerConfig = makeLayerConfig(layerFromPath);
+export const layerConfig = makeLayerConfig(layerFromPath).pipe(Generation.hostLayer("sqlite", 1));
 
 /** For CLI commands: pending migrations run only while no server owns the T3 home. */
 export const layerCliConfig = makeLayerConfig(

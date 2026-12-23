@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import packageJson from "../../package.json" with { type: "json" };
+import { installedVersion } from "../hot/Generation.ts";
 import * as DatabaseMigrationProgress from "../persistence/DatabaseMigrationProgress.ts";
 import { boundServiceLog, SERVICE_LOG_CHECK_INTERVAL_MS } from "../serviceLauncher.ts";
 import { bootServiceUnitPath } from "./bootService.ts";
@@ -140,7 +140,7 @@ const resolveStartup = Effect.fn("cloud.service_launcher_client.resolve_startup"
   function* (options?: { readonly currentVersion?: string }) {
     const host = yield* ServiceLauncherHostProcess;
     const environment = yield* HostProcess.Environment;
-    const currentVersion = options?.currentVersion ?? packageJson.version;
+    const currentVersion = options?.currentVersion ?? (yield* installedVersion);
     // IPC channels are not inherited; without one, launcher context belongs to an ancestor.
     const rawContext = host.connected ? environment[SERVICE_LAUNCHER_CONTEXT_ENV] : undefined;
     const context = rawContext === undefined ? undefined : decodeServiceLauncherContext(rawContext);

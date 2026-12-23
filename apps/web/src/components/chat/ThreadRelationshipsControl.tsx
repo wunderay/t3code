@@ -18,12 +18,19 @@ import {
   immediateThreadRelationships,
   isParentThreadRelationship,
   threadRelationshipRowStatus,
-  orderWebThreadLineageRows,
   resolveMergeBackTargetThreadId,
   selectLatestSubagentsByChildThread,
+  webThreadLineageSortKey,
   type ThreadRelationshipEdge,
   type ThreadRelationshipWalkRow,
 } from "@t3tools/client-runtime/state/thread-relationships";
+import {
+  DEFAULT_THREAD_FAMILY_SORT,
+  sortThreadFamily,
+  THREAD_FAMILY_SORT_LABELS,
+  ThreadFamilySort,
+  type ThreadFamilySortKey,
+} from "@t3tools/client-runtime/state/thread-family-sort";
 import {
   isPreferredRemoteSubagent,
   partitionProjectionSubagents,
@@ -49,6 +56,7 @@ import { groupBy } from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
+  ArrowDownUpIcon,
   ArrowRightIcon,
   BotIcon,
   ChevronDownIcon,
@@ -74,13 +82,13 @@ import {
   useQuietThreadProjection,
   useQuietThreadShellSelector,
   useThreadRelationshipShells,
+  useRemoteTaskThreads,
   useReopenedRemoteTasks,
   useHiddenThreadKeys,
   useAnyEnvironmentHiding,
   useThreadHasSubagents,
 } from "../../state/entities";
 import {
-  useEnvironmentConnected,
   useEnvironmentLabel,
   useEnvironmentProvidersIgnoringCheckedAt,
 } from "../../state/environments";
@@ -98,6 +106,7 @@ import { AgentElapsed } from "./AgentElapsed";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
 import { reconcileProjectedSubagent } from "./threadSubagentsPanel.logic";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useOwnerWindow } from "../../lib/ownerWindow";
@@ -110,7 +119,7 @@ import {
   withoutConversationSurfaces,
 } from "../../rightPanelStore";
 
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
@@ -125,6 +134,10 @@ import {
   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
   THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS,
 } from "./threadDetailsPanelStyles";
+
+const SORT_STORAGE_KEY = "t3code.threadFamilySort";
+// These lists hold direct relatives only, so a tree would look like "Newest first".
+const LINEAGE_SORTS = ThreadFamilySort.literals.filter((sort) => sort !== "tree");
 
 const THREAD_LINEAGE_INITIAL_COUNT = 6;
 const THREAD_LINEAGE_PAGE_COUNT = 12;
@@ -182,10 +195,48 @@ type RemoteSubagent = OrchestrationV2Subagent & {
 };
 
 /** A task delegated to a linked environment has no thread here, so it gets its own row kind. */
-type LineageRow = ThreadRelationshipWalkRow | { readonly remote: RemoteSubagent };
+type LineageRow =
+  | ThreadRelationshipWalkRow
+  | { readonly remote: RemoteSubagent; readonly sortKey: ThreadFamilySortKey };
 
 const lineageRowStatus = (row: LineageRow) =>
   "remote" in row ? row.remote.status : row.edge.status;
+
+function ThreadLineageSortMenu(props: {
+  readonly value: ThreadFamilySort;
+  readonly onChange: (sort: ThreadFamilySort) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <ThreadDetailsControl
+            size="icon-xs"
+            variant="ghost"
+            part="icon"
+            aria-label={gt`Sort threads`}
+          />
+        }
+      >
+        <ArrowDownUpIcon className="size-3.5" />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuRadioGroup
+          value={props.value}
+          onValueChange={(next) => props.onChange(next as ThreadFamilySort)}
+        >
+          {LINEAGE_SORTS.map((sort) => (
+            <MenuRadioItem key={sort} value={sort} closeOnClick>
+              {m(THREAD_FAMILY_SORT_LABELS[sort])}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
 
 const isFinishedAgentStatus = (status: string | null | undefined) =>
   ["completed", "failed", "error", "cancelled", "interrupted", "idle"].includes(status ?? "");
@@ -335,6 +386,7 @@ const selectShellTitle = (shell: { readonly title: string } | null) =>
  */
 function RemoteSubagentRow(props: {
   readonly agent: RemoteSubagent;
+  readonly title: string;
   /** The thread that delegated the task; its environment holds the link and its panel shows the read. */
   readonly parentRef: ScopedThreadRef;
   readonly provider: ServerProvider | undefined;
@@ -342,18 +394,8 @@ function RemoteSubagentRow(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const { title } = props;
   const { remoteChild } = props.agent;
-  const childRef = scopeThreadRef(remoteChild.environmentId, remoteChild.threadId);
-  const childTitle = useQuietThreadShellSelector(childRef, selectShellTitle);
-  const connected = useEnvironmentConnected(remoteChild.environmentId);
-  const titles = useEnvironmentQuery(
-    connected && childTitle === null
-      ? orchestrationEnvironment.threadTitles({
-          environmentId: childRef.environmentId,
-          input: { threadIds: [childRef.threadId] },
-        })
-      : null,
-  );
   const status = props.agent.status;
   const failed = status === "failed";
   const timing = {
@@ -362,10 +404,6 @@ function RemoteSubagentRow(props: {
     completedAt: props.agent.completedAt ? DateTime.formatIso(props.agent.completedAt) : null,
   };
   const showElapsed = !failed && deriveSubagentElapsedMs(timing, 0) !== null;
-  const title = relationshipThreadTitle({
-    title: childTitle ?? titles.data?.[childRef.threadId] ?? props.agent.title ?? gt`Subagent`,
-    isSubagent: true,
-  });
   const opener = useLinkedThreadOpener(props.parentRef, remoteChild, title);
   const trigger = useSideThreadTrigger();
   return (
@@ -612,6 +650,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const detachErrorToastId = useRef<string | null>(null);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
   const [expandedPreviousKey, setExpandedPreviousKey] = useState<string | null>(null);
+  const [sort, setSort] = useLocalStorage(
+    SORT_STORAGE_KEY,
+    DEFAULT_THREAD_FAMILY_SORT,
+    ThreadFamilySort,
+  );
   const threadScopeKey = scopedThreadKey(ref);
   const previousExpanded = expandedPreviousKey === threadScopeKey;
   // Derive graphs after hooks to preserve their compiler cache.
@@ -670,12 +713,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const currentProject = projects.find((project) => project.id === currentThread?.projectId);
   const latestMergeBackRun = projection === null ? null : resolveLatestMergeBackRun(projection);
   const mergeTargetThreadId = resolveMergeBackTargetThreadId(projection);
-  const relationshipRows = orderWebThreadLineageRows({
-    graph,
-    rows: immediateThreadRelationships(graph, props.threadId),
-    currentThreadId: props.threadId,
-    mergeTargetThreadId,
-  })
+  const relationshipRows = immediateThreadRelationships(graph, props.threadId)
     // The graph rebuilds missing parents from lineage, so filter the rows it returns.
     .filter((row) => !isHiddenRelation(row.threadId) && !isHiddenUnloadedRelation(row))
     .map((row) => {
@@ -695,7 +733,9 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
         !relationshipShells.some((thread) => thread.id === threadId) &&
         (edge.kind !== "subagent" || !subagentsByThreadId.get(threadId)?.title),
     )
-    .map(({ threadId }) => threadId);
+    .map(({ threadId }) => threadId)
+    // Part of the query's key, so it must not follow the rows' order.
+    .sort();
   const threadTitles = useEnvironmentQuery(
     unlistedThreadIds.length === 0
       ? null
@@ -754,8 +794,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     (family.data?.threads ?? []).map((thread) => [thread.id, thread]),
   );
   const reopened = useReopenedRemoteTasks(ref);
+  const remoteThreads = useRemoteTaskThreads(props.showLineage ? ref : null);
   // Each follow-up sent to a linked thread is its own task; the thread gets one row, like local ones.
   const remoteByChild = new Map<string, RemoteSubagent>();
+  // The first task made the linked thread, so follow-ups leave the thread's place by age alone.
+  const remoteCreatedAt = new Map<string, DateTime.Utc>();
   for (const agent of (projection?.subagents ?? []).filter(
     (agent): agent is RemoteSubagent => agent.remoteChild !== undefined,
   )) {
@@ -763,30 +806,80 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     const remote = reopened.has(agent.id)
       ? { ...agent, status: "running" as const, startedAt: null }
       : agent;
-    const key = scopedThreadKey(
-      scopeThreadRef(remote.remoteChild.environmentId, remote.remoteChild.threadId),
-    );
+    const key = threadKey(remote.remoteChild);
+    const startedAt = agent.startedAt ?? agent.updatedAt;
+    remoteCreatedAt.set(key, DateTime.min(remoteCreatedAt.get(key) ?? startedAt, startedAt));
     const current = remoteByChild.get(key);
     if (current === undefined || isPreferredRemoteSubagent(remote, current)) {
       remoteByChild.set(key, remote);
     }
   }
   const { remoteActive = [], remotePrevious = [] } = groupBy(
-    [...remoteByChild.values()].map((remote) => ({ remote })),
+    [...remoteByChild].map(([key, remote]) => ({
+      remote,
+      sortKey: {
+        id: key,
+        title: relationshipThreadTitle({
+          title: remoteThreads.get(key)?.title ?? remote.title ?? gt`Subagent`,
+          isSubagent: true,
+        }),
+        createdAt: remoteCreatedAt.get(key) ?? null,
+        // The thread also works outside this task, and the task goes on while its machine is away.
+        activeAt: DateTime.max(
+          remoteThreads.get(key)?.activeAt ?? remote.updatedAt,
+          remote.updatedAt,
+        ),
+      },
+    })),
     ({ remote }) => (isFinishedAgentStatus(remote.status) ? "remotePrevious" : "remoteActive"),
   );
+  // The family read is fresher than an archived snapshot's copy of an omitted child.
+  const shellOf = (threadId: ThreadId) =>
+    (liveShellIds.has(threadId) ? undefined : familyShellById.get(threadId)) ??
+    graph.nodes.get(threadId)?.thread ??
+    null;
+  const titleOf = ({ threadId, edge }: ThreadRelationshipWalkRow) => {
+    const agent =
+      edge.kind === "subagent" && !isParentThreadRelationship(edge, props.threadId)
+        ? subagentsByThreadId.get(threadId)
+        : undefined;
+    return relationshipThreadTitle({
+      title:
+        (agent && workflowGroupsById.get(agent.id)?.workflow.workflowName) ??
+        // Fresher than an archived snapshot's copy.
+        (Object.hasOwn(resolvedThreadTitles, threadId)
+          ? resolvedThreadTitles[threadId]
+          : undefined) ??
+        shellOf(threadId)?.title ??
+        agent?.title ??
+        threadId,
+      isSubagent: edge.kind === "subagent",
+    });
+  };
+  const sorted = <Row extends LineageRow>(rows: ReadonlyArray<Row>) =>
+    sortThreadFamily(rows, sort, (row: LineageRow) =>
+      "remote" in row
+        ? row.sortKey
+        : webThreadLineageSortKey({
+            row,
+            thread: shellOf(row.threadId),
+            title: titleOf(row),
+            currentThreadId: props.threadId,
+            mergeTargetThreadId,
+          }),
+    );
   const groups: ReadonlyArray<{
     id: string;
     label: string | null;
     rows: ReadonlyArray<LineageRow>;
     expanded: boolean;
   }> = [
-    { id: "related", label: null, rows: related, expanded: true },
-    { id: "active", label: null, rows: [...active, ...remoteActive], expanded: true },
+    { id: "related", label: null, rows: sorted(related), expanded: true },
+    { id: "active", label: null, rows: sorted([...active, ...remoteActive]), expanded: true },
     {
       id: "previous",
       label: gt`Previous agents`,
-      rows: [...previous, ...remotePrevious],
+      rows: sorted([...previous, ...remotePrevious]),
       expanded: previousExpanded,
     },
   ];
@@ -933,13 +1026,10 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
         ? null
         : (graph.nodes.get(mergeTargetThreadId)?.thread?.title ?? null);
 
-  const renderRelationshipRow = ({ threadId, edge }: ThreadRelationshipWalkRow) => {
+  const renderRelationshipRow = (row: ThreadRelationshipWalkRow) => {
+    const { threadId, edge } = row;
     const node = graph.nodes.get(threadId);
-    // The family read is fresher than an archived snapshot's copy of an omitted child.
-    const childThread =
-      (liveShellIds.has(threadId) ? node?.thread : familyShellById.get(threadId)) ??
-      node?.thread ??
-      null;
+    const childThread = shellOf(threadId);
     const isSubagent = edge.kind === "subagent";
     const isMergeTarget = threadId === mergeTargetThreadId;
     const isParent = isParentThreadRelationship(edge, props.threadId);
@@ -975,18 +1065,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
           ["pending", "running", "waiting"].includes(agent.nativeStatus))) &&
       agent.startedAt &&
       ["pending", "running", "waiting"].includes(agent.status);
-    const threadTitle = relationshipThreadTitle({
-      title:
-        workflowGroup?.workflow.workflowName ??
-        // Fresher than an archived snapshot's copy.
-        (Object.hasOwn(resolvedThreadTitles, threadId)
-          ? resolvedThreadTitles[threadId]
-          : undefined) ??
-        childThread?.title ??
-        agent?.title ??
-        threadId,
-      isSubagent,
-    });
+    const threadTitle = titleOf(row);
     const childSelection = agent?.origin === "app_owned" ? childThread?.modelSelection : undefined;
     const providerInstanceId =
       childSelection?.instanceId ?? agent?.providerInstanceId ?? childThread?.providerInstanceId;
@@ -1202,6 +1281,13 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     );
   };
 
+  const sortMenu = <ThreadLineageSortMenu value={sort} onChange={setSort} />;
+  const isPinned = (row: LineageRow) =>
+    !("remote" in row) &&
+    (row.threadId === mergeTargetThreadId || isParentThreadRelationship(row.edge, props.threadId));
+  const lineageSortable = groups.some(
+    ({ rows, expanded }) => expanded && rows.filter((row) => !isPinned(row)).length > 1,
+  );
   // Previous rows include archived children, which the Subagents panel leaves out.
   const hasSubagents =
     subagentsOpen || active.length > 0 || remoteActive.length > 0 || threadHasSubagents;
@@ -1225,12 +1311,14 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
             related.length > 0 ||
             active.length > 0 ||
             remoteActive.length > 0 ||
-            delegatedFrom !== undefined
+            delegatedFrom !== undefined ||
+            lineageSortable
           }
           data-thread-relationships-panel
           actions={
-            hasSubagents || canDetach ? (
+            hasSubagents || canDetach || lineageSortable ? (
               <div className="flex items-center gap-0.5">
+                {lineageSortable ? sortMenu : null}
                 {hasSubagents ? (
                   <SharedTooltipTrigger
                     render={
@@ -1302,6 +1390,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
                     <RemoteSubagentRow
                       key={row.remote.id}
                       agent={row.remote}
+                      title={row.sortKey.title}
                       parentRef={ref}
                       // Its provider instance belongs to the environment it runs in.
                       provider={providersByEnvironment
@@ -1325,11 +1414,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
             runningSideChats > 0 ? gt`Side chats · ${{ runningSideChats }} running` : gt`Side chats`
           }
           data-thread-side-chats-panel
+          actions={sideChats.length > 1 ? sortMenu : null}
         >
           <ThreadLineageGroup
             key={`${scopedThreadKey(ref)}:side-chats`}
             label={null}
-            rows={sideChats}
+            rows={sorted(sideChats)}
             expanded
           >
             {(visibleRows) => visibleRows.map(renderRelationshipRow)}

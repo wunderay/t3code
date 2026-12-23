@@ -84,6 +84,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeExpoApi } from "./ExpoApi.ts";
 import * as Exit from "effect/Exit";
 import * as LocalDeviceHost from "./LocalDeviceHost.ts";
+import * as Generation from "../hot/Generation.ts";
 
 export const DEVICE_HUB_ROUTE_PREFIX = "/api/device-hub";
 
@@ -2051,6 +2052,7 @@ export const make = Effect.gen(function* () {
 export const layer = Layer.effect(DeviceService, make).pipe(
   Layer.provide(LocalDeviceHost.layer),
   Layer.provide(SecretResolverLayer.layer),
+  Generation.hostLayer("device-service", 1),
 );
 
 export const stateStream = (service: DeviceService["Service"]): Stream.Stream<DeviceServiceState> =>

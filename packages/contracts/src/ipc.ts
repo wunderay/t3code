@@ -302,6 +302,8 @@ export interface DesktopUpdateState {
   channelBlockedByPolicy?: true;
   /** The check failed only because this build's track differs from the saved `channel`. */
   trackMismatch?: { readonly buildChannel: DesktopUpdateChannel };
+  /** The version being installed, from just before the backends stop until the app quits or recovers. */
+  installing?: string;
 }
 
 export interface DesktopUpdateReleaseNote {
@@ -347,6 +349,7 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   notAppliedVersion: Schema.optionalKey(Schema.String),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
+  installing: Schema.optionalKey(Schema.String),
 });
 
 export const DesktopCliCommandStateSchema = Schema.Struct({
@@ -1149,11 +1152,14 @@ export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   chooseCustomFrontend?: () => Promise<void>;
+  /** From the click that allows a live build: its `hash` and `clientHash` need no second question. */
+  allowClient?: (hash: string) => Promise<void>;
   readonly connectConfig?: {
     readonly clerkPublishableKey: string;
     readonly clerkJwtTemplate: string;
     readonly relayUrl: string;
   } | null;
+  /** An empty message only says that `repairAgent("status")` changed. */
   onRepairActivity?: (listener: (message: string) => void) => () => void;
   repairAgent?: (
     action:
@@ -1180,6 +1186,8 @@ export interface DesktopBridge {
     driveStatus?: string;
     needsRepair?: boolean;
     idleRestart?: boolean;
+    /** The desktop app's own part of a live build. `fixed`: code only an install changes. */
+    liveBuild?: { readonly problem: string | null; readonly fixed: ReadonlyArray<string> };
   }>;
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;

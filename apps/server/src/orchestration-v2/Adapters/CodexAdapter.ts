@@ -226,6 +226,7 @@ import {
   type CodexAppServerClientFactoryShape,
   type CodexAppServerClientOpenInput,
 } from "./CodexAdapterSupport.ts";
+import { keptByModules } from "../../hot/Generation.ts";
 
 const CODEX_PROVIDER = CODEX_DRIVER_KIND;
 
@@ -1899,7 +1900,7 @@ const isBrowserMcpServer = (server: { readonly command?: unknown; readonly args?
   );
 
 /** One number per thread. Entries are never removed, so no number is given twice. */
-const browserThreads = new Map<ThreadId, number>();
+const browserThreads = keptByModules("codex browser threads", 1, () => new Map<ThreadId, number>());
 /**
  * Keeps a browser server private to its thread, as the id does for the others. Codex shares a
  * server that speaks MCP 2026-07-28 between threads with equal settings for it. The start limit

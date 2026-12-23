@@ -62,7 +62,12 @@ function sameFilter(a: NavigationFilter, b: NavigationFilter): boolean {
 }
 
 function sameAction(a: NavigationAction, b: NavigationAction): boolean {
-  return a.id === b.id && a.title === b.title && a.systemImage === b.systemImage;
+  return (
+    a.id === b.id &&
+    a.title === b.title &&
+    a.systemImage === b.systemImage &&
+    a.disabled === b.disabled
+  );
 }
 
 function sameMenuItem(a: NavigationMenuItem, b: NavigationMenuItem): boolean {
@@ -230,6 +235,8 @@ export function NavigationBar(props: {
    * sharing one iOS 26 Liquid Glass pill like apps/mobile's AppBar.
    */
   readonly menus?: ReadonlyArray<HeaderMenu>;
+  /** The ids of `actions` and `menus` left to right, where a menu does not follow every action. */
+  readonly order?: ReadonlyArray<string>;
   /** Places `menus` left of `actions`, as apps/mobile's bar lays a draft's Git menu out. */
   readonly menusFirst?: boolean;
   /** Android: each of `menus` gets its own button, as on iOS, instead of joining the overflow. */
@@ -274,10 +281,15 @@ export function NavigationBar(props: {
     inspectorPane !== null &&
     !props.hideInspectorClose &&
     actions?.items.some((item) => item.id === "inspector-close") !== true;
-  const effectiveActions: NavigationAction[] = [
+  const { order } = props;
+  const buttons = [
     ...(props.menusFirst === true ? inlineMenuActions : []),
     ...(actions === undefined ? [] : actions.items),
     ...(props.menusFirst === true ? [] : inlineMenuActions),
+  ];
+  const placeOf = ({ id }: NavigationAction) => order?.indexOf(id.replace(/^__menu__:/, "")) ?? 0;
+  const effectiveActions: NavigationAction[] = [
+    ...(order === undefined ? buttons : buttons.sort((a, b) => placeOf(a) - placeOf(b))),
     ...(hasInspectorClose
       ? [{ id: "inspector-close", title: m(msg("Close")), systemImage: "xmark" }]
       : []),

@@ -153,9 +153,8 @@ export function TelemetryExportSection(props: { readonly environment: SettingsTa
                 <ControlPill
                   variant="pill"
                   label={gt({ context: "button, tests an endpoint" })`Test`}
-                  disabled={
-                    !isHttpUrl(url) || (checks[key]?.url === url && checks[key].result === null)
-                  }
+                  loading={checks[key]?.url === url && checks[key].result === null}
+                  disabled={!isHttpUrl(url)}
                   onPress={() => check(key, signal, url)}
                 />
               ) : null}

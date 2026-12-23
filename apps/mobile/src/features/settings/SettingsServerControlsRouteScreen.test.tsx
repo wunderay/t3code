@@ -22,6 +22,10 @@ const { Children, mocks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../../components/ui/Loading", () => ({
+  LoadingLine: () => null,
+  SkeletonRows: () => null,
+}));
 vi.mock("react-native", () => ({
   View: Children,
   ScrollView: Children,

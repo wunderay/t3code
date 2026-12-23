@@ -26,6 +26,7 @@ import { ControlPill } from "../../components/ui/ControlPill";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { Menu } from "../../components/ui/Menu";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
@@ -430,9 +431,7 @@ export function EnvironmentAccessSections(props: {
               {access.error}
             </Text>
           ) : snapshot === null ? (
-            <Text className="p-4 text-sm text-foreground-muted">
-              <T>Loading…</T>
-            </Text>
+            <SkeletonRows label={gt`Loading…`} rows={2} detail className="min-h-18" />
           ) : pairingLinks.length === 0 && clientSessions.length === 0 ? (
             <Text className="p-4 text-sm text-foreground-muted">
               <T>No pairing links or clients.</T>

@@ -45,6 +45,7 @@ import {
   OrchestrationV2ThreadStreamItem,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   ServerConfigStreamEvent,
+  ServerSelfUpdateError,
   ServerSettingsUpdateResult,
   applyServerProviderDeltas,
   applyServerSettingsWirePatch,
@@ -75,6 +76,7 @@ import {
 } from "@t3tools/shared/keybindings";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Cause from "effect/Cause";
@@ -85,12 +87,13 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { Headers, HttpRouter, HttpServer } from "effect/http";
+import { Headers, HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
 import * as Context from "effect/Context";
 import * as Ws from "./ws.ts";
-import { type Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
@@ -107,6 +110,7 @@ import {
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
@@ -116,6 +120,8 @@ import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
+import { answersApps } from "./hot/check.ts";
+import * as Duty from "./hot/Duty.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
@@ -452,6 +458,14 @@ const makeLayerConfigSources = () => {
         }),
         pressure: Stream.never,
         readPressure: Effect.succeed(CALM_HOST_PRESSURE),
+      }),
+    ),
+    Layer.succeed(
+      ServerSelfUpdate.ServerSelfUpdate,
+      ServerSelfUpdate.ServerSelfUpdate.of({
+        update: () => new ServerSelfUpdateError({ reason: "This host does not update itself." }),
+        commitDesktopUpdate: () => new ServerSelfUpdateError({ reason: "Not a desktop app." }),
+        notice: Stream.make("1.1.0", null),
       }),
     ),
     Layer.succeed(
@@ -1664,73 +1678,230 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
+/** Serves `/ws` with the RPC server `start` begins for each connection, and returns its address. */
+const serveWsRoute = Effect.fnUntraced(function* (
+  subject: string,
+  start: () => Effect.Effect<never, never, RpcServer.Protocol | Scope.Scope> = () =>
+    RpcServer.make(RpcGroup.make(), WS_RPC_SERVER_OPTIONS),
+) {
+  const services = Layer.mergeAll(
+    overrideService(EnvironmentAuth.EnvironmentAuth, {
+      authenticateWebSocketUpgrade: () =>
+        Effect.succeed({
+          sessionId: AuthSessionId.make("compression-test"),
+          subject,
+          method: "bearer-access-token",
+          scopes: [],
+        }),
+    }),
+    overrideService(SessionStore.SessionStore, {
+      markConnected: () => Effect.void,
+      markDisconnected: () => Effect.void,
+      awaitInvalidation: () => Effect.never,
+    }),
+    AnalyticsService.layer.pipe(
+      Layer.provide(
+        ManagedPolicy.layerTest({
+          schemaVersion: 1,
+          organization: "Test",
+          limits: { telemetry: false },
+        }),
+      ),
+      Layer.provide(FetchHttpClient.layer),
+    ),
+  ).pipe(Layer.provide(Layer.fresh(layerConfigSources)));
+  const context = yield* Layer.build(
+    HttpRouter.serve(
+      Layer.merge(
+        Ws.makeWsRoute(start),
+        HttpRouter.add("GET", "/.well-known/t3/environment", HttpServerResponse.text("{}")),
+      ),
+      { disableListenLog: true },
+    ).pipe(
+      Layer.provideMerge(
+        NodeHttpServer.layer(NodeHttp.createServer, {
+          host: "127.0.0.1",
+          port: 0,
+          websocket: { perMessageDeflate: true },
+        }),
+      ),
+      Layer.provide(services),
+    ),
+  );
+  return Context.get(context, HttpServer.HttpServer).address;
+});
+
+const openWsRoute = Effect.fnUntraced(function* (
+  address: HttpServer.HttpServer["Service"]["address"],
+) {
+  const origin = HttpServer.formatAddress(address).replace(/^http/, "ws");
+  const socket = yield* Effect.acquireRelease(
+    Effect.sync(
+      () =>
+        new WebSocket(
+          `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+          {
+            origin: "t3code://app",
+          },
+        ),
+    ),
+    (socket) => Effect.sync(() => socket.terminate()),
+  );
+  yield* Effect.promise(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        socket.once("open", resolve);
+        socket.once("error", reject);
+      }),
+  );
+  return socket;
+});
+
 it.live.each([
   { subject: "desktop-bootstrap", extensions: "" },
   { subject: "one-time-token", extensions: "permessage-deflate" },
 ])("negotiates compression for $subject sessions", ({ subject, extensions }) =>
   Effect.gen(function* () {
-    const services = Layer.mergeAll(
-      overrideService(EnvironmentAuth.EnvironmentAuth, {
-        authenticateWebSocketUpgrade: () =>
-          Effect.succeed({
-            sessionId: AuthSessionId.make("compression-test"),
-            subject,
-            method: "bearer-access-token",
-            scopes: [],
-          }),
-      }),
-      overrideService(SessionStore.SessionStore, {
-        markConnected: () => Effect.void,
-        markDisconnected: () => Effect.void,
-        awaitInvalidation: () => Effect.never,
-      }),
-      AnalyticsService.layer.pipe(
-        Layer.provide(
-          ManagedPolicy.layerTest({
-            schemaVersion: 1,
-            organization: "Test",
-            limits: { telemetry: false },
-          }),
-        ),
-        Layer.provide(FetchHttpClient.layer),
-      ),
-    ).pipe(Layer.provide(Layer.fresh(layerConfigSources)));
-    const route = Ws.makeWsRoute(() => RpcServer.make(RpcGroup.make(), WS_RPC_SERVER_OPTIONS));
-    const context = yield* Layer.build(
-      HttpRouter.serve(route, { disableListenLog: true }).pipe(
-        Layer.provideMerge(
-          NodeHttpServer.layer(NodeHttp.createServer, {
-            host: "127.0.0.1",
-            port: 0,
-            websocket: { perMessageDeflate: true },
-          }),
-        ),
-        Layer.provide(services),
-      ),
-    );
-    const server = Context.get(context, HttpServer.HttpServer);
-    const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
-    const socket = yield* Effect.acquireRelease(
-      Effect.sync(
-        () =>
-          new WebSocket(
-            `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
-            {
-              origin: "t3code://app",
-            },
-          ),
-      ),
-      (socket) => Effect.sync(() => socket.terminate()),
-    );
-    yield* Effect.promise(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          socket.once("open", resolve);
-          socket.once("error", reject);
-        }),
-    );
+    const socket = yield* openWsRoute(yield* serveWsRoute(subject));
     assert.equal(socket.extensions, extensions);
   }).pipe(Effect.scoped),
+);
+
+it.live("answers an app before it sends the app to the next generation", () =>
+  Effect.gen(function* () {
+    const duty = Duty.make(true);
+    const answer = yield* Deferred.make<string>();
+    const Pull = Rpc.make(WS_METHODS.vcsPull, { success: Schema.String });
+    const Push = Rpc.make(WS_METHODS.gitRunStackedAction, { success: Schema.String, stream: true });
+    const Status = Rpc.make(WS_METHODS.subscribeVcsStatus, {
+      success: Schema.String,
+      stream: true,
+    });
+    const group = RpcGroup.make(Pull, Push, Status);
+    const address = yield* serveWsRoute("one-time-token", () =>
+      RpcServer.make(group, WS_RPC_SERVER_OPTIONS).pipe(
+        Effect.provide(
+          group.toLayer({
+            [WS_METHODS.vcsPull]: () => Deferred.await(answer),
+            [WS_METHODS.gitRunStackedAction]: () => Stream.fromEffect(Deferred.await(answer)),
+            [WS_METHODS.subscribeVcsStatus]: () =>
+              Stream.concat(Stream.make("ready"), Stream.never),
+          }),
+        ),
+      ),
+    ).pipe(Effect.provideService(Duty.Duty, duty));
+
+    const connect = Effect.fnUntraced(function* (tag: string) {
+      const socket = yield* openWsRoute(address);
+      const log: Array<string> = [];
+      const subscribed = Promise.withResolvers<void>();
+      const closed = Promise.withResolvers<void>();
+      socket.on("message", (data) => {
+        const { _tag, requestId } = JSON.parse(String(data));
+        if (_tag === "Chunk") socket.send(JSON.stringify({ _tag: "Ack", requestId }));
+        if (_tag === "Chunk" && requestId === "1") subscribed.resolve();
+        if (_tag === "Exit") log.push("answered");
+      });
+      socket.on("close", (code) => {
+        log.push(`closed ${code}`);
+        closed.resolve();
+      });
+      for (const [id, name] of [tag, WS_METHODS.subscribeVcsStatus].entries()) {
+        socket.send(
+          JSON.stringify({
+            _tag: "Request",
+            id: String(id),
+            tag: name,
+            payload: null,
+            headers: [],
+          }),
+        );
+      }
+      yield* Effect.promise(() => subscribed.promise);
+      return { log, closed: Effect.promise(() => closed.promise) };
+    });
+    const dismiss = (patience: Duration.Input) => {
+      for (const leave of duty.clients) leave(patience);
+    };
+
+    // The terminal manager holds its generation too, until the next one takes its shells.
+    const held = duty.activity.snapshot().queued;
+    const pull = yield* connect(WS_METHODS.vcsPull);
+    const push = yield* connect(WS_METHODS.gitRunStackedAction);
+    const idle = yield* connect(WS_METHODS.subscribeVcsStatus);
+    assert.equal(duty.activity.snapshot().queued, held + 2);
+    dismiss("1 minute");
+    yield* idle.closed;
+    assert.deepEqual([idle.log, pull.log, push.log], [["closed 1001"], [], []]);
+    // Large, so that its compression ends after a close frame that did not wait for it.
+    yield* Deferred.succeed(answer, "changed ".repeat(100_000));
+    yield* Effect.all([pull.closed, push.closed]);
+    assert.deepEqual(
+      [pull.log, push.log],
+      Array.from({ length: 2 }, () => ["answered", "closed 1001"]),
+    );
+    assert.equal(duty.activity.snapshot().queued, held);
+  }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
+);
+
+it.live("does not wait forever for the last answer", () =>
+  Effect.gen(function* () {
+    const duty = Duty.make(true);
+    const group = RpcGroup.make(Rpc.make(WS_METHODS.vcsPull));
+    const asked = yield* Deferred.make<void>();
+    const address = yield* serveWsRoute("one-time-token", () =>
+      RpcServer.make(group, WS_RPC_SERVER_OPTIONS).pipe(
+        Effect.provide(
+          group.toLayer({
+            [WS_METHODS.vcsPull]: () =>
+              Effect.andThen(Deferred.succeed(asked, undefined), Effect.never),
+          }),
+        ),
+      ),
+    ).pipe(Effect.provideService(Duty.Duty, duty));
+    const socket = yield* openWsRoute(address);
+    const closed = new Promise((resolve) => socket.once("close", resolve));
+    socket.send(
+      JSON.stringify({
+        _tag: "Request",
+        id: "1",
+        tag: WS_METHODS.vcsPull,
+        payload: null,
+        headers: [],
+      }),
+    );
+    yield* Deferred.await(asked);
+    for (const leave of duty.clients) leave("10 millis");
+    assert.equal(yield* Effect.promise(() => closed), 1001);
+  }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
+);
+
+it.live("a generation works only if an app gets an answer over its WebSocket", () =>
+  Effect.gen(function* () {
+    const group = RpcGroup.make(
+      Rpc.make(WS_METHODS.serverProbe, { success: Schema.Struct({}), payload: {} }),
+    );
+    const check = Effect.fnUntraced(
+      function* (probe: Effect.Effect<{}>) {
+        const address = yield* serveWsRoute("cli", () =>
+          RpcServer.make(group, WS_RPC_SERVER_OPTIONS).pipe(
+            Effect.provide(group.toLayer({ [WS_METHODS.serverProbe]: () => probe })),
+          ),
+        );
+        const frontDoor = { server: { address: () => ({ ...address, address: "127.0.0.1" }) } };
+        return yield* answersApps({
+          frontDoor: frontDoor as never,
+          signIn: Effect.succeed("token"),
+        });
+      },
+      Effect.scoped,
+      Effect.exit,
+    );
+    assert.equal((yield* check(Effect.succeed({})))._tag, "Success");
+    const failed = yield* check(Effect.die("broken"));
+    assert.isTrue(Exit.isFailure(failed));
+    if (Exit.isFailure(failed)) assert.include(Duty.reasonOf(failed.cause), "over its /ws");
+  }),
 );
 
 it.effect.each([
@@ -4848,6 +5019,62 @@ it.effect(
       assert.isTrue(expandCompactServerConfig(changedBootstrap.config).settings.defaultAutoPull);
       yield* server.write(0, { _tag: "Interrupt", requestId: changedId, interruptors: [] });
     }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect("subscribeServerConfig announces a server update only to clients that asked", () =>
+  Effect.gen(function* () {
+    const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
+    const server = yield* RpcServer.makeNoSerialization(RpcGroup.make(WsSubscribeServerConfigRpc), {
+      ...WS_RPC_SERVER_OPTIONS,
+      onFromServer: (response) =>
+        response._tag === "Chunk"
+          ? Effect.forEach(response.values, (event) => Queue.offer(responses, event), {
+              discard: true,
+            })
+          : Effect.void,
+    }).pipe(
+      Effect.provide(
+        makeServerConfigRpcLayer("update-notice").pipe(
+          Layer.provide(layerServerConfigRpcServices("update-notice")),
+        ),
+      ),
+    );
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const subscribe = (id: string, payload: object) =>
+      server.write(0, {
+        _tag: "Request",
+        id: RpcMessage.RequestId(id),
+        tag: WS_METHODS.subscribeServerConfig,
+        payload,
+        headers: Headers.empty,
+      });
+    const next = (id: string) =>
+      Queue.take(responses).pipe(
+        Effect.tap(() => server.write(0, { _tag: "Ack", requestId: RpcMessage.RequestId(id) })),
+      );
+
+    yield* subscribe("asked", { serverUpdateNotice: true });
+    const notices: Array<string | null> = [];
+    while (notices.length < 2) {
+      const event = yield* next("asked");
+      if (event.type === "serverUpdateNoticeUpdated") notices.push(event.payload.targetVersion);
+    }
+    assert.deepEqual(notices, ["1.1.0", null]);
+    yield* server.write(0, {
+      _tag: "Interrupt",
+      requestId: RpcMessage.RequestId("asked"),
+      interruptors: [],
+    });
+
+    yield* subscribe("silent", {});
+    const received: string[] = [(yield* next("silent")).type];
+    for (const defaultAutoPull of [true, false]) {
+      yield* settings.updateSettings({ defaultAutoPull });
+      while (received.at(-1) !== "settingsUpdated") received.push((yield* next("silent")).type);
+      received.push("change seen");
+    }
+    assert.notInclude(received, "serverUpdateNoticeUpdated");
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
 );
 
 const targetedProjectionRpcs = pickWsRpcs([ORCHESTRATION_V2_WS_METHODS.getThreadProjection]);

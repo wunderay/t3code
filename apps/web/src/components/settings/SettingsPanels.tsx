@@ -1,3 +1,4 @@
+import { LiveBuildSettings } from "./LiveBuildSettings";
 import { RepairSettings } from "./RepairSettings";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -110,6 +111,7 @@ import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Skeleton } from "../ui/skeleton";
 import {
   autoSettleDaysField,
   cancelAutoSettleDaysField,
@@ -2436,13 +2438,18 @@ export function ThreadsSettingsPanel() {
           }
           control={
             !hasServerTargets ? (
-              <span className="text-sm text-muted-foreground">
-                {configPending ? (
-                  <T>Loading…</T>
-                ) : (
+              configPending ? (
+                <Skeleton
+                  role="status"
+                  aria-label={gt`Loading…`}
+                  shape="card"
+                  className="h-8 w-40 sm:h-7"
+                />
+              ) : (
+                <span className="text-sm text-muted-foreground">
                   <T>Connect an environment to choose its text generation model.</T>
-                )}
-              </span>
+                </span>
+              )
             ) : !hasTextGenerationProvider ? (
               <span className="text-sm text-muted-foreground">
                 <T>No text generation providers available.</T>
@@ -2749,6 +2756,8 @@ export function MaintenanceSettingsPanel() {
           }
         />
       </SettingsSection>
+
+      <LiveBuildSettings />
 
       <SettingsSection id="background" title={gt`Background activity`}>
         <BackgroundActivitySettingsRow />

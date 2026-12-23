@@ -94,7 +94,7 @@ const LONG_MIGRATION_HINT =
 // The hint always takes its space, so a long step does not shift the centered page.
 function startupPage(migration: DatabaseMigrationProgress | null): string {
   const content = migration
-    ? `<h1>Finishing update</h1><div class="track"><div style="width:${((migration.current - 1) / migration.total) * 100}%"></div></div><p>Step ${migration.current} of ${migration.total}</p><p class="hint${migration.long ? "" : " off"}">${LONG_MIGRATION_HINT}</p>`
+    ? `<h1>T3 Code is updating</h1><div class="track"><div style="width:${((migration.current - 1) / migration.total) * 100}%"></div></div><p>Step ${migration.current} of ${migration.total}</p><p class="hint${migration.long ? "" : " off"}">${LONG_MIGRATION_HINT}</p>`
     : "<h1>Starting T3 Code…</h1><p>The app opens when startup finishes.</p>";
   return startupTemplate.replace("__content__", () => content);
 }
@@ -118,6 +118,8 @@ export function rejectRequestsUntilServing<T extends NodeHttp.Server>(
         "retry-after": "1",
         connection: "close",
         "cache-control": "no-store",
+        // Clients on other origins show the step while they wait for this server.
+        "access-control-allow-origin": "*",
         "content-type": html ? "text/html; charset=utf-8" : "application/json; charset=utf-8",
         "content-security-policy":
           "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",

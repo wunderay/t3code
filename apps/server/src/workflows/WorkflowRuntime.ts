@@ -31,6 +31,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { Duty, isOn, onDuty } from "../hot/Duty.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { watchDirectoryPath } from "../watchDirectoryReplacements.ts";
@@ -39,6 +40,7 @@ import type * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
 import * as Workflows from "./Workflows.ts";
+import * as Generation from "../hot/Generation.ts";
 
 /** A folder of definition files, or one file, in place of the folder in the T3 home. */
 const definitionsOverride = Config.String("T3CODE_WORKFLOWS").pipe(Config.option);
@@ -96,7 +98,17 @@ const isDefinition = (value: unknown): value is WorkflowDefinition =>
 // The API is handed to a file as globals, which the whole process shares, so files load one at
 // a time. A load that was given up on still runs, so `T3.workflow` registers with the load whose
 // code calls it, and with none once that load is over.
-const loading = Semaphore.makeUnsafe(1);
+// Every generation loads through the same lock, count and import hook.
+const shared = Generation.keptByModules("workflow loads", 1, () => ({
+  loading: Semaphore.makeUnsafe(1),
+  // Counts loads across runtimes: one started again would otherwise get back the modules of the last.
+  loads: 0,
+  // A load's `?n` reaches only the file itself, so a file it imports would keep its first version.
+  // Packages keep theirs: they do not change while the server runs.
+  reloadingImports: undefined as NodeModule.ModuleHooks | undefined,
+  /** The local files each load imported or failed to find, by its `?n`, so a rescan sees a helper change. */
+  importsOf: new Map<string, Set<string>>(),
+}));
 // A file whose top-level code never settles would otherwise hold every later load. Real time,
 // since importing a module is.
 const LOAD_DEADLINE_MS = 20_000;
@@ -106,17 +118,10 @@ interface Evaluation {
   open: boolean;
 }
 const evaluating = new NodeAsyncHooks.AsyncLocalStorage<Evaluation>();
-// Counts loads across runtimes: one started again would otherwise get back the modules of the last.
-let loads = 0;
 const required = NodeModule.createRequire(import.meta.url);
 
-// A load's `?n` reaches only the file itself, so a file it imports would keep its first version.
-// Packages keep theirs: they do not change while the server runs.
-let reloadingImports: NodeModule.ModuleHooks | undefined;
-/** The local files each load imported or failed to find, by its `?n`, so a rescan sees a helper change. */
-const importsOf = new Map<string, Set<string>>();
 const reloadImports = () => {
-  reloadingImports ??= NodeModule.registerHooks({
+  shared.reloadingImports ??= NodeModule.registerHooks({
     resolve(specifier, context, next) {
       const load = context.parentURL?.startsWith("file:")
         ? /\?\d+$/.exec(context.parentURL)?.[0]
@@ -127,7 +132,9 @@ const reloadImports = () => {
       } catch (error) {
         // A local file not created yet: kept with the rest, so creating it reaches the rescan.
         if (load !== undefined && /^\.{0,2}\//.test(specifier)) {
-          importsOf.get(load)?.add(NodeURL.fileURLToPath(new URL(specifier, context.parentURL)));
+          shared.importsOf
+            .get(load)
+            ?.add(NodeURL.fileURLToPath(new URL(specifier, context.parentURL)));
         }
         throw error;
       }
@@ -139,7 +146,7 @@ const reloadImports = () => {
       ) {
         return resolved;
       }
-      importsOf.get(load)?.add(NodeURL.fileURLToPath(resolved.url));
+      shared.importsOf.get(load)?.add(NodeURL.fileURLToPath(resolved.url));
       return { ...resolved, url: resolved.url + load };
     },
   });
@@ -238,15 +245,15 @@ export const loadDefinitions = Effect.fn("WorkflowRuntime.loadDefinitions")(func
       const evaluation: Evaluation = { registered: [], open: true };
       forget(file);
       reloadImports();
-      importsOf.set(`?${load}`, imports);
+      shared.importsOf.set(`?${load}`, imports);
       return within(evaluate(url, evaluation), deadlineMs).finally(() => {
         evaluation.open = false;
-        importsOf.delete(`?${load}`);
+        shared.importsOf.delete(`?${load}`);
         forget(file);
       });
     },
     catch: (cause) => new WorkflowDefinitionsLoadError({ module, cause }),
-  }).pipe(loading.withPermits(1));
+  }).pipe(shared.loading.withPermits(1));
   if (definitions === undefined) {
     return yield* new WorkflowDefinitionsLoadError({
       module,
@@ -480,7 +487,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   );
   /** The workflows the file at `from` defines, or what is wrong with it as the file `name`. */
   const load = Effect.fn("WorkflowRuntime.load")(function* (from: string, name: string) {
-    const load = ++loads;
+    const load = ++shared.loads;
     const imports = new Set<string>();
     const definitions = yield* loadDefinitions(from, load, imports).pipe(
       Effect.provideContext(services),
@@ -808,7 +815,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     if (no !== undefined) return refusal([no]);
     const file = path.join(directory, name);
     // Beside the real file, so what it imports resolves the same way. The dot keeps it out.
-    const draft = path.join(directory, `.${name}.check-${loads + 1}${path.extname(name)}`);
+    const draft = path.join(directory, `.${name}.check-${shared.loads + 1}${path.extname(name)}`);
     const checked = yield* fileSystem.writeFileString(draft, source).pipe(
       Effect.andThen(load(draft, name)),
       Effect.ensuring(Effect.ignore(fileSystem.remove(draft))),
@@ -1057,6 +1064,37 @@ export const gate = Effect.fn("WorkflowRuntime.gate")(function* <E, R>(
 });
 
 /**
+ * `gate`, on while this generation is on duty and `enabled` says so, again with every `changes`.
+ * Two engines would run a step twice: at a handover the new one, and whoever asks it for
+ * something, waits until the old one has stopped, and then resumes the runs.
+ */
+export const gateOnDuty = Effect.fn("WorkflowRuntime.gateOnDuty")(function* <E, R>(
+  runtime: Parameters<typeof gate<E, R>>[0],
+  where: string,
+  enabled: Effect.Effect<boolean>,
+  changes: Stream.Stream<boolean>,
+) {
+  const onlyEngine = yield* Generation.kept("workflow engine", 1, Semaphore.make(1));
+  const gated = yield* gate(
+    Effect.andThen(
+      Effect.acquireRelease(onlyEngine.take(1), () => onlyEngine.release(1)),
+      runtime,
+    ),
+    where,
+  );
+  const start = Effect.flatMap(enabled, gated.turn);
+  if (isOn(yield* Duty)) yield* start;
+  yield* start.pipe(
+    Effect.andThen(Stream.runForEach(changes, gated.turn)),
+    Effect.andThen(Effect.never),
+    Effect.ensuring(gated.turn(false)),
+    onDuty,
+    Effect.forkScoped,
+  );
+  return gated.context;
+});
+
+/**
  * The workflow service for this server, and its definition files: those in the `workflows`
  * folder of the T3 home, or wherever `T3CODE_WORKFLOWS` points instead. A file that does not
  * load is reported and never stops the server. Nothing runs until `workflowsEnabled` is on.
@@ -1070,7 +1108,7 @@ export const layer = Layer.effectContext(
     const settings = yield* ServerSettings.ServerSettingsService;
     const where = Option.getOrElse(override, () => config.workflowsDir);
     const changes = yield* settings.subscribeChanges;
-    const gated = yield* gate(
+    return yield* gateOnDuty(
       make(
         Effect.map(
           Effect.promise((): Promise<typeof WorkflowEngine> => import("./WorkflowEngine.ts")),
@@ -1086,17 +1124,11 @@ export const layer = Layer.effectContext(
         ),
       ),
       where,
+      settings.getSettings.pipe(
+        Effect.map((current) => current.workflowsEnabled),
+        Effect.orElseSucceed(() => false),
+      ),
+      changes.pipe(Stream.map((current) => current.workflowsEnabled)),
     );
-    const enabled = yield* settings.getSettings.pipe(
-      Effect.map((current) => current.workflowsEnabled),
-      Effect.orElseSucceed(() => false),
-    );
-    yield* gated.turn(enabled);
-    yield* changes.pipe(
-      Stream.map((current) => current.workflowsEnabled),
-      Stream.runForEach(gated.turn),
-      Effect.forkScoped,
-    );
-    return gated.context;
   }),
 );

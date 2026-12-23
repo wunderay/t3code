@@ -5,6 +5,10 @@ import { expect, it, vi } from "vite-plus/test";
 
 const saved = vi.hoisted(() => ({ environments: [] as Array<{ environmentId: string }> }));
 
+vi.mock("../../components/ui/Loading", () => ({
+  LoadingLine: () => null,
+  SkeletonRows: () => null,
+}));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => true }));
 vi.mock("react-native", () => ({
   View: ({ children }: { readonly children?: ReactNode }) => children,

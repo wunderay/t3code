@@ -32,6 +32,8 @@ import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { kept } from "../hot/Generation.ts";
+import { busy, isSuccessor } from "../hot/Duty.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import { ThreadIsolation } from "../provider/threadIsolation.ts";
@@ -393,12 +395,25 @@ export const make = Effect.gen(function* () {
   const terminals = yield* TerminalManager.TerminalManager;
   const isolation = yield* ThreadIsolation;
   const projectScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
-  // Repeated thread.settled retains settledAt; run the action only once per settlement.
-  // After a slot timeout several shells can cover the same settlement. Zero means completed.
-  const settleActions = new Map<
-    ThreadId,
-    { at: number; pendingWrites: number; waiting: boolean }
-  >();
+  const { settleActions, settleScriptSlot, heldSettleScripts } = yield* kept(
+    "settle scripts",
+    1,
+    Effect.gen(function* () {
+      return {
+        // Repeated thread.settled retains settledAt; run the action only once per settlement.
+        // After a slot timeout several shells can cover the same settlement. Zero means completed.
+        settleActions: new Map<ThreadId, { at: number; pendingWrites: number; waiting: boolean }>(),
+        // Settle scripts run one at a time: a script may clean up across the repository, and a burst of
+        // settlements (a restart sweep, a bulk settle) would otherwise start one shell per thread at once.
+        settleScriptSlot: yield* Semaphore.make(1),
+        // Scripts waiting for the last open thread in their worktree, bound to that worktree.
+        heldSettleScripts: new Map<
+          ThreadId,
+          { readonly worktreePath: string; readonly settledAt: DateTime.Utc }
+        >(),
+      };
+    }),
+  );
   const noPullRequestRechecks = makeNoPullRequestRechecks();
   // A run seen completing, kept only until the thread's next targeted sweep. A quiet check settles
   // its thread then or never, so a guard lifted later or a restart does not settle it.
@@ -852,16 +867,8 @@ export const make = Effect.gen(function* () {
       return sweepThread(threadId).pipe(FiberSet.run(threadSweeps), Effect.asVoid);
     });
 
-  // Settle scripts run one at a time: a script may clean up across the repository, and a burst of
-  // settlements (a restart sweep, a bulk settle) would otherwise start one shell per thread at once.
   const settleScriptRuns = yield* FiberSet.make<void>();
-  const settleScriptSlot = yield* Semaphore.make(1);
   const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
-  // Scripts waiting for the last open thread in their worktree, bound to that worktree.
-  const heldSettleScripts = new Map<
-    ThreadId,
-    { readonly worktreePath: string; readonly settledAt: DateTime.Utc }
-  >();
 
   // Skip settle scripts in shared checkouts where other threads may still work.
   const runSettleScript = Effect.fn("ThreadSettlementServiceV2.runSettleScript")(
@@ -999,7 +1006,7 @@ export const make = Effect.gen(function* () {
             return Effect.forEach(
               waiting,
               ({ id, settledAt }) =>
-                runSettleScript(id, settledAt).pipe(FiberSet.run(settleScriptRuns)),
+                runSettleScript(id, settledAt).pipe(busy, FiberSet.run(settleScriptRuns)),
               { discard: true },
             );
           }
@@ -1016,6 +1023,7 @@ export const make = Effect.gen(function* () {
             { discard: true },
           );
         }),
+        busy,
         FiberSet.run(settleScriptRuns),
       );
       if (run.completion) {
@@ -1065,7 +1073,7 @@ export const make = Effect.gen(function* () {
       // Before the settle script and whoever removes the folder: they run as the owner.
       yield* isolation.handBack?.(threadId) ?? Effect.void;
       if (settledAt === null) return;
-      yield* runSettleScript(threadId, settledAt).pipe(FiberSet.run(settleScriptRuns));
+      yield* runSettleScript(threadId, settledAt).pipe(busy, FiberSet.run(settleScriptRuns));
     },
     (effect, threadId) =>
       effect.pipe(
@@ -1086,7 +1094,7 @@ export const make = Effect.gen(function* () {
     Effect.forEach(
       [...heldSettleScripts],
       ([threadId, { settledAt }]) =>
-        runSettleScript(threadId, settledAt).pipe(FiberSet.run(settleScriptRuns)),
+        runSettleScript(threadId, settledAt).pipe(busy, FiberSet.run(settleScriptRuns)),
       { discard: true },
     ),
   );
@@ -1163,8 +1171,11 @@ export const make = Effect.gen(function* () {
     let lastSettlementSettings = autoSettlementSettingsKey(initialSettings);
     // Settlements whose script had not started before the last stop.
     yield* forkParked(
-      Effect.forEach(pendingSettleScripts.unstarted, (script) =>
-        runSettleScript(script.threadId, script.settledAt).pipe(FiberSet.run(settleScriptRuns)),
+      Effect.forEach((yield* isSuccessor) ? [] : pendingSettleScripts.unstarted, (script) =>
+        runSettleScript(script.threadId, script.settledAt).pipe(
+          busy,
+          FiberSet.run(settleScriptRuns),
+        ),
       ),
     );
     yield* forkParked(

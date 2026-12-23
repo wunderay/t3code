@@ -25,10 +25,12 @@ import { useProject, useThreadWorkspace } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
 import { useKnownTerminalSessions, useTerminalDrawerSessions } from "../state/terminalSessions";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { SpinnerArea } from "./LoadingGhosts";
 import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
 import { resolveTerminalWorktreePath } from "./ChatView.logic";
 
 const ThreadTerminalDrawer = lazyPanel(() => import("./ThreadTerminalDrawer"));
+const TerminalPanel = ThreadTerminalDrawer.withFallback(SpinnerArea);
 export const preloadThreadTerminalDrawer = ThreadTerminalDrawer.preload;
 
 /** Where a drawer or panel opens new terminals when a script run overrides the thread's own. */
@@ -354,7 +356,7 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
 
   return (
     <Suspense fallback={null}>
-      <ThreadTerminalDrawer
+      <TerminalPanel
         mode="panel"
         visible={visible}
         threadRef={threadRef}

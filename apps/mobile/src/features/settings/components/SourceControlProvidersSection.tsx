@@ -22,6 +22,7 @@ import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
+import { SkeletonRows } from "../../../components/ui/Loading";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { sourceControlEnvironment } from "../../../state/sourceControl";
@@ -93,6 +94,10 @@ function EnvironmentProviders(props: {
         <View className="p-4">
           <Button label={gt`Scan again`} tone="secondary" onPress={discovery.refresh} />
         </View>
+      </SettingsSection>
+    ) : discovery.data === null ? (
+      <SettingsSection title={props.title}>
+        <SkeletonRows label={props.title} detail className="min-h-18" />
       </SettingsSection>
     ) : null;
   }

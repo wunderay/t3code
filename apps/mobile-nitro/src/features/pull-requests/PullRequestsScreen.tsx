@@ -40,7 +40,7 @@ import { useMessages } from "../../i18n/messages.ts";
 import { useSelectedSplitDetail } from "../../navigation/rootNavigation.ts";
 import { useIsSplitExpanded, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { forgeEnvironmentsAtom } from "../../state/forge.ts";
+import { awaitsForgeEnvironmentAtom, forgeEnvironmentsAtom } from "../../state/forge.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentProjects } from "../../state/threads.ts";
 import { ContextMenu } from "../../ui/ContextMenu.tsx";
@@ -50,10 +50,10 @@ import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import {
-  FORGE_LIST_SKELETON_ROWS,
+  FORGE_LIST_SKELETON,
   ForgeListMoreRow,
   ForgeListNotice,
-  ForgeListRowSkeleton,
+  ForgeListSkeleton,
 } from "../forge/ForgeListRow.tsx";
 import { ListMessage } from "../forge/ForgeUI.tsx";
 import { SavedViewsChip } from "../forge/SavedViews.tsx";
@@ -84,7 +84,7 @@ type Rows = {
   };
   notice: { readonly message: string };
   message: { readonly icon: string; readonly title: string; readonly detail: string };
-  skeleton: { readonly index: number };
+  skeleton: Record<string, never>;
   more: { readonly loading: boolean; readonly error: string | null };
 };
 
@@ -131,7 +131,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.icon === right.data.icon &&
     left.data.title === right.data.title &&
     left.data.detail === right.data.detail,
-  skeleton: (left, right) => left.data.index === right.data.index,
+  skeleton: () => true,
   more: (left, right) =>
     left.data.loading === right.data.loading && left.data.error === right.data.error,
 };
@@ -175,7 +175,7 @@ const renderers: ListRenderers<Rows> = {
   message: ({ item }) => (
     <ListMessage icon={item.data.icon} title={item.data.title} detail={item.data.detail} />
   ),
-  skeleton: ({ item }) => <ForgeListRowSkeleton index={item.data.index} />,
+  skeleton: () => <ForgeListSkeleton />,
   more: ({ item }) => <MoreRow loading={item.data.loading} error={item.data.error} />,
 };
 
@@ -229,6 +229,9 @@ export function PullRequestsScreen() {
   );
   const list = usePullRequestList(targets, environments);
   const listing = list.listing;
+  const awaited = useAtomValue(
+    awaitsForgeEnvironmentAtom(environmentId ?? controls.projectEnvironmentId ?? null),
+  );
   const coveredRepositories = useMemo(
     () => pullRequestListCoveredRepositories(list.answeredHeads, allProjects, connectedIds),
     [allProjects, connectedIds, list.answeredHeads],
@@ -331,14 +334,14 @@ export function PullRequestsScreen() {
   // offline or skeleton states when there are no cached entries to display.
   const emptyMessage = useMemo(
     () =>
-      environments.length === 0
-        ? {
-            icon: "arrow.triangle.pull",
-            title: m(msg("Connect an environment")),
-            detail: m(msg("Add an environment in Settings to browse its pull requests.")),
-          }
-        : list.waiting && listing === null
-          ? null
+      list.waiting || (listing === null && connectedIds.size === 0 && awaited)
+        ? null
+        : environments.length === 0
+          ? {
+              icon: "arrow.triangle.pull",
+              title: m(msg("Connect an environment")),
+              detail: m(msg("Add an environment in Settings to browse its pull requests.")),
+            }
           : serving.length === 0 || (listing === null && connectedIds.size === 0)
             ? {
                 icon: "wifi.slash",
@@ -359,6 +362,7 @@ export function PullRequestsScreen() {
                   ),
                 },
     [
+      awaited,
       connectedIds.size,
       environments.length,
       list.failures,
@@ -392,7 +396,7 @@ export function PullRequestsScreen() {
       })),
       ...(entries.length === 0
         ? emptyMessage === null
-          ? FORGE_LIST_SKELETON_ROWS
+          ? [FORGE_LIST_SKELETON]
           : [{ type: "message" as const, key: "message", data: emptyMessage }]
         : entries.map((entry) => ({
             type: "pullRequest" as const,

@@ -17,6 +17,7 @@ import {
 import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
+import { SkeletonRows } from "../../components/ui/Loading";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -256,7 +257,9 @@ export function SettingsIssueTrackerRouteScreen({
     environment?.serverConfig.environment.capabilities.issueTrackerAccounts === true;
   return (
     <DetailPage title={tracker?.displayName ?? gt`Issue tracker`}>
-      {!environment || !tracker ? (
+      {environment && query.data === null && query.error === null ? (
+        <SkeletonRows label={gt`Loading…`} detail className="min-h-18 px-2" />
+      ) : !environment || !tracker ? (
         <Unavailable />
       ) : (
         <>

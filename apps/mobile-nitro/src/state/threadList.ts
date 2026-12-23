@@ -21,7 +21,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-search";
 import {
   createWorkspaceConnectionAtoms,
-  isEnvironmentShellPending,
   projectWorkspaceState,
 } from "@t3tools/client-runtime/state/workspace";
 import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
@@ -95,18 +94,9 @@ export const threadShellSyncAtom = Atom.make((get) => {
 const environmentShellSummaryAtom = createEnvironmentShellSummaryAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   shellStateValueAtom: environmentShell.stateValueAtom,
+  shellLoadStepAtom: environmentShell.loadStepAtom,
   leftOutEnvironmentIdsAtom: workspaceConnections.leftOutEnvironmentIdsAtom,
 });
-
-// A disconnected environment's retries also leave its shell synchronizing.
-const hasSyncingConnectedEnvironmentAtom = Atom.make((get) =>
-  get(workspaceConnections.environmentsAtom).some(
-    (environment) =>
-      environment.isEnabled &&
-      environment.connectionState === "connected" &&
-      isEnvironmentShellPending(get(environmentShell.stateValueAtom(environment.environmentId))),
-  ),
-).pipe(Atom.withLabel("nitro:has-syncing-connected-environment"));
 
 /** apps/mobile's workspace state: what the Chats header and empty list report. */
 export const workspaceStateAtom = Atom.make((get) =>
@@ -115,7 +105,6 @@ export const workspaceStateAtom = Atom.make((get) =>
     networkStatus: get(environmentCatalog.networkStatusValueAtom),
     environments: get(workspaceConnections.environmentsAtom),
     shellSummary: get(environmentShellSummaryAtom),
-    hasSyncingConnectedEnvironment: get(hasSyncingConnectedEnvironmentAtom),
   }),
 ).pipe(Atom.withLabel("nitro:workspace-state"));
 

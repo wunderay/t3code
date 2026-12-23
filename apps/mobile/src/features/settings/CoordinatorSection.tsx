@@ -32,6 +32,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { LoadingLine } from "../../components/ui/Loading";
 import { useEnvironments } from "../../state/environments";
 import { coordinatorEnvironment } from "../../state/coordinator";
 import { serverEnvironment } from "../../state/server";
@@ -546,9 +547,14 @@ export function CoordinatorSection({
   if (data === null)
     return (
       <SettingsSection title={DEFAULT_COORDINATOR_LABELS.coordinatorSingular}>
-        <Text>
-          {error ?? gt`Loading ${{ coordinator: coordinatorInText(DEFAULT_COORDINATOR_LABELS) }}…`}
-        </Text>
+        {error ? (
+          <Text>{error}</Text>
+        ) : (
+          <LoadingLine
+            label={gt`Loading ${{ coordinator: coordinatorInText(DEFAULT_COORDINATOR_LABELS) }}…`}
+            className="p-4"
+          />
+        )}
       </SettingsSection>
     );
   const config = data.configuration;

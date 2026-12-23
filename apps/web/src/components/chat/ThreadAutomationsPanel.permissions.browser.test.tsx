@@ -1,7 +1,13 @@
+import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
 import { EnvironmentId, ThreadId, ScheduledTaskId, type ScheduledTask } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
-const state = vi.hoisted(() => ({ allowed: true, toggle: vi.fn(), run: vi.fn() }));
+const state = vi.hoisted(() => ({
+  allowed: true,
+  toggle: vi.fn(),
+  run: vi.fn(),
+  query: {} as { data: unknown; error: string | null; failure: unknown },
+}));
 vi.mock(import("../../state/session"), async (importOriginal) => ({
   ...(await importOriginal()),
   useEnvironmentScope: () => state.allowed,
@@ -25,7 +31,7 @@ vi.mock(import("../../state/use-atom-command"), async (importOriginal) => {
 });
 vi.mock(import("../../state/query"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useEnvironmentQuery: (() => ({ data: { tasks: [task] }, error: null })) as never,
+  useEnvironmentQuery: (() => state.query) as never,
 }));
 
 import { act, render as renderUi } from "../../../test/render";
@@ -43,6 +49,7 @@ const task = {
 
 async function setup() {
   state.allowed = true;
+  state.query = { data: { tasks: [task] }, error: null, failure: null };
   state.toggle.mockReset().mockResolvedValue({ _tag: "Success" });
   state.run.mockReset().mockResolvedValue({ _tag: "Success" });
 
@@ -62,7 +69,12 @@ async function setup() {
     container.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
 
   const environment = stack.move();
-  return { renderPanel, byLabel, [Symbol.asyncDispose]: () => environment.disposeAsync() };
+  return {
+    container,
+    renderPanel,
+    byLabel,
+    [Symbol.asyncDispose]: () => environment.disposeAsync(),
+  };
 }
 it.each([true, false])("runs scheduled work only with task permission (%s)", async (allowed) => {
   await using fixture = await setup();
@@ -71,4 +83,18 @@ it.each([true, false])("runs scheduled work only with task permission (%s)", asy
   await renderPanel();
   await act(async () => byLabel("Run Daily review now").click());
   expect(state.run).toHaveBeenCalledTimes(allowed ? 1 : 0);
+});
+
+it.each([
+  { failure: new Error("Denied."), shown: "Denied." },
+  {
+    failure: new ConnectionTransientError({ reason: "network", detail: "Not connected." }),
+    shown: "",
+  },
+])("says why tasks are missing unless the machine is not connected: $shown", async (given) => {
+  await using fixture = await setup();
+  state.query = { data: null, error: given.failure.message, failure: given.failure };
+  await fixture.renderPanel();
+  expect(fixture.container.textContent).toContain(given.shown);
+  expect(fixture.container.textContent === "").toBe(given.shown === "");
 });

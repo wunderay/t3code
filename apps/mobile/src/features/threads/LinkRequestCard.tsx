@@ -508,7 +508,8 @@ function LinkRequestSheet(props: {
                 ? gt`Use this link`
                 : gt({ context: "verb, confirms linking the machine" })`Link`
           }
-          disabled={busy || !ready}
+          loading={busy}
+          disabled={!ready}
           onPress={() => void submit()}
           tone="primary"
           fullWidth

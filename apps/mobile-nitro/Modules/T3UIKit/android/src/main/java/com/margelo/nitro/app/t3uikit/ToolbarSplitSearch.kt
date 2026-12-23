@@ -65,12 +65,12 @@ internal class SplitButtonGroup(context: Context, private val palette: AndroidNa
     setPadding(0, 0, context.dp(12f), 0)
   }
 
-  fun addIcon(icon: Drawable, label: String, onClick: (View) -> Unit): View {
+  fun addIcon(icon: Drawable, label: String, sizeDp: Float = 20f, onClick: (View) -> Unit): View {
     val image = ImageView(context).apply {
       setImageDrawable(icon)
       scaleType = ImageView.ScaleType.FIT_CENTER
     }
-    val size = context.dp(20f)
+    val size = context.dp(sizeDp)
     return addSegment(label, onClick) { it.addView(image, FrameLayout.LayoutParams(size, size, Gravity.CENTER)) }
   }
 

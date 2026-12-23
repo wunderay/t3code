@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import { installedFolder } from "../hot/installedApp.ts";
 
 export class ResourceMonitorBinaryUnsupported extends Schema.TaggedError<ResourceMonitorBinaryUnsupported>()(
   "ResourceMonitorBinaryUnsupported",
@@ -143,6 +144,8 @@ const make = Effect.fn("resourceTelemetry.resourceMonitorBinary.make")(function*
           path.resolve(import.meta.dirname, "resource-monitor", platformKey, executableName),
           path.resolve(import.meta.dirname, "resource-monitor", executableName),
           path.resolve(import.meta.dirname, "../resource-monitor", executableName),
+          path.resolve(installedFolder(), "resource-monitor", platformKey, executableName),
+          path.resolve(installedFolder(), "resource-monitor", executableName),
           ...sourceCandidates,
         ];
   if (overrideCandidates.length === 0 && bundledCandidates.length === 0) {

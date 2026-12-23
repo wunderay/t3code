@@ -48,8 +48,10 @@ import * as ElectronMenu from "../../electron/ElectronMenu.ts";
 import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import { kept } from "../../live/kept.ts";
 import * as WslImagePaste from "../../window/WslImagePaste.ts";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
+import { desktopClient, reloadPage } from "../../window/liveClient.ts";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
@@ -95,7 +97,10 @@ export const isCustomFrontend = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL,
   result: Schema.Boolean,
   handler: Effect.fn("desktop.ipc.window.isCustomFrontend")(function* () {
-    return (yield* DesktopCustomFrontend.DesktopCustomFrontend).current() !== undefined;
+    return (
+      (yield* DesktopCustomFrontend.DesktopCustomFrontend).current() !== undefined ||
+      desktopClient.directory() !== undefined
+    );
   }),
 });
 
@@ -104,7 +109,17 @@ export const restoreBundledFrontend = DesktopIpc.makeIpcMethod({
   payload: Schema.Void,
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.restoreBundledFrontend")(function* () {
-    yield* (yield* DesktopCustomFrontend.DesktopCustomFrontend).restore;
+    const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
+    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
+    // A custom frontend reloads the window itself when it is restored.
+    const reload =
+      frontend.current() === undefined && Option.isSome(window)
+        ? reloadPage(window.value.webContents)
+        : Effect.succeed(true);
+    const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+    yield* Effect.promise(() => desktopClient.restore(() => runPromise(reload))).pipe(
+      Effect.ensuring(frontend.restore),
+    );
   }),
 });
 
@@ -666,10 +681,11 @@ export const revealThreadPopout = DesktopIpc.makeIpcMethod({
   }),
 });
 
-const htmlFullscreenStates = new WeakMap<
-  Electron.BrowserWindow,
-  { owned: boolean; leaving: boolean }
->();
+const htmlFullscreenStates = kept(
+  "HTML fullscreen",
+  1,
+  () => new WeakMap<Electron.BrowserWindow, { owned: boolean; leaving: boolean }>(),
+);
 
 const htmlFullscreenState = (window: Electron.BrowserWindow) => {
   const existing = htmlFullscreenStates.get(window);

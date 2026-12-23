@@ -49,6 +49,7 @@ import { environmentProjects } from "../../state/threads.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { chooseOption, promptSecret, showAlert } from "../../ui/uikit.ts";
 import { Note, SettingsPage, Switch, TextBlock } from "./controls.tsx";
@@ -310,6 +311,10 @@ function EnvironmentProviders(props: {
           onPress={discovery.refresh}
         />
       </GroupedSection>
+    ) : discovery.data === null ? (
+      <GroupedSection title={m(msg("Source control providers"))}>
+        <SkeletonRows label={m(msg("Loading…"))} height={72} detail />
+      </GroupedSection>
     ) : null;
   }
   const setOffered = (kind: string, value: boolean) => {
@@ -372,6 +377,10 @@ function EnvironmentTrackers(props: { readonly target: SettingsTarget }) {
     return query.error ? (
       <GroupedSection title={m(msg("Issue trackers"))} footer={query.error}>
         <ActionLine icon="arrow.clockwise" title={m(msg("Try again"))} onPress={query.refresh} />
+      </GroupedSection>
+    ) : query.data === null ? (
+      <GroupedSection title={m(msg("Issue trackers"))}>
+        <SkeletonRows label={m(msg("Loading…"))} height={72} detail />
       </GroupedSection>
     ) : null;
   }
@@ -844,7 +853,11 @@ export function IssueTrackerScreen() {
   if (!environment || !tracker) {
     return (
       <SettingsPage lazy>
-        <Unavailable />
+        {environment && query.data === null && query.error === null ? (
+          <SkeletonRows label={m(msg("Loading…"))} height={72} detail />
+        ) : (
+          <Unavailable />
+        )}
       </SettingsPage>
     );
   }

@@ -318,7 +318,8 @@ function PendingSecretRequestForm(props: {
         label={gt`Save securely`}
         tone="primary"
         fullWidth
-        disabled={submitting || !canSave}
+        loading={submitting}
+        disabled={!canSave}
         onPress={() => save(values)}
       />
       <View className="flex-row items-center justify-between gap-2">

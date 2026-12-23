@@ -75,7 +75,11 @@ final class HybridT3UIKit: HybridT3UIKitSpec {
     }
   }
 
-  func setComposeFabShown(shown: Bool) throws {}
+  func setComposeFabShown(shown: Bool) throws {
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated { ComposeTab.setComposeShown(shown) }
+    }
+  }
 
   // The navigation chrome is Android's. iOS takes only the text input colors from the config:
   // Nitro UI's TextInput has no color props, and a search field's caret is the system tint.
@@ -1126,6 +1130,14 @@ final class ComposeTab: UIView, UITabBarDelegate {
     current?.applyPlacement(animated: changed)
   }
 
+  private static var composeShown = true
+
+  static func setComposeShown(_ next: Bool) {
+    guard composeShown != next else { return }
+    composeShown = next
+    current?.applyPlacement()
+  }
+
   /// The top of the visible floating tab bar's glass (8 pt above its tab row, as in
   /// `extraTabRootBottomInset`) in `view`'s coordinates; nil on the rail, while the bar is hidden
   /// (a pushed screen, a hidden sidebar) or outside `view`.
@@ -1258,7 +1270,8 @@ final class ComposeTab: UIView, UITabBarDelegate {
   /// Compose sits beside the tab bar wherever this bar draws: full width on phones, in the
   /// sidebar on iPad and the unfolded Duo in portrait. The Duo's rail postures place it elsewhere.
   private func wantsCompose(compact: Bool, posture: String) -> Bool {
-    compact ? !Self.isDuoDevice : posture == "duo-unfolded-portrait" || posture == "pad"
+    guard Self.composeShown else { return false }
+    return compact ? !Self.isDuoDevice : posture == "duo-unfolded-portrait" || posture == "pad"
   }
 
   /// The selected tab's sidebar column, which holds the bar on iPad and Duo unfolded portrait so
@@ -1343,7 +1356,8 @@ final class ComposeTab: UIView, UITabBarDelegate {
         if widthConstraint.isActive { widthConstraint.isActive = false }
         if leadingConstraint.constant != 8 { leadingConstraint.constant = 8 }
         // Reserve compose's 64 pt slot when hidden so the floating UITabBar holds still across tabs.
-        let trailingOffset: CGFloat = -(12 + (showsCompose ? 0 : 64))
+        // Taken off by the user, compose leaves its room to the tabs.
+        let trailingOffset: CGFloat = -(12 + (showsCompose || !Self.composeShown ? 0 : 64))
         if trailingConstraint.constant != trailingOffset { trailingConstraint.constant = trailingOffset }
         if !trailingConstraint.isActive { trailingConstraint.isActive = true }
       }

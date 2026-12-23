@@ -6,6 +6,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 const mocks = vi.hoisted(() => ({
   resolvedQueries: new Set<string>(),
   refreshLocalStatus: vi.fn(),
+  error: null as string | null,
 }));
 const statusAtom = Atom.make<AsyncResult.AsyncResult<unknown, never>>(
   AsyncResult.initial(true),
@@ -48,9 +49,9 @@ vi.mock(import("../state/queries"), async (original) => ({
               totalCount: refs.length,
             },
       refs,
-      error: null,
+      error: mocks.error,
       isPending: !resolved,
-      isLoadingFirstPage: !resolved,
+      isLoadingFirstPage: !resolved && mocks.error === null,
       isFetchingNextPage: false,
       refresh: () => {},
       loadNext: () => {},
@@ -65,6 +66,7 @@ import { WorktreeBaseBranchPicker } from "./WorktreeBaseBranchPicker";
 
 function setup() {
   mocks.resolvedQueries = new Set([""]);
+  mocks.error = null;
   mocks.refreshLocalStatus.mockReset();
   appAtomRegistry.set(statusAtom, AsyncResult.initial(true));
 }
@@ -96,5 +98,24 @@ describe("WorktreeBaseBranchPicker", () => {
       .toHaveAttribute("data-highlighted");
     await userEvent.keyboard("{Enter}");
     expect(onValueChange).toHaveBeenCalledExactlyOnceWith("main");
+  });
+
+  it("says why refs did not load, not that there are none", async () => {
+    setup();
+    mocks.resolvedQueries = new Set();
+    mocks.error = "git failed";
+    await using screen = await render(
+      <WorktreeBaseBranchPicker
+        environmentId={EnvironmentId.make("primary")}
+        cwd="/repo"
+        value=""
+        onValueChange={() => {}}
+        startFromOrigin={false}
+        onStartFromOriginChange={() => {}}
+      />,
+    );
+    await userEvent.click(screen.getByRole("combobox"));
+    await expect.element(page.getByText("git failed")).toBeInTheDocument();
+    await expect.element(page.getByText("No refs found.")).not.toBeInTheDocument();
   });
 });

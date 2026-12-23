@@ -34,6 +34,7 @@ import {
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 import { WorkflowInbox } from "./WorkflowInbox";
+import { WorkflowFilesSkeleton, WorkflowRunRowsSkeleton } from "./WorkflowSkeletons";
 import {
   activeWorkflowPaneTab,
   toggleWorkflowPaneTab,
@@ -358,13 +359,7 @@ export function WorkflowsPage() {
             )}
           </WorkspacePageHeader>
           {editing && fileEnvironmentId !== null ? (
-            <Suspense
-              fallback={
-                <p className="p-6 text-sm text-muted-foreground" role="status">
-                  <T>Loading the editor…</T>
-                </p>
-              }
-            >
+            <Suspense fallback={<WorkflowFilesSkeleton />}>
               <div
                 className={cn(
                   "scrollbar-gutter-both",
@@ -398,9 +393,11 @@ export function WorkflowsPage() {
               </div>
             </Suspense>
           ) : starting ? (
-            <p className="p-6 text-sm text-muted-foreground" role="status">
-              {editing ? <T>Loading the workflow files…</T> : <T>Loading workflow runs…</T>}
-            </p>
+            editing ? (
+              <WorkflowFilesSkeleton />
+            ) : (
+              <WorkflowRunRowsSkeleton />
+            )
           ) : away !== null ? (
             <WorkflowsEmpty
               title={gt`${{ name: away }} is not connected`}

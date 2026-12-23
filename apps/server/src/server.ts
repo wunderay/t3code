@@ -1,3 +1,5 @@
+import * as Handover from "./hot/Handover.ts";
+import { Duty, isOn, isSuccessor, onDuty } from "./hot/Duty.ts";
 import { disableOptionalEgress } from "./optionalEgress.ts";
 import * as Coordinator from "./coordinator/Coordinator.ts";
 import * as CoordinatorSupervisor from "./coordinator/Supervisor.ts";
@@ -54,7 +56,6 @@ import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as HiddenAgentWindows from "./process/HiddenAgentWindows.ts";
 import * as ServerConfig from "./config.ts";
-import packageJson from "../package.json" with { type: "json" };
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import {
@@ -135,6 +136,8 @@ import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
+import * as LiveBuildsHttp from "./hot/http.ts";
+import * as LiveBuilds from "./hot/LiveBuilds.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as HandoffGit from "./peer/handoff/HandoffGit.ts";
@@ -168,6 +171,8 @@ import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
+import * as FrontDoor from "./hot/FrontDoor.ts";
+import * as Generation from "./hot/Generation.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
@@ -339,9 +344,26 @@ const layerProviderEventLoggers = Layer.effect(
     yield* Effect.addFinalizer(() => store.close());
     return { native: store.logger("native"), canonical: store.logger("canonical") };
   }),
-);
+).pipe(Generation.hostLayer("provider-event-loggers", 1));
 
 const layerPtyAdapter = NodePtyAdapter.layer;
+
+const layerMcpProviderSessions = McpProviderSessions.layerKept.pipe(
+  Layer.provide(
+    Layer.unwrap(
+      Effect.gen(function* () {
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const path = yield* Path.Path;
+        // An unusable folder only makes a restart forget, it must not stop the server.
+        return KeyValueStore.layerFileSystem(path.join(stateDir, "mcp")).pipe(
+          Layer.catch(() => KeyValueStore.layerMemory),
+        );
+      }),
+    ),
+  ),
+  Generation.hostLayer("mcp-provider-sessions", 1),
+);
+const layerOllamaRuntime = OllamaRuntime.layer.pipe(Generation.hostLayer("ollama-runtime", 1));
 
 // Provider drivers copy the environment when built, so the preload goes in before settings are served.
 const layerServerSettings = HiddenAgentWindows.layer.pipe(
@@ -437,10 +459,32 @@ const layerRelayClient = Layer.unwrap(
 const layerSpawner = SpawnWorker.layerServer.pipe(Layer.provide(NodeServices.layer));
 const layerFileSystem = AsarSafeFileSystem.layer.pipe(Layer.provide(NodeServices.layer));
 
+const layerFrontDoor = Layer.effect(
+  FrontDoor.FrontDoor,
+  Effect.gen(function* () {
+    const { privateNetworkOnly } = yield* ServerConfig.ServerConfig;
+    const migrationProgress = yield* DatabaseMigrationProgress.DatabaseMigrationProgress;
+    const server = rejectRequestsUntilServing(
+      exemptLongUploadsFromRequestTimeout(
+        keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
+      ),
+      () => Ref.getUnsafe(migrationProgress.current),
+    );
+    if (privateNetworkOnly) yield* closeNonPrivateNetworkConnections(server);
+    return FrontDoor.make(server);
+  }),
+).pipe(Generation.hostLayer("http-listener", 1));
+
+const layerLoopbackClaim = Layer.effectDiscard(
+  Effect.flatMap(FrontDoor.FrontDoor, ({ server }) => claimLoopback(server)),
+).pipe(Generation.hostLayer("http-loopback-claim", 1));
+
 const layerHttpServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
-    const migrationProgress = yield* DatabaseMigrationProgress.DatabaseMigrationProgress;
+    const frontDoor = yield* FrontDoor.FrontDoor;
+    const duty = yield* Duty;
+    if (duty !== undefined) duty.frontDoor = frontDoor;
     // Before binding: a host the policy does not allow must never listen, not even briefly.
     const policy = yield* ManagedPolicy.ManagedPolicy;
     const bindHost = yield* ManagedLimits.checkServerReachability(policy, {
@@ -450,41 +494,23 @@ const layerHttpServer = Layer.unwrap(
       privateNetworkOnly: config.privateNetworkOnly,
     });
     yield* ManagedLimits.closeTailscaleServeTo(policy, { host: bindHost, port: config.port });
-    const runSync = Effect.runSyncWith(yield* Effect.context<never>());
-    let httpServer: NodeHttp.Server | undefined;
-    const layerListen = NodeHttpServer.layer(
-      () => {
-        const server = rejectRequestsUntilServing(
-          exemptLongUploadsFromRequestTimeout(
-            keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
-          ),
-          () => Ref.getUnsafe(migrationProgress.current),
-        );
-        if (config.privateNetworkOnly) {
-          runSync(closeNonPrivateNetworkConnections(server));
-        }
-        httpServer = server;
-        return server;
-      },
-      {
-        host: bindHost,
-        port: config.port,
-        gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
-        // Context takeover stays enabled (ws default) so the compression
-        // window is shared across frames — that also makes small frames cheap
-        // to compress, so no size threshold is set (ws only honors
-        // `threshold` when context takeover is disabled).
-        websocket: { perMessageDeflate: true },
-      },
-    );
+    const layerListen = NodeHttpServer.layer(frontDoor.open, {
+      host: bindHost,
+      port: config.port,
+      gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
+      // Context takeover stays enabled (ws default) so the compression
+      // window is shared across frames — that also makes small frames cheap
+      // to compress, so no size threshold is set (ws only honors
+      // `threshold` when context takeover is disabled).
+      websocket: { perMessageDeflate: true },
+    });
     const layerServe = needsLoopbackClaim(yield* HostProcess.Platform, bindHost)
-      ? Layer.effectDiscard(Effect.suspend(() => claimLoopback(httpServer!))).pipe(
-          Layer.provideMerge(layerListen),
-        )
+      ? layerLoopbackClaim.pipe(Layer.provideMerge(layerListen))
       : layerListen;
     return layerServe.pipe(Layer.merge(layerSpawner), Layer.merge(layerFileSystem));
   }),
 ).pipe(
+  Layer.provideMerge(layerFrontDoor),
   Layer.provide(ManagedPolicy.layer),
   // NodeHttpServer.layer also outputs NodeServices, whose spawner would shadow the wrapped one.
   (layer) => ProcessLauncher.layerServer.pipe(Layer.provideMerge(layer)),
@@ -955,21 +981,8 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
       ModelManifest.layerModelCatalog.pipe(Layer.provideMerge(ModelManifest.layer)),
       ResetCreditCoordinator.layer,
       ProviderLatestVersions.layer,
-      McpProviderSessions.layerKept.pipe(
-        Layer.provide(
-          Layer.unwrap(
-            Effect.gen(function* () {
-              const { stateDir } = yield* ServerConfig.ServerConfig;
-              const path = yield* Path.Path;
-              // An unusable folder only makes a restart forget, it must not stop the server.
-              return KeyValueStore.layerFileSystem(path.join(stateDir, "mcp")).pipe(
-                Layer.catch(() => KeyValueStore.layerMemory),
-              );
-            }),
-          ),
-        ),
-      ),
-      OllamaRuntime.layer,
+      layerMcpProviderSessions,
+      layerOllamaRuntime,
     ),
   ),
   Layer.provideMerge(
@@ -982,6 +995,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
           }),
         ),
       ),
+      Generation.hostLayer("opencode-runtime", 1),
     ),
   ),
   Layer.provideMerge(layerWorkspace),
@@ -1019,6 +1033,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerExternalLauncher),
   Layer.provideMerge(RemoteOpenTargets.layer.pipe(Layer.provide(ProcessRunner.layer))),
   Layer.provideMerge(DirectEndpoints.layer.pipe(Layer.provide(layerServerEnvironment))),
+  Layer.provideMerge(LiveBuilds.layer),
   Layer.provideMerge(ServerLifecycleEvents.layer),
   // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
   // fetch interval goes in context here, before the first build captures it.
@@ -1040,6 +1055,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(AuthHttp.layer),
       Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
       Layer.provide(PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
+      Layer.provide(LiveBuildsHttp.layer),
       Layer.provide(CloudHttp.layer),
       Layer.provide(OrchestrationHttp.layer),
       Layer.provide(PullRequestHttp.layer),
@@ -1103,9 +1119,10 @@ const layerMakeRoutes = Layer.mergeAll(
       Coordinator.layer.pipe(
         // Listening does not wait for the store; the Coordinator's requests wait for start instead.
         Layer.tap((context) =>
-          Effect.forkScoped(Context.get(context, Coordinator.Coordinator).start, {
-            startImmediately: true,
-          }),
+          Coordinator.run.pipe(
+            Effect.provideContext(context),
+            Effect.forkScoped({ startImmediately: true }),
+          ),
         ),
         Layer.provide(CoordinatorCloudRuns.layer),
         Layer.provide(CoordinatorMerges.layer),
@@ -1189,12 +1206,26 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provide(ServerHttp.layerHttpCompression),
   );
 
+class HeldServerOwnership extends Context.Service<
+  HeldServerOwnership,
+  Effect.Success<ReturnType<typeof ServerOwnership.acquireServerOwnership>>
+>()("t3/server/HeldServerOwnership") {}
+
+const layerServerOwnership = Layer.effect(
+  HeldServerOwnership,
+  Effect.gen(function* () {
+    const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
+    const ownership = yield* ServerOwnership.acquireStartingServerOwnership(serverRuntimeStatePath);
+    yield* ServerOwnership.claimServerOwnerMachine(serverRuntimeStatePath);
+    return ownership;
+  }),
+).pipe(Generation.hostLayer("server-ownership", 1));
+
 const layerMakeServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     // Before anything opens the database: one server per T3 home.
-    const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
-    yield* ServerOwnership.claimServerOwnerMachine(config.serverRuntimeStatePath);
+    const ownership = yield* HeldServerOwnership;
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);
@@ -1208,7 +1239,7 @@ const layerMakeServer = Layer.unwrap(
     // fixPath rewrites PATH, so pin the launcher the shell chose before it does.
     const invokedAs = (yield* resolveLauncherPath) ?? (yield* HostProcess.InvokedAs);
     // Before fixPath: its login shell probe inherits PATH.
-    yield* pointServicePathAtRuntime(config.baseDir, packageJson.version);
+    yield* pointServicePathAtRuntime(config.baseDir);
     yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared });
 
     const layerHttpListening = Layer.effectDiscard(
@@ -1222,6 +1253,7 @@ const layerMakeServer = Layer.unwrap(
       Effect.gen(function* () {
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
         const receiver = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
+        if (yield* isSuccessor) return;
         yield* startup.awaitCommandReady.pipe(
           Effect.andThen(receiver.announceServerReady),
           Effect.ignore,
@@ -1266,6 +1298,7 @@ const layerMakeServer = Layer.unwrap(
           Stream.runForEach((connectTunnel) =>
             publish(connectTunnel ? { ...state, connectTunnel } : state),
           ),
+          onDuty,
           Effect.forkScoped,
         );
       }),
@@ -1273,7 +1306,6 @@ const layerMakeServer = Layer.unwrap(
     const layerTailscaleServe = config.tailscaleServeEnabled
       ? Layer.effectDiscard(
           Effect.gen(function* () {
-            yield* Deferred.succeed(tailscaleParked, undefined).pipe(Effect.orDie);
             yield* awaitActivation;
             yield* Effect.gen(function* () {
               const server = yield* HttpServer.HttpServer;
@@ -1292,7 +1324,12 @@ const layerMakeServer = Layer.unwrap(
               ),
             );
           }),
-        ).pipe(Layer.provide(NetService.layer))
+        ).pipe(
+          Generation.hostLayer("tailscale-serve", 1),
+          (layerServe) =>
+            Layer.unwrap(Effect.as(Deferred.succeed(tailscaleParked, undefined), layerServe)),
+          Layer.provide(NetService.layer),
+        )
       : Layer.empty;
     const layerCloudDesiredLinkReconcile = Layer.effectDiscard(
       Effect.gen(function* () {
@@ -1306,7 +1343,7 @@ const layerMakeServer = Layer.unwrap(
           yield* Deferred.succeed(cloudLinkParked, undefined).pipe(Effect.orDie);
           return;
         }
-        const releaseManagedTunnel = cloudLink.releaseManagedTunnelOnShutdown().pipe(
+        const release = cloudLink.releaseManagedTunnelOnShutdown().pipe(
           Effect.timeout("10 seconds"),
           Effect.tap((released) =>
             released ? Effect.logInfo("Released the managed tunnel on shutdown") : Effect.void,
@@ -1318,6 +1355,10 @@ const layerMakeServer = Layer.unwrap(
             ),
           ),
           Effect.asVoid,
+        );
+        // Off duty, the tunnel is another generation's.
+        const releaseManagedTunnel = Effect.flatMap(Duty, (duty) =>
+          isOn(duty) ? release : Effect.void,
         );
         // Trials own cleanup immediately after the old server exits, retaining tunnels for commit/rollback unless explicitly stopped.
         // Other runtimes wait for activation so failed standbys cannot tear down active tunnels.
@@ -1512,7 +1553,8 @@ const layerMakeServer = Layer.unwrap(
                 yield* registerAfterLink;
               }
             }
-          }),
+            return yield* Effect.never;
+          }).pipe(Effect.scoped),
         );
         yield* Deferred.succeed(cloudLinkParked, undefined).pipe(Effect.orDie);
       }),
@@ -1586,11 +1628,11 @@ const layerMakeServer = Layer.unwrap(
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
     );
   }),
-).pipe(Layer.provide(ProcessRunner.layer));
+).pipe(Layer.provide(layerServerOwnership), Layer.provide(ProcessRunner.layer));
 
-export const runServer = Layer.launch(
+export const layerServer = layerMakeServer.pipe(
   // For the layers above whose spawner requirement is not met by one of them.
-  layerMakeServer.pipe(
-    Layer.provide(ProcessLauncher.layerServer.pipe(Layer.provide(layerSpawner))),
-  ),
+  Layer.provide(ProcessLauncher.layerServer.pipe(Layer.provide(layerSpawner))),
 );
+
+export const runServer = Handover.launch(layerServer);

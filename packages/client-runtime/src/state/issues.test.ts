@@ -169,6 +169,37 @@ describe("createMergedIssueListAtoms", () => {
   });
 });
 
+it("awaits each environment's first answer, past one that already listed nothing", () => {
+  type List = AsyncResult.AsyncResult<IssueListResult, string>;
+  const none = AsyncResult.success<IssueListResult>({
+    viewers: {},
+    trackers: [],
+    entries: [],
+    errors: [],
+    nextCursors: {},
+  });
+  const lists = {
+    first: Atom.make<List>(none),
+    second: Atom.make<List>(AsyncResult.initial(true)),
+  };
+  const listing = createMergedIssueListAtoms({
+    list: ({ environmentId }) => lists[environmentId as string as keyof typeof lists],
+    refreshList: () => undefined,
+  }).atom(
+    Object.keys(lists).map((id) => ({
+      environmentId: EnvironmentId.make(id),
+      input: { state: "open" },
+    })),
+  );
+  const registry = AtomRegistry.make();
+  const awaited = [registry.get(listing).awaited];
+  registry.set(lists.second, AsyncResult.fail("gone"));
+  registry.set(lists.first, AsyncResult.waiting(none));
+  awaited.push(registry.get(listing).awaited);
+  expect(awaited).toEqual([true, false]);
+  registry.dispose();
+});
+
 describe("issueListPersistence", () => {
   it.effect("keeps the rows, marked as saved, but no cursor to continue from", () => {
     const records = new Map<string, string>();

@@ -1,8 +1,8 @@
+import { removeToolbarItem } from "@t3tools/client-runtime/toolbars";
 import { describe, expect, it } from "vite-plus/test";
 
 import { floatingTabsMetrics } from "../layout/workspace/floating-workspace-tabs";
 import { arrangeHomeToolbar, HOME_TOOLBAR } from "./home-toolbar";
-import { removeToolbarItem } from "./toolbar-model";
 
 const always = () => true;
 const bar = { newThreadOnBar: true, rail: false };

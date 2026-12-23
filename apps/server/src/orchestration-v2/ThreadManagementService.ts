@@ -2,6 +2,7 @@ import type {
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
 } from "@t3tools/contracts";
+import { busy } from "../hot/Duty.ts";
 import type {
   ActiveThreadListEntry,
   ProjectionRecordField,
@@ -1764,7 +1765,7 @@ const make = Effect.gen(function* () {
         projectId: shell.projectId,
         threadId: shell.id,
         runId: shell.activeRunId,
-      }).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(layerScope));
+      }).pipe(Effect.ignoreCause({ log: true }), busy, Effect.forkIn(layerScope));
       return { settlesWhenTurnEnds: true } as const;
     }
     const result = yield* dispatch({
@@ -1985,6 +1986,7 @@ const make = Effect.gen(function* () {
                 cause,
               }),
             ),
+            busy,
             Effect.forkIn(layerScope),
           );
       let shared = false;
@@ -1994,7 +1996,7 @@ const make = Effect.gen(function* () {
         readonly fiber: Fiber.Fiber<boolean, ProviderSessionManager.ProviderSessionManagerV2Error>;
       }> = [];
       for (const providerSessionId of sessionIds) {
-        if (!(yield* sessions.isLive(providerSessionId))) continue;
+        if (!(yield* sessions.isLive(providerSessionId, input.threadId))) continue;
         // Decided just before teardown, so the reply matches what happens to the process.
         const others = yield* sessions.otherWorkingThreads({
           providerSessionId,
@@ -2011,6 +2013,7 @@ const make = Effect.gen(function* () {
         const fiber = yield* sessions
           .releaseUnlessBusy({
             providerSessionId,
+            threadId: input.threadId,
             ownProviderThreadIds,
             throughRunOrdinal,
             // A promoted follow-up may not have marked its turn busy yet.
@@ -2018,7 +2021,7 @@ const make = Effect.gen(function* () {
             reason: "manual_shutdown",
             detail: FORCE_STOP_REASON,
           })
-          .pipe(Effect.forkIn(layerScope));
+          .pipe(busy, Effect.forkIn(layerScope));
         releases.push({ providerSessionId, fiber });
       }
       // Teardown waits on the provider's own exit paths; past this bound it keeps going on its own.

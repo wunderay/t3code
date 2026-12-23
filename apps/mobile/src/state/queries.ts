@@ -418,7 +418,8 @@ export function usePaginatedBranches(
           totalCount: Math.max(...values.map((value) => value.totalCount)),
         };
   const failed = results.find((result) => result._tag === "Failure");
-  const isPending = results.some((result) => result.waiting);
+  const isPending =
+    data === null && failed === undefined && results.some((result) => result.waiting);
   // A new search keeps showing the last refs from the same checkout until its first page arrives.
   const sourceKey = targetKey === null ? null : JSON.stringify([target.environmentId, target.cwd]);
   const [settled, setSettled] = useState<{
@@ -429,10 +430,7 @@ export function usePaginatedBranches(
   if (data !== null && sourceKey !== null && settled?.results !== results) {
     setSettled({ sourceKey, results, data });
   }
-  const shownData =
-    data === null && isPending && failed === undefined && settled?.sourceKey === sourceKey
-      ? settled.data
-      : data;
+  const shownData = isPending && settled?.sourceKey === sourceKey ? settled.data : data;
   const lastResult = results.at(-1);
   const isFetchingNextPage =
     results.length > 1 &&
@@ -471,7 +469,8 @@ export function usePaginatedBranches(
     data: shownData,
     refs: shownData?.refs ?? EMPTY_REFS,
     error,
-    isPending,
+    /** Nothing to show yet: neither refs nor why there are none. */
+    isLoading: isPending && shownData === null,
     isFetchingNextPage,
     refresh,
     loadNext,

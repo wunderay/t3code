@@ -90,6 +90,7 @@ import {
   type Msg,
 } from "gt-react";
 
+import { SkeletonRows } from "../LoadingGhosts";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
@@ -1179,9 +1180,7 @@ function WebhookDeliveriesDialog({
         <DialogPanel>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
           {selectedId !== null && selected === null && selectedQuery.error === null ? (
-            <p className="text-sm text-muted-foreground" role="status">
-              <T>Loading delivery…</T>
-            </p>
+            <SkeletonRows label={gt`Loading delivery…`} detail rowClassName="py-2" />
           ) : selected ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -1237,10 +1236,9 @@ function WebhookDeliveriesDialog({
                 {selected.body || gt`(empty)`}
               </DeliveryBlock>
             </div>
-          ) : selectedId !== null ? null : deliveries === null ? (
-            <p className="text-sm text-muted-foreground" role="status">
-              <T>Loading deliveries…</T>
-            </p>
+          ) : selectedId !== null || (deliveries === null && error !== null) ? null : deliveries ===
+            null ? (
+            <SkeletonRows label={gt`Loading deliveries…`} rows={4} rowClassName="py-2" />
           ) : deliveries.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               <T>No requests yet.</T>

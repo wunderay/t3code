@@ -302,7 +302,7 @@ function ClaudeAccountForm(props: {
           label={instanceId === null ? m(msg("Add")) : m(msg("Save"))}
           tone="primary"
           compact
-          disabled={pending}
+          loading={pending}
           onPress={save}
         />
       </View>

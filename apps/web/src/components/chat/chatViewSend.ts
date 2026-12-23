@@ -2,6 +2,7 @@ import {
   CommandId,
   type EnvironmentId,
   type ModelSelection,
+  type ProviderInstanceId,
   type ScopedThreadRef,
   type ThreadId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -10,7 +11,6 @@ import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,
 } from "@t3tools/client-runtime/errors";
-import { Atom } from "effect/reactivity";
 import { type M, getMessages, msg, plural, part } from "gt-react";
 import {
   squashAtomCommandFailure,
@@ -23,6 +23,8 @@ import {
 } from "../../lib/attachmentUploadQueue";
 import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { type ChatMessage } from "../../types";
+import { carriedAtomFamily } from "~/lib/carriedAtomFamily";
+import { holdClientSwapWhile, keepAcrossClientSwap } from "~/lib/clientSwap";
 import { randomUUID } from "~/lib/utils";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { newThreadId } from "~/lib/utils";
@@ -63,11 +65,20 @@ import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 
-// Kept per route so a send in flight, and the multiple-model selections, survive
+// Kept per route so a send in flight, and what was chosen for the next message, survive
 // ChatView remounting while the user navigates.
-export const draftFanoutSelectionsAtom = Atom.family((_routeKey: string) =>
-  Atom.make<ReadonlyArray<ModelSelection> | null>(null).pipe(Atom.keepAlive),
+export const draftFanoutSelectionsAtom = carriedAtomFamily<ReadonlyArray<ModelSelection> | null>(
+  "multiple-models",
+  null,
 );
+/** True when the next message must not compact the thread first. */
+export const keepFullHistoryAtom = carriedAtomFamily("full-history", false);
+/** The account the user picked, which balancing must not replace, and the thread's own at the time. */
+interface AccountPin {
+  readonly account: ProviderInstanceId;
+  readonly threadAccount: ProviderInstanceId | undefined;
+}
+export const pinnedAccountAtom = carriedAtomFamily<AccountPin | null>("pinned-accounts", null);
 const draftSendStateByRouteKey = new Map<
   string,
   {
@@ -75,6 +86,9 @@ const draftSendStateByRouteKey = new Map<
     readonly uncertainSubmissions: { current: Map<string, ThreadId> };
   }
 >();
+holdClientSwapWhile(() =>
+  [...draftSendStateByRouteKey.values()].some(({ sendInFlight }) => sendInFlight.current),
+);
 export function draftSendState(routeKey: string) {
   let state = draftSendStateByRouteKey.get(routeKey);
   if (!state) {
@@ -83,6 +97,15 @@ export function draftSendState(routeKey: string) {
   }
   return state;
 }
+keepAcrossClientSwap(
+  "uncertain-sends",
+  () =>
+    new Map([...draftSendStateByRouteKey].map(([key, state]) => [key, state.uncertainSubmissions])),
+  (sends) => {
+    for (const [key, { current }] of sends)
+      draftSendState(key).uncertainSubmissions.current = current;
+  },
+);
 
 /**
  * Starts one thread of a multiple-model send; returns its ID, or null. A

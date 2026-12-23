@@ -7,8 +7,11 @@ import { useState } from "react";
 import { Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { SelectionRow } from "../../components/ui/SelectionRow";
+import { ListSection } from "../../components/ui/ListSection";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
@@ -28,12 +31,12 @@ export function IssueThreadLinkScreen({ route }: StaticScreenProps<IssueParams>)
   const navigation = useNavigation();
   const target = issueTarget(route.params);
   const { environmentId, input } = target;
-  const detail = useEnvironmentQuery(issueEnvironment.detail(target)).data;
+  const { data: detail, error: detailError } = useEnvironmentQuery(issueEnvironment.detail(target));
   const shells = useVisibleThreadShells();
   const projects = useProjects();
   const link = useAtomCommand(threadEnvironment.linkIssue, { reportFailure: false });
   const [query, setQuery] = useState("");
-  const [pending, setPending] = useState(false);
+  const [linking, setLinking] = useState<ThreadId | null>(null);
   // Mounts older settled threads matching the query, which shells may leave out.
   useThreadSearch([environmentId], query, { titlesOnly: true });
   const projectNames = new Map(
@@ -55,8 +58,8 @@ export function IssueThreadLinkScreen({ route }: StaticScreenProps<IssueParams>)
         );
 
   const linkTo = async (threadId: ThreadId) => {
-    if (pending || detail == null || key === null) return;
-    setPending(true);
+    if (linking !== null || detail == null || key === null) return;
+    setLinking(threadId);
     const result = await link({
       environmentId,
       input: {
@@ -69,7 +72,7 @@ export function IssueThreadLinkScreen({ route }: StaticScreenProps<IssueParams>)
         source: "manual",
       },
     });
-    setPending(false);
+    setLinking(null);
     const failure = issueCommandError(result);
     if (failure !== null) {
       Dialog.alert(gt`Could not link the issue`, failure);
@@ -93,7 +96,7 @@ export function IssueThreadLinkScreen({ route }: StaticScreenProps<IssueParams>)
           renderScrollComponent={NativeScrollView}
           data={candidates}
           keyExtractor={(thread) => thread.id}
-          extraData={pending}
+          extraData={linking}
           estimatedItemSize={64}
           recycleItems
           className="flex-1"
@@ -112,7 +115,8 @@ export function IssueThreadLinkScreen({ route }: StaticScreenProps<IssueParams>)
                 title={item.title || gt`Untitled thread`}
                 {...(project ? { subtitle: project } : {})}
                 selected={false}
-                disabled={pending}
+                disabled={linking !== null}
+                leading={linking === item.id ? <AppActivityIndicator size="small" /> : undefined}
                 isFirst={index === 0}
                 isLast={index === candidates.length - 1}
                 onPress={() => void linkTo(item.id)}
@@ -120,17 +124,23 @@ export function IssueThreadLinkScreen({ route }: StaticScreenProps<IssueParams>)
             );
           }}
           ListEmptyComponent={
-            <EmptyState
-              title={
-                query.trim().length > 0 ? gt`No matching threads` : gt`No active threads to link`
-              }
-              detail={
-                query.trim().length > 0
-                  ? gt`Try another title or project.`
-                  : gt`Only this environment's unarchived threads can be linked.`
-              }
-              variant="plain"
-            />
+            detail === null && detailError === null ? (
+              <ListSection>
+                <SkeletonRows label={gt`Loading threads…`} detail />
+              </ListSection>
+            ) : (
+              <EmptyState
+                title={
+                  query.trim().length > 0 ? gt`No matching threads` : gt`No active threads to link`
+                }
+                detail={
+                  query.trim().length > 0
+                    ? gt`Try another title or project.`
+                    : gt`Only this environment's unarchived threads can be linked.`
+                }
+                variant="plain"
+              />
+            )
           }
         />
       )}

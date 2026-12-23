@@ -27,6 +27,7 @@ import * as Stream from "effect/Stream";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { kept } from "../hot/Generation.ts";
 
 /** Output bypasses orchestration events; expanded rows receive tails, coalesced appends, then persisted output. */
 
@@ -117,9 +118,15 @@ export const make = Effect.gen(function* () {
   const observeRead = yield* HistoryReads.HistoryReads;
   const eventSink = yield* EventSink.EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const tails = new Map<string, TerminalOutputScreenState>();
-  const finished = new Map<string, TerminalOutputScreenState>();
-  const subscribers = new Map<string, Set<Subscriber>>();
+  const { tails, finished, subscribers } = yield* kept(
+    "command output",
+    1,
+    Effect.sync(() => ({
+      tails: new Map<string, TerminalOutputScreenState>(),
+      finished: new Map<string, TerminalOutputScreenState>(),
+      subscribers: new Map<string, Set<Subscriber>>(),
+    })),
+  );
 
   const wakeAll = (key: string, chunk: string, replace = false) =>
     Effect.forEach(

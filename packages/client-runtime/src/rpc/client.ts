@@ -124,6 +124,14 @@ export class EnvironmentRpcSubscriptionObserver extends Context.Reference<{
   }),
 }) {}
 
+/**
+ * Told of each failure of a stream that goes on trying by itself and would else look like one still
+ * loading. `final` when another try would not help either.
+ */
+export class RetriedFailure extends Context.Reference<
+  (cause: Cause.Cause<unknown>, final?: boolean) => Effect.Effect<void>
+>("@t3tools/client-runtime/rpc/RetriedFailure", { defaultValue: () => () => Effect.void }) {}
+
 export const isRpcClientError = Schema.is(RpcClientError.RpcClientError);
 
 /** The socket dropped before the reply arrived, so the server may or may not have applied it. */
@@ -132,7 +140,7 @@ export const isLostTransportCause = (cause: Cause.Cause<unknown>) =>
   Cause.hasInterruptsOnly(cause) ||
   cause.reasons.some((reason) => reason._tag === "Fail" && isRpcClientError(reason.error));
 
-const isEnvironmentAuthorizationError = Schema.is(EnvironmentAuthorizationError);
+export const isEnvironmentAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 
 export function scopeRequiredError(scope: AuthEnvironmentScope): EnvironmentAuthorizationError {
   const text = msg`This connection requires ${{ scope }}.`;
@@ -335,6 +343,7 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
     Effect.gen(function* () {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
       const observer = yield* EnvironmentRpcSubscriptionObserver;
+      const reportRetried = yield* RetriedFailure;
       const openingSession =
         options?.includeOpeningSession === true ? supervisor.openingSession : undefined;
       const readSession = () =>
@@ -473,7 +482,7 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                               method: tag,
                               environmentId: supervisor.target.environmentId,
                             },
-                          ),
+                          ).pipe(Effect.andThen(reportRetried(cause))),
                         ).pipe(
                           Stream.drain,
                           Stream.concat(

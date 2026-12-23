@@ -903,6 +903,11 @@ export interface ProviderAdapterSessionRuntime {
     accept?: (event: ProviderAdapterEvent) => boolean,
   ) => Effect.Effect<ProviderAdapterEventSubscription>;
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
+  /**
+   * Finished work whose reply the process has yet to give. Restarting it would lose the reply.
+   * It does not hold an idle session open, and it must end by itself: the reply may never come.
+   */
+  readonly owesReply?: Effect.Effect<boolean>;
   /** Root-subscription probe; replacement checks opt in to subagents owned by the live process. */
   readonly hasPendingBackgroundWorkForThread?: (
     providerThread: OrchestrationV2ProviderThread,

@@ -226,7 +226,7 @@ export const ensureServerDirectories = Effect.fn(function* (derivedPaths: Server
   }
 });
 
-const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
+export const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
   cwd: string,
   baseDirOrPrefix: string | { readonly prefix: string },
 ) {

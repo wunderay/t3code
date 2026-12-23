@@ -12,6 +12,7 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { holdClientSwapWhile } from "../../lib/clientSwap";
 import { composerDraftContentChanged } from "./composerSend.logic";
 
 export interface PreparingComposerImage {
@@ -33,6 +34,9 @@ const NO_PREPARING_IMAGES: ReadonlyArray<PreparingComposerImage> = [];
 const usePreparingComposerImageStore = create<{
   readonly byTargetKey: Readonly<Record<string, ReadonlyArray<PreparingComposerImage>>>;
 }>(() => ({ byTargetKey: {} }));
+holdClientSwapWhile(
+  () => Object.keys(usePreparingComposerImageStore.getState().byTargetKey).length > 0,
+);
 
 const movedImageThreads = new WeakMap<PreparingComposerImage, ScopedThreadRef>();
 

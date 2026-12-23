@@ -14,11 +14,7 @@ import {
   createEnvironmentSummaryAtoms,
   type EnvironmentConnectionSummary as WorkspaceEnvironment,
 } from "./presentation.ts";
-import {
-  EMPTY_SHELL_STATE,
-  type EnvironmentShellState,
-  type EnvironmentShellSummary,
-} from "./shell.ts";
+import { type EnvironmentShellSummary, shellErrorText } from "./shell.ts";
 
 export type { EnvironmentConnectionSummary as WorkspaceEnvironment } from "./presentation.ts";
 
@@ -38,7 +34,7 @@ export interface WorkspaceState extends WorkspaceConnectionState {
   readonly hasLoadedShellSnapshot: boolean;
   readonly hasPendingShellSnapshot: boolean;
   readonly hasSyncingConnectedEnvironment: boolean;
-  readonly shellSnapshotError: string | null;
+  readonly hasFailedShell: boolean;
 }
 
 function overallConnectionState(
@@ -139,20 +135,14 @@ export function projectWorkspaceState(input: {
   readonly networkStatus: NetworkStatus;
   readonly environments: ReadonlyArray<WorkspaceEnvironment>;
   readonly shellSummary: EnvironmentShellSummary;
-  readonly hasSyncingConnectedEnvironment: boolean;
 }): WorkspaceState {
   return {
     ...projectWorkspaceConnectionState(input),
     hasLoadedShellSnapshot: input.shellSummary.hasSnapshot,
     hasPendingShellSnapshot: input.shellSummary.hasSynchronizingShell,
-    hasSyncingConnectedEnvironment: input.hasSyncingConnectedEnvironment,
-    shellSnapshotError: input.shellSummary.firstError,
+    hasSyncingConnectedEnvironment: input.shellSummary.hasSyncingConnectedShell,
+    hasFailedShell: input.shellSummary.hasFailedShell,
   };
-}
-
-// The atom starts at EMPTY_SHELL_STATE itself; any state after the cache read is a new object.
-export function isEnvironmentShellPending(state: EnvironmentShellState): boolean {
-  return state === EMPTY_SHELL_STATE || state.status === "synchronizing";
 }
 
 // Reconnecting environments keep their last failure, so an error alone does not end the wait.
@@ -347,6 +337,14 @@ function deriveEmptyState(
     };
   }
 
+  if (catalogState.hasFailedShell) {
+    return {
+      title: resolve(msg("Environment unavailable")),
+      detail: shellErrorText(resolve),
+      loading: false,
+    };
+  }
+
   if (projectCount === 0 && catalogState.hasLoadedShellSnapshot) {
     return {
       title: resolve(msg("No projects found")),
@@ -362,4 +360,47 @@ function deriveEmptyState(
     ),
     loading: false,
   };
+}
+
+/**
+ * Whether an unfiltered, empty thread list is still on its way from any machine. One whose
+ * connection failed is not waited for.
+ */
+export function awaitsThreads(state: WorkspaceState) {
+  return (
+    state.isLoadingConnections ||
+    (state.networkStatus !== "offline" &&
+      (state.hasSyncingConnectedEnvironment ||
+        state.connectingEnvironments.some(({ connectionError }) => connectionError === null)))
+  );
+}
+
+/** Only then is an empty list known to be empty: no machine is missing from it. */
+export function everyMachineAnswered(state: WorkspaceState) {
+  return (
+    !awaitsThreads(state) &&
+    state.networkStatus !== "offline" &&
+    state.connectionError === null &&
+    !state.hasFailedShell
+  );
+}
+
+/**
+ * Whether an empty list waits for a machine to list: one on its first try to connect, or
+ * connected without its config yet. A retry after a failure is not waited for.
+ */
+export function awaitsEnvironment(
+  environments: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly connectionState: EnvironmentConnectionPhase;
+  }>,
+  configs: ReadonlyMap<EnvironmentId, unknown>,
+  scope: string | null | undefined,
+) {
+  return environments.some(
+    ({ environmentId, connectionState }) =>
+      (!scope || environmentId === scope) &&
+      (connectionState === "connecting" ||
+        (connectionState === "connected" && !configs.has(environmentId))),
+  );
 }

@@ -10,6 +10,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../connection/model.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
+import { FAILED } from "./loadStep.ts";
 import { shellRuntime, threadRuntimeIsActive } from "./models.ts";
 import { sameData } from "./sameData.ts";
 import type { EnvironmentShellState, EnvironmentShellStatus } from "./shell.ts";
@@ -507,6 +508,8 @@ export function createSteadyShellAtoms<E>(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
   readonly shellStateAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
+  /** `createShellLoadStepAtom`'s. */
+  readonly shellLoadStepAtom: (environmentId: EnvironmentId) => Atom.Atom<number>;
   readonly rowActionsAtom: (environmentId: EnvironmentId) => Atom.Atom<number>;
   readonly connectionStateAtom: (
     environmentId: EnvironmentId,
@@ -610,13 +613,13 @@ export function createSteadyShellAtoms<E>(input: {
   const staleRows = (get: Atom.AtomContext, environmentId: EnvironmentId): boolean => {
     const shell = get(stateAtom).shells.get(environmentId);
     if (!shell?.shown?.threads.length) return false;
-    const { status, error } = get(input.shellStateAtom(environmentId));
-    // `cached` without an error: the rows came from the device cache or a dropped socket, and
-    // this connection has not synchronized them yet, as on a cold start or a missed probe.
+    const { status } = get(input.shellStateAtom(environmentId));
+    // `cached`: the rows came from the device cache or a dropped socket, and this connection has
+    // not synchronized them yet, as on a cold start or a missed probe.
     return (
-      (status === "cached" && Option.isNone(error)) ||
+      ((status === "cached" || (status === "synchronizing" && !shell.caughtUp)) &&
+        get(input.shellLoadStepAtom(environmentId)) !== FAILED) ||
       shell.unconfirmed ||
-      (status === "synchronizing" && !shell.caughtUp) ||
       shell.shown !== get(input.snapshotAtom(environmentId))
     );
   };
@@ -698,7 +701,7 @@ export function createSteadyShellAtoms<E>(input: {
     latestRequestsAtom,
     /**
      * Environments whose listed rows may be out of date while the host checks in or retries. A
-     * shell error, offline, blocked or approval-pending host ends it. Empty until that lasts
+     * failed shell, offline, blocked or approval-pending host ends it. Empty until that lasts
      * `SYNCING_SHOW_DELAY_MS`, so a quick resume shows nothing. Rows read this.
      */
     staleRowEnvironmentIdsAtom,

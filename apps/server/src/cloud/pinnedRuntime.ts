@@ -37,6 +37,7 @@ import {
   SERVICE_LAUNCHER_CONTEXT_ENV,
   SERVICE_STATE_FILE,
 } from "./serviceProtocol.ts";
+import { installedVersion, keptByModules } from "../hot/Generation.ts";
 
 const PINNED_RUNTIME_DIR = "runtime";
 const PINNED_RUNTIME_INSTALL_TIMEOUT = Duration.minutes(10);
@@ -49,7 +50,9 @@ const PINNED_RUNTIME_DOWNLOAD_MINIMUM_BYTES_PER_WINDOW = 3 * 1024 * 1024;
 const TRICKLE_DESCRIPTION = "download stayed below the minimum throughput";
 const PINNED_RUNTIME_ARCHIVE_FILE = "t3-runtime-archive";
 // Separate layers share one install lock across this process.
-const pinnedRuntimeInstallLock = Semaphore.makeUnsafe(1);
+const pinnedRuntimeInstallLock = keptByModules("pinned runtime install", 1, () =>
+  Semaphore.makeUnsafe(1),
+);
 
 export interface PinnedRuntimePaths {
   readonly versionDir: string;
@@ -738,7 +741,7 @@ export function launcherOwnsVersionsDir(
  * update keeps passing that on. Point it at this runtime so agent shells run this `t3`.
  */
 export const pointServicePathAtRuntime = Effect.fn("pinnedRuntime.pointServicePathAtRuntime")(
-  function* (baseDir: string, version: string) {
+  function* (baseDir: string) {
     const path = yield* Path.Path;
     const platform = yield* HostProcess.Platform;
     const environment = yield* HostProcess.Environment;
@@ -746,7 +749,7 @@ export const pointServicePathAtRuntime = Effect.fn("pinnedRuntime.pointServicePa
     if (environment[SERVICE_LAUNCHER_CONTEXT_ENV] === undefined || servicePath === undefined)
       return;
     const versionsDir = pinnedRuntimeVersionsDir(path, baseDir);
-    const { versionDir } = pinnedRuntimePaths(path, baseDir, version, platform);
+    const { versionDir } = pinnedRuntimePaths(path, baseDir, yield* installedVersion, platform);
     const delimiter = platform === "win32" ? ";" : ":";
     environment.PATH = servicePath
       .split(delimiter)

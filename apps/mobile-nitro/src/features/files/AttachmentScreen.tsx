@@ -23,7 +23,7 @@ import { copyText, randomUUID, t3Platform } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { useAssetUrlState } from "../../state/assets.ts";
 import { threadPendingMessageAtom } from "../../state/threadOutbox.ts";
-import { environmentThreadDetails } from "../../state/threads.ts";
+import { environmentThreadDetails, threadLoadErrorAtom } from "../../state/threads.ts";
 import { formatQueryError } from "../../state/forge.ts";
 import { type MenuItem, NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
@@ -104,7 +104,7 @@ function PendingRecording(
   const threadRef = { environmentId, threadId };
   const pending = useAtomValue(threadPendingMessageAtom(scopedThreadKey(threadRef)));
   const deleted = useAtomValue(environmentThreadDetails.statusAtom(threadRef)) === "deleted";
-  const error = useAtomValue(environmentThreadDetails.errorAtom(threadRef));
+  const error = useAtomValue(threadLoadErrorAtom(threadRef));
   const delivered = useAtomValue(
     environmentThreadDetails.timelineVisibleTurnItemsAtom(threadRef),
     (items) => {

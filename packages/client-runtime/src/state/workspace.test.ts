@@ -1,7 +1,12 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { leftOutEnvironmentIds, type WorkspaceEnvironment } from "./workspace.ts";
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import {
+  awaitsEnvironment,
+  leftOutEnvironmentIds,
+  type WorkspaceEnvironment,
+} from "./workspace.ts";
 
 function machine(id: string, overrides: Partial<WorkspaceEnvironment>): WorkspaceEnvironment {
   return {
@@ -30,5 +35,24 @@ describe("leftOutEnvironmentIds", () => {
   it("keeps an expected-offline machine when the other one awaits approval", () => {
     const pending = machine("server", { connectionState: "reconnecting", awaitingApproval: true });
     expect(leftOutEnvironmentIds([laptop, pending])).toEqual(new Set());
+  });
+});
+
+describe("awaitsEnvironment", () => {
+  const environmentId = EnvironmentId.make("environment-1");
+  const other = EnvironmentId.make("environment-2");
+
+  it.each<[EnvironmentConnectionPhase, "config" | "no config", EnvironmentId | null, boolean]>([
+    ["connecting", "no config", null, true],
+    ["connected", "no config", null, true],
+    ["connected", "config", null, false],
+    ["reconnecting", "config", null, false],
+    ["offline", "no config", null, false],
+    ["error", "no config", null, false],
+    ["connecting", "no config", environmentId, true],
+    ["connecting", "no config", other, false],
+  ])("%s with %s, scoped to %s: %s", (connectionState, config, scope, expected) => {
+    const configs = new Map(config === "config" ? [[environmentId, {}]] : []);
+    expect(awaitsEnvironment([{ environmentId, connectionState }], configs, scope)).toBe(expected);
   });
 });

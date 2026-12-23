@@ -1,4 +1,6 @@
-/** Which buttons a customisable bar holds. Free of React Native, so another client can share it. */
+import { msg } from "gt-i18n";
+
+/** Which buttons a customisable bar holds. */
 export interface ToolbarDefinition<Id extends string> {
   /** Every button the bar can hold, in palette order. */
   readonly items: ReadonlyArray<Id>;
@@ -32,6 +34,54 @@ export const THREAD_TOOLBAR_ITEMS = [
   "settle",
 ] as const;
 export type ThreadToolbarItem = (typeof THREAD_TOOLBAR_ITEMS)[number];
+
+/** Name and icon of each button on the customise screen, where there is no thread to ask. */
+export const THREAD_TOOLBAR_CATALOG = {
+  files: { label: msg("Files"), icon: "folder" },
+  devin: { label: msg("Open in Devin"), icon: "desktopcomputer" },
+  git: { label: msg("Git controls"), icon: "point.topleft.down.curvedto.point.bottomright.up" },
+  terminal: { label: msg("Terminal"), icon: "terminal" },
+  "tool-calls": { label: msg("Tool calls in chat"), icon: "hammer" },
+  find: { label: msg("Find in thread"), icon: "magnifyingglass" },
+  family: { label: msg("Thread family"), icon: "arrow.triangle.branch" },
+  browser: { label: msg({ context: "screen title" })`Browser`, icon: "globe" },
+  devices: { label: msg({ context: "screen title" })`Devices`, icon: "iphone" },
+  automations: { label: msg("Automations"), icon: "calendar.badge.clock" },
+  "restart-session": { label: msg("Restart agent session"), icon: "arrow.clockwise" },
+  agents: { label: msg("Agents"), icon: "person.2" },
+  "side-chats": { label: msg("Side chats"), icon: "bubble.left.and.bubble.right" },
+  "background-work": { label: msg("Background work"), icon: "timer" },
+  "git-quick-action": { label: msg("Next git action"), icon: "arrow.up.circle" },
+  "git-review": { label: msg("Review changes"), icon: "text.bubble" },
+  "git-merge-back": { label: msg("Merge back to source"), icon: "arrow.triangle.merge" },
+  "git-more": { label: msg("More git actions"), icon: "ellipsis" },
+  pin: { label: msg({ context: "verb, thread action" })`Pin`, icon: "pin" },
+  snooze: { label: msg("Snooze until"), icon: "clock" },
+  settle: { label: msg({ context: "verb, thread action" })`Settle`, icon: "checkmark" },
+} as const satisfies Record<ThreadToolbarItem, { readonly icon: string; label: unknown }>;
+
+/** The button a thread menu's item has, by the item's id. */
+export const THREAD_TOOLBAR_MENU_ITEMS: Readonly<Record<string, ThreadToolbarItem>> = {
+  "thread-tool-calls": "tool-calls",
+  "thread-find": "find",
+  "thread-family": "family",
+  "thread-browser": "browser",
+  "thread-devices": "devices",
+  "thread-automations": "automations",
+  "thread-restart-session": "restart-session",
+  "thread-agents": "agents",
+  "thread-side-chats": "side-chats",
+  "thread-background-work": "background-work",
+  "git-quick-action": "git-quick-action",
+  "git-review": "git-review",
+  "git-merge-back": "git-merge-back",
+  "git-more": "git-more",
+  pinThread: "pin",
+  unpinThread: "pin",
+  settleThread: "settle",
+  unsettleThread: "settle",
+  unsnoozeThread: "settle",
+};
 
 /** Back and the overflow menu frame the thread bar and are not items, so nothing is required. */
 export function threadToolbar(platform: string): ToolbarDefinition<ThreadToolbarItem> {
@@ -122,6 +172,23 @@ export function toolbarMoves<Id extends string>(
   ];
 }
 
+/**
+ * Where a drag through one list of `rows` leaves the bar: its buttons, then null for the heading
+ * of the ones off it, then those. `to` counts without the dragged row.
+ */
+export function dropToolbarRow<Id extends string>(
+  definition: ToolbarDefinition<Id>,
+  layout: ReadonlyArray<Id>,
+  rows: ReadonlyArray<Id | null>,
+  item: Id,
+  to: number,
+): ReadonlyArray<Id> {
+  const others = rows.filter((row) => row !== item);
+  return to > others.indexOf(null)
+    ? removeToolbarItem(definition, layout, item)
+    : placeToolbarItem(definition, layout, item, others[to] ?? null);
+}
+
 /** What to store: nothing for the default bar, so it keeps following the shipped defaults. */
 export function storedToolbar<Id extends string>(
   definition: ToolbarDefinition<Id>,
@@ -131,6 +198,32 @@ export function storedToolbar<Id extends string>(
   return layout.length === defaults.length && layout.every((id, index) => id === defaults[index])
     ? undefined
     : layout;
+}
+
+export type ToolbarName = "home" | "thread";
+/** The buttons on each customised bar; a bar left out has the shipped ones. */
+export type SavedToolbars = { readonly [Name in ToolbarName]?: ReadonlyArray<string> };
+
+/** The bars in a preferences file, without what is not a button id. */
+export function readSavedToolbars(value: unknown): SavedToolbars | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { home, thread }: { readonly [Name in ToolbarName]?: unknown } = value;
+  return {
+    ...(Array.isArray(home) ? { home: home.filter((id) => typeof id === "string") } : undefined),
+    ...(Array.isArray(thread)
+      ? { thread: thread.filter((id) => typeof id === "string") }
+      : undefined),
+  };
+}
+
+export function editSavedToolbars<Id extends string>(
+  saved: SavedToolbars | undefined,
+  name: ToolbarName,
+  definition: ToolbarDefinition<Id>,
+  change: (layout: ReadonlyArray<Id>) => ReadonlyArray<Id>,
+): SavedToolbars {
+  const layout = change(resolveToolbar(definition, saved?.[name]));
+  return { ...saved, [name]: storedToolbar(definition, layout) };
 }
 
 /**
@@ -164,15 +257,15 @@ export function splitToolbar<Id extends string>(
 const THREAD_TITLE_MIN_WIDTH = 120;
 
 /**
- * How many buttons fit beside Back, the title and the overflow menu. Never fewer than the default
- * bar has, which a narrow phone shows today, so customising it takes no button away.
+ * How many buttons fit beside Back, the title and the overflow menu. Never fewer than `atLeast`, the
+ * ones a narrow phone shows by default, so customising the bar takes no button away.
  */
-export function threadToolbarCapacity(platform: string, paneWidth: number) {
+export function threadToolbarCapacity(platform: string, paneWidth: number, atLeast: number) {
   // `edges` is Back and the bar's margins; the iOS widths match `iosThreadMenuTitle`.
   const { button, edges } =
     platform === "android" ? { button: 48, edges: 56 } : { button: 56, edges: 100 };
   const slots = Math.floor((paneWidth - edges - THREAD_TITLE_MIN_WIDTH) / button);
-  return Math.max(threadToolbar(platform).defaults.length, slots - 1);
+  return Math.max(atLeast, slots - 1);
 }
 
 /** The thread bar beside an open inspector: what shows on it, and what goes to a menu. */
@@ -193,6 +286,10 @@ export function splitThreadToolbar(input: {
     definition,
     resolveToolbar(definition, input.saved),
     input.isAvailable,
-    threadToolbarCapacity(platform, panes.contentPaneWidth - inspectorWidth),
+    threadToolbarCapacity(
+      platform,
+      panes.contentPaneWidth - inspectorWidth,
+      definition.defaults.length,
+    ),
   );
 }

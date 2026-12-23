@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Socket from "effect/socket/Socket";
+import { busy } from "../hot/Duty.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SpeechService from "./SpeechService.ts";
 
@@ -133,7 +134,7 @@ export const speechStreamRouteLayer = Layer.unwrap(
         if (!session.success.scopes.includes(AuthOrchestrationOperateScope))
           return HttpServerResponse.empty({ status: 403 });
         const socket = yield* request.upgrade;
-        yield* runSpeechSocket(socket, speech).pipe(Effect.scoped);
+        yield* runSpeechSocket(socket, speech).pipe(Effect.scoped, busy);
         return HttpServerResponse.empty();
       }),
     );

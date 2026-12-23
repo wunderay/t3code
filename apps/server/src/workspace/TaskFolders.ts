@@ -45,6 +45,7 @@ import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
+import { kept } from "../hot/Generation.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -586,7 +587,7 @@ const make = Effect.gen(function* () {
     },
   );
   // One at a time per project: the commands share the project folder, and its workspace files.
-  const layoutLocks = yield* KeyedLock.make<string>();
+  const layoutLocks = yield* kept("task folder layouts", 1, KeyedLock.make<string>());
   const runLayoutCommand = (
     operation: TaskFolderError["operation"],
     command: ClearedLayoutCommand,
@@ -1978,7 +1979,7 @@ const make = Effect.gen(function* () {
   });
 
   // One rename at a time per repository: parallel launches can pick the same branch name.
-  const branchRenameLocks = yield* KeyedLock.make<string>();
+  const branchRenameLocks = yield* kept("branch renames", 1, KeyedLock.make<string>());
   const withBranchRenameLocks = <A, E>(
     repositories: ReadonlyArray<string>,
     effect: Effect.Effect<A, E>,

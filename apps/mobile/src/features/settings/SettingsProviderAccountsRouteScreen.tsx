@@ -36,6 +36,8 @@ import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
+import { ListSection } from "../../components/ui/ListSection";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
@@ -66,9 +68,15 @@ export function SettingsProviderAccountsRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         {selectedTargets.length === 0 ? (
-          <Text className="text-foreground-muted">
-            {configPending ? <T>Loading…</T> : <T>Select a connected environment.</T>}
-          </Text>
+          configPending ? (
+            <ListSection>
+              <SkeletonRows label={gt`Loading…`} mark detail className="min-h-18" />
+            </ListSection>
+          ) : (
+            <Text className="text-foreground-muted">
+              <T>Select a connected environment.</T>
+            </Text>
+          )
         ) : (
           selectedTargets.map((environment) =>
             !permittedEnvironments.has(environment.environmentId) ? (

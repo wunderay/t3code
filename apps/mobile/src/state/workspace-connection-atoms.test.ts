@@ -54,7 +54,8 @@ describe("workspace connection subscriptions", () => {
     const shell = Atom.make<EnvironmentShellSummary>({
       hasSnapshot: true,
       hasSynchronizingShell: false,
-      firstError: null,
+      hasSyncingConnectedShell: false,
+      hasFailedShell: false,
     });
     const broadState = Atom.make((get) =>
       projectWorkspaceState({
@@ -62,7 +63,6 @@ describe("workspace connection subscriptions", () => {
         networkStatus: get(h.network),
         environments: [projectWorkspaceEnvironment(ID, get(h.source)!)],
         shellSummary: get(shell),
-        hasSyncingConnectedEnvironment: false,
       }),
     );
     const initial = h.registry.get(h.stateAtom);

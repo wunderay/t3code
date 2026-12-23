@@ -225,6 +225,8 @@ export interface ProviderReplayLayerOptions {
    * orchestrator offers. It is a reference, so the layer's type cannot name it.
    */
   readonly continuationRequests?: Layer.Layer<never>;
+  /** Hears each MCP session a thread would be handed, with the tools it holds. */
+  readonly onMcpSession?: McpProviderSessions.McpProviderSessions["Service"]["set"];
 }
 
 export function runOrchestratorV2ProviderReplayScenario<
@@ -346,7 +348,7 @@ export function layerWithRegistry<Error>(
     McpProviderSessions.McpProviderSessions,
     Effect.map(McpProviderSessions.McpProviderSessions, (sessions) => ({
       ...sessions,
-      set: () => Effect.void,
+      set: options.onMcpSession ?? (() => Effect.void),
     })),
   ).pipe(Layer.provide(McpProviderSessions.layer));
   const layerContinuationRequests =

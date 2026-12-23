@@ -3,6 +3,7 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import { hostPressureWarningKinds } from "@t3tools/contracts";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -15,6 +16,7 @@ import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as Config from "../config.ts";
+import * as Generation from "../hot/Generation.ts";
 import * as HostResources from "./HostResources.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import * as WindowsFixedDrives from "./windowsFixedDrives.ts";
@@ -794,6 +796,27 @@ describe("HostResources pressure on Linux", () => {
     ),
   );
 
+  it.effect("a live build goes on with the episode, so a hidden warning stays hidden", () =>
+    Effect.gen(function* () {
+      const host = Generation.makeHost(Layer.makeMemoMapUnsafe());
+      const cpuSome = (avg60: number) => ({
+        "/proc/pressure/cpu": [`some avg10=90.00 avg60=${avg60}\nfull avg10=0.00 avg60=0.00\n`],
+      });
+      const start = (avg60: number) =>
+        Layer.build(pressured(cpuSome(avg60), makeHostProbes({ busy: 0.98 }))).pipe(
+          Effect.provideService(Generation.Host, host),
+        );
+      const first = yield* start(75);
+      const { severeSince } = yield* readPressure.pipe(Effect.provideContext(first));
+      expect(severeSince?.cpu).toBeDefined();
+      yield* TestClock.adjust("5 seconds");
+      // Between the level that starts an episode and the one that ends it.
+      const second = yield* start(30);
+      const later = yield* readPressure.pipe(Effect.provideContext(second));
+      expect(later.severeSince).toEqual(severeSince);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("distinguishes reclaimable file cache from agents close to their memory limit", () =>
     Effect.gen(function* () {
       expect((yield* readPressure).memory).toBe("none");
@@ -1222,6 +1245,28 @@ describe("HostResources pressure on macOS", () => {
       ),
     );
   });
+
+  it.effect("a live build goes on with the memory warning, so a hidden one stays hidden", () =>
+    Effect.gen(function* () {
+      const host = Generation.makeHost(Layer.makeMemoMapUnsafe());
+      const warnedSince = Effect.gen(function* () {
+        const context = yield* Layer.build(
+          layerDarwin({
+            memoryPressureLevel: Effect.succeed(4),
+            processFootprints: Effect.succeed([
+              { pid: 1, ppid: 0, name: "desktop", footprintBytes: 9 * GiB },
+            ]),
+          }),
+        ).pipe(Effect.provideService(Generation.Host, host));
+        const { readPressure } = Context.get(context, HostResources.HostResources);
+        return (yield* readPressure).macOSMemory?.since;
+      });
+      const since = yield* warnedSince;
+      expect(since).toBeDefined();
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* warnedSince).toBe(since);
+    }).pipe(Effect.scoped),
+  );
 
   it.effect("reads the level from the running sidecar instead of spawning sysctl", () =>
     Effect.gen(function* () {

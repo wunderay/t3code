@@ -19,6 +19,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { textDirection } from "../textDirection";
 import { Button } from "./ui/button";
 import { DialogWindow } from "./DialogWindow";
+import { SpinnerArea } from "./LoadingGhosts";
 import {
   Dialog,
   DialogPopup,
@@ -228,7 +229,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
           </DialogHeader>
           <DialogPanel>
             {request.kind === "rename" ? (
-              <Suspense fallback={<div className="h-[34rem]" />}>
+              <Suspense fallback={<SpinnerArea className="h-[34rem]" />}>
                 <GroupIconEditor
                   name={name}
                   onNameChange={setName}

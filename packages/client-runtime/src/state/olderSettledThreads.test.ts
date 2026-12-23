@@ -32,6 +32,7 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type * as RpcSession from "../rpc/session.ts";
+import { FAILED, LOADING } from "./loadStep.ts";
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./shell.ts";
 import { applyShellStreamEvent, type ShellStreamEvent } from "./shellReducer.ts";
 import {
@@ -281,6 +282,7 @@ const makeAtoms = Effect.fn(function* () {
   const shellState = Atom.make<AsyncResult.AsyncResult<EnvironmentShellState>>(
     AsyncResult.success(EMPTY_SHELL_STATE),
   );
+  const loadStep = Atom.make(LOADING);
   const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (registry) =>
     Effect.sync(() => registry.dispose()),
   );
@@ -288,7 +290,12 @@ const makeAtoms = Effect.fn(function* () {
     replies,
     requests,
     requestLog,
-    atoms: createOlderSettledThreadAtoms(runtime, () => shellState),
+    atoms: createOlderSettledThreadAtoms(
+      runtime,
+      () => shellState,
+      () => loadStep,
+    ),
+    setLoadStep: (step: number) => registry.set(loadStep, step),
     registry,
     setShell: (state: Partial<EnvironmentShellState>) =>
       registry.set(shellState, AsyncResult.success({ ...EMPTY_SHELL_STATE, ...state })),
@@ -418,7 +425,8 @@ describe("createOlderSettledThreadAtoms", () => {
 
   it.effect("searches read once per generation, and nothing before the first snapshot", () =>
     Effect.gen(function* () {
-      const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();
+      const { replies, requests, atoms, registry, setShell, setLoadStep, until } =
+        yield* makeAtoms();
       const snapshot = shellSnapshot({ sequence: 3, asOfSequence: 3, count: 30 });
       const input = { query: "old", olderSettledBefore: before, titlesOnly: true };
       const search = atoms.searchAtom(environmentId, input);
@@ -428,6 +436,10 @@ describe("createOlderSettledThreadAtoms", () => {
       registry.mount(search);
       expect(registry.get(search).waiting).toBe(true);
       setShell({ snapshot, status: "cached" });
+      expect(registry.get(search).waiting).toBe(false);
+      // Nor does it come and go with the retries of one that keeps failing.
+      setLoadStep(FAILED);
+      setShell({ snapshot, status: "synchronizing" });
       expect(registry.get(search).waiting).toBe(false);
 
       const found = { matches: [], snapshotSequence: 3, threads: [row("old", { settledDay: 9 })] };

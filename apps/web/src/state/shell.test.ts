@@ -5,7 +5,11 @@ import {
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
 import type { EnvironmentCatalogState } from "@t3tools/client-runtime/state/connections";
-import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
+import {
+  EMPTY_SHELL_STATE,
+  type EnvironmentShellState,
+  ShellSyncError,
+} from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -16,6 +20,11 @@ import {
   allEnvironmentShellsBootstrappedAtom,
   createAllEnvironmentProjectSnapshotsReadyAtom,
   environmentShell,
+  environmentShellWaitAtom,
+  FAILED,
+  LOADING,
+  shellsAnswerAtom,
+  UNREACHABLE,
 } from "./shell";
 
 const LOCAL = EnvironmentId.make("local");
@@ -175,6 +184,81 @@ describe("all environment shells bootstrapped", () => {
         LOCAL,
       ]),
     ).toBe(true);
+  });
+
+  /** One machine whose connection and shell move, with the atoms kept mounted as a page does. */
+  function watchMachine() {
+    const stack = new DisposableStack();
+    const connection = Atom.make(AsyncResult.success(connectionState("connecting")));
+    const shell = Atom.make<EnvironmentShellState>(shellState("empty"));
+    const hasSnapshot = Atom.make((get) => Option.isSome(get(shell).snapshot));
+    for (const spy of [
+      vi.spyOn(environmentCatalog, "stateAtom").mockReturnValue(connection as never),
+      vi.spyOn(environmentShell, "stateValueAtom").mockReturnValue(shell),
+      vi.spyOn(environmentShell, "hasSnapshotAtom").mockReturnValue(hasSnapshot),
+    ]) {
+      stack.defer(() => spy.mockRestore());
+    }
+    const registry = stack.adopt(
+      AtomRegistry.make({
+        initialValues: [
+          [environmentCatalog.catalogAtom, AsyncResult.success(catalogState([LOCAL]))],
+        ],
+      }),
+      (made) => made.dispose(),
+    );
+    const wait = environmentShellWaitAtom(LOCAL);
+    registry.mount(allEnvironmentShellsBootstrappedAtom);
+    registry.mount(wait);
+    registry.mount(shellsAnswerAtom);
+    return {
+      connect: (phase: SupervisorConnectionState["phase"], attempt: number) =>
+        registry.set(connection, AsyncResult.success({ ...connectionState(phase), attempt })),
+      setShell: (next: Partial<EnvironmentShellState>) =>
+        registry.set(shell, { ...shellState("empty"), ...next }),
+      answered: () => registry.get(allEnvironmentShellsBootstrappedAtom),
+      wait: () => registry.get(wait),
+      answer: () => registry.get(shellsAnswerAtom),
+      [Symbol.dispose]: () => stack.dispose(),
+    };
+  }
+
+  it("keeps a machine that failed its first tries counted while it retries", () => {
+    using machine = watchMachine();
+    const seen = (phase: SupervisorConnectionState["phase"], attempt: number) => {
+      machine.connect(phase, attempt);
+      return [machine.answered(), machine.wait()];
+    };
+    expect(seen("connecting", 1)).toEqual([false, LOADING]);
+    expect(seen("backoff", 2)).toEqual([false, LOADING]);
+    expect(seen("connecting", 3)).toEqual([false, LOADING]);
+    expect(seen("backoff", 3)).toEqual([true, UNREACHABLE]);
+    expect(seen("connecting", 4)).toEqual([true, UNREACHABLE]);
+    // Returning to the app starts the attempts over.
+    expect(seen("connecting", 1)).toEqual([true, UNREACHABLE]);
+    // Connected, its list is on the way again.
+    expect(seen("connected", 1)).toEqual([false, LOADING]);
+    machine.setShell(shellState("live"));
+    expect([machine.answered(), machine.wait()]).toEqual([true, LOADING]);
+  });
+
+  it("ends the wait for a shell that failed to load, without calling the list empty", () => {
+    using machine = watchMachine();
+    machine.connect("connected", 1);
+    machine.setShell({ status: "synchronizing" });
+    expect(machine.wait()).toBe(LOADING);
+    const error = Option.some(new ShellSyncError({ cause: "gone" }));
+    machine.setShell({ error });
+    // One failure may be a blip, and a retry clears the error while it runs.
+    expect(machine.answer()).toBe(LOADING);
+    machine.setShell({ status: "synchronizing" });
+    expect(machine.answer()).toBe(LOADING);
+    machine.setShell({ error });
+    expect(machine.answer()).toBe(FAILED);
+    machine.setShell({ status: "synchronizing" });
+    expect(machine.answer()).toBe(FAILED);
+    // A link's project may still be on it.
+    expect(machine.answered()).toBe(false);
   });
 
   it("settles with no environments when no primary is expected", () => {

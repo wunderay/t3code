@@ -1,5 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { beforeEach, vi } from "vite-plus/test";
 
 const { values, getItemAsync, setItemAsync, uuidv4 } = vi.hoisted(() => {
@@ -19,10 +21,13 @@ const { values, getItemAsync, setItemAsync, uuidv4 } = vi.hoisted(() => {
 });
 
 vi.mock("expo-secure-store", () => ({ getItemAsync, setItemAsync }));
+vi.mock("expo-sqlite", () => ({}));
 vi.mock("expo-crypto", () => ({ randomUUID: uuidv4 }));
 
 import "../lib/uuid";
 
+import * as MobileDatabase from "./mobile-database";
+import * as MobilePreferences from "./mobile-preferences";
 import * as MobileSecureStorage from "./mobile-secure-storage";
 import * as MobileStorage from "./mobile-storage";
 
@@ -66,4 +71,30 @@ describe("mobile device identity", () => {
       expect(setItemAsync).not.toHaveBeenCalled();
     }),
   );
+});
+
+it.effect("keeps the chosen thread order after the app restarts", () => {
+  let stored = Option.none<MobileDatabase.StoredPreferencesJson>();
+  const database = Layer.mock(MobileDatabase.MobileDatabase)({
+    loadPreferencesJson: Effect.sync(() => stored),
+    savePreferencesJson: (payload, updatedAt) =>
+      Effect.sync(() => {
+        stored = Option.some({ payload, updatedAt });
+      }),
+  });
+  const started = <A, E>(
+    run: (store: MobilePreferences.MobilePreferencesStore["Service"]) => Effect.Effect<A, E>,
+  ) =>
+    MobilePreferences.MobilePreferencesStore.use(run).pipe(
+      Effect.provide(
+        MobilePreferences.layer.pipe(Layer.provide([database, MobileSecureStorage.layer])),
+      ),
+    );
+  return Effect.gen(function* () {
+    yield* started((store) => store.savePatch({ threadFamilySort: "name" }));
+    expect(yield* started((store) => store.load)).toEqual({ threadFamilySort: "name" });
+    // A choice this version does not know falls back to the default.
+    stored = Option.map(stored, (row) => ({ ...row, payload: '{"threadFamilySort":"size"}' }));
+    expect(yield* started((store) => store.load)).toEqual({});
+  });
 });

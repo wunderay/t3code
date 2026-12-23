@@ -8,6 +8,7 @@ import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { Menu } from "../../../components/ui/Menu";
+import { SkeletonRows } from "../../../components/ui/Loading";
 import { useProjects } from "../../../state/entities";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
@@ -55,7 +56,9 @@ function Sessions({ environmentId }: { readonly environmentId: EnvironmentId }) 
   const forget = useAtomCommand(serverEnvironment.forgetCloudSession, "forget cloud session");
   const [id, setId] = useState<ProjectId | null>(null);
   const [prompt, setPrompt] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState<CloudSessionCloud | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = starting !== null;
   const project = projects.find((item) => item.id === id);
   const launch = (cloud: CloudSessionCloud) => {
     if (!project || !prompt.trim() || !canStart || busy) return;
@@ -64,12 +67,12 @@ function Sessions({ environmentId }: { readonly environmentId: EnvironmentId }) 
       message: gt`Start a cloud session for ${{ project: project.title }}?`,
       confirmText: gt`Start session`,
       onConfirm: async () => {
-        setBusy(true);
+        setStarting(cloud);
         const result = await start({
           environmentId,
           input: { projectId: project.id, cloud, prompt: prompt.trim() },
         });
-        setBusy(false);
+        setStarting(null);
         if (result._tag === "Success") setPrompt("");
       },
     });
@@ -100,11 +103,13 @@ function Sessions({ environmentId }: { readonly environmentId: EnvironmentId }) 
           <View className="flex-row flex-wrap gap-2">
             <Button
               label="Claude Code"
+              loading={starting === "claude"}
               disabled={!project || !prompt.trim() || busy}
               onPress={() => launch("claude")}
             />
             <Button
               label="Codex"
+              loading={starting === "codex"}
               disabled={!project || !prompt.trim() || busy}
               onPress={() => launch("codex")}
             />
@@ -114,9 +119,17 @@ function Sessions({ environmentId }: { readonly environmentId: EnvironmentId }) 
       <Button
         label={gt`Refresh`}
         tone="text"
-        onPress={() => void refresh({ environmentId, input: {} })}
+        loading={refreshing}
+        onPress={() => {
+          setRefreshing(true);
+          void refresh({ environmentId, input: {} }).finally(() => setRefreshing(false));
+        }}
       />
-      {query.error ? <Text className="text-danger-foreground">{query.error}</Text> : null}
+      {query.error ? (
+        <Text className="text-danger-foreground">{query.error}</Text>
+      ) : query.data === null ? (
+        <SkeletonRows label={gt`Loading…`} rows={2} detail className="px-0" />
+      ) : null}
       {query.data?.sessions.map((session) => {
         const url = session.url;
         return (

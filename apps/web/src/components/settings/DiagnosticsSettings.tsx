@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
+import { SkeletonRows } from "../LoadingGhosts";
 import { ProcessSignalActions } from "./ProcessSignalActions";
 import { resolveUsageAccess } from "@t3tools/client-runtime/state/usage-access";
 import { environmentSession } from "../../state/session";
@@ -145,7 +146,8 @@ function StatsGrid({ children }: { children: ReactNode }) {
   );
 }
 
-function EmptyRows({ label }: { label: string }) {
+function EmptyRows({ label, loading }: { label: string; loading: boolean }) {
+  if (loading) return <SkeletonRows label={label} rowClassName="px-4 py-2 sm:px-5" />;
   return <div className="px-4 py-4 text-xs text-muted-foreground sm:px-5">{label}</div>;
 }
 
@@ -329,7 +331,7 @@ function ProcessDiagnosticsTable({
   canMaintainEnvironment: boolean;
   signalingPid: number | null;
   onSignal: (pid: number, signal: ServerProcessSignal) => void;
-  emptyLabel?: string;
+  emptyLabel?: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -574,7 +576,7 @@ function ProcessResourceHistoryTable({
   emptyLabel,
 }: {
   processes: ReadonlyArray<ServerProcessResourceHistorySummary>;
-  emptyLabel: string;
+  emptyLabel: ReactNode;
 }) {
   const m = useMessages();
   const shallowestChildDepth = processes.reduce<number | null>((minDepth, process) => {
@@ -1047,9 +1049,11 @@ function DiagnosticsSettingsBody() {
           signalingPid={signalingPid}
           onSignal={signalProcess}
           emptyLabel={
-            isProcessInitialLoading
-              ? gt`Loading live processes...`
-              : gt`No live descendant processes found.`
+            isProcessInitialLoading ? (
+              <SkeletonRows label={gt`Loading live processes...`} rowClassName="py-1" />
+            ) : (
+              gt`No live descendant processes found.`
+            )
           }
         />
       </SettingsSection>
@@ -1117,9 +1121,14 @@ function DiagnosticsSettingsBody() {
         <ProcessResourceHistoryTable
           processes={resourceData?.topProcesses ?? []}
           emptyLabel={
-            isResourceInitialLoading
-              ? gt`Collecting process resource samples...`
-              : gt`No process resource samples found for this window.`
+            isResourceInitialLoading ? (
+              <SkeletonRows
+                label={gt`Collecting process resource samples...`}
+                rowClassName="py-1"
+              />
+            ) : (
+              gt`No process resource samples found for this window.`
+            )
           }
         />
       </SettingsSection>
@@ -1240,6 +1249,7 @@ function DiagnosticsSettingsBody() {
           </DiagnosticsTable>
         ) : (
           <EmptyRows
+            loading={isInitialLoading}
             label={isInitialLoading ? gt`Loading failures...` : gt`No failed spans found.`}
           />
         )}
@@ -1270,6 +1280,7 @@ function DiagnosticsSettingsBody() {
           </DiagnosticsTable>
         ) : (
           <EmptyRows
+            loading={isInitialLoading}
             label={
               isInitialLoading ? gt`Loading failure groups...` : gt`No repeated failures found.`
             }
@@ -1302,7 +1313,10 @@ function DiagnosticsSettingsBody() {
             ))}
           </DiagnosticsTable>
         ) : (
-          <EmptyRows label={isInitialLoading ? gt`Loading slow spans...` : gt`No spans found.`} />
+          <EmptyRows
+            loading={isInitialLoading}
+            label={isInitialLoading ? gt`Loading slow spans...` : gt`No spans found.`}
+          />
         )}
       </SettingsSection>
 
@@ -1376,6 +1390,7 @@ function DiagnosticsSettingsBody() {
           </ScrollArea>
         ) : (
           <EmptyRows
+            loading={isInitialLoading}
             label={isInitialLoading ? gt`Loading recent logs...` : gt`No warnings or errors found.`}
           />
         )}
@@ -1409,7 +1424,10 @@ function DiagnosticsSettingsBody() {
             ))}
           </DiagnosticsTable>
         ) : (
-          <EmptyRows label={isInitialLoading ? gt`Loading span names...` : gt`No spans found.`} />
+          <EmptyRows
+            loading={isInitialLoading}
+            label={isInitialLoading ? gt`Loading span names...` : gt`No spans found.`}
+          />
         )}
       </SettingsSection>
       {exportFormEnvironmentId === environmentId && <TelemetryExportSettings />}

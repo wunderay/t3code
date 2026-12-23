@@ -13,6 +13,7 @@ import { QuoteIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { useHoldClientSwap } from "~/hooks/useHoldClientSwap";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
 import {
@@ -235,6 +236,8 @@ export function AnnotatableCodeView({
     comment: ReviewCommentContext;
   } | null>(null);
   const [draftTextStore] = useState(createDraftTextStore);
+  // A comment scrolled out of view has no field that shows its text.
+  useHoldClientSwap(draft !== null);
 
   const filesByKey = new Map(files.map((file) => [file.fileKey, file]));
   const selectedFileDiff = selectedLines ? filesByKey.get(selectedLines.id)?.fileDiff : undefined;

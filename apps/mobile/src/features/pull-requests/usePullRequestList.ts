@@ -5,6 +5,7 @@ import {
   pullRequestPendingEditsAtom,
   pullRequestPendingEditsFor,
 } from "@t3tools/client-runtime/state/pull-requests";
+import { awaitsFirstAnswer } from "@t3tools/client-runtime/state/shell";
 import { RegistryContext, useAtomMount, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
 import {
   executeAtomQuery,
@@ -24,6 +25,7 @@ import {
   pullRequestListPagesKey,
   pullRequestListStatsFamily,
 } from "../../state/pull-requests";
+import { environmentPresentations } from "../../state/presentation";
 import {
   appendPullRequestListPage,
   mergeEnvironmentPullRequestPages,
@@ -64,9 +66,14 @@ const sourcesFamily = Atom.family((key: string) => {
       // Per-row edit atoms cost a key and a subscription each, so rows skip them while the
       // environment has no write in flight; this read still re-derives the list when one starts.
       const editing = get(pullRequestPendingEditsAtom(target.environmentId)).length > 0;
+      const result = get(composerPullRequests.list(target));
       return {
         target,
-        result: get(composerPullRequests.list(target)),
+        result,
+        awaited: awaitsFirstAnswer(
+          result,
+          get(environmentPresentations.connectionPhaseAtom(target.environmentId)) === "connected",
+        ),
         pages:
           pages === null
             ? null
@@ -383,7 +390,7 @@ export function usePullRequestList(targets: readonly ListTarget[]) {
     entries,
     answeredHeads,
     error: errors.map((error) => error.message).join("\n") || null,
-    isPending: sources.some(({ result }) => result.waiting) && !data.entries.length,
+    isPending: sources.some(({ awaited }) => awaited),
     continued: data.continued,
     loadMore,
     onRefresh,

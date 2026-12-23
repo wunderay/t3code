@@ -64,6 +64,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
+import { SkeletonRows } from "../LoadingGhosts";
 import {
   prepareDraftCheckout,
   usePullRequestDefaultMergeMethodResolver,
@@ -2401,7 +2402,7 @@ export function PullRequestDetailPanel({
           <PullRequestMarkdownContext value={markdownContext}>
             {mountedTabs.has("artifacts") && artifactsUrl && !backgroundThread ? (
               <Suspense
-                fallback={tab === "artifacts" && <DiffPanelLoadingState label={gt`Loading…`} />}
+                fallback={tab === "artifacts" && <SkeletonRows label={gt`Loading…`} icon detail />}
               >
                 <PullRequestArtifactsTab
                   key={`${tabScopeKey}:${shownHeadSha}`}

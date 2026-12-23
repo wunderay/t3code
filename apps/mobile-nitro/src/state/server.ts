@@ -4,6 +4,7 @@ import {
   createOutdatedServerUpdateCommand,
 } from "@t3tools/client-runtime/state/outdatedServerUpdate";
 import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
+import { createServerUpdateStartedAtom } from "@t3tools/client-runtime/state/shell";
 import {
   createEnvironmentSessionAtoms,
   sessionDeniesScope,
@@ -19,6 +20,7 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
+import { environmentCatalog } from "./environmentCatalog.ts";
 import { appAtomRegistry } from "./registry.ts";
 
 export const environmentSession = createEnvironmentSessionAtoms(connectionAtomRuntime);
@@ -34,6 +36,10 @@ export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRunt
 
 export const describeOutdatedServer = createOutdatedServerDescriptionCommand(connectionAtomRuntime);
 export const updateOutdatedServer = createOutdatedServerUpdateCommand(connectionAtomRuntime);
+export const serverUpdateStartedAtom = createServerUpdateStartedAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  updateStateAtom: serverEnvironment.updateStateAtom,
+});
 
 /** Whether the host has answered and grants this session `scope`. */
 export function sessionHasScope(

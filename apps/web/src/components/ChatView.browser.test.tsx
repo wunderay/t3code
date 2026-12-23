@@ -7,6 +7,7 @@ import {
 import {
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2GetThreadProjectionError,
   type OrchestrationV2ThreadLaunchInput,
   RunId,
   ThreadId,
@@ -1282,6 +1283,53 @@ it("leaves a deleted thread's link when the environment has no other threads", a
   });
 
   expect(await leftDeletedThread).toBe("/");
+});
+
+it("a listed thread whose messages keep failing to load says so, and nothing moves meanwhile", async () => {
+  const thread = threadWithHistory("thread-failing", 1);
+  using _environment = installFakeEnvironment([thread]);
+  const { fetch } = globalThis;
+  // Its HTTP snapshot fails as well; a 404 would say that the thread is gone.
+  using _fetch = stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input instanceof Request ? input.url : input).includes(`/threads/${thread.id}/`)
+      ? Promise.resolve(new Response(null, { status: 500 }))
+      : fetch(input, init),
+  );
+  let attempts = 0;
+  using _failing = answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribeThread, () => {
+    attempts += 1;
+    return Stream.fail(
+      new OrchestrationV2GetThreadProjectionError({ threadId: thread.id, message: "gone" }),
+    );
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText("Could not sync messages")).toBeVisible();
+  const failed = attempts;
+  const seen = new Set<string>();
+  // Through the retries that follow.
+  await vi.waitFor(
+    () => {
+      const status = document.querySelector("[data-composer-sync-status]");
+      seen.add(
+        `${status?.textContent}, ${document.querySelectorAll("[data-timeline-loading-bars]").length} bars`,
+      );
+      expect(attempts).toBeGreaterThan(failed + 1);
+    },
+    { timeout: 10_000, interval: 20 },
+  );
+  expect([...seen]).toEqual(["Could not sync messages, 0 bars"]);
+  await expect.element(page.getByText("No messages yet")).not.toBeInTheDocument();
 });
 
 it("a delegated thread names its source by the environment's current name in both places", async () => {

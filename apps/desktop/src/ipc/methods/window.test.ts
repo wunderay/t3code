@@ -11,6 +11,9 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";
 import type * as Electron from "electron";
+import * as NodeEvents from "node:events";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The client folder is read through promises.
+import * as NodeFSP from "node:fs/promises";
 
 const { focusedWebContents, ownerWindow } = vi.hoisted(() => ({
   focusedWebContents: vi.fn(),
@@ -27,18 +30,22 @@ import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
+import * as DesktopCustomFrontend from "../../app/DesktopCustomFrontend.ts";
 import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import { desktopClient } from "../../window/liveClient.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
   getLocalEnvironmentBootstraps,
   installRelayTelemetryEnabled,
+  isCustomFrontend,
   pickFolder,
   probeRemoteEditors,
   readMedia,
+  restoreBundledFrontend,
   syncHtmlFullscreen,
   toLocalBackendPath,
 } from "./window.ts";
@@ -157,6 +164,86 @@ describe("getLocalEnvironmentBootstraps", () => {
         ]),
       ),
     ),
+  );
+});
+
+describe("restoreBundledFrontend", () => {
+  it.effect.each([false, true])(
+    "goes back from an applied client build, custom frontend shown: %s",
+    (custom) => {
+      const files = new Map([
+        ["clients/current", "build-1"],
+        ["clients/build-1/index.html", '<script type="module" src="/assets/main.js"></script>'],
+        ["clients/build-1/assets/main.js", "entry"],
+        ["clients.json", '{"approved":["a"],"proven":{"build":"build-1","hash":"a"}}'],
+      ]);
+      const contents = Object.assign(new NodeEvents.EventEmitter(), { reloads: 0 });
+      const window = {
+        webContents: Object.assign(contents, {
+          reloadIgnoringCache: () => {
+            contents.reloads++;
+            contents.emit("did-navigate");
+          },
+        }),
+      } as unknown as Electron.BrowserWindow;
+      let restores = 0;
+      const layer = Layer.merge(
+        Layer.mock(DesktopCustomFrontend.DesktopCustomFrontend)({
+          current: () => (custom && restores === 0 ? { assetDirectory: "custom" } : undefined),
+          restore: Effect.sync(() => void restores++),
+        }),
+        Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedSome(window) }),
+      );
+      return Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          desktopClient.open({
+            root: "clients",
+            read: async (path) => files.get(path),
+            write: async (path, text) => void files.set(path, text),
+            hash: async () => "a",
+            overridden: () => false,
+          }),
+        );
+        assert.isTrue(yield* isCustomFrontend.handler());
+        yield* restoreBundledFrontend.handler(undefined);
+        assert.isFalse(yield* isCustomFrontend.handler());
+        assert.equal(files.get("clients/current"), "bundled");
+        yield* restoreBundledFrontend.handler(undefined);
+        // A custom frontend reloads the window itself.
+        assert.equal(contents.reloads, custom ? 0 : 1);
+        assert.equal(restores, 2);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("goes back from a custom frontend when no client build was ever handed over", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const profile = yield* fs.makeTempDirectoryScoped();
+      let restores = 0;
+      yield* Effect.promise(() =>
+        desktopClient.open({
+          root: `${profile}/repairs/clients/1.0.0`,
+          read: (path) => NodeFSP.readFile(path, "utf8").catch(() => undefined),
+          write: (path, text) => NodeFSP.writeFile(path, text),
+          hash: async () => undefined,
+          overridden: () => true,
+        }),
+      );
+      yield* restoreBundledFrontend.handler(undefined).pipe(
+        Effect.provide(
+          Layer.merge(
+            Layer.mock(DesktopCustomFrontend.DesktopCustomFrontend)({
+              current: () => ({ assetDirectory: "custom" }),
+              restore: Effect.sync(() => void restores++),
+            }),
+            Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedNone }),
+          ),
+        ),
+      );
+      assert.equal(restores, 1);
+      assert.deepEqual(yield* fs.readDirectory(profile), []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
 

@@ -17,6 +17,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { GuideOutline } from "./GuideOutline";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { LoadingLine } from "../../../components/ui/Loading";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
 import { PullRequestCardGroup, PullRequestCardRow } from "../PullRequestControls";
 import { PullRequestMarkdown, PullRequestMarkdownRepository } from "../PullRequestMarkdown";
@@ -167,7 +168,11 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                 <T>This guide was rewritten. Go back to start the new tour.</T>
               </Text>
             ) : !stop ? (
-              <Text>{state.error ?? gt`Loading stop…`}</Text>
+              state.error ? (
+                <Text>{state.error}</Text>
+              ) : (
+                <LoadingLine label={gt`Loading stop…`} />
+              )
             ) : (
               <>
                 <GuideNotice state={state} />

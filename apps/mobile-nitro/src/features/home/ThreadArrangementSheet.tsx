@@ -23,8 +23,6 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { useNavigation } from "nitro-ui-navigation";
 import {
   AnimationCurve,
-  GestureRecognizerState,
-  PanGestureRecognizer,
   ScrollView,
   ScrollViewContent,
   Text,
@@ -51,7 +49,8 @@ import {
   steadyShellsHoldingEnvironmentIdsAtom,
   useLiveThreadRows,
 } from "../../state/threads.ts";
-import { ContextMenu, type MenuEntry } from "../../ui/ContextMenu.tsx";
+import type { MenuEntry } from "../../ui/ContextMenu.tsx";
+import { DragHandle } from "../../ui/DragHandle.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -131,71 +130,6 @@ function ArrangementRow(props: {
       </View>
       <View layout={{ height: 1 }} style={{ background: theme.borderSubtle }} />
     </View>
-  );
-}
-
-function DragHandle(props: {
-  readonly disabled: boolean;
-  readonly containerRef: { readonly current: ViewRef | null };
-  readonly onStart: () => void;
-  readonly onMove: (translationY: number) => void;
-  readonly onEnd: (cancelled: boolean) => void;
-  readonly menuItems: ReadonlyArray<MenuEntry>;
-  readonly onMenuSelect: (id: string) => void;
-}) {
-  const theme = useTheme();
-  const latest = useRef(props);
-  useLayoutEffect(() => {
-    latest.current = props;
-  });
-
-  const gestureRecognizers = useMemo(() => {
-    if (props.disabled) return [];
-    const pan = new PanGestureRecognizer();
-    pan.minimumNumberOfTouches = 1;
-    pan.maximumNumberOfTouches = 1;
-    pan.onPan = (recognizer, view) => {
-      const parent = latest.current.containerRef.current ?? view;
-      switch (recognizer.state) {
-        case GestureRecognizerState.Began:
-          latest.current.onStart();
-          break;
-        case GestureRecognizerState.Changed:
-          latest.current.onMove(recognizer.translation(parent).y);
-          break;
-        case GestureRecognizerState.Ended:
-          latest.current.onMove(recognizer.translation(parent).y);
-          latest.current.onEnd(false);
-          break;
-        case GestureRecognizerState.Cancelled:
-        case GestureRecognizerState.Failed:
-          latest.current.onEnd(true);
-          break;
-      }
-    };
-    return [pan];
-  }, [props.disabled]);
-
-  const handle = (
-    <View
-      gestureRecognizers={gestureRecognizers}
-      layout={{
-        width: 48,
-        height: 48,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-      style={{ opacity: props.disabled ? 0.3 : 1 }}
-    >
-      <Icon name="line.3.horizontal" size={20} color={theme.muted} />
-    </View>
-  );
-
-  if (props.disabled || props.menuItems.length === 0) return handle;
-  return (
-    <ContextMenu items={props.menuItems} onSelect={props.onMenuSelect}>
-      {handle}
-    </ContextMenu>
   );
 }
 

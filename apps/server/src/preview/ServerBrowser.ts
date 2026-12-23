@@ -98,6 +98,7 @@ import {
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 import { rawAsset } from "../rawAsset.ts";
+import * as Generation from "../hot/Generation.ts";
 
 type ServerBrowserContextsLike = Pick<
   ServerBrowserContexts,
@@ -4227,4 +4228,6 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(ServerBrowser, make);
+export const layer = Layer.effect(ServerBrowser, make).pipe(
+  Generation.hostLayer("server-browser", 1),
+);

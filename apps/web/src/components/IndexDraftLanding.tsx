@@ -1,35 +1,38 @@
-import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { isElectron } from "../env";
+import { HomeLoading } from "./HomeLoading";
 import { NoProjectsHero } from "./NoProjectsHero";
 import { Button } from "./ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
-import { SidebarInset } from "./ui/sidebar";
-import { WorkspacePageHeader } from "./WorkspacePageHeader";
 import { pickHomeProject } from "../homeDraft";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import {
   readProject,
-  useAllEnvironmentShellsBootstrapped,
   useProjects,
+  useShellsAnswer,
   useVisibleThreadShells,
 } from "../state/entities";
 import { useConnectedEnvironmentIds, usePrimaryEnvironment } from "../state/environments";
-import { expectsPrimaryEnvironment, useEnvironmentShellHasSnapshot } from "../state/shell";
+import {
+  expectsPrimaryEnvironment,
+  FAILED,
+  UNDISCOVERED,
+  useEnvironmentShellHasSnapshot,
+} from "../state/shell";
 
 const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
 
 export function IndexDraftLanding({ holdDraft }: { readonly holdDraft: boolean }) {
   const projects = useProjects();
   const threads = useVisibleThreadShells();
-  const bootstrapped = useAllEnvironmentShellsBootstrapped();
+  const answer = useShellsAnswer();
+  const waiting = answer < FAILED;
   const primary = usePrimaryEnvironment();
   const primaryHasSnapshot = useEnvironmentShellHasSnapshot(primary?.environmentId ?? null);
   const connected = useConnectedEnvironmentIds();
@@ -46,7 +49,7 @@ export function IndexDraftLanding({ holdDraft }: { readonly holdDraft: boolean }
   const phase = primary?.connection.phase ?? "available";
   const starting = phase === "available" || phase === "connecting";
   const waitingForPrimary =
-    !bootstrapped &&
+    waiting &&
     !primaryHasSnapshot &&
     (starting || phase === "connected") &&
     expectsPrimaryEnvironment();
@@ -98,22 +101,18 @@ export function IndexDraftLanding({ holdDraft }: { readonly holdDraft: boolean }
           }));
         }}
       />
-    ) : null;
+    ) : (
+      <HomeLoading />
+    );
   }
-  // A pending environment cannot prove the workspace is empty.
-  return bootstrapped ? <NoProjectsHero /> : null;
+  // A pending environment cannot prove the workspace is empty, but one never found is not loading.
+  if (waiting) return timedOut && answer === UNDISCOVERED ? null : <HomeLoading />;
+  return <NoProjectsHero />;
 }
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
-  const gt = useGT();
-  const contentArea = workspaceAreaProps("home", 1, gt({ context: "the home screen" })`Home`);
   return (
-    <SidebarInset
-      {...contentArea}
-      role="main"
-      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
-    >
-      {isElectron ? <WorkspacePageHeader electron /> : null}
+    <HomeLoading>
       <Empty className="flex-1">
         <EmptyHeader className="max-w-md">
           <EmptyTitle>
@@ -130,6 +129,6 @@ function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
           </div>
         </EmptyHeader>
       </Empty>
-    </SidebarInset>
+    </HomeLoading>
   );
 }

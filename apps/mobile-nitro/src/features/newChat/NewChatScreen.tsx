@@ -326,7 +326,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     if (submitting) return m(msg("Starting the thread…"));
     if (cloning) return m(msg("Wait for the project clone to finish."));
     const ready = environmentId !== null && readEnvironmentReady(environmentId);
-    if (ready && branchesResult._tag === "Initial" && project !== null && !isScratchDraft)
+    if (ready && branchList === null && project !== null && !isScratchDraft)
       return m(msg("Still reading the project's branches."));
     setSubmitting(true);
     // An incoming share waits for this, so it never lands on the thread being sent.

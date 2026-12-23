@@ -121,6 +121,7 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { BrowserImportWizard, type WizardTarget } from "./BrowserImportWizard";
 import type { ImportOutcome } from "./browserImportWizard.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Spinner } from "../ui/spinner";
 
 const FILL_VALUE = "fill";
 const RESPONSIVE_VALUE = "responsive";
@@ -1440,6 +1441,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                 <MenuItem disabled>{cookieImportDenial}</MenuItem>
               ) : sources === null ? (
                 <MenuItem disabled>
+                  <Spinner aria-hidden />
                   <T>Looking for browsers…</T>
                 </MenuItem>
               ) : importableSources.length === 0 ? (

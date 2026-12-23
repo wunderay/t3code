@@ -55,6 +55,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { kept } from "../hot/Generation.ts";
+import { busy, duringShift, isSuccessor, onDuty } from "../hot/Duty.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -605,11 +607,24 @@ export const layer = Layer.effect(
       webhookPolicyBlock !== undefined && task.schedule.type === "webhook"
         ? { ...task, blockedByPolicy: webhookPolicyBlock }
         : task;
-    const webhookPermits = yield* Ref.make<ReadonlyMap<ScheduledTaskId, Semaphore.Semaphore>>(
-      new Map(),
-    );
-    // Include creation time so late deliveries cannot decrement a recreated task's count.
-    const webhookQueued = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
+    const { webhookPermits, webhookQueued, pendingInFlight, activeRuns, changesPubSub } =
+      yield* kept(
+        "scheduled task runs",
+        1,
+        Effect.gen(function* () {
+          return {
+            webhookPermits: yield* Ref.make<ReadonlyMap<ScheduledTaskId, Semaphore.Semaphore>>(
+              new Map(),
+            ),
+            // Include creation time so late deliveries cannot decrement a recreated task's count.
+            webhookQueued: yield* Ref.make<ReadonlyMap<string, number>>(new Map()),
+            pendingInFlight: yield* Ref.make<ReadonlySet<string>>(new Set()),
+            activeRuns: yield* Ref.make<ReadonlySet<ScheduledTaskId>>(new Set()),
+            // Notifications re-emit the full list; slow subscribers need only the newest dirty signal.
+            changesPubSub: yield* PubSub.sliding<void>(1),
+          };
+        }),
+      );
     const webhookRateWindows = yield* Ref.make<ReadonlyMap<ScheduledTaskId, RateWindow>>(new Map());
     const webhookRejectedRateWindows = yield* Ref.make<ReadonlyMap<ScheduledTaskId, RateWindow>>(
       new Map(),
@@ -617,13 +632,9 @@ export const layer = Layer.effect(
     const webhookDedupeLogWindows = yield* Ref.make<
       ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>
     >(new Map());
-    const pendingInFlight = yield* Ref.make<ReadonlySet<string>>(new Set());
     const webhookFilteredLogWindows = yield* Ref.make<
       ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>
     >(new Map());
-    const activeRuns = yield* Ref.make<ReadonlySet<ScheduledTaskId>>(new Set());
-    // Notifications re-emit the full list; slow subscribers need only the newest dirty signal.
-    const changesPubSub = yield* PubSub.sliding<void>(1);
     const dueTasks = DueHint.make();
     const pendingWebhooks = DueHint.make();
     // Every scheduled_tasks write that can change next_run_at, enabled or run state notifies.
@@ -1320,6 +1331,7 @@ export const layer = Layer.effect(
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not record scheduled run outcome", { taskId, cause }),
         ),
+        duringShift,
         FiberMap.run(outcomeWatches, taskId),
         Effect.asVoid,
       );
@@ -1912,6 +1924,7 @@ export const layer = Layer.effect(
               ),
               // Not awaited: a dispatch that never returns would hold the scheduler's
               // permit and stop every other task. activeRuns keeps a task to one run.
+              busy,
               Effect.forkIn(serviceScope, { startImmediately: true }),
             ),
           { discard: true },
@@ -1921,6 +1934,7 @@ export const layer = Layer.effect(
 
     // Recover crash-left running rows that the due-task filter would otherwise skip forever.
     yield* Effect.gen(function* () {
+      if (yield* isSuccessor) return;
       const rows = yield* selectAllRows();
       const stuck = rows.filter((row) => row.last_run_status === "running");
       if (stuck.length === 0) return;
@@ -2040,8 +2054,8 @@ export const layer = Layer.effect(
       ),
     );
 
-    // Resume outcome watches for turns a restart left unfinished.
-    yield* sql<{
+    // Resume outcome watches for turns a restart, or the server generation before, left unfinished.
+    const resumeOutcomeWatches = sql<{
       task_id: ScheduledTaskId;
       last_run_at: string;
       pending_outcome_thread_id: ThreadId;
@@ -2067,6 +2081,11 @@ export const layer = Layer.effect(
       Effect.catch((cause) =>
         Effect.logWarning("Could not resume scheduled run outcome watches", { cause }),
       ),
+    );
+    yield* resumeOutcomeWatches.pipe(
+      Effect.andThen(Effect.never),
+      onDuty,
+      Effect.forkScoped({ startImmediately: true }),
     );
 
     yield* scheduler.register("scheduled-tasks", runDueTasks());
@@ -3273,6 +3292,7 @@ export const layer = Layer.effect(
             // A relay-delivered webhook is traced to the relay; the run it starts is local work
             // whose spans carry workspace paths.
             withLocalTracing,
+            busy,
             Effect.forkIn(serviceScope),
           );
           // Dispatch owns the accepted delivery now; retries must keep its claim.
@@ -3445,7 +3465,7 @@ export const layer = Layer.effect(
                     return next;
                   })
                 : Effect.void,
-          ).pipe(Effect.forkIn(serviceScope));
+          ).pipe(busy, Effect.forkIn(serviceScope));
         },
         { discard: true },
       );

@@ -7323,6 +7323,19 @@
       }
     ]
   ],
+  "62bfb59454ef4be1": "Could not answer for the build",
+  "eb00449263936d9d": ["Run a new build of T3 Code on ", ["environment"], "?"],
+  "8eac6e4c502eb57e": [
+    "It is build ",
+    ["hash"],
+    " from ",
+    ["folder"],
+    " and can do anything your account can. Agents keep working."
+  ],
+  "893f1b9432662b16": "Allow",
+  "1ae0b93d7114b03a": ["The new build of T3 Code on ", ["environment"]],
+  "700d206c3848642c": "T3 Code was changed",
+  "99e98c1b7e986063": "This page reloads once nothing you typed or started here would be lost.",
   "2a4f4579de5fe8cc": [
     "This environment is managed by ",
     {
@@ -8353,6 +8366,11 @@
   "f438fadd0a448d3c": ["Hide Terminal (", ["shortcut"], ")"],
   "e78f574e0e98f656": "Hide Terminal",
   "9b1326a11cfe3308": "No terminal sessions for this thread yet.",
+  "d927fecf115f9755": ["Step ", ["current"], " of ", ["total"]],
+  "73117d4b8973d75f": "T3 Code is updating",
+  "b7f73a461c3fff64": "T3 Code closes and opens again by itself.",
+  "cd2f180f5b06f3aa": "Agents continue afterwards.",
+  "4f231fa43279e499": "This is taking longer than usual. If nothing happens, quit T3 Code and open it again.",
   "f49a87f1d9610d58": "Runs when a worktree thread starts, and when its folder is restored",
   "98afc858aabb8604": "Runs when a thread's worktree is removed",
   "7e8476e7306acabe": "Let this project run its worktree commands?",
@@ -10711,6 +10729,7 @@
   "2f99392641dd648d": "Open fork in this chat",
   "d953677bb0d9bf59": "Open parent thread in this chat",
   "9700c9049eca60f7": "Related threads",
+  "4cd343414fdf5bba": "Sort threads",
   "a0670e2dc3d3c7af": ["Open on ", ["label"]],
   "658f0fb266dfb29d": "Could not open the parent thread",
   "7e2cba596d81ca14": "The parent thread was deleted",
@@ -12270,6 +12289,7 @@
   "da538f16f19de0d3": "Loading…",
   "4a60f865b23293c1": ["Search ", ["projectName"], " files"],
   "2a318dcf1e4415f9": [["error"], " Click to retry."],
+  "647d0f1fcd176e83": "Loading files…",
   "2610f6db57c5e312": [["projectName"], " files"],
   "bb60a3700a8053c6": "More matches available. Refine your search.",
   "ffe1f2305d0a274d": "Loading files…",
@@ -13051,6 +13071,10 @@
   ],
   "c58ba8b3cb30b7ea": "Import projects and their threads",
   "acb2dde56f6e0bf1": "Hide",
+  "8cecc5804d8e07a0": [["machine"], " is restarting. T3 Code reconnects by itself."],
+  "615df65aaa3188b3": "This can take a while with a lot of chat history.",
+  "d1d9319495db677c": "The update did not finish",
+  "ced837b914af7e98": "Back to T3 Code",
   "cd12ee95288b3b73": [
     [
       "count",
@@ -14286,6 +14310,9 @@
   "97c62fbe95afd1cf": "Show newest activity first",
   "d17f0d32825215a6": "Newest first",
   "fec209115d4b4c5c": "Oldest first",
+  "183e20a7427af916": "Recently active",
+  "33a67ef7346d21fb": "Name",
+  "8baeefd9d43770d7": "Family tree",
   "23858658171de9af": [
     [
       "term",
@@ -17621,6 +17648,30 @@
   "130e51beb6cf5aad": "Link an environment",
   "122c3e355699e69d": "Agents here can then launch, message and wait on threads there. It appears under Authorized clients in that environment's Sharing & access, where it can be revoked.",
   "dc9a0b68d101e904": "Already linked. Linking again renews it with the access you pick.",
+  "d0ae3590e76c92ef": "The desktop app's menus and actions are still the installed ones",
+  "8a7dfac204589089": "Some changes need an install",
+  "9adecbb64e931f55": "The desktop app keeps its installed version of these until you install your build and restart. Everything else runs now.",
+  "590e0d03df67e0f5": "Could not roll back.",
+  "6ed06d87120d4d08": "A new build waits for you to allow it.",
+  "3586e0bfb7dc0a85": "Trying a new build apart from your work.",
+  "851f51f2eebb049f": "Changing over. Agents keep working.",
+  "bb47bdef55f85abc": ["Live build on ", ["environment"]],
+  "6b991f9b424157bb": "The installed version runs",
+  "424be00ff920d0c3": ["Build ", ["hash"], " runs"],
+  "2276bb6b93dde074": ["From ", ["folder"], ". It replaced the installed version."],
+  "8e86841bd48e1190": [
+    "From ",
+    ["folder"],
+    ". It replaced build ",
+    ["hash"],
+    " from ",
+    ["before"],
+    "."
+  ],
+  "6bb464666d35beac": "Roll back",
+  "a544eae0c61ac974": "Threads still on the previous code",
+  "09ec08195fe0bd61": "Each moves to the running code with its next message, once its agent is done.",
+  "8b54e70ad264598a": "Work that began on the previous code is still finishing",
   "9920fdb274a59504": "Prefer",
   "ca272a649715dd4d": "Normal",
   "796905c02c52d80b": "Less often",
@@ -17748,10 +17799,10 @@
   "5446e5374cd0f737": "Search open-source licenses",
   "e9eacd84866775f5": "Search licenses",
   "625344d95c2375c8": "Third-party notices",
+  "c2eb589d3b4f2076": "Loading open-source notices…",
   "63e2c8e62b42ac1e": "Search licenses",
   "c25215fb0fe7b236": "Open-source notices are unavailable",
   "dfabc4c20ab78d41": "No licenses match that search.",
-  "a6f0345697704afa": "Loading open-source notices…",
   "b52370a0dcac31a2": "Replay panel animation preview",
   "1ecf552066a9867c": ["Send ", ["signal"]],
   "7048eb1a797cac72": [
@@ -17860,6 +17911,7 @@
   "4e75e24839ff0af8": ["Remove ", ["name"], " from the project"],
   "a2aa9ead8070e476": "Failed to remove folder",
   "ef0e6fc93fbefb08": ["Add ", ["name"], " to the project"],
+  "04f2e951064db98f": "Loading folders…",
   "6d08f0285e2bbf34": "Add folder",
   "b7820a37d8ff1918": "Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.",
   "111a44209dc6e701": "Remove",
@@ -17867,7 +17919,6 @@
   "2c5c798252f91fdc": "Add",
   "7e4d1ce9725c2327": "Track a repository or folder anywhere on this project's machine.",
   "477d4252dc7c3df4": "Folder path",
-  "d00aa47a947923ee": "Loading folders…",
   "a4203e75586b0b84": [
     {
       "i": 1,
@@ -18631,6 +18682,7 @@
   "1c4e8f979f5fe1f0": "Listening",
   "9eef6c4b1c023fee": ["Enable ", ["title"]],
   "8e922e5211799412": ["Actions for ", ["title"]],
+  "96177ae2af11c8a2": "Loading delivery…",
   "8b56e0605e19e3dc": "Scheduled run",
   "f0d49fad92e40d2e": "Prompt sent to the agent",
   "bb1b44f68d7576b1": "Run scheduled when the window closes; no run started yet.",
@@ -18640,6 +18692,7 @@
   "c4a5007af7ea4eb1": "Query",
   "87735bb456317f47": "Body (truncated)",
   "d713a16db5371d65": "Body",
+  "8ef0fae8e374c375": "Loading deliveries…",
   "87a8aa2d2ec7fee1": [
     [
       "count",
@@ -18755,9 +18808,7 @@
     }
   ],
   "9bb9879a90bfb76d": "Recent requests to this task's webhook URL.",
-  "53f3f42caf314bb9": "Loading delivery…",
   "f906d0b2fa139ae0": "Signature verified",
-  "5cc9980a293fe634": "Loading deliveries…",
   "a2caf8e617dec086": "No requests yet.",
   "97528ac911519be9": "The URL appears after you save.",
   "6402ef271989506f": "Rotate",
@@ -18951,6 +19002,7 @@
   "a03f1edc7c67a30c": "Update confirmation failed.",
   "d37284be709c98cf": "Could not install update",
   "922783a6b2755f58": "Install failed.",
+  "b0e1fc3b311da39c": [["machine"], " is still on version ", ["version"], "."],
   "3ef224a6d1edb064": "Could not check for updates",
   "3bd99f4244a51051": "Update check failed.",
   "a2574f8f3909bcee": "Download",
@@ -22250,7 +22302,6 @@
   "84c900d1ae72adc6": "Save",
   "5912d817be03247a": "The file changed on disk while you were editing. Saving replaces that change.",
   "0b1e6f5608826387": "Load the file and drop my changes",
-  "f47b4c06aeb77c1c": "Loading the workflow files…",
   "c7e4523200298174": [
     "Every file in",
     " ",
@@ -22286,6 +22337,9 @@
   "543a3951db444a35": "All kinds",
   "a38e1ea592180dcf": "Order",
   "ac0aa5d12ede894b": "Loading workflow runs",
+  "cffdc2b20cace254": "Loading the workflow files…",
+  "2f5a7fc2b59e90be": "Loading the run…",
+  "78b5caa9d9ab4698": "Loading steps…",
   "cbffef669b8d6c8f": "Has not run yet.",
   "3c5913885f50099a": "No run matches the filter.",
   "faddd2cd3785f761": "Nothing waits on you.",
@@ -22367,7 +22421,6 @@
       "c": "Read the guide"
     }
   ],
-  "4af0894e3bf41cce": "Loading the run…",
   "5d8d278ff828102d": "All workflows",
   "3b0f1659172107e4": "All kinds",
   "33f61ceb98a7f91d": "Oldest first",
@@ -22534,7 +22587,6 @@
     }
   ],
   "8bffb377e2a6a7de": "its version is no longer registered",
-  "f92d9132f7b85d1a": "Loading steps…",
   "6ebc59f64c761a49": "Nothing yet.",
   "e3ae04e712a854da": [
     {
@@ -22644,7 +22696,6 @@
   ],
   "5b89593fcd070edf": "may be stalled",
   "16f1a3f1b6ae2035": "This thread is no longer there.",
-  "4963c6955bddfb92": "Loading the thread…",
   "11dd359b78813cb2": "Workflows breadcrumb",
   "6dee991a67aeabcf": "Environment",
   "1cc2901cea59419c": "How to show workflows",
@@ -22656,8 +22707,6 @@
   "16f7df687349b399": "Definitions",
   "bf25ea7a59cfa33d": "Needs you",
   "ff20ebd6cbe36638": "All runs",
-  "f0a212aadfe1257b": "Loading the editor…",
-  "2400254d362de84d": "Loading workflow runs…",
   "20f194e003885e95": [
     "Turn them on for this server in",
     " ",
@@ -23147,6 +23196,7 @@
   "172bd168010e1783": "No speech model matches.",
   "15cf1e5f6faf65ee": "No voice matches.",
   "466fedece1f482ae": "Model",
+  "34cee2928e7ad757": "Loading transcription models…",
   "b04d07a7e53f477b": "The OpenRouter model that transcribes your dictation.",
   "e7099a2abf7a2773": "tts text to speech speak read aloud Grok OpenRouter ElevenLabs voice playback",
   "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
@@ -24822,6 +24872,7 @@
   "7c513e3df48b4e4a": "Model (default if empty)",
   "635238e8c2712f88": "What should the cloud session do?",
   "7bf80b0f25115d02": "Task",
+  "0a04564b811f98a4": "Loading cloud sessions…",
   "6b3b1ab9f76552b7": "Open in the browser",
   "7b1c9779dce9f6f2": "Copy the command that brings it to this machine",
   "153dca26049e2574": "Finished",
@@ -24832,7 +24883,6 @@
   "02bcaccc3a2c3e6c": "The session runs on the provider's machines from the project's pushed branch and uses your provider quota. To work in the cloud from a thread instead, turn on Run in Claude Code cloud or Run in Codex cloud for an instance in Settings.",
   "bba1e3a22505b87f": "Starting…",
   "7a4e5e17bc86fd03": "Start",
-  "83053f53d962b625": "Loading cloud sessions…",
   "b0b9a66ac1e358d5": "No cloud sessions yet.",
   "813b80a5f5f5b855": "Forget",
   "273dd0a74077f8a0": "Ollama",

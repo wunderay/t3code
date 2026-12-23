@@ -87,6 +87,15 @@
     ["port"],
     "). Se um app do T3 Code em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o T3 Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
   ],
+  "2a1e7a38488005f5": "O T3 Code parou enquanto alterava o aplicativo para desktop, então o instalado está em execução.",
+  "de4f9060df888caa": "Os arquivos da compilação mudaram. Aplique-a novamente.",
+  "b3a34767e194af0e": "Você não permitiu o aplicativo para desktop alterado.",
+  "9a059458cd5ab2c6": "A compilação usa outra versão do Effect que não a do aplicativo instalado.",
+  "85223af454aed991": [
+    "Os menus e as ações da compilação precisam de partes que só uma instalação traz: ",
+    ["parts"],
+    "."
+  ],
   "8d0e24a49eef1cd1": "Verifique o servidor de desenvolvimento e tente novamente.",
   "84da4a267b180590": "Compile o app web nesta pasta. A janela recarrega quando o index.html aparecer.",
   "248cca9d2ff58753": "Frontend personalizado indisponível",
@@ -240,5 +249,11 @@
   "b5df3cbb96b1773e": "O T3 Code não conseguiu confirmar se as tarefas locais terminaram. Tente novamente quando não houver atividade.",
   "bef4973e11f1c7af": "Uma atualização do aplicativo para desktop está pendente.",
   "142d0e08b299efd0": "Minimize o T3 Code para que as ferramentas possam terminar. O aplicativo será reiniciado após um minuto de inatividade. Se sair agora, as tarefas locais serão interrompidas.",
-  "f7ec089a1d19775c": "Reiniciar quando estiver ocioso"
+  "f7ec089a1d19775c": "Reiniciar quando estiver ocioso",
+  "43f9fc0cfd7367ad": "Usar o aplicativo para desktop alterado?",
+  "2e6b06132260f8f2": "Esta compilação ao vivo também altera os menus do T3 Code e o que a janela dele pode fazer neste computador. Use apenas código em que você confia: ele pode fazer tudo o que sua conta pode. Seus agentes continuam em execução.",
+  "88021fa6d74d1e43": "Usar a interface alterada?",
+  "2d447d2b46045c41": "Use apenas código em que você confia. O T3 Code troca quando uploads, gravações e formulários abertos terminam e as janelas de thread separadas são fechadas. Seus agentes continuam em execução, e as páginas do navegador integrado são recarregadas quando nenhum agente as estiver usando. Para voltar, abra a paleta de comandos e escolha Frontend personalizado.",
+  "9e97c80823aa338a": "A interface alterada não iniciou.",
+  "6479e14d8e31476f": "O T3 Code voltou à anterior. Seus agentes continuaram em execução."
 }

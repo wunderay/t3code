@@ -5,9 +5,10 @@ import { type PreviewEvent, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import * as Generation from "../hot/Generation.ts";
 import * as PreviewManager from "./Manager.ts";
 
 const DRAIN_LIMIT = 100;
@@ -30,10 +31,28 @@ const collectEvents = Effect.gen(function* () {
   return collector;
 }).pipe(Effect.withSpan("preview.test.collectEvents"));
 
-const layer = PreviewManager.layer.pipe(
-  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-manager-" })),
-  Layer.provide(NodeCrypto.layer),
-  Layer.provide(NodeServices.layer),
+const layerPlatform = ServerConfig.layerTest(process.cwd(), {
+  prefix: "t3-preview-manager-",
+}).pipe(Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer)));
+const layer = PreviewManager.layer.pipe(Layer.provide(layerPlatform));
+
+it.effect("a tab opened after a live build took over does not replace an open one", () =>
+  Effect.gen(function* () {
+    const threadId = freshThreadId();
+    const load = Effect.gen(function* () {
+      vi.resetModules();
+      const build = yield* Effect.promise(() => import("./Manager.ts"));
+      return yield* build.make;
+    });
+    const first = yield* load;
+    yield* first.open({ threadId, url: "http://localhost:1111" });
+    const second = yield* load;
+    yield* second.open({ threadId, url: "http://localhost:2222" });
+    expect((yield* first.list({ threadId })).sessions).toHaveLength(2);
+  }).pipe(
+    Effect.provide(layerPlatform),
+    Effect.provideService(Generation.Host, Generation.makeHost(Layer.makeMemoMapUnsafe())),
+  ),
 );
 
 it.layer(layer)("PreviewManager", (it) => {

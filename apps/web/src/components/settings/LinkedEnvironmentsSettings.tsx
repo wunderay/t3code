@@ -29,6 +29,7 @@ import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
 import { getMessages, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { type ReactNode, useId, useRef, useState } from "react";
+import { SkeletonRows } from "../LoadingGhosts";
 import { textDirection } from "../../textDirection";
 
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -161,7 +162,7 @@ export function LinkedEnvironmentsSettings({
       {links.error ? (
         <SettingsRow title={gt`Could not load linked environments`} description={links.error} />
       ) : !links.data ? (
-        <SettingsRow title={gt`Loading linked environments…`} role="status" />
+        <SkeletonRows label={gt`Loading linked environments…`} rows={2} detail />
       ) : links.data.links.length === 0 ? (
         <SettingsRow
           title={gt`No linked environments`}

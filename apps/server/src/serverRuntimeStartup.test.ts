@@ -15,6 +15,7 @@ import {
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -30,6 +31,7 @@ import * as NetAddress from "effect/net/NetAddress";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderTurnStartServiceTestkit from "../testkit/ProviderTurnStartFixtures.ts";
@@ -46,13 +48,18 @@ import * as DeviceService from "./device/DeviceService.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
+import * as Duty from "./hot/Duty.ts";
+import * as Generation from "./hot/Generation.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as McpSessionRegistryTestkit from "./mcp/McpSessionRegistry.testkit.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "./orchestration-v2/EffectOutbox.ts";
+import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderRuntimeRecoveryService from "./orchestration-v2/ProviderRuntimeRecoveryService.ts";
+import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as RuntimePolicy from "./orchestration-v2/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./orchestration-v2/ThreadCommandExecutor.ts";
@@ -554,6 +561,138 @@ it.effect.each([
       Effect.provideService(ServerActivation, Effect.never),
     );
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+/** Startup as the server generation of `duty`, with what it recovers and stops written down. */
+const startAsGeneration = Effect.fnUntraced(function* (
+  duty: Duty.DutyRecord,
+  activate: Effect.Effect<void> = Effect.void,
+  launcherClient?: ServiceLauncherClient.ServiceLauncherClient["Service"],
+) {
+  const calls: Array<string> = [];
+  const call = (name: string) => Effect.sync(() => void calls.push(name));
+  const dependencies = layerStartupDependencies({
+    cwd: "/startup",
+    ...(launcherClient && { launcherClient }),
+  });
+  const recorded = Layer.mergeAll(
+    Layer.effect(
+      Orchestrator.OrchestratorV2,
+      Effect.map(Orchestrator.OrchestratorV2, (real) => ({
+        ...real,
+        recoverDelegatedTasks: call("recover tasks"),
+      })),
+    ),
+    Layer.effect(
+      ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService,
+      Effect.map(ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService, (real) => ({
+        ...real,
+        recover: Effect.andThen(call("recover runs"), real.recover),
+        prepareForShutdown: call("record running turns"),
+      })),
+    ),
+    Layer.effect(
+      ProviderSessionManager.ProviderSessionManagerV2,
+      Effect.map(ProviderSessionManager.ProviderSessionManagerV2, (real) => ({
+        ...real,
+        shutdown: call("stop agents"),
+      })),
+    ),
+  );
+  const scope = yield* Scope.make();
+  const context = yield* Layer.buildWithScope(
+    ServerRuntimeStartup.layerWithOptions({ activate }).pipe(
+      Layer.provideMerge(recorded.pipe(Layer.provideMerge(dependencies))),
+    ),
+    scope,
+  ).pipe(Effect.provideService(Duty.Duty, duty));
+  yield* Context.get(context, ServerRuntimeStartup.ServerRuntimeStartup).markHttpListening;
+  const events = Context.get(context, ServerLifecycleEvents.ServerLifecycleEvents);
+  return { calls, events, close: Scope.close(scope, Exit.void) };
+});
+
+it.effect(
+  "the first server generation recovers what a stopped process left, and stops agents",
+  () =>
+    Effect.gen(function* () {
+      const duty = Duty.make(true);
+      Duty.startShift(duty, undefined);
+      const { calls, close } = yield* startAsGeneration(duty);
+      yield* Deferred.await(duty.ready);
+      assert.deepStrictEqual(calls, ["recover runs", "recover tasks"]);
+      yield* close;
+      assert.deepStrictEqual(calls.slice(2), ["record running turns", "stop agents"]);
+    }),
+);
+
+it.effect("a later server generation touches nothing before its shift, nor agents after it", () =>
+  Effect.gen(function* () {
+    const duty = Duty.make(false);
+    const { calls, close } = yield* startAsGeneration(duty);
+    yield* Deferred.await(duty.standingBy);
+    assert.deepStrictEqual(calls, []);
+    Duty.startShift(duty, 0);
+    yield* Deferred.await(duty.ready);
+    assert.deepStrictEqual(calls, ["recover tasks"]);
+    // The generation after it gives the work back.
+    Duty.endShift(duty, 0);
+    yield* duty.activity.awaitIdle;
+    Duty.startShift(duty, 0);
+    yield* TestClock.adjust(1);
+    assert.deepStrictEqual(calls, ["recover tasks", "recover tasks"]);
+    Duty.endShift(duty, 0);
+    yield* close;
+    assert.equal(calls.length, 2);
+  }),
+);
+
+it.effect("every server generation tells apps how the update before it ended", () =>
+  Effect.gen(function* () {
+    let asked = 0;
+    const updateOutcome = {
+      id: "update-1",
+      fromVersion: "1.0.0",
+      targetVersion: "1.1.0",
+      status: "rolled-back" as const,
+      reason: "The new version did not start.",
+    };
+    const launcher = ServiceLauncherClient.ServiceLauncherClient.of({
+      managed: true,
+      protocol: SERVICE_LAUNCHER_PROTOCOL,
+      requestUpdate: () => Effect.succeed("unused"),
+      prepareTrial: () => Effect.sync(() => (asked++, updateOutcome)),
+    });
+    const host = Generation.makeHost(Layer.makeMemoMapUnsafe());
+    const outcomeOf = Effect.fnUntraced(
+      function* (duty: Duty.DutyRecord) {
+        const { events, close } = yield* startAsGeneration(duty, Effect.void, launcher);
+        yield* Deferred.await(duty.standingBy);
+        Duty.startShift(duty, 0);
+        yield* events.awaitReady;
+        const ready = (yield* events.snapshot).events.find((event) => event.type === "ready");
+        return { close, outcome: ready?.type === "ready" && ready.payload.updateOutcome };
+      },
+      Effect.provideService(Generation.Host, host),
+    );
+    const first = yield* outcomeOf(Duty.make(true));
+    const second = yield* outcomeOf(Duty.make(false));
+    assert.deepStrictEqual([first.outcome, second.outcome], [updateOutcome, updateOutcome]);
+    // A second "prepared" for a committed update would get no answer from the launcher.
+    assert.equal(asked, 1);
+    yield* first.close;
+    yield* second.close;
+  }),
+);
+
+it.effect("a server generation whose startup fails says so", () =>
+  Effect.gen(function* () {
+    const duty = Duty.make(false);
+    const { close } = yield* startAsGeneration(duty, Effect.die("activation failed"));
+    yield* Deferred.await(duty.standingBy);
+    Duty.startShift(duty, 0);
+    assert.include(yield* Deferred.await(duty.failed), "startup");
+    yield* close;
+  }),
 );
 
 it.effect("parks automatic pull until activation without delaying command readiness", () =>

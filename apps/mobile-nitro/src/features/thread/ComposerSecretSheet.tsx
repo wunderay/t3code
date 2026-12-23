@@ -273,7 +273,8 @@ function SheetContent(props: { readonly target: SheetTarget }) {
         label={m(msg("Add to message"))}
         tone="primary"
         fullWidth
-        disabled={!filled || name === "" || problem !== null || saving}
+        loading={saving}
+        disabled={!filled || name === "" || problem !== null}
         onPress={() => void add()}
       />
     </ScrollPage>

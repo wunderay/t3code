@@ -444,6 +444,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     claude: fake.controller as FakeClaudeQueryController,
     continuationRequests,
     hasPendingBackgroundWork: harness.session.hasPendingBackgroundWork!,
+    owesReply: harness.session.owesReply!,
     buildTurnInput,
     startTurn,
     startWakeTurn,
@@ -8675,15 +8676,9 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         const h = yield* makeClaudeHarness({
           query: { mcp: { lostStdioRoute: () => changed && change === "shutdown" } },
         });
-        if (change === "add server") {
-          const session = makeMcpSession(h.threadId);
-          const transport = { type: "stdio", command: "files", args: [], env: [] } as const;
-          const updated = { ...session, tools: agentTools([{ name: "files", transport }], []) };
-          yield* (yield* McpProviderSessions.McpProviderSessions).set({
-            ...session,
-            refreshGatewayTools: () => Effect.succeed(changed ? updated : session),
-          });
-        }
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const session = makeMcpSession(h.threadId);
+        if (change === "add server") yield* mcpSessions.set(session);
         yield* startScheduleWakeupTurn(h);
         assert.isTrue(backgroundWorkHoldsCompletion(h.publishedRoster()));
         assert.isTrue(yield* h.hasPendingBackgroundWork);
@@ -8698,6 +8693,13 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         assert.isTrue(yield* h.hasPendingBackgroundWork);
 
         changed = true;
+        if (change === "add server") {
+          const transport = { type: "stdio", command: "files", args: [], env: [] } as const;
+          yield* mcpSessions.set({
+            ...session,
+            tools: agentTools([{ name: "files", transport }], []),
+          });
+        }
         const refused = yield* h
           .startTurn("Read my files.", { providerTurnOrdinal: 3 })
           .pipe(Effect.flip);
@@ -8710,6 +8712,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         yield* TestClock.adjust(firedAfter);
         yield* h.claude.emitAndWait(wakeTurnInit);
         yield* h.awaitContinuation(1);
+        assert.isTrue(yield* h.owesReply);
         const now = yield* DateTime.now;
         yield* h.startWakeTurn("say WOKE", { providerTurnOrdinal: 4 });
         if (rescheduled) {
@@ -8726,6 +8729,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         assert.equal(h.harness.terminals()[2]?.status, "completed");
         assert.equal(backgroundWorkHoldsCompletion(h.publishedRoster()), rescheduled);
         assert.equal(yield* h.hasPendingBackgroundWork, rescheduled);
+        assert.isFalse(yield* h.owesReply);
         if (!rescheduled) {
           yield* h.startTurn("Read my files.", { providerTurnOrdinal: 5 });
           assert.equal(h.claude.processCount(), 2);
@@ -8777,6 +8781,28 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         assert.isFalse(backgroundWorkHoldsCompletion(h.publishedRoster()));
         assert.isFalse(yield* h.hasPendingBackgroundWork);
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("owes a reply from a background task's end until the wake turn for it attaches", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Run the build in background.");
+      yield* h.claude.emitAll([wakeTaskStarted, turnOneResult]);
+      yield* h.awaitTerminal(1);
+      yield* h.claude.emitAndWait(wakeNotification);
+      const [owed] = h.publishedRoster();
+      assert.equal(owed?.taskId, WAKE_TASK_ID);
+      assert.isTrue(yield* h.owesReply);
+      yield* h.claude.emitAndWait(wakeTurnInit);
+      yield* h.awaitContinuation(1);
+      assert.isTrue(yield* h.owesReply);
+      yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 2 });
+      yield* h.claude.emitAndWait(wakeAssistant);
+      yield* h.claude.emitAndWait(wakeResult);
+      yield* h.awaitTerminal(2);
+      assert.isFalse(yield* h.owesReply);
+      assert.deepStrictEqual(h.publishedRoster(), []);
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect(
@@ -9535,6 +9561,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         yield* h.claude.emitAndWait(wakeNotification);
         if (emptyLevel === "after") yield* h.claude.emitAndWait(F.bgTasksChanged([]));
         assert.isFalse(yield* h.hasPendingBackgroundWork);
+        assert.isTrue(yield* h.owesReply);
 
         yield* h.claude.emitAndWait(wakeTurnInit);
         yield* h.startWakeTurn("Background task completed.", {
@@ -9595,6 +9622,46 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
           yield* h.awaitTerminal(3);
           assert.deepEqual(h.publishedRoster(), []);
         }
+        assert.isFalse(yield* h.owesReply);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["completed", "stopped", "missing"] as const)(
+    "stops waiting for a reply Claude never starts after a second user turn (notification %s)",
+    (notification) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        yield* h.startTurn("Run the build in the background.");
+        yield* h.claude.emitAndWait(wakeTaskStarted);
+        yield* h.finishTurn();
+        yield* h.claude.emitAndWait(F.bgTasksChanged([]));
+        if (notification !== "missing") {
+          yield* h.claude.emitAndWait(
+            F.taskNotification({
+              taskId: WAKE_TASK_ID,
+              toolUseId: WAKE_TOOL_USE_ID,
+              status: notification,
+              summary: WAKE_SUMMARY,
+            }),
+          );
+        }
+        assert.isTrue(yield* h.owesReply);
+
+        // The reply can still follow a prompt that was queued before it.
+        yield* h.startTurn("What time is it?", { providerTurnOrdinal: 2 });
+        yield* h.finishTurn("Noon.");
+        assert.isTrue(yield* h.owesReply);
+
+        yield* h.startTurn("And now?", { providerTurnOrdinal: 3 });
+        yield* h.finishTurn("Still noon.");
+        assert.lengthOf(h.continuationRequests, 0);
+        assert.isFalse(yield* h.owesReply);
+
+        // One that starts after all is owed again until its run takes over.
+        yield* h.claude.emitAndWait(wakeTurnInit);
+        yield* h.claude.emitAndWait(wakeAssistant);
+        yield* h.awaitContinuation(1);
+        assert.isTrue(yield* h.owesReply);
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 

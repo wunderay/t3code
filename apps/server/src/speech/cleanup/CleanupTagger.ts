@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
+import { installedUrl } from "../../hot/installedApp.ts";
 import { openZipArchive } from "../../zipArchive.ts";
 import type { Asr } from "./config.ts";
 import { parseConfig } from "./config.ts";
@@ -221,7 +222,7 @@ const make = Effect.gen(function* () {
     const current = generation;
     const controller = new AbortController();
     stopLoad = controller;
-    const pending: Promise<CleanupTagger> = loadCleanupTagger(folder, import.meta.url, {
+    const pending: Promise<CleanupTagger> = loadCleanupTagger(folder, installedUrl(), {
       signal: controller.signal,
       // A worker that dies after loading is dropped so the next dictation loads a new one.
       onExit: () => {

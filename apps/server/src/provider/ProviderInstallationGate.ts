@@ -11,6 +11,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import { fileInstallingMarker } from "./providerMaintenanceCommandCoordinator.ts";
+import * as Generation from "../hot/Generation.ts";
 
 interface RunningSession {
   readonly scope: Scope.Scope;
@@ -107,9 +108,11 @@ export const launchedInstallation = (
   return found ? installingIdentity(capabilities) : installation(capabilities, null);
 };
 
-export const make = (marker: InstallingMarker) => {
+export const make = (
+  marker: InstallingMarker,
   // Instances are few and configured, so their gates are kept for the server's lifetime.
-  const gates = new Map<ProviderInstanceId, InstanceGate>();
+  gates = new Map<ProviderInstanceId, InstanceGate>(),
+) => {
   const gateFor = (instanceId: ProviderInstanceId) =>
     Effect.sync(() => {
       const existing = gates.get(instanceId);
@@ -203,4 +206,14 @@ export const make = (marker: InstallingMarker) => {
   return ProviderInstallationGate.of({ execute, update, setInstallationResolver });
 };
 
-export const layer = Layer.sync(ProviderInstallationGate, () => make(fileInstallingMarker()));
+export const layer = Layer.effect(
+  ProviderInstallationGate,
+  Effect.map(
+    Generation.kept(
+      "provider installation gates",
+      1,
+      Effect.sync(() => new Map<ProviderInstanceId, InstanceGate>()),
+    ),
+    (gates) => make(fileInstallingMarker(), gates),
+  ),
+);

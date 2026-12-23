@@ -64,6 +64,7 @@ export function AudioFilePreview(props: { uri: string; onRetry: () => void }) {
                 : gt`Play`
           }
           tone="secondary"
+          loading={!status.isLoaded && !playbackRequested && !status.error}
           disabled={!status.isLoaded && !playbackRequested}
           onPress={() => {
             if (status.playing || playback.requested) playback.pause();

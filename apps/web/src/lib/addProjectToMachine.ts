@@ -19,6 +19,7 @@ import { suggestAppAccessForRemote } from "../components/sourceControlAppAccessT
 import { environmentProjectClonesAtom } from "../state/projectClones";
 import { projectEnvironment } from "../state/projects";
 import { sourceControlEnvironment } from "../state/sourceControl";
+import { holdClientSwapWhile } from "./clientSwap";
 
 /** Matches the server's read cap: a larger file would arrive truncated. */
 export const COPYABLE_FILE_MAX_BYTES = 1024 * 1024;
@@ -114,6 +115,9 @@ export type ProjectFileCopy =
 const useFileCopies = create<{ copies: Readonly<Record<string, ProjectFileCopy>> }>(() => ({
   copies: {},
 }));
+holdClientSwapWhile(() =>
+  Object.values(useFileCopies.getState().copies).some(({ phase }) => phase === "copying"),
+);
 
 function setFileCopy(key: string, copy: ProjectFileCopy | null) {
   useFileCopies.setState(({ copies }) => {

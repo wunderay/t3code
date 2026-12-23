@@ -32,6 +32,7 @@ const COMPACT_CONFIG_OPTS = {
   providerStatusDeltas: true,
   usageLimitSources: true,
   environmentThemes: true,
+  serverUpdateNotice: true,
 } as const;
 
 const DELTA_OPTS = {
@@ -885,6 +886,12 @@ describe("Spec: RPC Session, Wire Protocol, and Server Config Stream", () => {
         Story.Client.registerBearer(durableHost, { bearerToken: "durable-token" }),
         Story.Client.awaitConnected(durableHost, { minGeneration: 1 }),
         Rpc.openDurableConfig(durableHost, COMPACT_CONFIG_OPTS),
+        Rpc.expectRequests(
+          durableHost,
+          WS_METHODS.subscribeServerConfig,
+          "shares the session's stream",
+          (reqs) => expect(reqs).toHaveLength(1),
+        ),
         Story.Host.pushConfig(durableHost, {
           version: 1,
           type: "environmentThemesUpdated",

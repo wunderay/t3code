@@ -5,7 +5,13 @@ agents. Add, edit and remove servers in **Settings → Tools**, or ask an agent 
 for any key in a private card. Either way, a value marked **Secret** goes to T3 Code's secret store,
 never into settings.json. You can also edit the environment's `<t3-home>/userdata/settings.json`
 (`~/.t3/userdata/settings.json` by default) yourself. T3 Code reads the file as soon as it's saved.
-Agent sessions get the change when they next start.
+
+A running thread gets a change to its servers, skills, or browser and device access with your next
+message. The agent restarts and the conversation continues. A turn, background task or dev server
+that is still running is never stopped, nor is the agent's reply to a finished task: the thread
+keeps its current tools until the first message after that work ends. If that reply never comes,
+the change applies with your third message after the work ended. An agent that can't resume a
+conversation gets the change in a new thread.
 
 The mobile app's Settings → Tools lists the same servers: sign in or out, turn a server back on, or
 remove it there. Adding or editing a server is on web and desktop.

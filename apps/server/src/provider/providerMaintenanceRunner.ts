@@ -26,6 +26,7 @@ import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as NodeUtil from "node:util";
 
+import { busy } from "../hot/Duty.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
@@ -930,6 +931,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
             );
           }).pipe(Effect.ignore),
         ),
+        busy,
         Effect.forkIn(serviceScope),
       );
     return yield* Fiber.join(updateFiber).pipe(

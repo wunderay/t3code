@@ -304,6 +304,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-accent-foreground: var(--contrast-accent-foreground);
   --color-accent: var(--contrast-accent);
   --color-muted-foreground: var(--contrast-muted-foreground);
+  --color-skeleton: var(--skeleton);
   --color-muted: var(--muted);
   --color-placeholder: var(--contrast-placeholder);
   --color-secondary-label: var(--contrast-secondary-label);
@@ -1308,6 +1309,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --secondary-foreground: var(--color-zinc-800);
   --muted: var(--color-zinc-50);
   --muted-foreground: var(--color-zinc-500);
+  --skeleton: color-mix(in srgb, var(--contrast-muted-foreground) 15%, transparent);
   --placeholder: var(--muted-foreground);
   --secondary-label: var(--muted-foreground);
   --icon-muted: var(--muted-foreground);
@@ -1379,6 +1381,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --secondary-foreground: var(--color-neutral-100);
     --muted: --alpha(var(--color-white) / 3%);
     --muted-foreground: var(--color-neutral-400);
+    /* On a dark screen the same share looks fainter. */
+    --skeleton: color-mix(in srgb, var(--contrast-muted-foreground) 25%, transparent);
     --accent: --alpha(var(--color-white) / 4%);
     --accent-foreground: var(--color-neutral-100);
     /* A user turn sits above the composer tone, level with the selected sidebar row. */

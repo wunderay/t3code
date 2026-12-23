@@ -106,7 +106,7 @@ export const layer: Layer.Layer<
               requestId: input.requestId,
             });
           }
-          const session = yield* sessions.get(input.providerSessionId);
+          const session = yield* sessions.get(input.providerSessionId, input.threadId);
           if (Option.isNone(session)) {
             return yield* new RuntimeRequestResponseExecutionError({
               reason: "provider-session-not-active",

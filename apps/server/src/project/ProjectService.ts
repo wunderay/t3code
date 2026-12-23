@@ -27,6 +27,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { kept } from "../hot/Generation.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -225,8 +226,14 @@ export const make = Effect.gen(function* () {
     Effect.provide(ProcessRunner.layer),
   );
   const scope = yield* Effect.scope;
-  const projectLocks = yield* KeyedLock.make<ProjectId>();
-  const workspaceLocks = yield* KeyedLock.make<string>();
+  const { projectLocks, workspaceLocks } = yield* kept(
+    "project locks",
+    1,
+    Effect.all({
+      projectLocks: KeyedLock.make<ProjectId>(),
+      workspaceLocks: KeyedLock.make<string>(),
+    }),
+  );
   let topologyRevision = 0;
 
   const toProject = (

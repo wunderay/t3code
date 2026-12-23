@@ -17,6 +17,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import * as Metrics from "./Metrics.ts";
+import * as Generation from "../hot/Generation.ts";
 
 // Lag is measured against this timer, so a stall can be undercounted by up to LAG_TIMER_MS.
 const LAG_TIMER_MS = 1000;
@@ -270,4 +271,4 @@ export const layer = Layer.unwrap(
       maxBytes: STALL_LOG_MAX_BYTES,
     });
   }),
-);
+).pipe(Generation.hostLayer("event-loop-monitor", 1));

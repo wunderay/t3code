@@ -49,6 +49,7 @@ export function materialYouPaletteToMobileThemeVariables(
     "--color-composer-surface": withAlpha(palette.surfaceContainerHigh, dark ? 0.9 : 0.94),
     "--color-composer-border": withAlpha(palette.outlineVariant, dark ? 0.34 : 0.46),
     "--color-foreground": palette.onSurface,
+    "--color-skeleton": withAlpha(palette.onSurface, dark ? 0.16 : 0.1),
     "--color-foreground-secondary": palette.onSurfaceVariant,
     "--color-foreground-muted": palette.onSurfaceVariant,
     "--color-foreground-tertiary": withAlpha(palette.onSurfaceVariant, 0.58),

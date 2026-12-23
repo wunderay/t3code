@@ -31,6 +31,7 @@ import {
   workflowTriggerLine,
   workflowRunsAboutIssue,
   workflowRunsAboutPullRequest,
+  emptyWorkflowList,
 } from "./workflows.ts";
 
 const two = (value: number) => String(value).padStart(2, "0");
@@ -520,4 +521,14 @@ describe("workflowRunsAboutIssue", () => {
       host: "ghe.acme.dev",
     });
   });
+});
+
+it("calls workflows unavailable only when no machine answered", () => {
+  const answered = { snapshot: {}, error: null };
+  const off = { snapshot: null, error: null };
+  const failed = { snapshot: null, error: "Could not read." };
+  expect(emptyWorkflowList([answered, off])).toBe("none");
+  expect(emptyWorkflowList([off, off])).toBe("unavailable");
+  expect(emptyWorkflowList([answered, failed, off])).toBeNull();
+  expect(emptyWorkflowList([{ ...answered, error: "Lost." }])).toBe("none");
 });

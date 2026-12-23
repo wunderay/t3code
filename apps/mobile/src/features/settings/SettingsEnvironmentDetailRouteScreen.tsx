@@ -37,6 +37,7 @@ import { EnvironmentAccessSections } from "./EnvironmentAccessSections";
 import { EnvironmentIconRow } from "./EnvironmentIconRow";
 import { EnvironmentT3ConnectSection } from "./EnvironmentT3ConnectSection";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
+import { LiveBuildSection } from "./LiveBuildSection";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -381,6 +382,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     />
                   ) : null}
                 </SettingsSection>
+                <LiveBuildSection environmentId={environmentId} />
                 <SettingsSection title={gt`Providers`}>
                   <SettingsActionRow
                     icon="arrow.clockwise"

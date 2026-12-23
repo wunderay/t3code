@@ -25,6 +25,7 @@ import type {
 import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
 
 import * as ServerConfig from "../config.ts";
+import * as Duty from "../hot/Duty.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -417,13 +418,17 @@ it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideServic
       const worktreesDirectory = path.join(repositories.root, "external-drive", "worktrees");
       const checkout = yield* Deferred.make<string>();
       const stored = yield* Deferred.make<void>();
+      const duty = Duty.make(true);
       const service = yield* makeService({
         ...repositories,
         stored,
         worktreesDirectory,
-        generate: (input) => Deferred.succeed(checkout, input.cwd).pipe(Effect.as({ stops: [] })),
+        generate: (input) => {
+          assert.isFalse(duty.activity.isIdle());
+          return Deferred.succeed(checkout, input.cwd).pipe(Effect.as({ stops: [] }));
+        },
       });
-      yield* service.generate(reference);
+      yield* service.generate(reference).pipe(Effect.provideService(Duty.Duty, duty));
       const cwd = yield* Deferred.await(checkout);
       yield* Deferred.await(stored);
       assert.isTrue(

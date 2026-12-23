@@ -1,19 +1,27 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderThreadId, ThreadId } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { ProviderContinuationRequests } from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Scope from "effect/Scope";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as Generation from "../hot/Generation.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { layerIdAllocator } from "./ProviderOrchestrationAdapterInfrastructure.ts";
+import {
+  layerContinuationRequests,
+  layerIdAllocator,
+} from "./ProviderOrchestrationAdapterInfrastructure.ts";
 
 it.effect("subagent threads stored under a legacy id keep it when re-derived", () =>
   Effect.gen(function* () {
@@ -50,6 +58,31 @@ it.effect("subagent threads stored under a legacy id keep it when re-derived", (
       /^thread:subagent:[0-9a-f]{16}$/,
     );
   }),
+);
+
+it.effect(
+  "a wake-up queued before its server generation closed reaches the next one's worker",
+  () =>
+    Effect.gen(function* () {
+      const host = Generation.makeHost(Layer.makeMemoMapUnsafe());
+      const start = Effect.fnUntraced(function* (scope: Scope.Scope) {
+        const context = yield* Layer.buildWithScope(layerContinuationRequests, scope).pipe(
+          Effect.provideService(Generation.Host, host),
+        );
+        return Context.get(context, ProviderContinuationRequests);
+      });
+      const first = yield* Scope.make();
+      const adapter = yield* start(first);
+      yield* adapter.offer({
+        threadId: ThreadId.make("woken-thread"),
+        providerThreadId: ProviderThreadId.make("woken-provider-thread"),
+        driver: ProviderDriverKind.make("claudeAgent"),
+        detail: null,
+      });
+      const worker = yield* start(yield* Effect.scope);
+      yield* Scope.close(first, Exit.void);
+      assert.strictEqual((yield* worker.take).threadId, "woken-thread");
+    }).pipe(Effect.scoped),
 );
 
 it.live("spawns the __cursor-sdk-worker CLI fast path and shuts down cleanly on close", () =>

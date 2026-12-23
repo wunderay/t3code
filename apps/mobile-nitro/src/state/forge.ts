@@ -17,6 +17,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { awaitsEnvironment } from "@t3tools/client-runtime/state/workspace";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import type {
   EnvironmentId,
@@ -43,7 +44,7 @@ import {
   withListedPullRequests,
 } from "../features/pull-requests/pullRequestList.ts";
 import { type MessageResolver, m as mNow } from "../i18n/messages.ts";
-import { environmentPresentations, environmentShell } from "./environments.ts";
+import { environmentCatalog, environmentPresentations, environmentShell } from "./environments.ts";
 import { observePullRequestSummary } from "./pullRequestObservations.ts";
 
 export const pullRequestListPagesKey = (target: {
@@ -369,6 +370,22 @@ export const forgeEnvironmentsAtom = Atom.make((get): ReadonlyArray<ForgeEnviron
   lastForgeEnvironments = next;
   return next;
 });
+
+/** Whether an empty list still waits for a machine to list, any or the one in `scope`. */
+export const awaitsForgeEnvironmentAtom = Atom.family((scope: string | null) =>
+  Atom.make(
+    (get) =>
+      !get(environmentCatalog.catalogValueAtom).isReady ||
+      awaitsEnvironment(
+        [...get(environmentPresentations.presentationsAtom).values()].map((presentation) => ({
+          environmentId: presentation.entry.target.environmentId,
+          connectionState: presentation.connection.phase,
+        })),
+        get(environmentPresentations.serverConfigsAtom),
+        scope,
+      ),
+  ),
+);
 
 export type PullRequestListTarget = {
   readonly environmentId: EnvironmentId;

@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Sheet";
+import { LoadingLine } from "../../components/ui/Loading";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 
@@ -53,9 +54,7 @@ export function NativeChildWorkSheet(props: {
             {query.error}
           </Text>
         ) : children === undefined ? (
-          <Text className="font-sans text-sm text-foreground-secondary">
-            <T>Loading…</T>
-          </Text>
+          <LoadingLine label={gt`Loading…`} />
         ) : children.length === 0 ? (
           <Text className="font-sans text-sm text-foreground-secondary">
             <T>The provider has no record of which subagents this call started.</T>
@@ -67,7 +66,7 @@ export function NativeChildWorkSheet(props: {
           <Button
             label={gt`Refresh`}
             tone="secondary"
-            disabled={query.isPending}
+            loading={query.isPending}
             onPress={query.refresh}
           />
         </View>

@@ -29,12 +29,17 @@ const CATALOGS: Readonly<Record<string, () => Promise<{ readonly default: unknow
 };
 const SUPPORTED_LOCALES = [DEFAULT_LOCALE, ...Object.keys(CATALOGS)];
 
-// Sets GT up before it returns its promise, which only waits for the starting locale's catalog.
-void initializeGT({
-  defaultLocale: DEFAULT_LOCALE,
-  locales: SUPPORTED_LOCALES,
-  loadTranslations: async (locale) => (await CATALOGS[locale]!()).default,
-});
+/**
+ * Has GT use this module's catalogs. GT has one state per process, which the copies of this module
+ * in live builds share. Sets GT up before it returns; the promise waits for the starting locale's.
+ */
+export const useCatalogs = () =>
+  initializeGT({
+    defaultLocale: DEFAULT_LOCALE,
+    locales: SUPPORTED_LOCALES,
+    loadTranslations: async (locale) => (await CATALOGS[locale]!()).default,
+  });
+void useCatalogs();
 
 /** Activates the saved `language` client setting; "system" follows the OS language order. */
 export const applyLanguage = Effect.fn("desktop.i18n.applyLanguage")(function* (language: string) {

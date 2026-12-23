@@ -37,6 +37,7 @@ import { eventVersion as messageVersion } from "./NativeTelemetryClient.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeBeforeSnapshotWithoutMutex } from "../utils/subscribeBeforeSnapshot.ts";
+import * as Generation from "../hot/Generation.ts";
 
 const INITIAL_SAMPLE_DEADLINE_MS = 90_000;
 const MIN_SNAPSHOT_STALE_AFTER_MS = 90_000;
@@ -784,7 +785,9 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
   });
 });
 
-export const layer = Layer.effect(DesktopTelemetryReceiver, make());
+export const layer = Layer.effect(DesktopTelemetryReceiver, make()).pipe(
+  Generation.hostLayer("desktop-telemetry-receiver", 1),
+);
 
 export const layerTest = (
   overrides: Partial<DesktopTelemetryReceiver["Service"]> = {},

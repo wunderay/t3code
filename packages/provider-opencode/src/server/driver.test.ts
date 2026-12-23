@@ -962,6 +962,11 @@ it.layer(layer)("OpenCodeDriver sessions under thread isolation", (it) => {
               if (input.refused) return yield* new AgentIsolationError({ detail: "refused" });
             }),
         }),
+        // The update check starts npm, which wrote in the host's folder while it was being deleted.
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() => Effect.never),
+        ),
         // A status check would reach the server too.
         Effect.provide(TestProviderHost.layer({ runBackgroundWork: false })),
       );

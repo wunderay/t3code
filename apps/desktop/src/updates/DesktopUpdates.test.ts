@@ -555,8 +555,10 @@ describe("DesktopUpdates", () => {
   it.effect("marks the backend stop for an install as an update restart", () => {
     let markersAtStop: ReadonlyArray<string> = [];
     let inProgressAtStop: string | undefined;
+    let installingAtStop: string | undefined;
     const harness = makeHarness({
       stopBackend: Effect.sync(() => {
+        installingAtStop = harness.sentStates.at(-1)?.installing;
         markersAtStop = [...harness.updateRestartMarkers];
         inProgressAtStop = harness.updateInProgressMarker();
       }),
@@ -581,6 +583,9 @@ describe("DesktopUpdates", () => {
           expiresAt: 61_000,
         });
         assert.isDefined(harness.updateInProgressMarker());
+        // Windows cover themselves with this before their server goes away.
+        assert.equal(installingAtStop, "1.2.4");
+        assert.equal((yield* updates.getState).installing, "1.2.4");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -702,6 +707,7 @@ describe("DesktopUpdates", () => {
         assert.equal(harness.updateRestartMarkers.size, 0);
         assert.equal(harness.installRecords.size, 0);
         assert.equal((yield* updates.getState).status, "downloaded");
+        assert.isFalse(harness.sentStates.some((state) => state.installing !== undefined));
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -758,8 +764,33 @@ describe("DesktopUpdates", () => {
       }),
   );
 
+  it.effect("says that an interrupted install is over", () =>
+    Effect.gen(function* () {
+      const stopping = yield* Deferred.make<void>();
+      const harness = makeHarness({
+        stopBackend: Deferred.succeed(stopping, undefined).pipe(Effect.andThen(Effect.never)),
+      });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.4" }));
+          const install = yield* updates.install.pipe(Effect.forkChild);
+          yield* Deferred.await(stopping);
+          assert.equal((yield* updates.getState).installing, "1.2.4");
+          yield* Fiber.interrupt(install);
+          assert.notProperty(yield* updates.getState, "installing");
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    }),
+  );
+
   it.effect("keeps windows and restarts backends when quitAndInstall fails", () => {
+    let installingAtRestart: string | undefined;
     const harness = makeHarness({
+      startBackend: Effect.sync(() => {
+        installingAtRestart = harness.sentStates.at(-1)?.installing;
+      }),
       quitAndInstall: Effect.fail(
         new ElectronUpdater.ElectronUpdaterQuitAndInstallError({
           channel: "latest",
@@ -786,6 +817,8 @@ describe("DesktopUpdates", () => {
           "quitAndInstall",
           "startBackend",
         ]);
+        assert.equal(installingAtRestart, "1.2.4");
+        assert.notProperty(yield* updates.getState, "installing");
         assert.equal(harness.updateRestartMarkers.size, 0);
         assert.isUndefined(harness.updateInProgressMarker());
         assert.equal(harness.installRecords.size, 0);

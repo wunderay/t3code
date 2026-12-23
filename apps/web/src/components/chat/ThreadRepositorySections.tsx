@@ -42,6 +42,7 @@ import { useThreadRepositoryPins, useThreadRepositoryPinsStore } from "~/threadR
 import { GitActionsControl } from "../GitActionsControl";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "../ui/menu";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { Spinner } from "../ui/spinner";
 import { useDiffTotalFormat } from "./DiffStatLabel";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
@@ -207,6 +208,7 @@ function OtherRepositoryItems(props: {
   if (folders.data === null) {
     return (
       <MenuItem disabled>
+        {folders.error === null ? <Spinner aria-hidden /> : null}
         <MenuItemLabel>{folders.error ?? gt`Loading repositories...`}</MenuItemLabel>
       </MenuItem>
     );

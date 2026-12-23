@@ -11,6 +11,7 @@ import { HttpServer } from "effect/http";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { localMcpAuthority } from "./localMcpAuthority.ts";
+import { kept } from "../hot/Generation.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { routineSpan } from "@t3tools/shared/observability";
 
@@ -96,7 +97,11 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const environmentId = yield* environment.getEnvironmentId;
   const httpServer = yield* HttpServer.HttpServer;
-  const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
+  const state = yield* kept(
+    "mcp credentials",
+    1,
+    SynchronizedRef.make<RegistryState>({ records: new Map() }),
+  );
   const { now } = options;
   const currentAliveMark: Effect.Effect<AliveMark> = now
     ? Effect.sync(() => {
@@ -228,28 +233,20 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   });
 });
 
-let activeMcpSessionRegistry: McpSessionRegistryShape | undefined;
+/** Two at once while one server generation takes over from another: they share their records. */
+const active = new Set<McpSessionRegistryShape>();
 
 const make = Effect.acquireRelease(
-  makeWithOptions().pipe(
-    Effect.tap((registry) =>
-      Effect.sync(() => {
-        activeMcpSessionRegistry = registry;
-      }),
-    ),
-  ),
-  (registry) =>
-    Effect.sync(() => {
-      if (activeMcpSessionRegistry === registry) {
-        activeMcpSessionRegistry = undefined;
-      }
-    }),
+  Effect.tap(makeWithOptions(), (registry) => Effect.sync(() => active.add(registry))),
+  (registry) => Effect.sync(() => active.delete(registry)),
 );
 
 export const layer = Layer.effect(McpSessionRegistry, make);
 
-export const touchActiveMcpThread = (threadId: ThreadId): Effect.Effect<void> =>
-  activeMcpSessionRegistry ? activeMcpSessionRegistry.touch(threadId) : Effect.void;
+export const touchActiveMcpThread = (threadId: ThreadId): Effect.Effect<void> => {
+  const [registry] = active;
+  return registry ? registry.touch(threadId) : Effect.void;
+};
 
 export const __testing = {
   make: makeWithOptions,

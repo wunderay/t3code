@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { commandIndicatesFailure, compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import { onDuty } from "../hot/Duty.ts";
 import {
   changeRequestsClosedBy,
   isChangeRequestCloseCommand,
@@ -1196,7 +1197,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
               Stream.buffer({ capacity: 1, strategy: "sliding" }),
               Stream.runForEach(() => readOnChange(pullRequest)),
             ),
-          ),
+          ).pipe(onDuty),
         );
       }
     });

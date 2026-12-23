@@ -19,3 +19,37 @@ vp_pin=$(sed -nE 's/^  vite-plus: ([0-9][^ ]*)$/\1/p' pnpm-workspace.yaml)
 vp_matches_pin() {
   [ "$("$VP_HOME/bin/vp" --version 2>/dev/null | head -n1)" = "vp v$vp_pin" ]
 }
+
+# logged <command...>: its output in one piece when it ends, for what runs side by side.
+export LOCK="$PWD/.avalon/tools.sh"
+logged() {
+  local log rc=0
+  log=$(mktemp)
+  "$@" > "$log" 2>&1 || rc=$?
+  flock "$LOCK" cat "$log" 2>/dev/null || cat "$log" # no flock on macOS
+  rm -f "$log"
+  return "$rc"
+}
+export -f logged
+# Up to four test runs at a time, fewer when each could not get 3 GB of what is free.
+slots() {
+  local free=4 kb
+  kb=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo 2>/dev/null || true)
+  [ -z "$kb" ] || free=$((kb / 3000000))
+  echo "$((free < 1 ? 1 : free > 4 ? 4 : free))"
+}
+# as_runner <command...>: on a machine as the tests expect it, the official CI's. A cloud container
+# runs as root, whom permission bits do not stop, and adds its own certificates and git rewrites:
+# six server tests (theme, storageCleanup, outboundHttp, ...) failed there for just that.
+as_runner() {
+  local caps=-dac_override,-dac_read_search drop=()
+  if [ "$(id -u)" = 0 ] && setpriv --bounding-set="$caps" --inh-caps="$caps" true 2>/dev/null; then
+    drop=(setpriv --bounding-set="$caps" --inh-caps="$caps")
+  fi
+  env -u GIT_CONFIG_COUNT -u NODE_OPTIONS -u NODE_EXTRA_CA_CERTS -u SSL_CERT_FILE "${drop[@]}" "$@"
+}
+# server_tests <files of apps/server...>: a process for each, as the official CI runs them
+# (test:cached), the largest first.
+server_tests() {
+  (cd apps/server && ls -S -- "$@" | as_runner xargs -P "$(slots)" -I{} bash -c 'logged vp test run --passWithNoTests "$1"' _ {})
+}

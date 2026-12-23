@@ -46,7 +46,9 @@ import {
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
 import {
+  awaitsThreads,
   deriveHomeEmptyState,
+  everyMachineAnswered,
   workspaceConnectionStatusPresentation,
 } from "@t3tools/client-runtime/state/workspace";
 import {
@@ -153,6 +155,7 @@ import {
   NavigationBar,
   useSearchField,
 } from "../../ui/NavigationBar.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
@@ -252,6 +255,7 @@ type Rows = {
     readonly sidebarPane: boolean;
   };
   empty: { readonly title: string; readonly detail: string };
+  loading: null;
 };
 
 const SHELF_PREFERENCE = {
@@ -300,7 +304,27 @@ const chatRenderers: ListRenderers<Rows> = {
     />
   ),
   empty: ({ item }) => <ListEmptyCard title={item.data.title} detail={item.data.detail} />,
+  loading: () => <LoadingThreads />,
 };
+
+function LoadingThreads() {
+  const m = useMessages();
+  return <SkeletonRows label={m(msg("Loading threads…"))} rows={6} height={64} detail />;
+}
+
+/** The sidebar before any machine has listed a thread. */
+function SidebarLoading() {
+  const theme = useTheme();
+  const insets = useSafeArea("top", "left");
+  return (
+    <View
+      layout={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left }}
+      style={{ background: theme.drawer }}
+    >
+      <LoadingThreads />
+    </View>
+  );
+}
 
 // Android's list holds its first visible row in place, also at rest at its top, where a new thread
 // would then go in out of sight. A row that never moves, first in the list, is held there instead.
@@ -427,6 +451,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.hiddenCount === right.data.hiddenCount &&
     left.data.state === right.data.state &&
     left.data.sidebarPane === right.data.sidebarPane,
+  loading: () => true,
   empty: (left, right) =>
     left.data.title === right.data.title && left.data.detail === right.data.detail,
 };
@@ -1304,6 +1329,21 @@ function ChatsContent() {
 
   const selectedEnvironmentLabel =
     environmentFilter === "all" ? null : (labelByEnvironmentId.get(environmentFilter) ?? null);
+  const emptyState = deriveHomeEmptyState(workspaceState, projects.length, m);
+  const awaited =
+    workspaceState.isLoadingConnections || (searchQuery === "" && awaitsThreads(workspaceState));
+  const unavailable = {
+    title: m(msg("Environment unavailable")),
+    detail:
+      workspaceState.connectionError ??
+      (workspaceState.hasFailedShell && !emptyState.loading
+        ? emptyState.detail
+        : m(
+            msg(
+              "The saved environment is offline. Check the URL or start the environment, then retry.",
+            ),
+          )),
+  };
   const listEmpty =
     searchQuery !== "" && threadSearch.isPending
       ? {
@@ -1335,10 +1375,12 @@ function ChatsContent() {
                       : m(msg`No threads in ${{ name: selectedEnvironmentLabel }}`),
                   detail: m(msg("Choose another environment or create a new task.")),
                 }
-              : {
-                  title: m(msg("No threads yet")),
-                  detail: m(msg("Create a task to start a new coding session.")),
-                };
+              : everyMachineAnswered(workspaceState)
+                ? {
+                    title: m(msg("No threads yet")),
+                    detail: m(msg("Create a task to start a new coding session.")),
+                  }
+                : unavailable;
 
   const [rows] = useState(() => new ListDataSource<Rows>({ isContentEqualByType: rowContent }));
   const [noticeClearance, setNoticeClearance] = useState(0);
@@ -1526,11 +1568,11 @@ function ChatsContent() {
       }
     }
     if (listRows.length === 0)
-      listRows.push({
-        type: "empty",
-        key: "empty",
-        data: { title: emptyTitle, detail: emptyDetail },
-      });
+      listRows.push(
+        awaited
+          ? { type: "loading", key: "loading", data: null }
+          : { type: "empty", key: "empty", data: { title: emptyTitle, detail: emptyDetail } },
+      );
     if (settledShelfExpanded && hiddenSettledCount > 0) {
       listRows.push({
         type: "showMore",
@@ -1597,6 +1639,7 @@ function ChatsContent() {
     toggleProjectFolderShowAll,
     startNewThreadInProject,
     toggleShelf,
+    awaited,
     emptyTitle,
     emptyDetail,
     settledShelfExpanded,
@@ -1622,7 +1665,6 @@ function ChatsContent() {
     openAppLink({ kind: "settings", screen: { name: "Environments" } });
   const openAddEnvironment = () =>
     openAppLink({ kind: "settings", screen: { name: "AddEnvironment" } });
-  const emptyState = deriveHomeEmptyState(workspaceState, projects.length, m);
 
   useHardwareKeyboardCommand(THREAD_JUMP_KEYBINDING_COMMANDS, (command) => {
     if (deletingSelection) return false;
@@ -1791,11 +1833,11 @@ function ChatsContent() {
       />
       {hasAnyThreads ? (
         chatsList
+      ) : inSidebar && awaitsThreads(workspaceState) ? (
+        <SidebarLoading />
       ) : (
         <HomeEmptyState
-          title={emptyState.title}
-          detail={emptyState.detail}
-          loading={emptyState.loading}
+          {...(inSidebar && emptyState.loading ? unavailable : emptyState)}
           sidebarPane={inSidebar}
           {...(emptyState.showsAddEnvironment
             ? { action: { label: m(msg("Add environment")), onPress: openAddEnvironment } }

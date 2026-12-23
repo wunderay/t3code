@@ -27,6 +27,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as Duty from "../hot/Duty.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Settings from "../serverSettings.ts";
 import * as ProviderAutoUpdate from "./ProviderAutoUpdate.ts";
@@ -870,18 +871,21 @@ describe("providerMaintenanceRunner", () => {
     { runFor: "2 hours", status: "succeeded", message: "Provider updated." },
   ] as const)("lets a slow installer run for $runFor", ({ runFor, status, message }) => {
     const started = Deferred.makeUnsafe<void>();
+    const duty = Duty.make(true);
     return Effect.gen(function* () {
       const { registry } = yield* makeRegistry(baseNativeCliProvider);
       const updater = yield* makeTestRunner(registry);
 
       const update = yield* updater.updateProvider(NATIVE_CLI_DRIVER).pipe(Effect.forkScoped);
       yield* Deferred.await(started);
+      assert.isFalse(duty.activity.isIdle());
       yield* TestClock.adjust(runFor);
       const result = yield* Fiber.join(update);
 
       assert.strictEqual(result.providers[0]?.updateState?.status, status);
       assert.strictEqual(result.providers[0]?.updateState?.message, message);
     }).pipe(
+      Effect.provideService(Duty.Duty, duty),
       Effect.provide(
         Layer.mergeAll(
           layerNonWindowsPlatform,

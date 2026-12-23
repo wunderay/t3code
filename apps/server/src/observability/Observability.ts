@@ -18,6 +18,7 @@ import * as ServerLogger from "../serverLogger.ts";
 import * as BrowserTraceCollector from "./BrowserTraceCollector.ts";
 import * as HeapAttribution from "./HeapAttribution.ts";
 import * as OtlpExportFailures from "./OtlpExportFailures.ts";
+import * as Generation from "../hot/Generation.ts";
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
@@ -111,4 +112,4 @@ export const layer = Layer.unwrap(
       ),
     );
   }),
-);
+).pipe(Generation.hostLayer("observability", 1));

@@ -49,8 +49,10 @@ export class DesktopAppUpdate extends Context.Service<
     /** Success stops the server; returns only on installation failure or timeout. */
     readonly commit: (
       requestId: string,
-      onHandoffAccepted?: () => Effect.Effect<void>,
+      onHandoffAccepted?: (targetVersion: string | null) => Effect.Effect<void>,
     ) => Effect.Effect<never, ServerSelfUpdateError>;
+    /** The version the desktop app reports it is installing, or null, also once it gave up. */
+    readonly installing: Stream.Stream<string | null>;
   }
 >()("t3/desktopUpdate/DesktopAppUpdate") {}
 
@@ -215,7 +217,11 @@ export const make = Effect.fn("desktopUpdate.desktopAppUpdate.make")(function* (
         yield* Effect.uninterruptible(
           receiver.commitDesktopUpdate(requestId).pipe(
             Effect.mapError((error) => failWith("Could not reach the T3 Code desktop app.", error)),
-            Effect.tap(() => onHandoffAccepted()),
+            Effect.tap(() =>
+              onHandoffAccepted(
+                Option.getOrNull(Option.map(latest, (report) => report.state.downloadedVersion)),
+              ),
+            ),
           ),
         );
         return yield* reports.pipe(
@@ -239,7 +245,16 @@ export const make = Effect.fn("desktopUpdate.desktopAppUpdate.make")(function* (
     );
   });
 
-  return DesktopAppUpdate.of({ available, run, commit });
+  const installing: DesktopAppUpdate["Service"]["installing"] = Stream.unwrap(
+    Effect.map(receiver.desktopUpdates, ({ latest, changes }) =>
+      Stream.concat(Stream.fromIterable(Option.toArray(latest)), changes),
+    ),
+  ).pipe(
+    Stream.map((report) => report.state.installing ?? null),
+    Stream.changes,
+  );
+
+  return DesktopAppUpdate.of({ available, run, commit, installing });
 });
 
 export const layer = Layer.effect(DesktopAppUpdate, make());

@@ -16,9 +16,11 @@ const {
   save,
   startScreencast,
   stopScreencast,
+  swapHolds,
 } = vi.hoisted(() => {
   const events: string[] = [];
   return {
+    swapHolds: [] as Array<() => boolean>,
     captureScreenshot: vi.fn<DesktopPreviewBridge["captureScreenshot"]>(),
     clientSettings: { browserRecordingFrameRate: 30 as 30 | 60 },
     events,
@@ -69,6 +71,10 @@ vi.mock(import("~/components/preview/previewBridge"), async (original) => {
   }
 });
 
+vi.mock(import("~/lib/clientSwap"), async (original) => ({
+  ...(await original()),
+  holdClientSwapWhile: (isBusy) => void swapHolds.push(isBusy),
+}));
 vi.mock("./recordingCompositor", () => ({
   createRecordingCompositor: async (stream: MediaStream) => ({ stream, dispose: () => {} }),
 }));
@@ -186,6 +192,7 @@ describe("browser recording", () => {
     ]);
 
     expect(startScreencast).toHaveBeenCalledTimes(2);
+    expect(swapHolds.some((isBusy) => isBusy())).toBe(true);
     expect(events).toContain("publish:recording-tab,recording-tab-2");
     expect(readActiveBrowserRecordingTabIds()).toEqual(
       new Set(["recording-tab", "recording-tab-2"]),
@@ -197,6 +204,7 @@ describe("browser recording", () => {
     expect(readActiveBrowserRecordingTabIds()).toEqual(new Set(["recording-tab-2"]));
     await stopBrowserRecording("recording-tab-2");
     expect(readActiveBrowserRecordingTabIds()).toEqual(new Set());
+    expect(swapHolds.some((isBusy) => isBusy())).toBe(false);
     expect(save).toHaveBeenCalledTimes(2);
   });
 });

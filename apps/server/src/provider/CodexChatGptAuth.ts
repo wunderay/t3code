@@ -34,6 +34,7 @@ import { TOKEN_RENEWAL_MARGIN_MS } from "./CodexManagedTokenProtocol.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { keptByModules } from "../hot/Generation.ts";
 
 const isSetupError = Schema.is(ProviderSetupError);
 const RESOURCE = "https://api.openai.com/v1";
@@ -71,10 +72,15 @@ const Sessions = Schema.Struct({
   activeClientId: Schema.NullOr(Schema.String),
   sessions: Schema.Array(Record),
 });
-const sessionLocks = new WeakMap<
-  typeof ServerSecretStore.ServerSecretStore.Service,
-  Map<string, Semaphore.Semaphore>
->();
+const sessionLocks = keptByModules(
+  "codex sign-in locks",
+  1,
+  () =>
+    new WeakMap<
+      typeof ServerSecretStore.ServerSecretStore.Service,
+      Map<string, Semaphore.Semaphore>
+    >(),
+);
 const Registration = Schema.Struct({
   clientId: Schema.String.check(Schema.isPattern(/^oaiapp_/u)),
   subject: Schema.optionalKey(Schema.String),

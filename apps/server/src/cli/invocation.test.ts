@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { asLiveBuildOf } from "../../testkit/LiveBuildHost.ts";
 import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
 import { resolveRootCliCommand, resolveServerInstallation } from "./invocation.ts";
 
@@ -191,6 +192,30 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
         );
         expect(installation).toEqual({ kind });
       }
+    }),
+  );
+
+  it.effect("a live build of another version knows the npm launcher it was applied to", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const packageRoot = path.join(
+        yield* fs.makeTempDirectoryScoped(),
+        "npm/_npx/hash/node_modules/t3",
+      );
+      const launcher = path.join(packageRoot, "bin/t3.mjs");
+      yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
+      yield* fs.writeFileString(launcher, "");
+      yield* fs.writeFileString(
+        path.join(packageRoot, "package.json"),
+        '{"name":"t3","version":"0.1.1613"}',
+      );
+      const installation = yield* resolveServerInstallation.pipe(
+        Effect.provideService(HostProcess.Arguments, ["t3", "serve"]),
+        Effect.provideService(HostProcess.Environment, { T3CODE_NPM_LAUNCHER_PATH: launcher }),
+        asLiveBuildOf("0.1.1613"),
+      );
+      expect(installation).toEqual({ kind: "npx" });
     }),
   );
 

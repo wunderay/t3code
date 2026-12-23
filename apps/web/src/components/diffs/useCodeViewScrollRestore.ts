@@ -1,6 +1,8 @@
 import type { CodeViewScrollTarget } from "@pierre/diffs";
 import { useEffect, useLayoutEffect, useState } from "react";
 
+import { keepMapAcrossClientSwap } from "~/lib/clientSwap";
+
 // StyledDiffCodeView's diffHeaderHeight.
 const STICKY_HEADER_HEIGHT = 32;
 
@@ -33,6 +35,7 @@ interface SavedPosition {
 
 // Session-only, like the panel's folds.
 const positionByScopeKey = new Map<string, SavedPosition>();
+keepMapAcrossClientSwap("diff-positions", positionByScopeKey);
 
 // The first line under the sticky file header, by one hit test in the file's shadow root.
 function topLine(viewer: Viewer): TopLine | null {

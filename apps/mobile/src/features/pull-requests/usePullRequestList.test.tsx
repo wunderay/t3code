@@ -23,6 +23,17 @@ vi.mock("../../connection/catalog", async () => {
   };
 });
 
+vi.mock("../../state/presentation", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    environmentPresentations: {
+      connectionPhaseAtom: Atom.family((environmentId: string) =>
+        Atom.make(environmentId === "offline" ? "reconnecting" : "connected"),
+      ),
+    },
+  };
+});
+
 vi.mock("../../state/pull-requests", async () => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const Effect = await import("effect/Effect");
@@ -43,19 +54,24 @@ vi.mock("../../state/pull-requests", async () => {
     const target: { environmentId: string; input: PullRequestListInput } = JSON.parse(key);
     const response = page(target.input.cursors ? {} : { "github.com org/repo": "next" });
     return Atom.make(
-      Effect.suspend(() => {
-        if (target.environmentId === "offline")
-          return Effect.fail(
-            new PullRequestListTestError({ message: "Environment is not connected." }),
-          );
-        if (target.input.cursors && mocks.failPage)
-          return Effect.fail(new PullRequestListTestError({ message: "Page failed." }));
-        const answer = mocks.onList?.(target.input);
-        const merge = (patch: Partial<PullRequestListResult>) => ({ ...page({}), ...patch });
-        return answer instanceof Promise
-          ? Effect.promise(() => answer.then(merge))
-          : Effect.succeed(answer ? merge(answer) : response);
-      }),
+      // Like the saved copy, which every read looks up first.
+      Effect.flatMap(
+        Effect.promise(() => Promise.resolve()),
+        () => {
+          if (target.environmentId === "slow") return Effect.never;
+          if (target.environmentId === "offline")
+            return Effect.fail(
+              new PullRequestListTestError({ message: "Environment is not connected." }),
+            );
+          if (target.input.cursors && mocks.failPage)
+            return Effect.fail(new PullRequestListTestError({ message: "Page failed." }));
+          const answer = mocks.onList?.(target.input);
+          const merge = (patch: Partial<PullRequestListResult>) => ({ ...page({}), ...patch });
+          return answer instanceof Promise
+            ? Effect.promise(() => answer.then(merge))
+            : Effect.succeed(answer ? merge(answer) : response);
+        },
+      ),
     );
   });
   const { EMPTY_PULL_REQUEST_STATS_CACHE, pullRequestListHead } = await import("./pullRequestList");
@@ -105,7 +121,7 @@ function setup(ids: readonly string[], onList: ListOverride | null = null) {
     );
   });
   return {
-    refreshHead: () => registry.refresh(composerPullRequests.list(targets[0]!)),
+    refreshHead: (index = 0) => registry.refresh(composerPullRequests.list(targets[index]!)),
     get latest() {
       return latest;
     },
@@ -145,4 +161,20 @@ it("keeps load-more failures retryable", async () => {
   expect(probe.latest.loadMoreError).toBeNull();
   expect(probe.latest.hasMore).toBe(false);
   expect(probe.latest.continued).toBe(true);
+});
+
+it("waits for each machine's first answer only, not for one it cannot reach", async () => {
+  using slow = setup(["healthy", "slow"]);
+  await act(async () => {});
+  expect(slow.latest.isPending).toBe(true);
+
+  using offline = setup(["healthy", "offline"]);
+  await act(async () => {});
+  const seen = [offline.latest.isPending];
+  for (const machine of [0, 1]) {
+    act(() => offline.refreshHead(machine));
+    seen.push(offline.latest.isPending);
+    await act(async () => {});
+  }
+  expect(seen).toEqual([false, false, false]);
 });

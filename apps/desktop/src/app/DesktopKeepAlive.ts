@@ -12,6 +12,7 @@ import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
+import { kept } from "../live/kept.ts";
 
 // The watchdog passes this to the app it relaunches, so a launch that keeps dying backs off.
 const ATTEMPT_ENV = "T3CODE_KEEP_ALIVE_ATTEMPT";
@@ -27,18 +28,20 @@ class DesktopKeepAliveStartError extends Schema.TaggedError<DesktopKeepAliveStar
   }
 }
 
-let enabled = false;
-let watchdog: NodeChildProcess.ChildProcess | undefined;
+const state = kept("keep-alive", 1, () => ({
+  enabled: false,
+  watchdog: undefined as NodeChildProcess.ChildProcess | undefined,
+}));
 
 /** Whether closing the last window keeps the app (and its server) running. */
-export const isEnabled = (): boolean => enabled;
+export const isEnabled = (): boolean => state.enabled;
 
-export const watchdogPid = (): number | undefined => watchdog?.pid;
+export const watchdogPid = (): number | undefined => state.watchdog?.pid;
 
 /** Stops the watchdog so this exit stays an exit: Quit, an update install, a relaunch, logoff. */
 export const disarm = (): void => {
-  const current = watchdog;
-  watchdog = undefined;
+  const current = state.watchdog;
+  state.watchdog = undefined;
   current?.kill();
 };
 
@@ -51,7 +54,7 @@ export const relaunchArguments = Effect.fn("desktop.keepAlive.relaunchArguments"
 });
 
 const arm = Effect.fn("desktop.keepAlive.arm")(function* () {
-  if (watchdog !== undefined) return;
+  if (state.watchdog !== undefined) return;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const hostEnvironment = yield* HostProcess.Environment;
   const execPath = yield* HostProcess.ExecutablePath;
@@ -83,9 +86,9 @@ const arm = Effect.fn("desktop.keepAlive.arm")(function* () {
   );
   if (Option.isNone(child)) return;
   const started = child.value;
-  watchdog = started;
+  state.watchdog = started;
   started.once("exit", () => {
-    if (watchdog === started) watchdog = undefined;
+    if (state.watchdog === started) state.watchdog = undefined;
   });
   started.unref();
   started.channel?.unref();
@@ -98,7 +101,7 @@ export const configure = Effect.fn("desktop.keepAlive.configure")(function* (
   options: { readonly updateLoginItem: boolean } = { updateLoginItem: false },
 ) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  enabled = keepAlive;
+  state.enabled = keepAlive;
   if (options.updateLoginItem && environment.platform !== "linux" && !environment.isDevelopment) {
     yield* (yield* ElectronApp.ElectronApp).setOpenAtLogin(keepAlive);
   }

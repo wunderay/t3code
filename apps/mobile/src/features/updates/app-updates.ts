@@ -30,12 +30,18 @@ export interface AppUpdateClient {
     readonly isNew: boolean;
     readonly isRollBackToEmbedded: boolean;
   }>;
-  readonly reloadAsync: () => Promise<void>;
+  readonly reloadAsync: (options?: {
+    readonly reloadScreenOptions?: Updates.ReloadScreenOptions;
+  }) => Promise<void>;
 }
 
 export interface AppUpdateEnvironment {
   readonly confirmInstallNow: () => Promise<boolean>;
   readonly flushPendingWrites: () => Promise<void>;
+  /** Tells the person who is looking that the app is updating, and dresses the reload to match. */
+  readonly showRestart: () => Promise<Updates.ReloadScreenOptions>;
+  readonly hideRestart: () => Promise<void>;
+  readonly alertFailure: (message: string) => Promise<void>;
   /** Re-check background state after flushing; exclude app-initiated handoffs such as image pickers. */
   readonly isSafeToRestartInBackground: () => Promise<boolean>;
   /** includeCurrent covers module-load backgrounding; omit after failure to prevent tight same-session retries. */
@@ -284,20 +290,25 @@ async function installAppUpdate(
   deferral.installInProgress = true;
   const setState = options.onStateChange ?? (() => {});
   setState("restarting");
+  const shown = await settlePromise(() => environment.showRestart());
   const flushed = await settlePromise(() => environment.flushPendingWrites());
   if (flushed._tag === "Failure") {
     reportUpdateFailure(flushed, m(msg("Could not save pending state.")), undefined, m);
     if (!userRequested) {
+      await environment.hideRestart();
       deferral.installInProgress = false;
       return "flush-failed";
     }
   }
-  const reloaded = await settlePromise(() => client.reloadAsync());
+  const reloaded = await settlePromise(() =>
+    client.reloadAsync(shown._tag === "Success" ? { reloadScreenOptions: shown.value } : undefined),
+  );
   if (reloaded._tag === "Failure") {
+    await environment.hideRestart();
     reportUpdateFailure(
       reloaded,
       m(msg("Downloaded, but could not restart the app.")),
-      options.onFailure,
+      options.onFailure ?? ((message) => void environment.alertFailure(message)),
       m,
     );
     setState("idle");
@@ -408,6 +419,12 @@ async function defaultConfirmInstallNow(): Promise<boolean> {
   });
 }
 
+async function defaultAlertFailure(message: string): Promise<void> {
+  const m = await getMessages();
+  const Dialog = await import("../../components/ui/Dialog");
+  Dialog.alert(m(msg("Update failed")), message);
+}
+
 async function defaultFlushPendingWrites(): Promise<void> {
   const results = await Promise.allSettled([
     import("../../state/use-composer-drafts").then((drafts) => drafts.flushComposerDrafts()),
@@ -463,6 +480,9 @@ function defaultOnForegroundStay(apply: () => void): void {
 const defaultAppUpdateEnvironment: AppUpdateEnvironment = {
   confirmInstallNow: defaultConfirmInstallNow,
   flushPendingWrites: defaultFlushPendingWrites,
+  showRestart: () => import("./app-restart").then((restart) => restart.showAppRestart()),
+  hideRestart: () => import("./app-restart").then((restart) => restart.hideAppRestart()),
+  alertFailure: defaultAlertFailure,
   isSafeToRestartInBackground: defaultIsSafeToRestartInBackground,
   onNextBackground: defaultOnNextBackground,
   onForegroundStay: defaultOnForegroundStay,

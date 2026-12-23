@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { HomeLoading } from "../components/HomeLoading";
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { IndexDraftLanding } from "../components/IndexDraftLanding";
 import { useEnvironments } from "../state/environments";
@@ -10,7 +11,7 @@ function ChatIndexRouteView() {
   const { environments, isReady } = useEnvironments();
 
   if (authGateState.status === "hosted-static") {
-    if (!isReady) return null;
+    if (!isReady) return <HomeLoading />;
     if (environments.length === 0) return <HostedEmptyState />;
   }
 

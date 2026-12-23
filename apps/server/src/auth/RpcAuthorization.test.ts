@@ -107,6 +107,15 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it("requires terminal operate scope to allow a build of the server", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.serverRollbackLiveBuild)).toBe(
+      AuthTerminalOperateScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.serverAnswerLiveBuild)).toBe(
+      AuthTerminalOperateScope,
+    );
+  });
+
   it("requires terminal operate scope to approve layout commands, excluding broad agent sessions", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.workspaceApproveLayoutCommands)).toBe(
       AuthTerminalOperateScope,

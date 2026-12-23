@@ -88,6 +88,7 @@ import {
   DESKTOP_RENDERER_ORIGINS,
   MCP_HTTP_PATH,
 } from "./httpCors.ts";
+import * as Generation from "./hot/Generation.ts";
 import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./httpConditional.ts";
 import { allowLongUpload } from "./httpResponseErrorGuard.ts";
 import { requestUrl } from "./requestUrl.ts";
@@ -1057,6 +1058,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       string,
       { readonly etag: string; readonly encodings: ImmutableAsset["encodings"] }
     >,
+    webClients: ReadonlySet<string>,
   ) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const url = requestUrl(request);
@@ -1126,6 +1128,15 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     }
 
     let opened = yield* openStaticFile(filePath);
+    if (!opened && staticRelativePath.startsWith(`assets${path.sep}`)) {
+      // A page from before a live build goes on loading its own client's files.
+      for (const client of webClients) {
+        if (client === staticDir) continue;
+        filePath = path.join(client, staticRelativePath);
+        opened = yield* openStaticFile(filePath);
+        if (opened) break;
+      }
+    }
     if (!opened) {
       filePath = path.resolve(staticRoot, "index.html");
       opened = yield* openStaticFile(filePath);
@@ -1244,11 +1255,18 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
 );
 
 export const layerStaticAndDevRoute = Layer.unwrap(
-  loadImmutableBuildAssets.pipe(
-    Effect.map((assets) =>
-      HttpRouter.add("GET", "*", handleStaticAndDevRequest(assets, new Map())),
-    ),
-  ),
+  Effect.gen(function* () {
+    const assets = yield* loadImmutableBuildAssets;
+    const { staticDir } = yield* ServerConfig.ServerConfig;
+    // Of every build this process served. LiveBuilds.ts keeps their folders as long.
+    const webClients = yield* Generation.kept(
+      "web clients",
+      1,
+      Effect.sync(() => new Set<string>()),
+    );
+    if (staticDir) webClients.add(staticDir);
+    return HttpRouter.add("GET", "*", handleStaticAndDevRequest(assets, new Map(), webClients));
+  }),
 );
 
 export const layerPrivacyRoute = HttpRouter.add(

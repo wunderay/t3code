@@ -51,6 +51,83 @@ function runClaudeReplayFixture(input: ReplayFixtureCase) {
 describe("Claude Agent SDK replay fixtures", () => {
   itRunsReplayFixtures("claudeAgent", runClaudeReplayFixture);
 
+  // Claude's process stays up after the first turn here, so only the tool change can lead to the
+  // second `query.open`, which resumes the first one's conversation.
+  it.effect("a tool change resumes the conversation in a new Claude process", () =>
+    Effect.gen(function* () {
+      const fixture = findReplayFixture("multi_turn_restart")!;
+      const [first, ...rest] = fixture.buildInput().steps;
+      yield* runClaudeReplayFixture({
+        fixtureName: fixture.name,
+        buildInput: () => ({
+          steps: [
+            first!,
+            { type: "set_tool_overrides", toolOverrides: { skills: { "grill-me": false } } },
+            ...rest,
+          ],
+        }),
+        driver: fixture.providers[0]!,
+        transformTranscript: (transcript) => ({
+          ...transcript,
+          entries: transcript.entries.filter((entry) => entry.type !== "runtime_exit"),
+        }),
+      });
+    }),
+  );
+
+  // The reply's own run opens the session after Claude began the reply and before its first text.
+  it.effect("a tool change waits for Claude's reply to a finished background task", () =>
+    Effect.gen(function* () {
+      const fixture = findReplayFixture("claude_background_task_wake")!;
+      const [first, ...rest] = fixture.buildInput().steps;
+      yield* runClaudeReplayFixture({
+        fixtureName: fixture.name,
+        buildInput: () => ({
+          steps: [
+            first!,
+            { type: "set_tool_overrides", toolOverrides: { skills: { "grill-me": false } } },
+            { type: "release_replay_gate", label: "task ends" },
+            { type: "await_run_status", targetRunIndex: 2, status: "running" },
+            { type: "release_replay_gate", label: "reply text" },
+            ...rest,
+          ],
+        }),
+        driver: fixture.providers[0]!,
+        transformTranscript: ({ entries, ...transcript }) => {
+          const taskEnds =
+            entries.findIndex(
+              (entry) => entry.type === "emit_inbound" && entry.label === "result",
+            ) + 1;
+          const replyText = entries.findIndex(
+            (entry, index) =>
+              index > taskEnds && entry.type === "emit_inbound" && entry.label === "stream_event",
+          );
+          const [open] = entries;
+          assert.ok(open?.type === "expect_outbound");
+          const { options } = open.frame as { readonly options: { readonly sessionId: string } };
+          const { sessionId, ...reopened } = options;
+          return {
+            ...transcript,
+            entries: entries.flatMap((entry, index) => {
+              if (index === taskEnds) return [{ ...entry, label: "task ends" }];
+              if (index === replyText) return [{ ...entry, label: "reply text" }];
+              if (entry.type !== "expect_outbound" || entry.label !== "prompt.offer:2")
+                return [entry];
+              // The next message is the first to find the session quiet.
+              return [
+                {
+                  ...open,
+                  frame: { type: "query.open", options: { ...reopened, resume: sessionId } },
+                },
+                entry,
+              ];
+            }),
+          };
+        },
+      });
+    }),
+  );
+
   it.effect("refuses messages to a native subagent thread without touching it", () =>
     Effect.gen(function* () {
       const raw = yield* readClaudeTranscriptFixture("subagent");

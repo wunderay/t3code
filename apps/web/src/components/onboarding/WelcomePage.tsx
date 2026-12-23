@@ -114,6 +114,7 @@ import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   AgentRowLayout,
+  AnswerSpinner,
   ReadyMark,
   RowIcon,
   SetupAgentRow,
@@ -835,13 +836,18 @@ function AgentsSection({
           {found.map((provider) => (
             <AgentRow
               key={provider.instanceId}
+              environmentId={environmentId}
               provider={provider}
               state={stateOf(provider)}
               action={actionFor(provider)}
             />
           ))}
           {checking && firstClass.length === 0 && found.length === 0 ? (
-            <p className="text-sm leading-10 text-muted-foreground">
+            <p
+              role="status"
+              className="flex items-center gap-2 text-sm leading-10 text-muted-foreground"
+            >
+              <AnswerSpinner environmentId={environmentId} size="sm" />
               <T>
                 Checking <Var>{label}</Var>…
               </T>
@@ -873,6 +879,7 @@ function AgentsSection({
                 {available.map((provider) => (
                   <AgentRow
                     key={provider.instanceId}
+                    environmentId={environmentId}
                     provider={provider}
                     state={stateOf(provider)}
                     compact
@@ -1070,7 +1077,11 @@ function ProjectsSection({
   if (scan.isPending && candidates.length === 0) {
     return (
       <WelcomeSection title={gt`Projects`}>
-        <p className="text-sm leading-10 text-muted-foreground">
+        <p
+          role="status"
+          className="flex items-center gap-2 text-sm leading-10 text-muted-foreground"
+        >
+          <AnswerSpinner environmentId={environmentId} size="sm" />
           <T>
             Looking for projects in your <Var>{importSourcesLabel}</Var> history…
           </T>
@@ -1319,7 +1330,8 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
   );
   if (isSignedIn && link === null && linkState.isPending) {
     return (
-      <p className="text-sm text-muted-foreground">
+      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <AnswerSpinner environmentId={environmentId} size="sm" />
         <T>Checking T3 Connect…</T>
       </p>
     );
@@ -1408,11 +1420,13 @@ function TerminalAction({
 }
 
 function AgentRow({
+  environmentId,
   provider,
   state,
   action,
   compact = false,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly provider: ServerProvider;
   readonly state: ReturnType<typeof welcomeAgentState>;
   readonly action?: ReactNode;
@@ -1441,7 +1455,8 @@ function AgentRow({
         state === "ready" ? (
           <ReadyMark />
         ) : state === "checking" ? (
-          <span className="text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <AnswerSpinner environmentId={environmentId} size="xs" />
             <T>Checking…</T>
           </span>
         ) : (

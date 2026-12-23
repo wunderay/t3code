@@ -26,6 +26,7 @@ export function createCoordinatorEnvironmentAtoms<R, E>(
     label: "environment-data:coordinator:snapshot",
     tag: WS_METHODS.coordinatorSubscribe,
     idleTtlMs: 0,
+    endsLoading: true,
   });
   return {
     snapshot,

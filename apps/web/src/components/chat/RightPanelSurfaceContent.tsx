@@ -13,6 +13,7 @@ import type {
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { lazy, Suspense, useState } from "react";
+import { SpinnerArea } from "../LoadingGhosts";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
 import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
@@ -30,10 +31,11 @@ import {
   PersistentThreadTerminalPanel,
   type PersistentThreadTerminalPanelProps,
 } from "../PersistentThreadTerminals";
+import { IssueDetailGhost } from "../issue/IssueDetailGhost";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { getConfiguredPreviewUrls } from "../preview/previewEmptyStateLogic";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
-import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
+import { PullRequestDetailGhost, PullRequestListGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import { isOfficeDocumentSurface, keptDocumentSurfaceIds } from "./rightPanelKeptDocuments.logic";
 import {
@@ -44,12 +46,16 @@ import {
 
 const PreviewPanel = lazyPanel(async () => ({
   default: (await import("../preview/PreviewPanel")).PreviewPanel,
-}));
-const DiffPanel = lazyPanel(() => import("../DiffPanel"));
+})).withFallback(SpinnerArea);
+const DiffPanel = lazyPanel(() => import("../DiffPanel")).withFallback(SpinnerArea);
 const DevicePanel = lazyPanel(async () => ({
   default: (await import("../device/DevicePanel")).DevicePanel,
-}));
-const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
+})).withFallback(SpinnerArea);
+const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel")).withFallback(
+  SpinnerArea,
+);
+const IssuePanel = IssueDetailPanel.withFallback(IssueDetailGhost);
+const PullRequestsPanel = ThreadPullRequestsPanel.withFallback(PullRequestListGhost);
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 
 type RightPanelTerminalProps = Omit<
@@ -301,7 +307,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
         );
       }
       return (
-        <Suspense fallback={null}>
+        <Suspense fallback={<PullRequestDetailGhost />}>
           <PullRequestDetailPanel
             getShortcutContext={props.getShortcutContext}
             shortcutsEnabled={visible && props.activeSurfaceId === surface.id}
@@ -365,7 +371,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       }
       return (
         <Suspense fallback={null}>
-          <IssueDetailPanel
+          <IssuePanel
             key={`${surface.environmentId ?? props.environmentId}:${surface.id}`}
             environmentId={
               (surface.environmentId as EnvironmentId | undefined) ?? props.environmentId
@@ -405,7 +411,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
     case "pull-requests":
       return (
         <Suspense fallback={null}>
-          <ThreadPullRequestsPanel threadRef={threadRef} />
+          <PullRequestsPanel threadRef={threadRef} />
         </Suspense>
       );
     case "subagents":

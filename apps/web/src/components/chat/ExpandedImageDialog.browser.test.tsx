@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { askToSwap } from "../../../test/clientSwap";
 import { act, render } from "../../../test/render";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { isMacPlatform } from "~/lib/utils";
@@ -127,7 +128,9 @@ describe("ExpandedImageDialog", () => {
     const erase = screen.getByRole("button", { name: "Erase a stroke (E)" });
     const done = screen.getByRole("button", { name: "Done" });
 
+    expect(askToSwap()).toBe(true);
     for (const yOffset of [12, 36]) await drawStroke(yOffset);
+    expect(askToSwap()).toBe(false);
 
     await userEvent.click(erase);
     await expect.element(erase).toHaveFocus();
@@ -141,6 +144,7 @@ describe("ExpandedImageDialog", () => {
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
     await expect.element(done).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Draw on image" })).toHaveFocus();
+    expect(askToSwap()).toBe(true);
   });
 
   it("undoes annotations with Mod+Z on non-Latin layouts and keeps Dvorak mappings", async () => {

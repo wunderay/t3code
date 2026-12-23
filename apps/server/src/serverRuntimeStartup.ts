@@ -52,6 +52,8 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import { Duty, isOn, isSuccessor, standBy } from "./hot/Duty.ts";
+import { kept } from "./hot/Generation.ts";
 import { forkParked, forkParkedFiber } from "./serverActivation.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { getServerOwners } from "./telemetry/Identify.ts";
@@ -517,6 +519,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   const httpListening = yield* Deferred.make<void>();
   const effectWorkerFiber = yield* Ref.make<Fiber.Fiber<void, never> | null>(null);
 
+  const duty = yield* Duty;
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
       yield* commandGate.failCommandReady(
@@ -531,6 +534,8 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       if (workerFiber !== null) {
         yield* Fiber.interrupt(workerFiber).pipe(Effect.ignore);
       }
+      // The agents, and the runs a restart goes on with, are the generation's that is on duty.
+      if (!isOn(duty)) return;
       yield* providerRuntimeRecovery.prepareForShutdown.pipe(
         Effect.ensuring(providerSessions.shutdown),
       );
@@ -589,7 +594,10 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
 
     const welcomeBase = yield* resolveWelcomeBase;
     const environment = yield* serverEnvironment.getDescriptor;
-    const legacyMigrationThreadCount = yield* legacyV1ThreadImporter.pendingThreadCount;
+    const successor = yield* isSuccessor;
+    const legacyMigrationThreadCount = successor
+      ? 0
+      : yield* legacyV1ThreadImporter.pendingThreadCount;
     if (legacyMigrationThreadCount > 0) {
       yield* lifecycleEvents.publish({
         version: 1,
@@ -600,22 +608,30 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         },
       });
     }
-    const { recovery, bootstrap: bootstrapTargets } = yield* runOrderedV2StartupPhases({
-      importLegacyShells: runStartupPhase(
-        "orchestration-v2.legacy-v1.import-shells",
-        legacyV1ThreadImporter.reconcileShells.pipe(
-          Effect.tap((summary) =>
-            summary.importedThreadCount === 0
-              ? Effect.void
-              : Effect.logInfo("Imported legacy v1 thread shells", summary),
+    const recoverDelegatedTasks = runStartupPhase(
+      "orchestration-v2.delegated-tasks.recover",
+      orchestrator.recoverDelegatedTasks,
+    );
+    // A successor finds runs in progress, not runs that a stopped process left.
+    const unlessSuccessor = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      successor ? Effect.undefined : effect;
+    const { recovery, bootstrap } = yield* runOrderedV2StartupPhases({
+      importLegacyShells: unlessSuccessor(
+        runStartupPhase(
+          "orchestration-v2.legacy-v1.import-shells",
+          legacyV1ThreadImporter.reconcileShells.pipe(
+            Effect.tap((summary) =>
+              summary.importedThreadCount === 0
+                ? Effect.void
+                : Effect.logInfo("Imported legacy v1 thread shells", summary),
+            ),
           ),
         ),
       ),
-      recover: runStartupPhase("orchestration-v2.recovery", providerRuntimeRecovery.recover),
-      recoverDelegatedTasks: runStartupPhase(
-        "orchestration-v2.delegated-tasks.recover",
-        orchestrator.recoverDelegatedTasks,
+      recover: unlessSuccessor(
+        runStartupPhase("orchestration-v2.recovery", providerRuntimeRecovery.recover),
       ),
+      recoverDelegatedTasks: unlessSuccessor(recoverDelegatedTasks),
       startEffectWorker: runStartupPhase(
         "orchestration-v2.effect-worker.start",
         startEffectWorkerWithRelay({
@@ -624,7 +640,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           workerFiberRef: effectWorkerFiber,
         }),
       ),
-      autoBootstrap: (serverConfig.autoBootstrapProjectFromCwd
+      autoBootstrap: (serverConfig.autoBootstrapProjectFromCwd && !successor
         ? runStartupPhase(
             "welcome.autobootstrap",
             resolveAutoBootstrapWelcomeTargets.pipe(
@@ -634,7 +650,9 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         : Effect.succeed({})
       ).pipe(Effect.map((targets): AutoBootstrapWelcomeTargets => targets)),
     });
-    yield* Effect.logInfo("V2 orchestration recovery completed", recovery);
+    const bootstrapTargets: AutoBootstrapWelcomeTargets = bootstrap ?? {};
+    if (recovery !== undefined)
+      yield* Effect.logInfo("V2 orchestration recovery completed", recovery);
     // Runs after activation: the status check fetches every enabled project's
     // remote, and awaiting it here held command readiness for that long.
     const projectStore = yield* ProjectStore.ProjectStoreV2;
@@ -702,6 +720,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           }),
           Effect.ignoreCause({ log: true }),
         );
+        if (successor) return;
         if (serverConfig.startupPresentation === "headless") {
           yield* Effect.logDebug("startup phase: headless access info");
           const output = yield* headlessServeOutput({
@@ -722,7 +741,12 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
     yield* runStartupPhase("http.wait", Deferred.await(httpListening));
     yield* runStartupPhase("auxiliary-roots.parked", options?.awaitAuxiliaryParked ?? Effect.void);
 
-    const updateOutcome = yield* launcher.prepareTrial({ baseDir: serverConfig.baseDir });
+    // Asked once per process, and told by every generation: apps may connect only to a later one.
+    const { updateOutcome } = yield* kept(
+      "server update outcome",
+      1,
+      Effect.all({ updateOutcome: launcher.prepareTrial({ baseDir: serverConfig.baseDir }) }),
+    );
 
     yield* Effect.logDebug("startup phase: publishing welcome event", {
       environmentId: environment.environmentId,
@@ -744,9 +768,20 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       }),
     );
 
+    yield* standBy;
+    const shift = duty?.shift;
+    // What the generation before had not finished telling a parent about its tasks.
+    if (successor) yield* recoverDelegatedTasks;
+    // A shift that starts later, after a rollback, has the same to take up.
+    yield* forkParked(
+      Effect.suspend(() => (duty?.shift === shift ? Effect.void : recoverDelegatedTasks)).pipe(
+        Effect.andThen(Effect.never),
+      ),
+    );
     yield* options?.activate ?? Effect.void;
     yield* Effect.logDebug("Accepting commands");
     yield* commandGate.signalCommandReady;
+    if (duty !== undefined) yield* Deferred.succeed(duty.ready, undefined);
     yield* Effect.logDebug("startup phase: publishing ready event");
     yield* runStartupPhase(
       "ready.publish",
@@ -788,6 +823,9 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           cause: Cause.pretty(startupExit.cause),
         }).pipe(
           Effect.andThen(commandGate.failCommandReady(error)),
+          Effect.andThen(
+            duty === undefined ? Effect.void : Deferred.succeed(duty.failed, error.message),
+          ),
           Effect.andThen(options?.abort?.(error) ?? Effect.void),
         );
       }),

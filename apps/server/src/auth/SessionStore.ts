@@ -42,6 +42,7 @@ import {
   resolveLegacySessionCookieName,
   resolveSessionCookieName,
 } from "./utils.ts";
+import * as Generation from "../hot/Generation.ts";
 
 export interface IssuedSession {
   readonly sessionId: AuthSessionId;
@@ -568,11 +569,17 @@ const make = Effect.gen(function* () {
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
-  const connectedSessionsRef = yield* Ref.make(new Map<AuthSessionId, number>());
-  const changesPubSub = yield* PubSub.unbounded<SessionCredentialChange>();
-  // Newest session per DPoP key. A live socket moves to it at expiry, so a
-  // client that renews its short-lived token keeps its socket.
-  const latestSessionByProofKey = new Map<string, AuthSessionId>();
+  const { connectedSessionsRef, changesPubSub, latestSessionByProofKey } = yield* Generation.kept(
+    "client sessions",
+    1,
+    Effect.all({
+      connectedSessionsRef: Ref.make(new Map<AuthSessionId, number>()),
+      changesPubSub: PubSub.unbounded<SessionCredentialChange>(),
+      // Newest session per DPoP key. A live socket moves to it at expiry, so a
+      // client that renews its short-lived token keeps its socket.
+      latestSessionByProofKey: Effect.sync(() => new Map<string, AuthSessionId>()),
+    }),
+  );
   const cookieInput = {
     mode: serverConfig.mode,
     port: serverConfig.port,

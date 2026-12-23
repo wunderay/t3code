@@ -18,6 +18,7 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { request } from "../rpc/client.ts";
+import { FAILED } from "./loadStep.ts";
 import { createEnvironmentQueryAtomFamily, selectEnvironmentQueryData } from "./runtime.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 import { getShellArrayReplacementIndex } from "./shellReducer.ts";
@@ -246,6 +247,8 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
   shellStateAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentShellState, E>>,
+  /** `createShellLoadStepAtom`'s: a search stops waiting for a shell that keeps failing. */
+  shellLoadStepAtom?: (environmentId: EnvironmentId) => Atom.Atom<number>,
 ) {
   const shellStateValue = (state: AsyncResult.AsyncResult<EnvironmentShellState, E>) =>
     AsyncResult.getOrElse(state, () => null);
@@ -426,7 +429,10 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
     Atom.make((get): number | "waiting" | "none" => {
       const state = shellStateValue(get(shellStateAtom(environmentId)));
       if (state !== null && state.generation > 0) return state.generation;
-      return state?.status === "synchronizing" ? "waiting" : "none";
+      return state?.status === "synchronizing" &&
+        (shellLoadStepAtom === undefined || get(shellLoadStepAtom(environmentId)) !== FAILED)
+        ? "waiting"
+        : "none";
     }),
   );
   const searchReadAtom = createEnvironmentQueryAtomFamily(runtime, {

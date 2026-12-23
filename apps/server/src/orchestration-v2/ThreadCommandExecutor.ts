@@ -5,6 +5,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
 
+import { kept } from "../hot/Generation.ts";
+
 export class ThreadCommandExecutor extends Context.Service<
   ThreadCommandExecutor,
   KeyedLock.KeyedLock<ThreadId> & {
@@ -18,9 +20,13 @@ export class ThreadCommandExecutor extends Context.Service<
 >()("t3/orchestration-v2/ThreadCommandExecutor") {}
 
 export const make = Effect.gen(function* () {
-  const deletion = yield* Semaphore.make(1);
+  const { deletion, threads } = yield* kept(
+    "thread command locks",
+    1,
+    Effect.all({ deletion: Semaphore.make(1), threads: KeyedLock.make<ThreadId>() }),
+  );
   return ThreadCommandExecutor.of({
-    ...(yield* KeyedLock.make<ThreadId>()),
+    ...threads,
     withDeletionLock: Effect.fn("ThreadCommandExecutor.withDeletionLock")(function* <A, E, R>(
       effect: Effect.Effect<A, E, R>,
     ) {

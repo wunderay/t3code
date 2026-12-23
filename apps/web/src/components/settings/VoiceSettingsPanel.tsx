@@ -1,4 +1,5 @@
 import { speechLanguageLabel } from "@t3tools/client-runtime/speech-model-search";
+import { SkeletonRows } from "../LoadingGhosts";
 import { ReadAloudSettingsSection } from "./ReadAloudSettingsSection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -1002,7 +1003,7 @@ function SpeechEngineRows({
 function SpeechModelSummaryRow({
   prepared,
   language,
-  catalog: { status, models, run, controlsDisabled, requestedDownload },
+  catalog: { status, loading, models, run, controlsDisabled, requestedDownload },
 }: {
   prepared: PreparedConnection;
   /** The person's dictation language setting, which picks the model offered before any is chosen. */
@@ -1012,8 +1013,18 @@ function SpeechModelSummaryRow({
   const formatSize = useSpeechModelSizeFormatter();
   const gt = useGT();
   const [preferred] = useState(preferredSpeechLanguages);
-  if (!status) return null;
   const title = gt({ context: "speech-to-text model setting" })`Model`;
+  if (!status) {
+    return loading ? (
+      <SettingsRow
+        title={title}
+        role="status"
+        aria-busy="true"
+        description={gt`Loading transcription models…`}
+        control={<Skeleton shape="card" className="h-8 w-40 sm:h-7" />}
+      />
+    ) : null;
+  }
   if (!status.supported)
     return (
       <SettingsRow
@@ -1131,7 +1142,7 @@ function SpeechModelBrowser(props: {
   const locale = useLocale();
   const {
     prepared,
-    catalog: { status, models, run, controlsDisabled, canCancel, requestedDownload },
+    catalog: { status, loading, models, run, controlsDisabled, canCancel, requestedDownload },
   } = props;
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SpeechModelSort>("recommended");
@@ -1172,7 +1183,18 @@ function SpeechModelBrowser(props: {
       ? [activeModel, ...sortedModels]
       : sortedModels;
 
-  if (!status) return null;
+  if (!status) {
+    return loading ? (
+      <SettingsRow title={gt`Models`}>
+        <SkeletonRows
+          label={gt`Loading transcription models…`}
+          rows={6}
+          detail
+          className="mt-2 mb-2 divide-y divide-border/60 rounded-lg border border-border/60"
+        />
+      </SettingsRow>
+    ) : null;
+  }
   if (!status.supported)
     return (
       <SettingsRow

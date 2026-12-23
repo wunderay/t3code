@@ -1,3 +1,4 @@
+import { awaitsFocusAfterClientSwap } from "~/lib/clientSwap";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { eventDocument, isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { splitTransferredFiles } from "./workspaceFileDrop";
@@ -109,7 +110,7 @@ function isKeyClaimedInPath(event: KeyboardEvent): boolean {
 }
 
 export function shouldRedirectInputToComposer(event: Event): boolean {
-  if (event.defaultPrevented) return false;
+  if (event.defaultPrevented || awaitsFocusAfterClientSwap()) return false;
   if (eventPathContainsSelector(event, TYPE_TO_FOCUS_EDITABLE_SELECTOR)) return false;
   // Never persist or send secret-request typing through the composer.
   if (eventPathContainsSelector(event, SECRET_REQUEST_SELECTOR)) return false;

@@ -41,6 +41,7 @@ import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as Generation from "../hot/Generation.ts";
 
 const HOST_RESPONSE_GRACE_MS = 1_000;
 
@@ -741,4 +742,6 @@ export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
   return PreviewAutomationBroker.of({ connect, focusHost, respond, invoke });
 }).pipe(Effect.withSpan("PreviewAutomationBroker.make"));
 
-export const layer = Layer.effect(PreviewAutomationBroker, make);
+export const layer = Layer.effect(PreviewAutomationBroker, make).pipe(
+  Generation.hostLayer("preview-automation-broker", 1),
+);

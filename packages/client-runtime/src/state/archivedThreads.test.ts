@@ -8,6 +8,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  archiveLoading,
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
 } from "./archivedThreads.ts";
@@ -111,5 +112,41 @@ it("drops a thread another client unarchived, keeping one with the same id on an
     snapshotsAtom(makeArchivedThreadsEnvironmentKey([environmentId])),
   );
   expect(snapshots[0]?.snapshot.threads.map((thread) => thread.id)).toEqual([archivedId]);
+  registry.dispose();
+});
+
+it("shows a skeleton until each machine answered once, then its spinner for every other load", () => {
+  type Page = AsyncResult.AsyncResult<OrchestrationV2ArchivedShellSnapshot, string>;
+  const empty = { schemaVersion: 1, snapshotSequence: 1, projects: [], threads: [] } as const;
+  const waiting = { waiting: true };
+  const pages = [
+    Atom.make<Page>(AsyncResult.initial(true)),
+    Atom.make<Page>(AsyncResult.initial(true)),
+  ];
+  const ids = ["env-0", "env-1"].map((id) => EnvironmentId.make(id));
+  const stateAtom = createArchivedThreadSnapshotsAtomFamily<string>({
+    getSnapshotAtom: (environmentId) => pages[ids.indexOf(environmentId)]!,
+    hiddenThreadTagsAtom: () => Atom.make(null),
+    hiddenThreadKeysAtom: Atom.make((): ReadonlySet<string> => new Set()),
+    liveThreadRefsAtom: Atom.make((): ReadonlyArray<ScopedThreadRef> => []),
+    anyEnvironmentHidingAtom: Atom.make(false),
+    labelPrefix: "test:archived-thread-snapshots",
+  })(makeArchivedThreadsEnvironmentKey(ids));
+  const registry = AtomRegistry.make();
+  const seen = (first: Page, second: Page) => {
+    registry.set(pages[0]!, first);
+    registry.set(pages[1]!, second);
+    return archiveLoading(registry.get(stateAtom), ids.length, false);
+  };
+  expect([
+    seen(AsyncResult.success(empty), AsyncResult.initial(true)),
+    seen(AsyncResult.success(empty), AsyncResult.success(empty)),
+    // Reopened with a known, empty archive.
+    seen(AsyncResult.success(empty, waiting), AsyncResult.success(empty, waiting)),
+    seen(AsyncResult.fail("gone"), AsyncResult.initial(true)),
+    seen(AsyncResult.fail("gone"), AsyncResult.success(empty)),
+    // "Try again" beside the error.
+    seen(AsyncResult.fail("gone", waiting), AsyncResult.success(empty)),
+  ]).toEqual(["skeleton", null, "spinner", "spinner", null, "spinner"]);
   registry.dispose();
 });

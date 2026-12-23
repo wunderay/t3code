@@ -6,6 +6,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
 
+import { installedUrl } from "../hot/installedApp.ts";
+
 type Formula = (typeof SpeechMathRequest.Type)["formulas"][number];
 
 type SpeechRuleEngine = {
@@ -30,7 +32,7 @@ let engine: Promise<SpeechRuleEngine> | undefined;
 // Its Node build finds its rules beside itself, and single-executables cannot import disk packages.
 const loadEngine = () =>
   (engine ??= (async () => {
-    const packagePath = NodeModule.findPackageJSON("speech-rule-engine", import.meta.url);
+    const packagePath = NodeModule.findPackageJSON("speech-rule-engine", installedUrl());
     if (!packagePath) throw new Error("Speech Rule Engine is unavailable.");
     return NodeModule.createRequire(packagePath)("./lib/sre.js") as SpeechRuleEngine;
   })());

@@ -5,6 +5,7 @@ import { create } from "zustand";
 
 import { isElectron } from "./env";
 import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
+import { holdClientSwapWhile } from "./lib/clientSwap";
 import { trackPenPresses } from "./lib/pressPointer";
 
 export interface ThreadPopout {
@@ -253,6 +254,8 @@ function stylesLoaded(child: Document): Promise<unknown> {
 }
 
 const opening = new Set<string>();
+// A reload would close them.
+holdClientSwapWhile(() => opening.size > 0 || useThreadPopoutStore.getState().popouts.length > 0);
 // One entry for each open that is still waiting. `closeAllThreadPopouts` calls them.
 const cancelPendingOpens = new Set<() => void>();
 

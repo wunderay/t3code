@@ -24,6 +24,7 @@ import {
   KeybindingWhen,
   ResolvedKeybindingsConfig,
 } from "./keybindings.ts";
+import { LiveBuildStatus } from "./liveBuilds.ts";
 import { EditorId, FileManagerRevealKind, RemoteOpenTarget } from "./editor.ts";
 import { ManagedPolicySummary } from "./managedPolicy.ts";
 import { ModelCapabilities, ModelCapabilityProfiles, ProviderOptionDescriptor } from "./model.ts";
@@ -1242,6 +1243,11 @@ export const ServerConfig = Schema.Struct({
   usageLimitSources: Schema.optional(UsageLimitSourceSnapshots),
   /** Stream-only and opt-in, like `usageLimitSources`; absent while there is none. */
   hostPressure: Schema.optional(HostPressure),
+  /**
+   * Stream-only and opt-in: the version whose update is about to replace this process. Sent only
+   * while there is one, so a snapshot clears it.
+   */
+  serverUpdateNotice: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type ServerConfig = typeof ServerConfig.Type;
 
@@ -1418,6 +1424,7 @@ export function serverConfigSnapshotDigest(config: ServerConfig): string {
     environmentThemes: _environmentThemes,
     usageLimitSources: _usageLimitSources,
     hostPressure: _hostPressure,
+    serverUpdateNotice: _serverUpdateNotice,
     providers,
     settings,
     ...rest
@@ -1469,6 +1476,7 @@ export function expandSnapshotUnchangedConfig(
     environmentThemes: _themes,
     usageLimitSources: _sources,
     hostPressure: _pressure,
+    serverUpdateNotice: _notice,
     lastEventLoopStall: _stall,
     serverTime: _serverTime,
     ...base
@@ -1564,6 +1572,14 @@ export const ServerConfigStreamHostPressureUpdatedEvent = Schema.Struct({
 export type ServerConfigStreamHostPressureUpdatedEvent =
   typeof ServerConfigStreamHostPressureUpdatedEvent.Type;
 
+export const ServerConfigStreamServerUpdateNoticeUpdatedEvent = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("serverUpdateNoticeUpdated"),
+  payload: Schema.Struct({ targetVersion: Schema.NullOr(TrimmedNonEmptyString) }),
+});
+export type ServerConfigStreamServerUpdateNoticeUpdatedEvent =
+  typeof ServerConfigStreamServerUpdateNoticeUpdatedEvent.Type;
+
 export const ServerConfigDiscoveryUpdatedPayload = Schema.Struct({
   availableEditors: Schema.optionalKey(ForwardCompatibleArray(EditorId)),
   shellRevealInFileManager: Schema.optionalKey(Schema.Boolean),
@@ -1608,6 +1624,7 @@ export const ServerConfigStreamEvent = Schema.Union([
   ServerConfigStreamEnvironmentThemesUpdatedEvent,
   ServerConfigStreamUsageLimitSourcesUpdatedEvent,
   ServerConfigStreamHostPressureUpdatedEvent,
+  ServerConfigStreamServerUpdateNoticeUpdatedEvent,
   ServerConfigStreamDiscoveryUpdatedEvent,
   ServerConfigStreamCheckStampsUpdatedEvent,
 ]);
@@ -1673,10 +1690,18 @@ export const ServerLifecycleStreamLegacyThreadMigrationEvent = Schema.Struct({
 export type ServerLifecycleStreamLegacyThreadMigrationEvent =
   typeof ServerLifecycleStreamLegacyThreadMigrationEvent.Type;
 
+export const ServerLifecycleStreamLiveBuildEvent = Schema.Struct({
+  version: Schema.Literal(1),
+  sequence: NonNegativeInt,
+  type: Schema.Literal("liveBuild"),
+  payload: LiveBuildStatus,
+});
+
 export const ServerLifecycleStreamEvent = Schema.Union([
   ServerLifecycleStreamWelcomeEvent,
   ServerLifecycleStreamReadyEvent,
   ServerLifecycleStreamLegacyThreadMigrationEvent,
+  ServerLifecycleStreamLiveBuildEvent,
 ]);
 export type ServerLifecycleStreamEvent = typeof ServerLifecycleStreamEvent.Type;
 

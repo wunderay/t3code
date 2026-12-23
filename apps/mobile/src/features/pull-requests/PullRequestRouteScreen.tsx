@@ -104,6 +104,7 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { PullRequestGlyph } from "./pullRequestGlyphs";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { LoadingLine } from "../../components/ui/Loading";
 import { RelativeTime } from "../../components/RelativeTime";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 import { usePullRequestLiveChecks } from "./usePullRequestLiveChecks";
@@ -274,7 +275,7 @@ function PullRequestIdentity(props: {
             )}`}
           </Text>
         ) : (
-          <View className="h-3 w-12 rounded bg-subtle-strong" />
+          <View className="h-3 w-12 rounded bg-skeleton" />
         )}
       </View>
       <Text selectable className="text-xl font-t3-bold leading-7">
@@ -505,9 +506,11 @@ function PullRequestArtifacts({
             last
           />
         </PullRequestCardGroup>
-      ) : !data || !data.items.length ? (
+      ) : !data ? (
+        <LoadingLine label={gt`Loading…`} className="text-center py-6" />
+      ) : !data.items.length ? (
         <Text className="py-6 text-center text-sm text-foreground-muted">
-          {data ? gt`No artifacts for this revision` : gt`Loading…`}
+          {gt`No artifacts for this revision`}
         </Text>
       ) : null}
       {data?.items.map((item) => {

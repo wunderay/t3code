@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { kept } from "../hot/Generation.ts";
 import {
   OrchestratorDispatchError,
   threadHasUnfinishedWork,
@@ -189,7 +190,7 @@ const make = Effect.gen(function* () {
       );
   });
 
-  const moves = yield* KeyedLock.make<ThreadId>();
+  const moves = yield* kept("workspace moves", 1, KeyedLock.make<ThreadId>());
   const moveWorkspace: ThreadWorkspaceService["Service"]["moveWorkspace"] = Effect.fn(
     "ThreadWorkspaceService.moveWorkspace",
   )(

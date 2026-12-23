@@ -723,6 +723,7 @@ function ManagedInstall(props: {
     serverEnvironment.removeProviderInstallation.permissionAtom(props.environmentId),
   );
   const { pending, error, run } = useSettingsAction(props.initialError);
+  const [removing, setRemoving] = useState(false);
   const state = install.data;
   const active =
     state?.phase === "downloading" || state?.phase === "extracting" || state?.phase === "verifying";
@@ -771,6 +772,7 @@ function ManagedInstall(props: {
             <ControlPill
               variant="primary"
               label={installed ? gt`Update` : gt`Install`}
+              loading={pending && !removing}
               disabled={props.disabled || pending || !state || install.error !== null}
               onPress={() => void run(() => start(target))}
             />
@@ -782,6 +784,7 @@ function ManagedInstall(props: {
           icon="trash"
           label={gt`Remove installation`}
           tone="danger"
+          loading={removing}
           disabled={pending || props.disabled}
           onPress={() =>
             Dialog.alert(
@@ -792,7 +795,10 @@ function ManagedInstall(props: {
                 {
                   text: gt`Remove`,
                   style: "destructive",
-                  onPress: () => void run(() => remove(target)),
+                  onPress: () => {
+                    setRemoving(true);
+                    void run(() => remove(target)).finally(() => setRemoving(false));
+                  },
                 },
               ],
             )

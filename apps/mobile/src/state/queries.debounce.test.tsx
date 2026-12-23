@@ -4,10 +4,12 @@ import {
   ProjectId,
   ThreadId,
   type OrchestrationSearchThreadsResult,
+  type VcsListRefsResult,
 } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
 import { nextShownOrder, type ShownOrder } from "@t3tools/client-runtime/state/thread-search";
 import type { VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
+import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { act, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -190,7 +192,7 @@ it("keeps compiled branch results stable and resets pagination for a new target 
   const registry = AtomRegistry.make();
   const pages = Atom.family((key: string) => {
     const [, cwd, cursor] = JSON.parse(key) as [string, string, number | null];
-    return Atom.make(
+    return Atom.make<AsyncResult.AsyncResult<VcsListRefsResult, Error>>(
       AsyncResult.success({
         refs: [
           { name: `${cwd}-${cursor ?? 0}`, current: false, isDefault: false, worktreePath: null },
@@ -271,6 +273,19 @@ it("keeps compiled branch results stable and resets pagination for a new target 
   render(null);
   expect(current!.data).toBeNull();
   expect(current!.refs).toEqual([]);
+
+  // Once the wait for refs ended with an error, reading them again must not bring it back.
+  const page = pages(JSON.stringify([target.environmentId, "/failing", null]));
+  const failure = AsyncResult.failure<never, Error>(Cause.fail(new Error("git failed")));
+  act(() => registry.set(page, AsyncResult.initial(true)));
+  render("/failing");
+  expect(current!).toMatchObject({ isLoading: true, error: null });
+  for (const result of [failure, AsyncResult.waiting(failure)]) {
+    act(() => registry.set(page, result));
+    expect(current!).toMatchObject({ isLoading: false, error: "git failed" });
+  }
+  act(() => registry.set(page, AsyncResult.success(first.data!)));
+  expect(current!).toMatchObject({ isLoading: false, error: null, refs: first.data!.refs });
 });
 
 it("keeps ordering unlocked through the final environment response and resets after clearing", () => {

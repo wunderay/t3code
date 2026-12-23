@@ -1,6 +1,7 @@
+import "vite-plus/test/config";
 import { defineConfig } from "vite-plus";
 
-// Astro reads astro.config.mjs. This file only configures `vp run` tasks.
+// Astro reads astro.config.mjs. This file only configures `vp run` tasks and tests.
 export default defineConfig({
   run: {
     tasks: {
@@ -19,4 +20,5 @@ export default defineConfig({
       },
     },
   },
+  test: { testTimeout: 60_000 },
 });

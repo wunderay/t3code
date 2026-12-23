@@ -27,6 +27,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
+import { SkeletonBar } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { confirmAction, copyText, showAlert } from "../../ui/uikit.ts";
 import { singlePullRequestMergeAllowed } from "@t3tools/client-runtime/pull-request-stack";
@@ -63,14 +64,7 @@ import {
 } from "./pullRequestPresentation.ts";
 import { pullRequestStackMerge, type PullRequestStackState } from "./pullRequestStack.ts";
 import { PullRequestReactionPills } from "./PullRequestTimeline.tsx";
-import {
-  Avatar,
-  CardGroup,
-  CardRow,
-  DiffStats,
-  SectionHeading,
-  SkeletonBar,
-} from "./PullRequestUI.tsx";
+import { Avatar, CardGroup, CardRow, DiffStats, SectionHeading } from "./PullRequestUI.tsx";
 
 export type Section = "overview" | "artifacts" | "guide" | "activity";
 
@@ -1206,14 +1200,7 @@ export function PullRequestOverviewLoading(props: {
               tint={conflicting ? theme.danger : clean ? theme.online : theme.iconMuted}
             />
             <View key="merge" layout={{ padding: 12 }}>
-              <View
-                layout={{ height: 44 }}
-                style={{
-                  background: theme.subtleStrong,
-                  cornerRadius: 12,
-                  cornerCurve: "continuous",
-                }}
-              />
+              <SkeletonBar height={44} radius={12} />
             </View>
           </CardGroup>
         </View>
@@ -1247,8 +1234,8 @@ export function PullRequestOverviewLoading(props: {
         ) : null}
         <View layout={{ gap: 12, paddingLeft: 16, paddingRight: 16 }}>
           <SectionHeading title={m(msg("Description"))} />
-          <SkeletonBar flex height={16} />
-          <SkeletonBar flex height={16} />
+          <SkeletonBar height={16} />
+          <SkeletonBar height={16} />
           <SkeletonBar width={220} height={16} />
         </View>
       </View>
@@ -1261,14 +1248,14 @@ export function PullRequestOverviewLoading(props: {
           <SkeletonBar width={56} height={14} />
           <SkeletonBar width={64} height={14} />
         </View>
-        <SkeletonBar flex height={22} />
+        <SkeletonBar height={22} />
         <SkeletonBar width={180} height={22} />
         <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <SkeletonBar width={20} height={20} />
           <SkeletonBar width={96} height={12} />
         </View>
       </View>
-      <SkeletonBar flex height={32} />
+      <SkeletonBar height={32} />
       <CardGroup>
         <CardRow key="checks" title={m(msg({ context: "CI checks row" })`Checks`)} icon="clock">
           <SkeletonBar width={64} height={12} />
@@ -1282,20 +1269,13 @@ export function PullRequestOverviewLoading(props: {
           icon="arrow.branch"
         />
         <View key="merge" layout={{ padding: 12 }}>
-          <View
-            layout={{ height: 44 }}
-            style={{
-              background: theme.subtleStrong,
-              cornerRadius: 12,
-              cornerCurve: "continuous",
-            }}
-          />
+          <SkeletonBar height={44} radius={12} />
         </View>
       </CardGroup>
       <View layout={{ gap: 12 }}>
         <SectionHeading title={m(msg("Description"))} />
-        <SkeletonBar flex height={16} />
-        <SkeletonBar flex height={16} />
+        <SkeletonBar height={16} />
+        <SkeletonBar height={16} />
         <SkeletonBar width={220} height={16} />
       </View>
     </View>

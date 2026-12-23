@@ -8,6 +8,7 @@ import {
   type VcsStatusSubscriptionInput,
   WS_METHODS,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -29,9 +30,16 @@ import {
   subscribe,
   subscribeVcsBranch,
   refreshVcsBranch,
+  RetriedFailure,
   type EnvironmentRpcInput,
 } from "../rpc/client.ts";
-import { type AtomCommand, followStreamInEnvironment, runAtomCommand } from "./runtime.ts";
+import { showRetriedFailure } from "./loadStep.ts";
+import {
+  type AtomCommand,
+  followStreamInEnvironment,
+  reportUnreachable,
+  runAtomCommand,
+} from "./runtime.ts";
 import { vcsCommandConcurrency, vcsCommandScheduler } from "./vcsCommandScheduler.ts";
 import {
   invalidateCachedVcsRefs,
@@ -141,6 +149,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const cache = yield* Persistence.EnvironmentCacheStore;
+  const reportRetried = yield* RetriedFailure;
   const environmentId = supervisor.target.environmentId;
   const useCache = canUseVcsRefsCache(input);
   const cached =
@@ -221,6 +230,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
                     cwd: input.cwd,
                     ...safeErrorLogAttributes(error),
                   }),
+                  Effect.andThen(reportRetried(Cause.fail(error))),
                 ),
               ),
             ),
@@ -236,7 +246,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
     ),
   );
 
-  return Stream.concat(cachedRefs, refreshedRefs);
+  return Stream.concat(cachedRefs, reportUnreachable(refreshedRefs));
 });
 
 function cachedVcsRefsChanges(
@@ -304,7 +314,7 @@ export function createVcsEnvironmentAtoms<R, E>(
           input,
           state.revision,
           state.persistedCacheReadable,
-        );
+        ).pipe(Stream.provideService(RetriedFailure, showRetriedFailure(get)));
       })
       .pipe(
         Atom.setIdleTTL(VCS_REFS_IDLE_TTL_MS),

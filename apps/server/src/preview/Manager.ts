@@ -13,11 +13,7 @@ import {
   PreviewSessionLookupError,
   type PreviewSessionSnapshot,
 } from "@t3tools/contracts";
-import {
-  isPreviewUrlNormalizationError,
-  newPreviewTabId,
-  normalizePreviewUrl,
-} from "@t3tools/shared/preview";
+import { isPreviewUrlNormalizationError, normalizePreviewUrl } from "@t3tools/shared/preview";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -28,6 +24,8 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { PreviewControlRequiredError } from "@t3tools/contracts";
+
+import * as Generation from "../hot/Generation.ts";
 
 export class PreviewManager extends Context.Service<
   PreviewManager,
@@ -129,13 +127,20 @@ const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 /** @public */
 export const make = Effect.gen(function* PreviewManagerMake() {
   const random = yield* SecureRandom.SecureRandom;
-  const serverEpoch = yield* random.uuidV4();
-  const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
-  const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
+  const { serverEpoch, stateRef, eventsPubSub, beforeClose, tabIds } = yield* Generation.kept(
+    "preview tabs",
+    1,
+    Effect.all({
+      serverEpoch: random.uuidV4(),
+      stateRef: SynchronizedRef.make<ManagerState>(initialState),
+      eventsPubSub: PubSub.unbounded<PreviewEvent>(),
+      beforeClose: Effect.sync(
+        () => new Set<(snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>>(),
+      ),
+      tabIds: Effect.sync(() => ({ last: 0 })),
+    }),
+  );
   const events: Stream.Stream<PreviewEvent> = Stream.fromPubSub(eventsPubSub);
-  const beforeClose = new Set<
-    (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>
-  >();
   const registerBeforeClose: PreviewManager["Service"]["registerBeforeClose"] = (handler) =>
     Effect.acquireRelease(
       Effect.sync(() => beforeClose.add(handler)),
@@ -193,7 +198,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     function* (input) {
       const runtime = input.runtime;
       // Persisted client surfaces must not bind to a different tab after a server restart.
-      const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
+      const tabId = `tab_${(tabIds.last += 1).toString(36)}${runtime === "server" ? `_${serverEpoch}` : ""}`;
       const updatedAt = yield* currentIsoTimestamp;
       const snapshot: PreviewSessionSnapshot = {
         threadId: input.threadId,

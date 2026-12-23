@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { addProjectToMachine, withDecodedBom } from "./addProjectToMachine";
 
-const { clonesAtom, startReply, startHandled } = vi.hoisted(() => ({
+const { clonesAtom, startReply, startHandled, swapHolds } = vi.hoisted(() => ({
+  swapHolds: [] as Array<() => boolean>,
   clonesAtom: { current: null as Atom.Writable<ReadonlyArray<ProjectCloneSnapshot>> | null },
   startReply: { projectId: "" },
   startHandled: { resolve: () => {} },
@@ -14,20 +15,26 @@ const { clonesAtom, startReply, startHandled } = vi.hoisted(() => ({
 vi.mock("@t3tools/client-runtime/state/runtime", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   return {
-    executeAtomQuery: vi.fn(),
+    executeAtomQuery: vi.fn(async () =>
+      AsyncResult.success({ contents: "TOKEN=1", byteLength: 7, truncated: false }),
+    ),
     squashAtomCommandFailure: vi.fn(),
     runAtomCommand: vi.fn(async () =>
       AsyncResult.success({ projectId: startReply.projectId, cwd: "/work/repo" }),
     ),
   };
 });
+vi.mock(import("./clientSwap"), async (original) => ({
+  ...(await original()),
+  holdClientSwapWhile: (isBusy) => void swapHolds.push(isBusy),
+}));
 vi.mock("../state/projectClones", async () => {
   const { Atom } = await import("effect/reactivity");
   clonesAtom.current = Atom.make<ReadonlyArray<ProjectCloneSnapshot>>([]);
   return { environmentProjectClonesAtom: () => clonesAtom.current };
 });
 vi.mock("../state/sourceControl", () => ({ sourceControlEnvironment: {} }));
-vi.mock("../state/projects", () => ({ projectEnvironment: {} }));
+vi.mock("../state/projects", () => ({ projectEnvironment: { readFile: vi.fn() } }));
 vi.mock("../components/sourceControlAppAccessToast", () => ({
   suggestAppAccessForRemote: vi.fn(() => startHandled.resolve()),
 }));
@@ -79,14 +86,17 @@ describe("addProjectToMachine", () => {
         title: "repo",
         remoteUrl: "https://github.com/acme/repo.git",
         destinationPath: "/work/repo",
-        files: [],
+        files: [".env"],
       },
       { waitUntilReady: true },
     );
     await handled;
+    // The files copy through this page.
+    expect(swapHolds.some((isBusy) => isBusy())).toBe(true);
     appAtomRegistry.set(atom, [snapshot("running", "2026-12-09T10:05:00.000Z", 8)]);
     appAtomRegistry.set(atom, [snapshot("done", "2026-12-09T10:05:00.000Z", 9)]);
 
     await expect(added).resolves.toBe(reusedId);
+    expect(swapHolds.some((isBusy) => isBusy())).toBe(false);
   });
 });

@@ -10,6 +10,7 @@ import { FitSheet } from "../../../components/ui/FitSheet";
 import { FormField, FormSection } from "../../../components/ui/FormSection";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { ListSection } from "../../../components/ui/ListSection";
+import { SkeletonRows } from "../../../components/ui/Loading";
 import { useEnvironmentQuery } from "../../../state/query";
 import { usePaginatedBranches } from "../../../state/queries";
 import { useThreadSelection } from "../../../state/use-thread-selection";
@@ -57,9 +58,7 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
     branchPages.data === null
       ? gitState.selectedThreadBranches
       : branchPages.refs.filter((branch) => !branch.isRemote);
-  // Live ref pages stay waiting for changes, so only an unanswered first page is loading.
-  const branchesLoading =
-    branchPages.data === null && branchPages.isPending && availableBranches.length === 0;
+  const branchesLoading = branchPages.isLoading && availableBranches.length === 0;
   const busy = gitState.gitOperationLabel !== null;
   const currentBranch = resolveCheckoutBranch(
     gitStatus.data,
@@ -155,13 +154,14 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
       <ListSection
         title={gt`Existing branches`}
         footer={
-          branchesLoading
-            ? gt`Loading branches...`
-            : availableBranches.length === 0
-              ? gt`No local branches found.`
-              : undefined
+          !branchesLoading && availableBranches.length === 0
+            ? (branchPages.error ?? gt`No local branches found.`)
+            : undefined
         }
       >
+        {branchesLoading ? (
+          <SkeletonRows label={gt`Loading branches...`} detail className="min-h-18" />
+        ) : null}
         {availableBranches.map((branch, index) => {
           const disabled = disabledExistingBranches.has(branch.name);
           const subtitle = branch.worktreePath

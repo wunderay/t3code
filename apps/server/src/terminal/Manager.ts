@@ -46,6 +46,7 @@ import {
 } from "@t3tools/contracts";
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Quiescence from "@t3tools/shared/Quiescence";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -75,7 +76,6 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
@@ -102,6 +102,8 @@ import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClie
 import { terminalOutputStream } from "./OutputProtocol.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import { withoutAgentPreload } from "../process/HiddenAgentWindows.ts";
+import * as Duty from "../hot/Duty.ts";
+import * as Generations from "./generations.ts";
 
 export {
   TerminalCwdError,
@@ -348,7 +350,8 @@ interface TerminalOutputDeltaEntry {
   readonly pendingAfter: boolean;
 }
 
-interface TerminalSessionState {
+/** Handed from one build's manager to the next one's: see `Generations.Terminals`. */
+export interface TerminalSessionState {
   threadId: string;
   terminalId: string;
   cwd: string;
@@ -370,6 +373,7 @@ interface TerminalSessionState {
   pendingProcessEvents: Array<PendingProcessEvent | undefined>;
   pendingProcessEventIndex: number;
   processEventDrainRunning: boolean;
+  processEventDrain: Fiber.Fiber<void> | null;
   exitCode: number | null;
   exitSignal: number | null;
   updatedAt: string;
@@ -379,6 +383,7 @@ interface TerminalSessionState {
   rows: number;
   process: PtyAdapter.PtyProcess | null;
   shell: string | null;
+  processListener: Generations.ShellListener | null;
   unsubscribeData: (() => void) | null;
   unsubscribeExit: (() => void) | null;
   hasRunningSubprocess: boolean;
@@ -390,13 +395,62 @@ interface TerminalSessionState {
   startupError: string | null;
 }
 
+/** One that has not started, with a value for every field another build's session may lack. */
+const newSession = (
+  fields: Partial<TerminalSessionState> &
+    Pick<
+      TerminalSessionState,
+      | "threadId"
+      | "terminalId"
+      | "cwd"
+      | "history"
+      | "sessionGeneration"
+      | "updatedAt"
+      | "cols"
+      | "rows"
+    >,
+): TerminalSessionState => ({
+  worktreePath: null,
+  status: "starting",
+  pid: null,
+  outputDeltas: [],
+  outputDeltaHead: 0,
+  outputDeltaBytes: 0,
+  outputDeltaBaseSequence: 0,
+  outputDeltaEvictedThroughSequence: 0,
+  outputDeltaBasePending: false,
+  outputDeltaTrailingHighSurrogate: false,
+  pendingHistoryControlSequence: "",
+  omittedQueries: [],
+  pendingProcessEvents: [],
+  pendingProcessEventIndex: 0,
+  processEventDrainRunning: false,
+  processEventDrain: null,
+  exitCode: null,
+  exitSignal: null,
+  eventSequence: 0,
+  inputCount: 0,
+  process: null,
+  shell: null,
+  processListener: null,
+  unsubscribeData: null,
+  unsubscribeExit: null,
+  hasRunningSubprocess: false,
+  childCommandLabel: null,
+  runtimeEnv: null,
+  runtimeUnsetEnv: [],
+  stopOnSettle: false,
+  startupError: null,
+  ...fields,
+});
+
 interface TerminalGrid {
   readonly cols: number;
   readonly rows: number;
 }
 
 /** One client connection attached to a terminal, possibly through several streams. */
-interface TerminalViewer {
+export interface TerminalViewer {
   streams: number;
   grid: TerminalGrid | null;
   answersQueries: boolean;
@@ -440,7 +494,7 @@ interface TerminalManagerState {
   killFibers: Map<PtyAdapter.PtyProcess, Fiber.Fiber<void, never>>;
 }
 
-type TerminalMetadataChange = {
+export type TerminalMetadataChange = {
   readonly type: "changed" | "removed";
   readonly threadId: string;
   readonly terminalId: string;
@@ -678,7 +732,7 @@ function recordOmittedQueries(session: TerminalSessionState, sequence: number, d
  * Where a viewer's own output left off, so a later snapshot can resend queries it never got.
  * `generation` is null after a clear, which starts a generation the client is never told.
  */
-interface DeliveredOutput {
+export interface DeliveredOutput {
   readonly sequence: number;
   readonly generation: string | null;
 }
@@ -2325,6 +2379,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const path = yield* Path.Path;
   const context = yield* Effect.context<never>();
   const runFork = Effect.runForkWith(context);
+  const runPromise = Effect.runPromiseWith(context);
 
   const logsDir = options.logsDir;
   const historyLineLimit = options.historyLineLimit ?? DEFAULT_HISTORY_LINE_LIMIT;
@@ -2499,10 +2554,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   yield* fileSystem.makeDirectory(logsDir, { recursive: true }).pipe(Effect.orDie);
 
-  const managerId = NodeCrypto.randomUUID();
+  const terminals = yield* Generations.shared;
+  const { managerId, closedSessionKeys, historyWrites } = terminals;
+  const service = Generations.ownersService(terminals);
+  const { activePastes, firstInputs, watchedInputs, heldLines } = terminals.input;
   const deltaByteLimit = Math.min(historyByteLimit, DEFAULT_MAX_TERMINAL_BUFFER_BYTES);
-  let sessionGenerationCounter = 0;
-  const nextSessionGeneration = () => `${managerId}:${++sessionGenerationCounter}`;
+  const nextSessionGeneration = () => `${managerId}:${++terminals.sessionGenerations}`;
   const resetSessionGeneration = (session: TerminalSessionState) => {
     session.sessionGeneration = nextSessionGeneration();
     session.outputDeltas = [];
@@ -2560,16 +2617,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session.outputDeltaHead = 0;
     }
   };
-  const managerStateRef = yield* SynchronizedRef.make<TerminalManagerState>({
-    sessions: new Map(),
-    killFibers: new Map(),
-  });
-  // Keep close markers in memory so unknown IDs recover after a server restart.
-  const closedSessionKeys = new Set<string>();
+  let managerState: TerminalManagerState = { sessions: new Map(), killFibers: new Map() };
   const reservedSessions = new Set<TerminalSessionState>();
   const threadLocks = yield* KeyedLock.make<string>();
-  const terminalEventListeners = new Set<(event: TerminalEvent) => Effect.Effect<void>>();
-  const metadataListeners = new Set<(change: TerminalMetadataChange) => void>();
+  const { eventListeners: terminalEventListeners, metadataListeners } = terminals;
   const enqueueMetadataChange = (change: TerminalMetadataChange) => {
     for (const listener of metadataListeners) listener(change);
   };
@@ -2580,16 +2631,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const clock = yield* Clock.Clock;
   const pasteIdleMillis = 15_000;
   const pasteEndOverlap = TERMINAL_BRACKETED_PASTE_END.length - 1;
-  const activePastes = new WeakMap<
-    PtyAdapter.PtyProcess,
-    {
-      readonly owner: string;
-      readonly finished: Deferred.Deferred<void>;
-      lastWrite: number;
-      readonly bracketed: boolean;
-      trailingData: string;
-    }
-  >();
 
   const releasePaste = (process: PtyAdapter.PtyProcess | null) => {
     if (process === null) return;
@@ -2607,20 +2648,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     // A UTF-16 code unit is at most three UTF-8 bytes, so keystrokes skip the scan.
     data.length * 3 > canonicalLineBytes &&
     data.split(/[\r\n]/).some((line) => Buffer.byteLength(line) > canonicalLineBytes);
-  // `true` once a shell reads raw; a Deferred while a write watches for that, which resolves
-  // `false` when the shell is still reading whole lines at the deadline.
-  const firstInputs = new WeakMap<PtyAdapter.PtyProcess, Deferred.Deferred<boolean> | true>();
-  // Shells whose first input already started a watch, so later short input skips it.
-  const watchedInputs = new WeakSet<PtyAdapter.PtyProcess>();
-  // A held line resolves `true` once written; input typed after a failed one is dropped with it.
-  const heldLines = new WeakMap<
-    PtyAdapter.PtyProcess,
-    {
-      readonly written: Deferred.Deferred<boolean>;
-      readonly cancel: Deferred.Deferred<void>;
-      cancelled?: boolean;
-    }
-  >();
   // Output that keeps arriving would otherwise start a probe as soon as the last one ends.
   const rawInputProbeSpacing = "250 millis";
   // Long enough for slow startup files; a shell with no line editor never reads raw.
@@ -2730,19 +2757,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       : fileSystem.readDirectory(logsDir).pipe(Effect.map((entries) => entries.includes(name)));
   };
 
-  const readManagerState = SynchronizedRef.get(managerStateRef);
+  const readManagerState = Effect.sync(() => managerState);
 
   const modifyManagerState = <A>(
     f: (state: TerminalManagerState) => readonly [A, TerminalManagerState],
-  ) => SynchronizedRef.modify(managerStateRef, f);
+  ) =>
+    Effect.sync(() => {
+      const [result, state] = f(managerState);
+      managerState = state;
+      return result;
+    });
 
   const withThreadLock = <A, E, R>(
     threadId: string,
     effect: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E, R> => threadLocks.withLock(threadId, effect);
 
-  const terminalViewers = new Map<string, Map<string, TerminalViewer>>();
-  let anonymousViewerCount = 0;
+  const terminalViewers = terminals.viewers;
 
   const retainViewer = (sessionKey: string, viewerId: string, grid: TerminalGrid | null) => {
     let viewers = terminalViewers.get(sessionKey);
@@ -2998,9 +3029,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     liveHistories.delete(history);
     Deferred.doneUnsafe(stopped, Effect.void);
   };
-  // Flushes run outside the worker's dispatcher; writes stay one at a time, as when it ran them
-  // all. Distinct terminal ids can also share a file on case-insensitive filesystems.
-  const historyWrites = yield* Semaphore.make(1);
   const persistWorker = yield* makeKeyedCoalescingWorker<
     string,
     PersistHistoryRequest,
@@ -3046,6 +3074,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           flag: update.append ? "a" : "w",
         })
         .pipe(
+          // Flushes run outside the worker's dispatcher; writes stay one at a time, as when it ran
+          // them all. Distinct terminal ids can also share a file on case-insensitive filesystems.
           historyWrites.withPermits(1),
           Effect.tap(() => Effect.sync(() => persistedHistory.set(request.history, update.cursor))),
           Effect.catch((error) =>
@@ -3473,6 +3503,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
   });
 
+  const startDrain = (session: TerminalSessionState, pid: number) => {
+    session.processEventDrain = runFork(drainProcessEvents(session, pid));
+  };
+  const processListener = (
+    session: TerminalSessionState,
+    pid: number,
+    isActivated: () => boolean,
+  ): Generations.ShellListener => {
+    const receive = (event: PendingProcessEvent) => {
+      if (enqueueProcessEvent(session, pid, event) && isActivated()) startDrain(session, pid);
+    };
+    return {
+      onData: (data) => receive({ type: "output", data }),
+      onExit: (event) => receive({ type: "exit", event }),
+    };
+  };
+
   const stopProcess = Effect.fn("terminal.stopProcess")(function* (session: TerminalSessionState) {
     const process = session.process;
     if (!process) return;
@@ -3724,19 +3771,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               session.pid = processPid;
               session.status = "running";
               liveHistories.set(session.history, Deferred.makeUnsafe<void>());
+              session.processListener = processListener(session, processPid, () => eventsActivated);
               // onExit may replay an exit immediately; accept it before subscribing.
-              session.unsubscribeData = spawnResult.process.onData((data) => {
-                if (!enqueueProcessEvent(session, processPid, { type: "output", data })) {
-                  return;
-                }
-                if (eventsActivated) runFork(drainProcessEvents(session, processPid));
-              });
-              session.unsubscribeExit = spawnResult.process.onExit((event) => {
-                if (!enqueueProcessEvent(session, processPid, { type: "exit", event })) {
-                  return;
-                }
-                if (eventsActivated) runFork(drainProcessEvents(session, processPid));
-              });
+              Object.assign(
+                session,
+                Generations.listen(spawnResult.process, session.processListener),
+              );
               eventStamp = advanceEventSequence(session);
               resetSessionGeneration(session);
               return [undefined, state] as const;
@@ -3752,7 +3792,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             // Publish startup before draining any events replayed during subscription.
             eventsActivated = true;
             sessionStarted.openUnsafe();
-            if (session.processEventDrainRunning) runFork(drainProcessEvents(session, processPid));
+            if (session.processEventDrainRunning) startDrain(session, processPid);
           }),
         ),
       ),
@@ -4021,7 +4061,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
 
   let subprocessSnapshotFailureCount = 0;
-  yield* Effect.forever(
+  const pollForever = Effect.forever(
     Effect.gen(function* () {
       // Close before reading sessions so a shell starting concurrently cannot be missed.
       sessionStarted.closeUnsafe();
@@ -4041,7 +4081,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ),
       );
     }),
-  ).pipe(Effect.forkIn(workerScope));
+  );
 
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
@@ -4112,45 +4152,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       );
       const cols = input.cols ?? DEFAULT_OPEN_COLS;
       const rows = input.rows ?? DEFAULT_OPEN_ROWS;
-      const session: TerminalSessionState = {
+      const session = newSession({
         threadId: input.threadId,
         terminalId,
         cwd: input.cwd,
         worktreePath: input.worktreePath ?? null,
-        status: "starting",
-        pid: null,
         history,
         sessionGeneration: nextSessionGeneration(),
-        outputDeltas: [],
-        outputDeltaHead: 0,
-        outputDeltaBytes: 0,
-        outputDeltaBaseSequence: 0,
-        outputDeltaEvictedThroughSequence: 0,
-        outputDeltaBasePending: false,
-        outputDeltaTrailingHighSurrogate: false,
-        pendingHistoryControlSequence: "",
-        omittedQueries: [],
-        pendingProcessEvents: [],
-        pendingProcessEventIndex: 0,
-        processEventDrainRunning: false,
-        exitCode: null,
-        exitSignal: null,
         updatedAt: yield* nowIso,
-        eventSequence: 0,
-        inputCount: 0,
         cols,
         rows,
-        process: null,
-        shell: null,
-        unsubscribeData: null,
-        unsubscribeExit: null,
-        hasRunningSubprocess: false,
-        childCommandLabel: null,
         runtimeEnv: normalizedRuntimeEnv(input.env),
         runtimeUnsetEnv: normalizedRuntimeUnsetEnv(input.unsetEnv, platform),
         stopOnSettle: input.stopOnSettle ?? false,
-        startupError: null,
-      };
+      });
 
       const createdSession = session;
       // Once the session is visible as starting, finish startup even if the opener disconnects.
@@ -4485,7 +4500,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       if (!retained) return;
       retained = false;
       if (releaseViewer(sessionKey, viewer)) {
-        runFork(withThreadLock(input.threadId, applySharedGrid(input.threadId, input.terminalId)));
+        runFork(service.applySharedGrid(input.threadId, input.terminalId));
       }
     };
   };
@@ -4496,7 +4511,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     registerCleanup,
     viewerId,
   ) => {
-    const viewer = viewerId ?? `stream:${++anonymousViewerCount}`;
+    const viewer = viewerId ?? `stream:${++terminals.anonymousViewers}`;
     let detach = () => {};
     const initial = Effect.suspend(() => {
       detach = retainViewerOnce(
@@ -4541,11 +4556,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       registerCleanup,
     );
 
-  const resyncSession = (
-    input: TerminalObserveInput,
-    listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
-    registerCleanup?: (stop: () => void) => void,
-    delivered?: DeliveredOutput,
+  const resync: Generations.TerminalOwner["resync"] = (
+    input,
+    listener,
+    registerCleanup,
+    delivered,
   ) =>
     streamSession(
       input,
@@ -4560,12 +4575,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       registerCleanup,
       delivered,
     );
-
-  const resyncStream: TerminalManager["Service"]["resyncStream"] = (
-    input,
-    listener,
-    registerCleanup,
-  ) => resyncSession(input, listener, registerCleanup);
 
   const attachOutputStream: TerminalManager["Service"]["attachOutputStream"] = (
     input,
@@ -4637,11 +4646,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         Effect.as(
           terminalOutputStream<TerminalAttachStreamEvent, TerminalError>(
             (listener, registerCleanup) =>
-              attachStream(input, listener, stopsBehind(registerCleanup), viewerId),
+              service.attachStream(input, listener, stopsBehind(registerCleanup), viewerId),
             (listener, registerCleanup) =>
               Effect.suspend(() => {
                 setBehind(false);
-                return resyncSession(input, listener, stopsBehind(registerCleanup), delivered);
+                return service.resync(input, listener, stopsBehind(registerCleanup), delivered);
               }),
           ).pipe(
             Stream.map((event) => {
@@ -4671,7 +4680,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         metadataListeners.add(offer);
 
         // Buffer changes during snapshot delivery and drain them before later arrivals.
-        const snapshot = listMetadata.pipe(
+        const snapshot = service.listMetadata.pipe(
           Effect.flatMap((terminals) => listener({ type: "snapshot", terminals, managerId })),
         );
 
@@ -4691,18 +4700,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           ),
         );
         const deliverChange = ({ type, threadId, terminalId }: TerminalMetadataChange) =>
-          getSession(threadId, terminalId).pipe(
-            Effect.flatMap((session) => {
-              if (type === "removed") {
-                return Option.isNone(session)
-                  ? listener({ type: "remove", threadId, terminalId })
-                  : Effect.void;
-              }
-              return Option.isSome(session)
-                ? listener({ type: "upsert", terminal: summary(session.value) })
+          Effect.suspend(() => {
+            const terminal = service.summaryOf(threadId, terminalId);
+            if (type === "removed") {
+              return terminal === undefined
+                ? listener({ type: "remove", threadId, terminalId })
                 : Effect.void;
-            }),
-          );
+            }
+            return terminal === undefined ? Effect.void : listener({ type: "upsert", terminal });
+          });
         const delivery = Queue.take(queue).pipe(
           Effect.flatMap((change) =>
             (needsSnapshot ? recover : deliverChange(change)).pipe(
@@ -5171,13 +5177,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return Option.isSome(yield* Effect.findFirst(running, isActive));
   });
 
-  return TerminalManager.of({
+  const duty = yield* Duty.Duty;
+  let stopHoldingGeneration = () => {};
+  const owner: Generations.TerminalOwner = {
     open,
     getShell,
     attachStream,
-    attachOutputStream,
     observeStream,
-    resyncStream,
+    resync,
     write,
     writeAuthorized,
     resize,
@@ -5186,10 +5193,88 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     closeIdle,
     closeOnSettle,
     hasActiveSubprocess,
-    subscribe,
     listMetadata,
-    subscribeMetadata,
-  });
+    summaryOf: (threadId, terminalId) => {
+      const session = managerState.sessions.get(toSessionKey(threadId, terminalId));
+      return session && summary(session);
+    },
+    applySharedGrid: (threadId, terminalId) =>
+      withThreadLock(threadId, applySharedGrid(threadId, terminalId)),
+    calls: Quiescence.makeController(),
+    terminals: () =>
+      [...managerState.sessions.values()].map((session) => ({
+        session: { ...session },
+        history: session.history.value(),
+        pendingHistoryControlSequence: String(session.pendingHistoryControlSequence),
+        passedOn: session.processEventDrain
+          ? runPromise(Fiber.await(session.processEventDrain))
+          : Promise.resolve(),
+      })),
+    letGo: () => {
+      for (const session of managerState.sessions.values()) {
+        // Input still waiting for the shell goes on with this session; its output does not.
+        session.pid = null;
+        if (session.process) closedHistories.add(session.history);
+        finishOutput(session.history);
+      }
+      managerState = { ...managerState, sessions: new Map() };
+      stopHoldingGeneration();
+    },
+  };
+  const own = () => {
+    terminals.owner = owner;
+    stopHoldingGeneration = duty?.activity.tracker.enqueue() ?? stopHoldingGeneration;
+  };
+
+  /** In one step, and only once everything of `previous` could be read. */
+  const takeFrom = (previous: Generations.TerminalOwner) => {
+    const taken = previous.terminals().map(({ session, history, ...handed }) => ({
+      session: newSession({
+        ...session,
+        history: new BoundedTerminalHistory(historyLineLimit, history, historyByteLimit),
+        pendingHistoryControlSequence: handed.pendingHistoryControlSequence,
+      }),
+      passedOn: handed.passedOn,
+    }));
+    previous.letGo();
+    own();
+    managerState = {
+      ...managerState,
+      sessions: new Map(
+        taken.map(({ session }) => [toSessionKey(session.threadId, session.terminalId), session]),
+      ),
+    };
+    for (const { session, passedOn } of taken) {
+      const { pid, history, processListener: heard } = session;
+      if (!session.process || pid === null || heard === null) continue;
+      liveHistories.set(history, Deferred.makeUnsafe<void>());
+      Object.assign(
+        heard,
+        processListener(session, pid, () => true),
+      );
+      session.processEventDrainRunning = true;
+      session.processEventDrain = runFork(
+        persistWorker
+          .enqueue(toSessionKey(session.threadId, session.terminalId), { history, immediate: true })
+          .pipe(
+            Effect.andThen(Effect.promise(() => passedOn)),
+            Effect.andThen(drainProcessEvents(session, pid)),
+          ),
+      );
+    }
+  };
+
+  if (terminals.owner === undefined) own();
+  yield* Effect.gen(function* () {
+    while (terminals.owner !== undefined && terminals.owner !== owner) {
+      const previous = terminals.owner;
+      yield* previous.calls.awaitIdle;
+      if (previous.calls.isIdle()) takeFrom(previous);
+    }
+    return yield* pollForever;
+  }).pipe(Duty.onDuty, Effect.forkIn(workerScope));
+
+  return TerminalManager.of({ ...service, attachOutputStream, subscribe, subscribeMetadata });
 });
 
 export const layer = (deriveConfigMap: typeof deriveProviderInstanceConfigMap) =>

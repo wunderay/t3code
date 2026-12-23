@@ -55,6 +55,7 @@ import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 
 import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
+import * as Generation from "./hot/Generation.ts";
 import * as ServerHttp from "./http.ts";
 
 describe("MCP app asset responses", () => {
@@ -510,6 +511,40 @@ it.layer(
       const response = yield* request("/favicon.ico");
       expect(response.status).toBe(200);
       expect(response.headers["content-type"]).toMatch(/^image\/(x-icon|vnd\.microsoft\.icon)$/);
+    }),
+  );
+
+  it.effect("serves an open page the files of its client after a live build replaced it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const clientWith = Effect.fnUntraced(function* (chunk: string) {
+        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-live-" });
+        yield* fs.makeDirectory(path.join(folder, "assets"));
+        yield* fs.writeFileString(path.join(folder, "assets", chunk), `export const own = 1;`);
+        yield* fs.writeFileString(path.join(folder, "index.html"), `<p>${chunk}</p>`);
+        yield* fs.writeFileString(path.join(folder, "notes.txt"), chunk);
+        return folder;
+      });
+      const host = Generation.makeHost(Layer.makeMemoMapUnsafe());
+      const serve = (folder: string) =>
+        makeStaticRequest(folder).pipe(Effect.provideService(Generation.Host, host));
+      const text = (response: HttpClientResponse.HttpClientResponse) => response.text;
+      const before = yield* serve(yield* clientWith("old-12345678.js"));
+      const newer = yield* clientWith("new-12345678.js");
+      yield* fs.remove(path.join(newer, "notes.txt"));
+      const request = yield* serve(newer);
+
+      const old = yield* request("/assets/old-12345678.js");
+      expect(old.headers["content-type"]).toContain("javascript");
+      expect(yield* old.text).toContain("own");
+      expect(yield* Effect.flatMap(request("/assets/new-12345678.js"), text)).toContain("own");
+      expect(yield* Effect.flatMap(request("/"), text)).toContain("new-12345678.js");
+      // Only a client's own chunks: everything else is the running build's.
+      for (const missing of ["/assets/none-12345678.js", "/notes.txt"])
+        expect(yield* Effect.flatMap(request(missing), text)).toContain("<p>new-12345678.js");
+      // The other way round after a rollback.
+      expect(yield* Effect.flatMap(before("/assets/new-12345678.js"), text)).toContain("own");
     }),
   );
 

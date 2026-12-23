@@ -8,6 +8,10 @@ const checkout = vi.hoisted(() => ({
   branches: [] as Array<{ name: string; worktreePath: string | null; current?: boolean }>,
 }));
 
+vi.mock("../../../components/ui/Loading", () => ({
+  LoadingLine: () => null,
+  SkeletonRows: () => null,
+}));
 vi.mock("../../../lib/appState", () => ({ subscribeAppActive: vi.fn() }));
 vi.mock("@react-navigation/native", () => ({
   useFocusEffect: () => {},
@@ -52,7 +56,7 @@ vi.mock("../../../state/use-selected-thread-git-state", () => ({
   }),
 }));
 vi.mock("../../../state/queries", () => ({
-  usePaginatedBranches: () => ({ data: null, refs: [], isPending: false }),
+  usePaginatedBranches: () => ({ data: null, refs: [], isLoading: false }),
 }));
 vi.mock("../../../state/use-selected-thread-git-actions", () => ({
   useSelectedThreadGitActions: () => ({ canChangeThreadBranch: true }),

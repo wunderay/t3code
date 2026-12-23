@@ -29,6 +29,7 @@ import * as ServerConfig from "../config.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as RelayClientLedger from "./RelayClientLedger.ts";
+import * as Generation from "../hot/Generation.ts";
 
 export type CloudManagedEndpointRuntimeStatus =
   | {
@@ -1280,4 +1281,6 @@ export const make = Effect.gen(function* () {
   return runtime;
 });
 
-export const layer = Layer.effect(CloudManagedEndpointRuntime, make);
+export const layer = Layer.effect(CloudManagedEndpointRuntime, make).pipe(
+  Generation.hostLayer("managed-endpoint-runtime", 1),
+);

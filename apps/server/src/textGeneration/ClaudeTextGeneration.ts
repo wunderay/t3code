@@ -42,6 +42,7 @@ import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import { keptByModules } from "../hot/Generation.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */
@@ -127,7 +128,7 @@ function claudeErrorResult(stdout: string): string | undefined {
 }
 
 // Each run gets its own isolated folder, released when it ends.
-let textRuns = 0;
+const textRuns = keptByModules("claude text runs", 1, () => ({ count: 0 }));
 
 export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(function* (
   claudeSettings: ClaudeSettings,
@@ -368,8 +369,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         "--permission-mode",
         "dontAsk",
       ];
-      textRuns += 1;
-      const isolationKey = `claude-text:${textRuns}`;
+      textRuns.count += 1;
+      const isolationKey = `claude-text:${textRuns.count}`;
       yield* Effect.addFinalizer(() => threadIsolation.release(isolationKey));
       // Only an investigation gets tools that can act in the folder, so only it runs isolated.
       const isolated = investigate

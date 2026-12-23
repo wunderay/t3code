@@ -32,6 +32,7 @@ import { appAtomRegistry } from "../state/registry.ts";
 import { environmentProjects, environmentThreadShells } from "../state/threads.ts";
 import { setComposeTabHidden } from "../ui/uikit.ts";
 import { type AppLink, parseAppLink } from "./appLinks.ts";
+import { homeBarAtom } from "./homeBar.ts";
 import { notificationLinkFromBody } from "./notificationLinks.ts";
 import { isPresentedRoute } from "./routePresentations.ts";
 import {
@@ -160,7 +161,10 @@ export function syncComposeTabVisibility(): void {
   const splitLayout =
     selected === undefined ? null : getTabSplitLayout(selected.name as keyof TabRoutes);
   const platform = Platform.OS === "android" ? "android" : "ios";
-  setComposeTabHidden(shouldHideComposeTabBar({ platform, splitLayout, visibleBaseRouteCount }));
+  setComposeTabHidden(
+    shouldHideComposeTabBar({ platform, splitLayout, visibleBaseRouteCount }),
+    appAtomRegistry.get(homeBarAtom).showsNewChat,
+  );
 }
 
 /** Whether the active tab stack has a poppable screen (respecting expanded split root depth). */

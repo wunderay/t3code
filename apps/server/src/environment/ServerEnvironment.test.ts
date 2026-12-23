@@ -12,6 +12,7 @@ import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 
+import { asLiveBuildOf } from "../../testkit/LiveBuildHost.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
   PUBLISH_AGENT_ACTIVITY_SECRET,
@@ -260,6 +261,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
 
       expect(first).toBe(second);
       expect(persisted.trim()).toBe(first);
+    }),
+  );
+
+  it.effect("a live build tells apps the installed version, which they measure updates by", () =>
+    Effect.gen(function* () {
+      const baseDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const { serverVersion } = yield* ServerEnvironment.ServerEnvironment.use(
+        (environment) => environment.getDescriptor,
+      ).pipe(Effect.provide(layerServerEnvironment(baseDir)), asLiveBuildOf("0.1.1613"));
+      expect(serverVersion).toBe("0.1.1613");
     }),
   );
 

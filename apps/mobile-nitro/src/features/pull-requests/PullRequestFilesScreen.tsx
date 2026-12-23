@@ -18,6 +18,7 @@ import { pullRequests } from "../../state/forge.ts";
 import { fileIconName, Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { ListMessage, TextButton } from "../forge/ForgeUI.tsx";
 import type { ReviewRenderableFile } from "../review/reviewModel.ts";
@@ -39,6 +40,7 @@ type Rows = {
   };
   more: { readonly busy: boolean };
   message: { readonly icon: string; readonly title: string; readonly detail: string };
+  loading: Record<string, never>;
 };
 
 type Actions = {
@@ -147,7 +149,13 @@ const renderers: ListRenderers<Rows> = {
   file: ({ item }) => <FileRow {...item.data} />,
   more: ({ item }) => <LoadMore {...item.data} />,
   message: ({ item }) => <ListMessage {...item.data} />,
+  loading: () => <LoadingFiles />,
 };
+
+function LoadingFiles() {
+  const m = useMessages();
+  return <SkeletonRows label={m(msg("Loading changed files"))} rows={6} mark detail />;
+}
 
 function Summary(props: { readonly text: string }) {
   const theme = useTheme();
@@ -212,6 +220,7 @@ export function PullRequestFilesScreen(props?: { readonly inspector?: PullReques
             left.data.file === right.data.file &&
             left.data.viewed === right.data.viewed &&
             left.data.selected === right.data.selected,
+          loading: () => true,
           more: (left, right) => left.data.busy === right.data.busy,
           message: (left, right) =>
             left.data.icon === right.data.icon &&
@@ -238,6 +247,10 @@ export function PullRequestFilesScreen(props?: { readonly inspector?: PullReques
   // The native List owns its rows outside React.
   useEffect(() => {
     if (parsed.kind !== "files") {
+      if (diff.pending && !diff.error) {
+        rows.replaceData([{ type: "loading", key: "loading", data: {} }]);
+        return;
+      }
       rows.replaceData([
         {
           type: "message",
@@ -248,9 +261,7 @@ export function PullRequestFilesScreen(props?: { readonly inspector?: PullReques
                 title: m(msg("Couldn't load files")),
                 detail: diff.error,
               }
-            : diff.pending
-              ? { icon: "ellipsis", title: m(msg("Loading changed files")), detail: "" }
-              : { icon: "doc", title: m(msg("No text changes")), detail: "" },
+            : { icon: "doc", title: m(msg("No text changes")), detail: "" },
         },
       ]);
       return;

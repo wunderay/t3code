@@ -1,5 +1,4 @@
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
@@ -38,10 +37,12 @@ import {
 } from "lucide-react";
 import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
+import { SpinnerArea } from "../LoadingGhosts";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { carriedAtomFamily } from "../../lib/carriedAtomFamily";
 import { cn, isMacPlatform } from "../../lib/utils";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { useEnvironmentQuery } from "../../state/query";
@@ -71,6 +72,7 @@ import {
   type WorkflowThreadTarget,
 } from "./WorkflowRunFeed";
 import { useWorkflowRunPhase, WORKFLOW_TONE_TEXT, WorkflowRunTrack } from "./WorkflowRunProgress";
+import { WorkflowRunRowsSkeleton, WorkflowStepsSkeleton } from "./WorkflowSkeletons";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 import {
   workflowInboxLinks,
@@ -90,13 +92,13 @@ import {
 const isWorkflowRequestError = Schema.is(WorkflowRequestError);
 
 // Unsent reasons outlive the inbox, which unmounts while its environment reconnects.
-const workflowReasonsAtom = Atom.family((_environmentId: EnvironmentId) =>
-  Atom.make<ReadonlyMap<string, string>>(new Map()).pipe(Atom.keepAlive),
+const workflowReasonsAtom = carriedAtomFamily<ReadonlyMap<string, string>>(
+  "workflow-reasons",
+  new Map(),
 );
 
 const EVERY_KIND = "*";
 const EVERY_WORKFLOW = "";
-const SKELETON_ROWS = Array.from({ length: 14 }, (_, index) => index);
 const WORKFLOWS_GUIDE_URL = "https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md";
 
 const isEditable = (target: EventTarget | null) =>
@@ -1110,11 +1112,7 @@ export function WorkflowInbox({
       referencesAfter={linkActions}
     />
   );
-  const loadingRun = (
-    <p className="p-4 text-xs text-muted-foreground" role="status">
-      <T>Loading the run…</T>
-    </p>
-  );
+  const loadingRun = <WorkflowStepsSkeleton titled />;
 
   return (
     <div ref={root} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1239,17 +1237,7 @@ export function WorkflowInbox({
           {/* A pane scrolled by the keys of what is in it: its own focus ring would only outline
               the whole pane, clipped at its edges. */}
           {snapshot === undefined ? (
-            <div role="status" aria-label={gt`Loading workflow runs`} className="flex-1 py-1">
-              {SKELETON_ROWS.map((index) => (
-                <div key={index} className="flex h-8 items-center gap-2 px-3">
-                  <span className="size-3.5 rounded-full bg-muted" />
-                  <span
-                    className="h-2.5 rounded bg-muted"
-                    style={{ width: `${40 + ((index * 17) % 45)}%` }}
-                  />
-                </div>
-              ))}
-            </div>
+            <WorkflowRunRowsSkeleton />
           ) : queue.length === 0 ? (
             <p className="flex-1 px-3 py-8 text-center text-xs text-muted-foreground">
               {allRuns
@@ -2063,9 +2051,13 @@ function LinkedViewer({
             )}
           />
         ) : full === null ? (
-          <p className="p-4 text-xs text-muted-foreground" role="status">
-            {problem ?? <T>Loading…</T>}
-          </p>
+          problem === null ? (
+            <SpinnerArea />
+          ) : (
+            <p className="p-4 text-xs text-muted-foreground" role="status">
+              {problem}
+            </p>
+          )
         ) : (
           <WorkflowReferencePanel
             key={`${full.kind}:${full.key}`}

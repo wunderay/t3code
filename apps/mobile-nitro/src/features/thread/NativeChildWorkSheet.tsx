@@ -69,7 +69,7 @@ export function NativeChildWorkSheet() {
         children.map((child) => <NativeChild key={child.conversationId} child={child} />)
       )}
       <View layout={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button label={m(msg("Refresh"))} tone="secondary" disabled={pending} onPress={refresh} />
+        <Button label={m(msg("Refresh"))} tone="secondary" loading={pending} onPress={refresh} />
       </View>
     </ScrollPage>
   );

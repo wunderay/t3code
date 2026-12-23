@@ -119,7 +119,14 @@ export default mergeConfig(
         ? ["src/bin.ts"]
         : packExecutable
           ? ["src/binMain.ts"]
-          : ["src/bin.ts", "src/claude-history-worker.ts"],
+          : {
+              bin: "src/bin.ts",
+              "claude-history-worker": "src/claude-history-worker.ts",
+              // For hot/LiveBuilds.ts, which runs both from a copy of this folder. Neither source
+              // may start with "#!": the banner below does.
+              "live-build": "src/hot/liveBuild.ts",
+              "install-client-patch": "../../scripts/install-client-patch.ts",
+            },
       outDir: packBootstrap ? "dist-exe" : packExecutable ? cliAssetDir : "dist",
       sourcemap: !packExecutable,
       // V8 keeps every loaded module's source resident.

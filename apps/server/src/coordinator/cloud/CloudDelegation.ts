@@ -24,6 +24,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
+import { duringShift } from "../../hot/Duty.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { taskPrompt } from "../../mcp/delegatedTaskModes.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
@@ -389,7 +390,7 @@ const make = Effect.gen(function* () {
           code: "orchestration_error",
           message: "The delegated task was not recorded.",
         });
-      yield* follow(scope.thread.threadId, taskId).pipe(Effect.forkIn(followers));
+      yield* follow(scope.thread.threadId, taskId).pipe(duringShift, Effect.forkIn(followers));
       return { taskId };
     }),
     cancel: Effect.fn("CloudDelegation.cancel")(function* (task, reason) {
@@ -429,11 +430,13 @@ const make = Effect.gen(function* () {
           Effect.flatMap(
             Effect.forEach(
               ({ parentThreadId, taskId }) =>
-                follow(parentThreadId, taskId).pipe(Effect.forkIn(followers)),
+                follow(parentThreadId, taskId).pipe(duringShift, Effect.forkIn(followers)),
               { discard: true },
             ),
           ),
           Effect.ignoreCause({ log: true }),
+          // Not done before the shift is, so each shift follows them again.
+          Effect.andThen(Effect.never),
         ),
       );
     }),

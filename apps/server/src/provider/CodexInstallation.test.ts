@@ -18,6 +18,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Duty from "../hot/Duty.ts";
+import * as Generation from "../hot/Generation.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 
 const archive = Buffer.from(
@@ -505,6 +507,39 @@ it.effect("cancels an in-flight download and cleans the staging directory", () =
       ),
     ).toEqual([]);
     expect(yield* fs.exists(`${installation.managedDirectory}/active.json`)).toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("an install and leases go on when a live build takes over", () =>
+  Effect.gen(function* () {
+    const downloading = yield* Deferred.make<void>();
+    const go = yield* Deferred.make<void>();
+    const body = Stream.fromEffect(
+      Deferred.succeed(downloading, undefined).pipe(
+        Effect.andThen(Deferred.await(go)),
+        Effect.as(archive),
+      ),
+    );
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-install-test-" });
+    const start = makeHarness({ body, baseDir }).pipe(
+      Effect.provideService(Generation.Host, Generation.makeHost(Layer.makeMemoMapUnsafe())),
+    );
+    const duty = Duty.make(true);
+    const scope = yield* Scope.make();
+    const old = yield* start.pipe(Scope.provide(scope), Effect.provideService(Duty.Duty, duty));
+    const started = yield* old.installation.start.pipe(Effect.provideService(Duty.Duty, duty));
+    yield* Deferred.await(downloading);
+    const { installation } = yield* start;
+    expect(duty.activity.isIdle()).toBe(false);
+    expect(yield* installation.start).toMatchObject({ operationId: started.operationId });
+    yield* Deferred.succeed(go, undefined);
+    expect(yield* terminalState(installation)).toMatchObject({ phase: "succeeded" });
+    const leased = yield* Scope.make();
+    yield* old.installation.acquire().pipe(Scope.provide(leased));
+    yield* Scope.close(scope, Exit.void);
+    expect((yield* Effect.flip(installation.remove())).detail).toContain("Stop Codex sessions");
+    yield* Scope.close(leased, Exit.void);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 

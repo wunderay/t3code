@@ -32,6 +32,7 @@ import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { OpenLink } from "../../ui/OpenLink.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { promptSecret, showAlert } from "../../ui/uikit.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
@@ -52,9 +53,13 @@ export function ProvidersScreen() {
   return (
     <SettingsPage lazy>
       {targets.length === 0 ? (
-        <Note>
-          {configPending ? m(msg("Loading…")) : m(msg("Select a connected environment."))}
-        </Note>
+        configPending ? (
+          <GroupedSection>
+            <SkeletonRows label={m(msg("Loading…"))} height={72} mark detail />
+          </GroupedSection>
+        ) : (
+          <Note>{m(msg("Select a connected environment."))}</Note>
+        )
       ) : null}
       {targets.map((target) => (
         <EnvironmentProviders

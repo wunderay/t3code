@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import type { MessageResolver } from "~/i18n/messages";
+import { holdClientSwapWhile } from "~/lib/clientSwap";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { projectEnvironment } from "~/state/projects";
@@ -39,6 +40,9 @@ export function optimisticFileAtom(
 
 // Dirty contents must survive a closed preview, including failed or unauthorized saves.
 const unsavedFileMounts = new Map<ReturnType<typeof optimisticFileAtom>, () => void>();
+holdClientSwapWhile(() =>
+  [...unsavedFileMounts.keys()].some((atom) => appAtomRegistry.get(atom)?.saved === false),
+);
 
 function releaseUnsavedFile(atom: ReturnType<typeof optimisticFileAtom>): void {
   const unmount = unsavedFileMounts.get(atom);

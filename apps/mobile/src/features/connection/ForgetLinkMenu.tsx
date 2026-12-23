@@ -67,7 +67,7 @@ export function ForgetLinkMenu(props: {
         );
       }}
     >
-      <ControlPill icon="ellipsis" accessibilityLabel={gt`${{ label }} options`} disabled={busy} />
+      <ControlPill icon="ellipsis" accessibilityLabel={gt`${{ label }} options`} loading={busy} />
     </Menu>
   );
 }

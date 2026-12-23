@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { askToSwap } from "../../../test/clientSwap";
 import { render } from "../../../test/render";
 
 import type { PreviewableServer } from "./useDiscoveredLocalServers";
@@ -332,5 +333,20 @@ describe("PreviewView", () => {
     await expect
       .element(page.getByRole("button", { name: "Float preview over chat" }))
       .toBeEnabled();
+  });
+
+  it("puts a live build off while a preview page is being annotated", async () => {
+    setup();
+    const pick = Promise.withResolvers<null>();
+    mocks.pickElement.mockReturnValue(pick.promise);
+    await using _screen = await render(view());
+    expect(askToSwap()).toBe(true);
+    await userEvent.click(page.getByRole("button", { name: "Annotate preview" }));
+    const cancel = page.getByRole("button", { name: "Cancel annotation" });
+    await expect.element(cancel).toBeVisible();
+    expect(askToSwap()).toBe(false);
+    pick.resolve(null);
+    await expect.element(cancel).not.toBeInTheDocument();
+    expect(askToSwap()).toBe(true);
   });
 });

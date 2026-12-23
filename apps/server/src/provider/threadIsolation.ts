@@ -85,6 +85,7 @@ import {
   setFolderPreparation,
   setIsolationActive,
 } from "../vcs/isolatedFolders.ts";
+import * as Generation from "../hot/Generation.ts";
 
 /**
  * The hosts an agent needs (its provider, GitHub, PyPI, npm), plus the hosts Claude uses
@@ -6233,4 +6234,6 @@ const make = Effect.gen(function* () {
   } satisfies ThreadIsolationShape;
 });
 
-export const layer = Layer.effect(ThreadIsolation, make);
+export const layer = Layer.effect(ThreadIsolation, make).pipe(
+  Generation.hostLayer("thread-isolation", 1),
+);

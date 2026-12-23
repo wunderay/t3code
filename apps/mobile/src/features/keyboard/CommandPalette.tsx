@@ -46,6 +46,7 @@ import { GlassSurface } from "../../components/ui/GlassSurface";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
+import { LoadingLine } from "../../components/ui/Loading";
 import { cn } from "../../lib/cn";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
@@ -869,13 +870,13 @@ export function CommandPalette(props: {
                 recycleItems
                 contentContainerStyle={{ paddingBottom: 8 }}
                 ListEmptyComponent={
-                  <Text className="p-5 text-center text-foreground-muted">
-                    {search.isPending
-                      ? gt`Searching…`
-                      : search.failed
-                        ? gt`Couldn't search messages`
-                        : gt`No results`}
-                  </Text>
+                  search.isPending ? (
+                    <LoadingLine label={gt`Searching…`} className="text-center p-5" />
+                  ) : (
+                    <Text className="p-5 text-center text-foreground-muted">
+                      {search.failed ? gt`Couldn't search messages` : gt`No results`}
+                    </Text>
+                  )
                 }
                 // Message results from slower environments may still arrive below.
                 ListFooterComponent={

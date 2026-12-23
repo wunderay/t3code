@@ -1,0 +1,4 @@
+# What ripgrep and fd skip by default; git and the builds never read it. The vendored references are 306 MB and
+# the Cursor SDK's patch 18 MB of bundled code: search them by path, `rg Schema.Struct .repos/effect`.
+/.repos/
+/patches/@cursor__sdk@*.patch

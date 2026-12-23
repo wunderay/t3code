@@ -25,14 +25,22 @@ export function lazyPanel<Props extends object>(
     return result?.default;
   }
 
-  function Panel(props: Props) {
-    const Component = usePanel();
-    return Component ? <Component {...props} /> : null;
+  function panelOver(Fallback?: FunctionComponent) {
+    return function Panel(props: Props) {
+      const Component = usePanel();
+      if (Component) return <Component {...props} />;
+      return Fallback ? <Fallback /> : null;
+    };
   }
 
   function Ready({ children }: { children: ReactNode }) {
     return usePanel() ? <Suspense fallback={null}>{children}</Suspense> : null;
   }
 
-  return Object.assign(Panel, { preload: () => preloadChunk(read), Ready });
+  // `withFallback` is apart from the load, so a module that only preloads does not bundle the ghost.
+  return Object.assign(panelOver(), {
+    preload: () => preloadChunk(read),
+    Ready,
+    withFallback: panelOver,
+  });
 }

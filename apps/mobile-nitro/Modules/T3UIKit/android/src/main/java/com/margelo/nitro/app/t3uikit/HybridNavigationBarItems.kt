@@ -640,7 +640,10 @@ private constructor(
       append(filterCustomized).append('|')
       filters.forEach { append(it.id).append(':').append(it.on).append(',') }
       append('|')
-      actions.forEach { append(it.id).append(':').append(it.title).append(':').append(it.systemImage).append(',') }
+      actions.forEach {
+        append(it.id).append(':').append(it.title).append(':').append(it.systemImage).append(':')
+        append(it.disabled).append(',')
+      }
       append('|')
       menuItems.forEach {
         append(it.id).append(':').append(it.title).append(':').append(it.subtitle ?: "").append(':')
@@ -673,8 +676,16 @@ private constructor(
           onActionSelected?.callAndForget(action.id)
         }
       }
-      val icon = actionIconName(action.systemImage)?.let { tintedIcon(context, it, iconTint) }
-      if (icon != null) group.addIcon(icon, action.title, onPress) else group.addText(action.title, onPress)
+      val name = actionIconName(action.systemImage)
+      val icon = name?.let { tintedIcon(context, it, iconTint) }
+      // Pierre drawables leave a margin around their 24 grid; the larger box draws the same glyph size.
+      val size = if (name?.startsWith("ic_pierre_") == true) 25f else 20f
+      val segment =
+        if (icon != null) group.addIcon(icon, action.title, size, onPress) else group.addText(action.title, onPress)
+      if (action.disabled == true) {
+        segment.isEnabled = false
+        (segment as ViewGroup).getChildAt(0).alpha = 0.38f
+      }
     }
     leading.forEach(::addAction)
     if (filters.isNotEmpty()) {
@@ -739,6 +750,10 @@ private constructor(
     "arrow.triangle.branch" -> "ic_t3_git_branch"
     "point.topleft.down.curvedto.point.bottomright.up" -> "ic_t3_git_merge"
     "exclamationmark.triangle" -> "ic_t3_warning"
+    // The thread bar's other buttons, which the user can add.
+    "desktopcomputer", "bubble.left.and.bubble.right", "timer", "arrow.up.circle", "text.bubble",
+    "arrow.triangle.merge", "ellipsis", "pin", "pin.slash", "clock", "arrow.uturn.backward",
+    "arrow.down.circle", "checkmark.circle", "arrow.up.right.circle" -> PIERRE_SYMBOLS[systemImage]
     else -> null
   }
 

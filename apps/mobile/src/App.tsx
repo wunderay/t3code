@@ -110,6 +110,7 @@ import { useMobileNavigationTheme } from "./lib/useMobileNavigationTheme";
 import { installUiRuntimeMemoryWarningGc } from "./lib/useUiRuntimeMemoryWarningGc";
 import { SubscriptionUsageCoordinator } from "./widgets/SubscriptionUsageCoordinator";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator";
+import { LiveBuildCoordinator } from "./features/connection/LiveBuildCoordinator";
 import { TailnetAutoConnectCoordinator } from "./features/connection/TailnetAutoConnectCoordinator";
 import { installSubscriptionUsageRefresh } from "./widgets/useSubscriptionUsage";
 import { GlobalVoiceInputControl } from "./features/voice-input/GlobalVoiceInputControl";
@@ -142,6 +143,7 @@ import {
 import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
 import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
+import { UpdateScreenHost } from "./features/updates/UpdateScreenHost";
 import { markLaunchSettled } from "./lib/launchSettled";
 import { perfProbe } from "./features/development/perf-probe-hooks";
 
@@ -433,6 +435,7 @@ function AppContent() {
       <QuickActionsLanguage />
       <SubscriptionUsageCoordinator />
       <ConnectDeviceApprovalCoordinator />
+      <LiveBuildCoordinator />
       <TailnetAutoConnectCoordinator />
       <GestureHandlerRootView
         className="flex-1"
@@ -461,6 +464,7 @@ function AppContent() {
             </GlobalVoiceInputControl>
             <OverlayPortalHost />
             {hasCloudPublicConfig() ? <WelcomeAfterSignOut /> : null}
+            <UpdateScreenHost />
           </SafeAreaProvider>
         </KeyboardProvider>
       </GestureHandlerRootView>

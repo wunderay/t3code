@@ -12,7 +12,6 @@ import {
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar, listSearchMode } from "../../components/ui/AppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { T, useGT } from "gt-react-native";
@@ -25,6 +24,8 @@ import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSw
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { ListSection } from "../../components/ui/ListSection";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { RelativeTime } from "../../components/RelativeTime";
@@ -293,7 +294,7 @@ export function ArchivedThreadsScreen(props: {
   readonly environments: ReadonlyArray<ArchivedThreadsHeaderEnvironment>;
   readonly error: string | null;
   readonly groups: ReadonlyArray<ArchivedThreadGroup>;
-  readonly isLoading: boolean;
+  readonly loading: "skeleton" | "spinner" | null;
   readonly searchQuery: string;
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly sortOrder: ArchivedThreadSortOrder;
@@ -357,7 +358,6 @@ export function ArchivedThreadsScreen(props: {
       openSwipeableRef.current = null;
     }
   };
-  const isInitialLoad = props.isLoading && props.groups.length === 0 && props.error === null;
   const isFiltered = props.searchQuery.trim().length > 0 || props.selectedEnvironmentId !== null;
   const renderListItem = ({ item }: { item: ArchivedThreadListItem }) => {
     if (item.kind === "project") {
@@ -387,16 +387,16 @@ export function ArchivedThreadsScreen(props: {
     );
   };
   const listEmptyComponent = useMemo(() => {
-    if (isInitialLoad) {
+    if (props.loading === "skeleton") {
       return (
-        <View className="items-center py-16">
-          <AppActivityIndicator colorClassName="accent-icon" />
-          <Text className="mt-3 text-sm text-foreground-muted">
-            <T>Loading archive...</T>
-          </Text>
-        </View>
+        <ListSection>
+          <SkeletonRows label={gt`Loading archive...`} rows={4} mark detail className="min-h-16" />
+        </ListSection>
       );
     }
+
+    // The error above says what is missing.
+    if (props.error !== null && !isFiltered) return null;
 
     return (
       <EmptyState
@@ -408,7 +408,7 @@ export function ArchivedThreadsScreen(props: {
         title={isFiltered ? gt`No matching threads` : gt`No archived threads`}
       />
     );
-  }, [gt, isFiltered, isInitialLoad]);
+  }, [gt, isFiltered, props.error, props.loading]);
 
   return (
     // Without this native container, formSheet resizing mistakes the background for a header and collapses the list.
@@ -449,7 +449,7 @@ export function ArchivedThreadsScreen(props: {
             refreshControl={
               <RefreshControl
                 onRefresh={props.onRefresh}
-                refreshing={props.isLoading && !isInitialLoad}
+                refreshing={props.loading === "spinner"}
                 tintColorClassName={String("accent-icon")}
               />
             }

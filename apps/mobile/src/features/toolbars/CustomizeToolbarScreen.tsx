@@ -1,4 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  placeToolbarItem,
+  removeToolbarItem,
+  resolveToolbar,
+  splitThreadToolbar,
+  THREAD_TOOLBAR_CATALOG,
+  toolbarMoves,
+  toolbarPalette,
+  type ThreadToolbarItem,
+  type ToolbarDefinition,
+  type ToolbarName,
+} from "@t3tools/client-runtime/toolbars";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -14,22 +26,10 @@ import { ListSection } from "../../components/ui/ListSection";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { cn } from "../../lib/cn";
-import type { ToolbarName } from "../../persistence/mobile-preferences";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { useWorkspacePaneState } from "../layout/adaptive-workspace-context";
 import { NAVIGATION_TAB_ICONS, WORKSPACE_TAB_LABELS } from "../layout/workspace/navigation-tabs";
 import type { HomeToolbarItem } from "./home-toolbar";
-import { THREAD_TOOLBAR_CATALOG } from "./thread-toolbar";
-import {
-  placeToolbarItem,
-  removeToolbarItem,
-  resolveToolbar,
-  splitThreadToolbar,
-  toolbarMoves,
-  toolbarPalette,
-  type ThreadToolbarItem,
-  type ToolbarDefinition,
-} from "./toolbar-model";
 import { useHomeToolbar, useHomeToolbarTab, useNewThreadOnHomeBar } from "./use-home-toolbar";
 import { TOOLBARS, useEditToolbar, useSavedToolbar, type ToolbarItem } from "./use-toolbar";
 

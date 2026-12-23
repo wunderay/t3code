@@ -17,6 +17,7 @@ import {
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   isAtomCommandInterrupted,
+  isConnectionError,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 
@@ -103,7 +104,9 @@ export function ThreadAutomationsPanel(props: {
     (task) => task.threadId === props.threadId,
   );
 
-  if (tasksQuery.error === null && boundTasks.length === 0) return null;
+  if (boundTasks.length === 0 && (!tasksQuery.failure || isConnectionError(tasksQuery.failure))) {
+    return null;
+  }
 
   const reportFailure = (title: string, error: unknown) => {
     toastManager.add(

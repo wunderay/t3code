@@ -10,7 +10,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page as browserPage, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { askToSwap } from "../../../test/clientSwap";
 import { render } from "../../../test/render";
+import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { WorkflowInbox } from "./WorkflowInbox";
 
 const environmentId = EnvironmentId.make("laptop");
@@ -253,5 +255,41 @@ describe("WorkflowInbox", () => {
       { runId: "a", name: "triage", choice: "Bug" },
       { runId: "b", name: "triage", choice: "Intended" },
     ]);
+  });
+
+  it("carries the reason typed for another question over a live build", async () => {
+    setup();
+    await using _ = await desktop();
+    state.snapshot = {
+      workflows: [],
+      runs: [run("a", "#1 Crash"), run("b", "#2 Slow")],
+      questions: [question("a", 1), question("b", 2)],
+    };
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <WorkflowInbox
+          environmentId={environmentId}
+          scope="needs-you"
+          selectedRunId={null}
+          runOpen={false}
+          onOpenRunDetail={vi.fn()}
+          onCloseRunDetail={vi.fn()}
+          onOpenRun={vi.fn()}
+          shownTab={null}
+          onOpenReference={vi.fn()}
+          onCloseLinked={vi.fn()}
+          onOpenThread={vi.fn()}
+          onOpenDefinitions={vi.fn()}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await screen.getByRole("textbox", { name: "Reason for a:", exact: false }).fill("Seen before");
+    await screen.getByRole("option", { name: "#2 Slow", exact: false }).click();
+    await expect
+      .element(screen.getByRole("textbox", { name: "Reason for b:", exact: false }))
+      .toHaveValue("");
+    using _saved = { [Symbol.dispose]: () => sessionStorage.clear() };
+    askToSwap();
+    expect(sessionStorage.getItem("t3code:client-swap-view")).toContain("Seen before");
   });
 });

@@ -28,6 +28,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
@@ -37,6 +38,8 @@ import * as Tool from "effect/ai/Tool";
 import { withExecutedModelNote } from "@t3tools/provider-core/server/subagentProjection";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
+import { kept } from "../hot/Generation.ts";
+import { duringShift } from "../hot/Duty.ts";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import {
@@ -188,7 +191,7 @@ const make = Effect.gen(function* () {
   );
   // Followers live as long as this service, so shutting down stops them.
   const followers = yield* Scope.Scope;
-  const resultLocks = yield* KeyedLock.make<string>();
+  const resultLocks = yield* kept("remote results", 1, KeyedLock.make<string>());
 
   // One follower runs per open task and holds what it read across a wait of
   // up to FOLLOW_WAIT_MS, so it reads its own task, never the parent's whole
@@ -488,7 +491,7 @@ const make = Effect.gen(function* () {
           message: "The delegated task was not recorded.",
         });
       }
-      yield* followOne(scope.thread.threadId, taskId).pipe(Effect.forkIn(followers));
+      yield* followOne(scope.thread.threadId, taskId).pipe(duringShift, Effect.forkIn(followers));
       return { taskId };
     },
   );
@@ -573,7 +576,7 @@ const make = Effect.gen(function* () {
               Effect.orElseSucceed(() => undefined),
             );
       if (taskId === undefined) return sent;
-      yield* followOne(parentThreadId, taskId).pipe(Effect.forkIn(followers));
+      yield* followOne(parentThreadId, taskId).pipe(duringShift, Effect.forkIn(followers));
       return { ...sent, taskId };
     },
   );
@@ -1269,9 +1272,12 @@ const make = Effect.gen(function* () {
         // A finished task's follower has ended, so a Stop here that owes its
         // thread there a stop starts it again. Started before the scan below;
         // a Stop that slips between the two stays owed for the next start.
-        yield* Stream.runForEach(threads.streamReactorEvents("lifecycle"), (event) =>
+        const stops = yield* Stream.runForEach(threads.streamReactorEvents("lifecycle"), (event) =>
           event.type === "subagent.updated" && event.payload.remoteChild?.stoppedThere === false
-            ? followOne(event.threadId, event.payload.id).pipe(Effect.forkIn(followers))
+            ? followOne(event.threadId, event.payload.id).pipe(
+                duringShift,
+                Effect.forkIn(followers),
+              )
             : Effect.void,
         ).pipe(
           Effect.ignoreCause({ log: true }),
@@ -1312,6 +1318,7 @@ const make = Effect.gen(function* () {
             discard: true,
           },
         );
+        yield* Fiber.join(stops);
       }).pipe(Effect.ignoreCause({ log: true })),
     );
 

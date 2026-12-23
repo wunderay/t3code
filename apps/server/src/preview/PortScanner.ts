@@ -38,6 +38,7 @@ import * as WindowsTcpListeners from "../process/windowsTcpListeners.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { rawAsset } from "../rawAsset.ts";
 import { withoutParentSpan } from "../serverActivation.ts";
+import * as Generation from "../hot/Generation.ts";
 
 export const ProcessGroupSignaler = Context.Reference<
   (pgid: number, signal: "SIGTERM" | "SIGKILL") => void
@@ -1724,7 +1725,9 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   });
 }).pipe(Effect.withSpan("PortDiscovery.make"));
 
-export const layer = Layer.effect(PortDiscovery, make);
+export const layer = Layer.effect(PortDiscovery, make).pipe(
+  Generation.hostLayer("port-discovery", 1),
+);
 
 /** A scanner that tracks nothing, for tests that build provider runners without a host. */
 export const layerTestWith = (

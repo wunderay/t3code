@@ -46,6 +46,7 @@ import { isProcessAlive } from "../../serverRuntimeState.ts";
 import type * as PortScanner from "../../preview/PortScanner.ts";
 import { claudeLaunchArgParseOptions } from "../../provider/Drivers/ClaudeSkills.ts";
 import type * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
+import { keptByModules } from "../../hot/Generation.ts";
 
 export const CLAUDE_PROVIDER = ProviderDriverKind.make("claudeAgent");
 /** The query exited before the turn attached, so the prompt was never offered. */
@@ -352,7 +353,7 @@ export type ClaudeAdapterDriverEnv =
 export const catalogMaxAgeMs = 4 * 60 * 60_000;
 
 // Session settings may outlive the catalog TTL. Another server may share this directory.
-export const liveClaudeSettings = new Set<string>();
+export const liveClaudeSettings = keptByModules("live Claude settings", 1, () => new Set<string>());
 
 const cleanClaudeCatalogs = Effect.fn("ClaudeAdapter.cleanCatalogs")(
   function* (directory: string) {

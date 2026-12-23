@@ -3,6 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { registerCommands } from "~/shortcuts/dispatcher";
+import { askToSwap } from "../../../test/clientSwap";
 import { act, render } from "../../../test/render";
 import { PendingReviewCommentCard, ReviewThreadCard } from "./PullRequestReviewAnnotation";
 
@@ -161,6 +162,7 @@ it("keeps a reply typed while the previous one was sending", async () => {
   await reply().fill("First");
   await userEvent.keyboard("{Control>}{Enter}{/Control}");
   await reply().fill("Second");
+  expect(askToSwap()).toBe(false);
   await act(() => sends[0]?.(true));
   await expect.element(reply()).toHaveValue("Second");
 
@@ -168,4 +170,5 @@ it("keeps a reply typed while the previous one was sending", async () => {
   await act(() => sends[1]?.(true));
   expect(onReply.mock.calls).toEqual([["First"], ["Second"]]);
   await expect.element(reply()).not.toBeInTheDocument();
+  expect(askToSwap()).toBe(true);
 });

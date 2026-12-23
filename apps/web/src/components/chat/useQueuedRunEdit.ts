@@ -59,6 +59,7 @@ import {
   collectInlineContextIds,
   removeInlineContextReference,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { holdClientSwapWhile } from "../../lib/clientSwap";
 import { readFileAsDataUrl } from "../../lib/imageCompression";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ComposerSubmissionIntent } from "../../composer-logic";
@@ -107,6 +108,12 @@ const queuedRunEdits = makeQueuedRunEditStore<EditingQueuedRun>({
   registry: appAtomRegistry,
   label: "web-queued-run-edits",
 });
+// An edit reopens from its draft, which does not say that a sent image was removed.
+holdClientSwapWhile(() =>
+  Object.values(appAtomRegistry.get(queuedRunEdits.atom)).some(
+    (edit) => edit.existingAttachments.length < edit.originalAttachments.length,
+  ),
+);
 
 interface QueuedRunEditContent {
   readonly modelSelection: ModelSelection;

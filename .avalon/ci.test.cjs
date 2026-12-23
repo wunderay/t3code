@@ -76,3 +76,81 @@ test("ci tar: no tar keeps it: a warning, and PATH's tar", () => {
   assert.strictEqual(out, "");
   assert.match(err, /warning: no tar here keeps/);
 });
+
+// Which tests the gate starts: its own functions, with stand-ins for vp and what is ours.
+function starts(call, { near = "", changed = [], ours, files = {} }) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ci-near-")));
+  const all = {
+    near,
+    changed: changed.join("\n"),
+    ".avalon/ours.cjs": `console.log(${JSON.stringify((ours ?? []).join("\n"))})`,
+    ".github/scripts/ci-changes.cjs":
+      'exports.readWorkspace = () => [{ name: "mobile", dir: "apps/mobile" }];',
+    "apps/mobile/package.json": '{"scripts":{"test":"vp test run"}}',
+    ...files,
+  };
+  for (const [name, text] of Object.entries(all)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+  const own = ["suite_command", "server_tests_near"].map(
+    (name) => ci.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, "m"))[0],
+  );
+  const script = `${own.join("")}
+    vp() { printf '%s\\n' "$@"; }; server_tests() { printf '%s\\n' "$@"; }
+    tar_keeping_links() { :; }; affected() { false; }
+    ${call}`;
+  const env = {
+    ...process.env,
+    NEAR: "near",
+    SCOPE: "changed",
+    relevant: "changed",
+    SERVER_COORDINATOR: "",
+    OURS: "1",
+    OURS_TESTS: ours ? "1" : "0",
+    all: ours ? "1" : "0",
+  };
+  const run = spawnSync("bash", ["-c", script], { cwd: dir, encoding: "utf8", env });
+  assert.strictEqual(run.status, 0, run.stderr);
+  return run.stdout.trim().replaceAll(`${dir}/`, "").split("\n");
+}
+
+test("ci tests: a suite's near ones, all of them when it is whole, none when none is near", () => {
+  const suite = (near) => starts("suite_command mobile", { near });
+  const one = ["test", "run", "--passWithNoTests", "apps/mobile/a.test.ts"];
+  assert.deepStrictEqual(suite("mobile\tapps/mobile/a.test.ts\n"), one);
+  assert.deepStrictEqual(suite("mobile\tall\tapps/mobile/a.test.ts\n"), ["test", "run"]);
+  assert.deepStrictEqual(suite("web\tall\n"), ["mobile: no test near the change"]);
+});
+
+test("ci tests: the compiler check covers the changed components, or ours, or all when its setup changed", () => {
+  const check = "apps/mobile/src/reactCompilerCoverage.test.ts";
+  const near = `mobile\t${check}\n`;
+  const names = ["compiles src/a.tsx", "compiles src/ba.tsx", "compiles src/b.tsx", "caches it"];
+  const covered = (options) => {
+    const args = starts("suite_command mobile", { near, ...options });
+    const pattern = new RegExp(args.includes("-t") ? args[args.indexOf("-t") + 1] : "");
+    return names.filter((name) => pattern.test(`React Compiler coverage ${name}`));
+  };
+  const changed = ["apps/mobile/src/a.tsx", "packages/shared/src/b.tsx"];
+  assert.deepStrictEqual(covered({ changed }), [names[0], names[3]]);
+  assert.deepStrictEqual(covered({ changed: [...changed, "apps/mobile/babel.config.js"] }), names);
+  assert.deepStrictEqual(covered({ ours: [check, "apps/mobile/src/b.tsx"] }), names.slice(2));
+});
+
+test("ci tests: the server's near ones that exist and need no Chromium, on a sync all of ours", () => {
+  const files = {
+    "apps/server/src/a.test.ts": "",
+    "apps/server/src/browser.test.ts": 'import "playwright-core";',
+    "apps/server/src/policy/p.test.ts": "",
+  };
+  const near = `t3\tall\t${["a", "browser", "gone"].map((n) => `apps/server/src/${n}.test.ts`).join("\t")}\n`;
+  assert.deepStrictEqual(starts("server_tests_near", { near, files }), [
+    "every server test is affected; those not near the change wait for ci-full",
+    "left to ci-full, needs Chromium: src/browser.test.ts",
+    "src/a.test.ts",
+  ]);
+  const ours = ["apps/server/src/a.test.ts", "apps/server/src/a.ts"];
+  const sync = starts("server_tests_near", { ours, files });
+  assert.deepStrictEqual(sync, ["src/a.test.ts", "src/policy/p.test.ts"]);
+});

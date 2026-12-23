@@ -27,6 +27,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { Sheet } from "../../components/ui/Sheet";
+import { LoadingLine } from "../../components/ui/Loading";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import {
@@ -225,12 +226,7 @@ function LinkSeveralSheet(props: {
         ) : (
           <>
             {linksState === "loading" ? (
-              <Text
-                accessibilityLiveRegion="polite"
-                className="font-sans text-sm leading-5 text-foreground-muted"
-              >
-                <T>Checking which machines are already linked…</T>
-              </Text>
+              <LoadingLine label={gt`Checking which machines are already linked…`} />
             ) : linksState === "failed" ? (
               <View className="gap-2">
                 <Text

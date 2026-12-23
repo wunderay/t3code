@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   projection: null as unknown,
   commandSucceeds: false,
   relatedShells: [] as unknown[],
-  remoteShells: new Map<string, { title: string }>(),
+  remoteShells: new Map<string, { title: string; activeAt?: DateTime.Utc }>(),
   connectedEnvironment: null as EnvironmentId | null,
   family: null as OrchestrationV2ThreadFamily | null,
   familyQuery: {},
@@ -66,6 +66,13 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
 
 vi.mock(import("../../state/entities"), () => ({
   useReopenedRemoteTasks: () => new Set(),
+  useRemoteTaskThreads: () =>
+    new Map(
+      [...state.remoteShells].map(([key, { title, activeAt = null }]) => [
+        key.replace("/", "\0"),
+        { title, activeAt },
+      ]),
+    ),
   useQuietThreadShell: ((ref: { environmentId: EnvironmentId; threadId: ThreadId } | null) =>
     ref ? (state.remoteShells.get(`${ref.environmentId}/${ref.threadId}`) ?? null) : null) as never,
   useQuietThreadShellSelector: ((
@@ -441,4 +448,191 @@ it("formats subagent tooltip previews as plain text and hides completion placeho
   await screen.getByRole("button", { name: /Placeholder child/ }).hover();
   const placeholderTooltip = await waitForTooltip("Placeholder child");
   expect(placeholderTooltip).not.toContain("Child task ended with status completed");
+});
+
+it("sorts the lineage newest first, then by the choice it remembers", async () => {
+  setup();
+  localStorage.clear();
+  const january = (day: number) => DateTime.makeUnsafe(`2026-01-0${day}T00:00:00Z`);
+  const shell = (
+    title: string,
+    day: number,
+    lineage: object,
+    status = "completed",
+    activeDay?: number,
+  ) => ({
+    id: ThreadId.make(title),
+    title,
+    createdAt: january(day),
+    updatedAt: january(day),
+    latestUserMessageAt: activeDay === undefined ? null : january(activeDay),
+    status,
+    modelSelection: { instanceId: "codex", model: "model" },
+    lineage: { parentThreadId: threadId, ...lineage },
+  });
+  const fork = { relationshipToParent: "fork" };
+  const agent = { relationshipToParent: "subagent" };
+  const sideChat = { ...fork, sideChat: true };
+  state.relatedShells = [
+    shell("Step 10", 1, fork, "completed", 6),
+    shell("Step 2", 3, fork),
+    shell("Step 1", 2, fork),
+    shell("Middle", 5, agent, "running"),
+    shell("Done A", 2, agent),
+    shell("Done B", 4, agent),
+    shell("Side A", 2, sideChat),
+    shell("Side B", 4, sideChat),
+  ];
+  // An idle child is left out of the shells; its times come from the family.
+  state.family = {
+    threads: [shell("Done C", 3, agent)],
+  } as unknown as OrchestrationV2ThreadFamily;
+  const linkedTask = (thread: string, title: string, day: number, status: string) => ({
+    id: NodeId.make(`${thread} ${day}`),
+    childThreadId: null,
+    remoteChild: {
+      environmentId: EnvironmentId.make("linked"),
+      threadId: ThreadId.make(thread),
+      label: "Linked machine",
+    },
+    title,
+    status,
+    startedAt: january(day),
+    completedAt: null,
+    updatedAt: january(day),
+  });
+  // Each linked thread has since been renamed, and the older one got a follow-up.
+  state.projection = {
+    ...(state.projection as object),
+    subagents: [
+      linkedTask("older", "Zulu task", 1, "completed"),
+      linkedTask("older", "Zulu task", 8, "running"),
+      linkedTask("newer", "Able task", 7, "running"),
+      {
+        ...linkedTask("local", "Done C", 9, "completed"),
+        origin: "app_owned",
+        childThreadId: ThreadId.make("Done C"),
+        remoteChild: undefined,
+      },
+    ],
+  };
+  state.remoteShells.set("linked/older", { title: "Apple", activeAt: january(1) });
+  state.remoteShells.set("linked/newer", { title: "Zebra", activeAt: january(9) });
+  const panel = (
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />
+  );
+  const expectOrder = (container: Element, titles: ReadonlyArray<string>) =>
+    vi.waitFor(() =>
+      expect(
+        [...container.querySelectorAll("li")].map(
+          (row) =>
+            /Source|Step \d+|Apple|Middle|Zebra|Done \w|Side \w/.exec(row.textContent ?? "")?.[0],
+        ),
+      ).toEqual(titles),
+    );
+
+  const first = await render(panel);
+  await first.getByRole("button", { name: /Previous agents/ }).click();
+  await expectOrder(first.container, [
+    "Source",
+    "Step 2",
+    "Step 1",
+    "Step 10",
+    "Zebra",
+    "Middle",
+    "Apple",
+    "Done B",
+    "Done C",
+    "Done A",
+    "Side B",
+    "Side A",
+  ]);
+  const sortMenu = first.getByRole("button", { name: "Sort threads" });
+  expect(sortMenu.all()).toHaveLength(2);
+  await sortMenu.first().click();
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  expect(
+    page
+      .getByRole("menuitemradio")
+      .elements()
+      .map((item) => item.textContent),
+  ).toEqual(["Newest first", "Oldest first", "Recently active", "Name"]);
+  await page.getByRole("menuitemradio", { name: "Recently active" }).click();
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  await expectOrder(first.container, [
+    "Source",
+    "Step 10",
+    "Step 2",
+    "Step 1",
+    "Zebra",
+    "Apple",
+    "Middle",
+    "Done B",
+    "Done C",
+    "Done A",
+    "Side B",
+    "Side A",
+  ]);
+  await sortMenu.first().click();
+  await page.getByRole("menuitemradio", { name: "Name" }).click();
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  const byName = ["Source", "Step 1", "Step 2", "Step 10", "Apple", "Middle", "Zebra"];
+  await expectOrder(first.container, [...byName, "Done A", "Done B", "Done C", "Side A", "Side B"]);
+  await first[Symbol.asyncDispose]();
+
+  await using second = await render(panel);
+  await expectOrder(second.container, [...byName, "Side A", "Side B"]);
+});
+
+it("offers no sort menu where only one row can move", async () => {
+  setup();
+  const shell = (title: string, sideChat: boolean) => ({
+    id: ThreadId.make(title),
+    title,
+    lineage: { parentThreadId: threadId, relationshipToParent: "fork", sideChat },
+    createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+    updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+    latestUserMessageAt: null,
+    status: "completed",
+    modelSelection: { instanceId: "codex", model: "model" },
+  });
+  state.relatedShells = [shell("Only fork", false), shell("Only side chat", true)];
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />,
+  );
+  await expect.element(screen.getByText("Source", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Only fork", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Only side chat", { exact: true })).toBeVisible();
+  const sortMenu = screen.getByRole("button", { name: "Sort threads" });
+  expect(sortMenu.all()).toHaveLength(0);
+
+  // Collapsed rows do not count.
+  const agent = (title: string) => ({
+    ...shell(title, false),
+    lineage: { parentThreadId: threadId, relationshipToParent: "subagent" },
+  });
+  state.relatedShells = [agent("Done A"), agent("Done B")];
+  await using previous = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />,
+  );
+  const toggle = previous.getByRole("button", { name: /Previous agents/ });
+  await expect.element(toggle).toBeVisible();
+  expect(sortMenu.all()).toHaveLength(0);
+  await toggle.click();
+  await expect.element(sortMenu).toBeVisible();
 });

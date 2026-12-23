@@ -380,7 +380,7 @@ export class ServerUpdateTerminalError extends Schema.TaggedError<ServerUpdateTe
 
 // Covers the service launcher's 30-minute trial deadline (PREPARED_TIMEOUT_MS)
 // and a final restart of the previous version when the trial rolls back.
-const SERVER_UPDATE_RESUME_TIMEOUT = Duration.minutes(32);
+export const SERVER_UPDATE_RESUME_TIMEOUT = Duration.minutes(32);
 // A live host replays its ready on subscribe within a round trip; past this, update without a baseline.
 const SERVER_UPDATE_ACCEPTING_READY_TIMEOUT = Duration.seconds(5);
 
@@ -553,10 +553,25 @@ function serverUpdateStateForProgressEvent(
   };
 }
 
-function serverUpdateStateForServerVersion(
+function serverUpdateStateForConfig(
   state: ServerUpdateState,
-  serverVersion: string | null,
+  config: ServerConfig | null,
 ): ServerUpdateState {
+  const serverVersion = config?.environment.serverVersion ?? null;
+  const notice = config?.serverUpdateNotice;
+  // Another client, or the desktop app at its own window, started this one.
+  if (
+    serverVersion !== null &&
+    notice !== undefined &&
+    (state.status === "idle" || (state.status === "failed" && state.targetVersion !== notice))
+  ) {
+    return {
+      status: "running",
+      stage: "resuming",
+      fromVersion: serverVersion,
+      targetVersion: notice,
+    };
+  }
   return state.status === "idle" ||
     state.status === "running" ||
     serverVersion === null ||
@@ -1133,9 +1148,9 @@ export function createServerEnvironmentAtoms<R, E>(
   });
   const updateStateValueAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) =>
-      serverUpdateStateForServerVersion(
+      serverUpdateStateForConfig(
         get(serverUpdateStateAtom(environmentId)),
-        get(configValueAtom(environmentId))?.environment.serverVersion ?? null,
+        get(configValueAtom(environmentId)),
       ),
     ).pipe(Atom.withLabel(`environment-data:server:update-state-value:${environmentId}`)),
   );
@@ -1362,6 +1377,14 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:legacy-thread-migration:${environmentId}`),
     ),
   );
+  const liveBuild = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      mapLifecycleResult(get(lifecycleStateFamily(environmentId)), (state) => state.liveBuild),
+    ).pipe(
+      Atom.withEquality(Equal.equals),
+      Atom.withLabel(`environment-data:server:live-build:${environmentId}`),
+    ),
+  );
   const databaseStorage = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:server:database-storage",
     tag: WS_METHODS.serverGetDatabaseStorage,
@@ -1392,6 +1415,7 @@ export function createServerEnvironmentAtoms<R, E>(
   });
   const workflowsLive = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "environment-data:server:workflows:live",
+    endsLoading: true,
     // Asks for what changed after the first list; a server older than that sends whole lists.
     subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.workflowsSubscribe>) =>
       subscribe(WS_METHODS.workflowsSubscribe, { ...input, changes: true }).pipe(
@@ -1585,6 +1609,7 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:provider:auth-state",
       tag: WS_METHODS.providerAuthSubscribe,
       idleTtlMs: 0,
+      endsLoading: true,
     }),
     startProviderAuth: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:provider:auth-start",
@@ -1753,10 +1778,12 @@ export function createServerEnvironmentAtoms<R, E>(
     cloudSessionsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:cloud-sessions:live",
       tag: WS_METHODS.cloudSessionsSubscribe,
+      endsLoading: true,
     }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
+      endsLoading: true,
     }),
     homeWidgetsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:home-widgets:live",
@@ -1836,6 +1863,7 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:resource-telemetry",
       tag: WS_METHODS.subscribeResourceTelemetry,
       idleTtlMs: 0,
+      endsLoading: true,
     }),
     resourceTelemetryHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry-history",
@@ -1872,6 +1900,15 @@ export function createServerEnvironmentAtoms<R, E>(
     welcome,
     updateOutcome,
     legacyThreadMigration,
+    liveBuild,
+    answerLiveBuild: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:answer-live-build",
+      tag: WS_METHODS.serverAnswerLiveBuild,
+    }),
+    rollbackLiveBuild: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:rollback-live-build",
+      tag: WS_METHODS.serverRollbackLiveBuild,
+    }),
     consumeResetCredit: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:consume-reset-credit",
       tag: WS_METHODS.providerConsumeResetCredit,

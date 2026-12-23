@@ -145,6 +145,8 @@ it("places Sandbox after Attach files, toggles isolation, and opens sandbox opti
     expect.anything(),
   );
   await page.viewport(390, 600);
+  // The menu takes the new height only on the resize event, which can come after this returns.
+  await expect.poll(() => menu.element().getBoundingClientRect().bottom).toBeLessThan(600);
   const advanced = page.getByText(/^Advanced/);
   advanced.element().scrollIntoView({ block: "center" });
   const top = advanced.element().getBoundingClientRect().top;

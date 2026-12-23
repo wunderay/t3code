@@ -18,6 +18,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { toastManager } from "../ui/toast";
 
+import { askToSwap } from "../../../test/clientSwap";
 import { act, render } from "../../../test/render";
 import {
   queuedRunEditDraftId,
@@ -583,8 +584,10 @@ describe("useQueuedRunEdit", () => {
     const target = requireHook(hook).draftTarget;
     await act(() => {
       useComposerDraftStore.getState().setThreadContexts(target, [kept]);
+      expect(askToSwap()).toBe(true);
       requireHook(hook).removeEditingAttachment(removedImageId);
     });
+    expect(askToSwap()).toBe(false);
 
     const draft = useComposerDraftStore.getState().getComposerDraft(target);
     expect(draft?.prompt).not.toContain(removedImageContextId);

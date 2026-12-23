@@ -8472,6 +8472,26 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           return tasks;
         });
 
+        const owedWakeTaskIds = Effect.gen(function* () {
+          const taskIds: string[] = [];
+          for (const nativeThreadId of (yield* Ref.get(lastProviderThreadByNativeThread)).keys()) {
+            for (const task of yield* owedWakeTasksForNativeThread(nativeThreadId)) {
+              taskIds.push(task.taskId);
+            }
+          }
+          return taskIds;
+        });
+        // User turns begun since each owed task ended. Claude may never answer one, and a wake can
+        // still follow one queued prompt, so the second such turn ends the wait.
+        let userTurnsSinceOwed = new Map<string, number>();
+        const countUserTurnForOwedWakes = owedWakeTaskIds.pipe(
+          Effect.map((taskIds) => {
+            userTurnsSinceOwed = new Map(
+              taskIds.map((taskId) => [taskId, (userTurnsSinceOwed.get(taskId) ?? 0) + 1]),
+            );
+          }),
+        );
+
         const emitProviderThreadRoster = Effect.fnUntraced(function* (input: {
           readonly nativeThreadId: string;
           readonly providerThread: OrchestrationV2ProviderThread;
@@ -15891,10 +15911,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           nativeThreadId: string,
           queryPolicy: Effect.Success<ReturnType<typeof queryPolicyForTurn>>,
         ) {
-          let mcpSession = yield* mcpSessions.read(turnInput.threadId);
-          if (mcpSession?.refreshGatewayTools && !isClaudeProviderContinuationTurn(turnInput)) {
-            mcpSession = yield* mcpSession.refreshGatewayTools(turnInput.appThread);
-          }
+          const mcpSession = yield* mcpSessions.read(turnInput.threadId);
           // Claude Code defers its goal Stop hook only for its own background tasks, so a goal
           // re-prompts in a loop while T3 work that will wake this thread is still running.
           const onStop: HookCallback = (hookInput) =>
@@ -16930,6 +16947,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               userMessage === null
                 ? Effect.void
                 : Effect.suspend(() => startUserTurnForWakeReports(context.nativeThreadId)).pipe(
+                    Effect.andThen(countUserTurnForOwedWakes),
                     Effect.andThen(
                       Effect.uninterruptibleMask((restore) =>
                         restore(querySession.query.offer(userMessage, commitOffer)).pipe(
@@ -18059,6 +18077,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               }
             }
             return false;
+          }),
+          owesReply: Effect.gen(function* () {
+            for (const latch of (yield* Ref.get(requestedContinuations)).values()) {
+              if (latch.retired === null) return true;
+            }
+            return (yield* owedWakeTaskIds).some(
+              (taskId) => (userTurnsSinceOwed.get(taskId) ?? 0) < 2,
+            );
           }),
           hasPendingBackgroundWorkForThread,
           ensureThread: Effect.fn("ClaudeAdapter.ensureThread")(

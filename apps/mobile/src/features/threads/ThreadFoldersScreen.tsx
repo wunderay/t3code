@@ -45,7 +45,8 @@ export function ThreadFoldersScreen({ route }: StaticScreenProps<ScopedThreadRef
   });
   const [address, setAddress] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [savingLabel, setSavingLabel] = useState<string | null>(null);
+  const saving = savingLabel !== null;
   const [message, setMessage] = useState<string | null>(null);
   const title = gt`Sandbox folders`;
   const policy = config?.settings.threadIsolationPolicy;
@@ -100,12 +101,12 @@ export function ThreadFoldersScreen({ route }: StaticScreenProps<ScopedThreadRef
           setMessage(gt`Folder settings changed. Review them and try again.`);
           return;
         }
-        setSaving(true);
+        setSavingLabel(label);
         const result = await save({
           environmentId,
           input: { patch: { threadIsolationOverrides: { [threadId]: next } } },
         });
-        setSaving(false);
+        setSavingLabel(null);
         if (result._tag !== "Success") {
           setMessage(gt`Could not save folder access. Check the connection and try again.`);
           return;
@@ -167,6 +168,7 @@ export function ThreadFoldersScreen({ route }: StaticScreenProps<ScopedThreadRef
               <Button
                 key={field}
                 label={label}
+                loading={savingLabel === label}
                 disabled={!path || saving}
                 onPress={() => {
                   if (path)
@@ -235,6 +237,7 @@ export function ThreadFoldersScreen({ route }: StaticScreenProps<ScopedThreadRef
         {override.readableFolders || override.writableFolders ? (
           <Button
             label={reset}
+            loading={savingLabel === reset}
             disabled={saving}
             fullWidth
             onPress={() =>

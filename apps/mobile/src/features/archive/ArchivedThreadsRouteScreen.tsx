@@ -1,4 +1,5 @@
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
+import { archiveLoading } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
@@ -60,7 +61,8 @@ export function ArchivedThreadsRouteScreen() {
       ),
     [environments],
   );
-  const { error, isLoading, refresh, snapshots } = useArchivedThreadSnapshots(environmentIds);
+  const archive = useArchivedThreadSnapshots(environmentIds);
+  const { error, refresh, snapshots } = archive;
   const groups = useMemo(
     () =>
       buildArchivedThreadGroups({
@@ -89,7 +91,7 @@ export function ArchivedThreadsRouteScreen() {
       environments={environments}
       error={error}
       groups={groups}
-      isLoading={isLoading}
+      loading={archiveLoading(archive, environmentIds.length, groups.length > 0)}
       onDeleteThread={confirmDeleteThread}
       onEnvironmentChange={setSelectedEnvironmentId}
       onRefresh={refresh}

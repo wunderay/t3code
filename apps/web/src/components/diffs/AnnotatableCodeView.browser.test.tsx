@@ -3,6 +3,7 @@ import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import { StrictMode, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { askToSwap } from "../../../test/clientSwap";
 import { act, render } from "../../../test/render";
 
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
@@ -162,6 +163,7 @@ describe("diff comment drafts", () => {
       ]),
     );
     expect(container.querySelector("textarea")).toBeNull();
+    expect(askToSwap()).toBe(false);
     await screen.rerender(view([refreshed], "loaded"));
     expect(editor().value).toBe("Keep this draft");
     expect(container.querySelector("mark")?.textContent).toBe("Line 2");
@@ -175,5 +177,6 @@ describe("diff comment drafts", () => {
       }),
     ]);
     expect(container.querySelector("p")?.textContent).toBe("Keep this draft");
+    expect(askToSwap()).toBe(true);
   });
 });

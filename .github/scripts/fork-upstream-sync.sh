@@ -6,9 +6,10 @@
 # editor or a local `git merge`; merging it with a merge commit keeps the
 # official history in main, so the next merge starts from there.
 #
-# A copy published from Avalon starts without the official history: the
-# first run joins it at .avalon/upstream.rev, the commit its files were taken
-# from, keeping this fork's files. Every run then sets that file to the newest
+# .avalon/upstream.rev names the official commit this fork's files are at. A
+# publish from Avalon brings files without their history, the first one and any
+# that holds an official merge made in Avalon, so a run first joins the history
+# at that commit, keeping the files. It then sets the file to the newest
 # official commit main holds, which ci-changes diffs against and Avalon reads.
 #
 # Run from a full clone at main whose origin accepts pushes, including to
@@ -24,9 +25,9 @@ git fetch -q --no-tags "$upstream" main
 up=$(git rev-parse FETCH_HEAD)
 start=$(git rev-parse HEAD)
 
-if ! git merge-base HEAD "$up" >/dev/null; then
-  rev=$(tr -d '[:space:]' <.avalon/upstream.rev)
-  git cat-file -e "$rev^{commit}" 2>/dev/null || git fetch -q --no-tags "$upstream" "$rev"
+rev=$(tr -d '[:space:]' <.avalon/upstream.rev)
+git cat-file -e "$rev^{commit}" 2>/dev/null || git fetch -q --no-tags "$upstream" "$rev"
+if ! git merge-base --is-ancestor "$rev" HEAD; then
   git merge -q -s ours --allow-unrelated-histories -m "Join the official history at ${rev:0:9}" "$rev"
 fi
 

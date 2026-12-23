@@ -100,7 +100,6 @@ import {
   managedRuntimeModeCeilingMessage,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -279,6 +278,8 @@ import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+import { onDuty } from "../hot/Duty.ts";
+import { kept } from "../hot/Generation.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -1995,8 +1996,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ThreadId,
     NonNullable<OrchestrationV2ProviderTurn["runAttemptId"]>
   >();
-  const messageIntake = yield* KeyedLock.make<ThreadId>();
-  const nativeImportLocks = yield* KeyedLock.make<ProviderThreadId>();
+  const messageIntake = yield* kept("message intake", 1, KeyedLock.make<ThreadId>());
+  const nativeImportLocks = yield* kept(
+    "native import locks",
+    1,
+    KeyedLock.make<ProviderThreadId>(),
+  );
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
   const { managedPolicy } = serverSettings;
   const runtimeModeCeiling: RuntimeModeCeiling | undefined =
@@ -2160,7 +2165,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     providerThreads: OrchestrationV2ThreadProjection["providerThreads"],
   ) {
     const session = yield* providerSessions
-      .get(detaching.id)
+      .get(
+        detaching.id,
+        providerThreads.find(({ providerSessionId }) => providerSessionId === detaching.id)
+          ?.appThreadId ?? undefined,
+      )
       .pipe(Effect.orElseSucceed(() => Option.none()));
     if (Option.isNone(session)) return false;
     const runtime = session.value;
@@ -4069,7 +4078,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (candidate) => candidate.id === run.providerThreadId,
       );
       if (providerThread?.providerSessionId == null) return;
-      const session = yield* providerSessions.get(providerThread.providerSessionId);
+      const session = yield* providerSessions.get(providerThread.providerSessionId, threadId);
       if (Option.isNone(session) || session.value.endRestartLoad === undefined) return;
       // A retry that ended before its start left the load with the run it retries.
       yield* (
@@ -5810,11 +5819,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     // A repaired project folder keeps the thread's path fields, but live sessions still run in the old folder.
     const workspaceSessionsDetach = workspaceChanged || command.type === "thread.workspace.move";
-    const toolOverridesChanged =
-      command.type === "thread.tool-overrides.set" &&
-      !threadToolOverridesEqual(command.toolOverrides, thread.toolOverrides);
     const needsProviderState =
-      toolOverridesChanged ||
       command.type === "thread.runtime-mode.set" ||
       command.type === "thread.model-selection.set" ||
       command.type === "provider.switch" ||
@@ -5877,9 +5882,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   (session) => !session.capabilities.sessions.supportsRuntimeModeSwitchInSession,
                 )
                 .map((session) => session.id)
-            : toolOverridesChanged
-              ? (providerContext?.providerSessions ?? []).map((session) => session.id)
-              : (providerSwitchPlan?.releaseProviderSessionIds ?? []),
+            : (providerSwitchPlan?.releaseProviderSessionIds ?? []),
     );
     const liveSessions = (providerContext?.providerSessions ?? []).filter(
       (session) =>
@@ -5940,19 +5943,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const now = yield* DateTime.now;
-    if (toolOverridesChanged) {
-      const projection = yield* loadProjectionForCommand(command, ["runs", "runtimeRequests"], {
-        turnItemTypes: [],
-      });
-      // A session's tools are fixed when it opens, and replacing it would end the run.
-      if (threadHasUnfinishedWork(projection)) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "Tools can change once the thread's current work finishes.",
-        });
-      }
-    }
     if (command.type === "thread.metadata.update" && command.limitRecovery != null) {
       const projection = yield* loadProjectionForCommand(
         command,
@@ -6829,7 +6819,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .pipe(mapDispatchError(command));
       const providerSessionId = providerThread?.providerSessionId;
       if (providerThread !== undefined && providerTurn !== undefined && providerSessionId) {
-        const session = yield* providerSessions.get(providerSessionId).pipe(
+        const session = yield* providerSessions.get(providerSessionId, command.threadId).pipe(
           Effect.mapError(
             (cause) =>
               new OrchestratorDispatchError({
@@ -7062,9 +7052,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                         ? "Workspace changed."
                         : command.type === "thread.runtime-mode.set"
                           ? "Runtime mode changed."
-                          : command.type === "thread.tool-overrides.set"
-                            ? "Tools changed."
-                            : "Provider or model selection changed.",
+                          : "Provider or model selection changed.",
               },
             });
             const pendingEffect = {
@@ -7083,9 +7071,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                         ? "Workspace changed."
                         : command.type === "thread.runtime-mode.set"
                           ? "Runtime mode changed."
-                          : command.type === "thread.tool-overrides.set"
-                            ? "Tools changed."
-                            : "Provider or model selection changed.",
+                          : "Provider or model selection changed.",
                 // Terminal detaches revoke MCP credentials; reattachments need other detach reasons to preserve them.
                 ...(command.type === "thread.archive" ? { revokeMcpCredential: true } : {}),
               },
@@ -7840,16 +7826,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `No running provider turn found for active run ${targetRun.id}.`,
       });
     }
-    const sessionOption = yield* providerSessions.get(providerSessionId).pipe(
-      Effect.mapError(
-        (cause) =>
-          new OrchestratorDispatchError({
-            commandId: input.command.commandId,
-            commandType: input.command.type,
-            cause,
-          }),
-      ),
-    );
+    const sessionOption = yield* providerSessions
+      .get(providerSessionId, input.command.threadId)
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorDispatchError({
+              commandId: input.command.commandId,
+              commandType: input.command.type,
+              cause,
+            }),
+        ),
+      );
     if (Option.isNone(sessionOption)) {
       return yield* new OrchestratorDispatchError({
         commandId: input.command.commandId,
@@ -15435,7 +15423,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         sessionId !== null &&
         sessionId !== undefined &&
         Option.isSome(
-          yield* providerSessions.get(sessionId).pipe(Effect.orElseSucceed(() => Option.none())),
+          yield* providerSessions
+            .get(sessionId, input.command.threadId)
+            .pipe(Effect.orElseSucceed(() => Option.none())),
         );
       liveness.set(providerThreadId, live);
       return live;
@@ -15445,7 +15435,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       if (providerThread.providerSessionId == null) return false;
       const session = yield* providerSessions
-        .get(providerThread.providerSessionId)
+        .get(providerThread.providerSessionId, input.command.threadId)
         .pipe(Effect.orElseSucceed(() => Option.none()));
       if (Option.isNone(session) || session.value.hasPendingBackgroundWorkForThread === undefined) {
         return false;
@@ -16739,7 +16729,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const sessionOption =
       providerThread.providerSessionId === null
         ? Option.none()
-        : yield* providerSessions.get(providerThread.providerSessionId).pipe(
+        : yield* providerSessions.get(providerThread.providerSessionId, command.threadId).pipe(
             Effect.mapError(
               (cause) =>
                 new OrchestratorProviderAdapterError({
@@ -20292,6 +20282,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadReactions.run(stored.event.threadId, handleRunUpdate(stored)),
       ),
       withoutParentSpan,
+      onDuty,
       Effect.forkScoped,
     );
 
@@ -20363,13 +20354,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       ),
       withoutParentSpan,
+      onDuty,
       Effect.forkScoped,
     );
 
   // A child whose run ends while its background tasks or its own subagents still run has no
   // result yet. When that work settles there is no run update to finalize it, so these events
   // do it. A roster counts when a task seen holding leaves it, since that may be one follow-up's.
-  const holdingTaskIdsByProviderThread = new Map<string, ReadonlySet<string>>();
+  const holdingTaskIdsByProviderThread = yield* kept(
+    "child holding rosters",
+    1,
+    Effect.sync(() => new Map<string, ReadonlySet<string>>()),
+  );
   const settlesChildWork = (stored: OrchestrationV2StoredEvent) => {
     const { event } = stored;
     if (event.type === "subagent.updated")
@@ -20401,6 +20397,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     ),
     withoutParentSpan,
+    onDuty,
     Effect.forkScoped,
   );
 

@@ -67,6 +67,11 @@ if (
   process.stdout.on("error", ignoreOutputError);
   process.stderr.on("error", ignoreOutputError);
 
+  // Only in the copy of a live build. Imported above, it made V8 collect once more in every start.
+  if (NodeFS.existsSync(new URL("../installed", import.meta.url))) {
+    (await import("./hot/installedApp.ts")).resolvePackagesInHelper();
+  }
+
   // Thread isolation's launcher, inside srt-win's sandbox. Loading the CLI or a module there
   // resolves real paths, which reads folders above this executable that the sandbox account
   // may not; the launcher's source is read and run as it is, with argv as Node gives a script:

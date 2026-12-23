@@ -2,6 +2,7 @@ import type { PullRequestActor } from "@t3tools/contracts";
 import { Children, Fragment, isValidElement, memo, type ReactNode } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
+import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { RemoteImage } from "../../ui/RemoteImage.tsx";
@@ -13,6 +14,8 @@ export function PrimaryButton(props: {
   readonly enabled: boolean;
   readonly tone?: "contrast" | "primary" | "secondary";
   readonly icon?: string;
+  /** Shows a spinner while its press is carried out. */
+  readonly busy?: boolean;
   readonly onPress: () => void;
 }) {
   const theme = useTheme();
@@ -39,6 +42,7 @@ export function PrimaryButton(props: {
         cornerRadius: 25,
       }}
     >
+      {props.busy ? <ActivityIndicator layout={{ width: 20, height: 20 }} /> : null}
       {props.icon === undefined ? null : <Icon name={props.icon} size={17} color={foreground} />}
       <Text fontSize={17} fontWeight="semibold" color={foreground}>
         {props.label}
@@ -175,25 +179,6 @@ export function Avatar(props: { readonly actor: PullRequestActor | null; readonl
         {(props.actor?.login ?? "?").slice(0, 1).toUpperCase()}
       </Text>
     </View>
-  );
-}
-
-/** A placeholder bar for content still loading, like apps/mobile's `bg-subtle-strong` blocks. */
-export function SkeletonBar(props: {
-  readonly width?: number;
-  readonly height: number;
-  /** Stretches across its column instead of taking `width`. */
-  readonly flex?: boolean;
-}) {
-  const theme = useTheme();
-  return (
-    <View
-      layout={{
-        height: props.height,
-        ...(props.flex === true ? {} : { width: props.width ?? 48 }),
-      }}
-      style={{ background: theme.subtle, cornerRadius: Math.min(6, props.height / 2) }}
-    />
   );
 }
 

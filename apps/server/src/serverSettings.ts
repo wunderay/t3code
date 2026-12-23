@@ -88,6 +88,7 @@ import {
   SECRET_REDACTED,
   type SettingsSecret,
 } from "./settingsSecrets.ts";
+import * as Generation from "./hot/Generation.ts";
 
 export {
   resolveReviewGuideModelSelection,
@@ -1917,7 +1918,9 @@ const make = Effect.gen(function* () {
   } satisfies ServerSettingsService["Service"];
 });
 
-export const layer = Layer.effect(ServerSettingsService, make);
+export const layer = Layer.effect(ServerSettingsService, make).pipe(
+  Generation.hostLayer("server-settings", 1),
+);
 
 /**
  * Whether the user turned off `server`'s MCP sign-in notice on this environment, or turned the

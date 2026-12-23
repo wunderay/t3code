@@ -58,6 +58,7 @@ import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@t3tools/shared/shell";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
+import { kept } from "../hot/Generation.ts";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import { collapseBinaryFormatPatches, isBinaryFormat } from "./binaryFormatDiff.ts";
 import { gitBool } from "./checkpointCaptureIndex.ts";
@@ -91,6 +92,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as ServerConfig from "../config.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { windowsMountFor } from "../workspace/windowsDriveMount.ts";
+import { keptByModules } from "../hot/Generation.ts";
 
 const CHECKPOINT_REFS_PREFIX_SLASH = `${CHECKPOINT_REFS_PREFIX}/`;
 
@@ -130,12 +132,18 @@ export const isAliasOfUpstreamHead = (
 ) =>
   branch === upstreamBranch ||
   (branch.endsWith(`/${upstreamBranch}`) && upstreamRef.endsWith(`/${branch}`));
-const gitProcesses = Semaphore.makeUnsafe(8);
-const reviewDiffGitProcesses = Semaphore.makeUnsafe(4);
+const { gitProcesses, reviewDiffGitProcesses, backgroundGitProcesses } = keptByModules(
+  "git process limits",
+  1,
+  () => ({
+    gitProcesses: Semaphore.makeUnsafe(8),
+    reviewDiffGitProcesses: Semaphore.makeUnsafe(4),
+    backgroundGitProcesses: Semaphore.makeUnsafe(2),
+  }),
+);
 const ReviewDiffGitWork = Context.Reference<boolean>("t3/vcs/ReviewDiffGitWork", {
   defaultValue: () => false,
 });
-const backgroundGitProcesses = Semaphore.makeUnsafe(2);
 // The fetch before `git worktree add` downloads everything the remote gained since
 // the last fetch; on busy repositories that alone outlasts the 30s default.
 const FETCH_REMOTE_TIMEOUT_MS = Duration.toMillis(Duration.minutes(5));
@@ -2119,7 +2127,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const withSharedConfigLock = makeRepositoryLock();
   // Concurrent creations for one branch would both pass Git's check that no worktree has it,
   // and would pick the same folder, which the loser's failed checkout then deletes.
-  const worktreeCreationLocks = yield* KeyedLock.make<string>();
+  const worktreeCreationLocks = yield* kept("worktree creations", 1, KeyedLock.make<string>());
   const withWorktreeCreationLock = worktreeCreationLocks.withLock;
   // Pulls from one checkout share FETCH_HEAD, so concurrent ones (several projects in
   // subfolders of one repository) fail with "Cannot fast-forward to multiple branches".

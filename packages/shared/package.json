@@ -615,6 +615,10 @@
       "types": "./src/hostClassification.ts",
       "import": "./src/hostClassification.ts"
     },
+    "./clientSwap": {
+      "types": "./src/clientSwap.ts",
+      "import": "./src/clientSwap.ts"
+    },
     "./cliRelease": {
       "types": "./src/cliRelease.ts",
       "import": "./src/cliRelease.ts"

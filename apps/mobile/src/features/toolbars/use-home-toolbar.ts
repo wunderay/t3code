@@ -1,3 +1,4 @@
+import { resolveToolbar } from "@t3tools/client-runtime/toolbars";
 import { useGT, useMessages } from "gt-react-native";
 import { Platform } from "react-native";
 
@@ -20,7 +21,6 @@ import {
   homeToolbarItem,
   type HomeToolbarItem,
 } from "./home-toolbar";
-import { resolveToolbar } from "./toolbar-model";
 import { useSavedToolbar } from "./use-toolbar";
 import { useToolbarMenu } from "./use-toolbar-menu";
 

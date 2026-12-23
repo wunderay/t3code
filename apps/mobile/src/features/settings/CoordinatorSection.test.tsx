@@ -15,6 +15,10 @@ const { Children, mocks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../../components/ui/Loading", () => ({
+  LoadingLine: () => null,
+  SkeletonRows: () => null,
+}));
 vi.mock("../../state/entities", () => ({ useProjects: () => [] }));
 vi.mock("../../components/ui/Chip", () => ({ Chip: () => null }));
 vi.mock("../../components/ui/Dialog", () => ({ confirm: mocks.confirm, alert: mocks.alert }));

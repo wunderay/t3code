@@ -342,7 +342,13 @@ parentPort.on("message", (request) => {
 });
 `;
 
-const workerClients = new WeakSet<Client.SqlClient>();
+/** For all copies of this module: a server build that takes over goes on using the last one's client. */
+const clients: { made: number; readonly withWriterWorker: WeakSet<Client.SqlClient> } = ((
+  globalThis as Record<symbol, any>
+)[Symbol.for("@t3tools/shared/nodeSqliteClient/clients")] ??= {
+  made: 0,
+  withWriterWorker: new WeakSet(),
+});
 const AtomicWrite = Context.Reference<boolean>("@t3tools/shared/nodeSqliteClient/AtomicWrite", {
   defaultValue: () => false,
 });
@@ -353,7 +359,7 @@ export const withAtomicBatches = Effect.fn("SqliteClient.withAtomicBatches")(fun
   use: (batch: Client.SqlClient["batch"]) => Effect.Effect<A, E, R>,
 ) {
   if (
-    !workerClients.has(sql) ||
+    !clients.withWriterWorker.has(sql) ||
     (yield* ReadOnly) ||
     Option.isSome(yield* Effect.serviceOption(sql.transactionService))
   ) {
@@ -1287,6 +1293,10 @@ const make = Effect.fn("makeWithDatabase")(function* (
 
   const client = yield* Client.make({
     driver: "node:sqlite",
+    // Effect counts from 0 in each of its copies, so another build's client could share its key.
+    transactionService: Context.Service(
+      `@t3tools/shared/nodeSqliteClient/Transaction/${clients.made++}`,
+    ),
     acquirer: transactionAcquirer,
     borrower,
     compiler,
@@ -1299,7 +1309,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
       [ATTR_DB_SYSTEM_NAME, "sqlite"],
     ],
   });
-  if (writerWorker && !options.readonly) workerClients.add(client);
+  if (writerWorker && !options.readonly) clients.withWriterWorker.add(client);
   const withTransaction = client.withTransaction;
   return Object.assign(client, {
     withTransaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>

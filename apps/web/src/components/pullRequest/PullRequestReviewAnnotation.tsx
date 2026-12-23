@@ -42,6 +42,7 @@ import {
 import { PullRequestActorAvatar, PullRequestActorLabel } from "./pullRequestPresentation";
 import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import { PullRequestMarkdownEditor } from "./PullRequestMarkdownEditor";
+import { holdClientSwapWhile } from "~/lib/clientSwap";
 import { PullRequestReactionBar } from "./PullRequestReactions";
 import type { PendingReviewComment } from "./pullRequestReviewStore";
 import {
@@ -59,6 +60,7 @@ const NO_REPLY: UnsentReply = { text: "", open: false };
 // The diff viewer remounts a file's conversations when a push re-keys it, so drafts live outside.
 // A send that finishes after such a remount clears the reply the new card shows.
 const unsentReplies = new Map<string, UnsentReply>();
+holdClientSwapWhile(() => unsentReplies.size > 0);
 const unsentReplyListeners = new Set<() => void>();
 const subscribeUnsentReplies = (listener: () => void) => {
   unsentReplyListeners.add(listener);

@@ -9,6 +9,15 @@ import {
 } from "./preferences.logic.ts";
 
 describe("decodePreferences", () => {
+  it("takes the home bar over from an older version's tabs", () => {
+    const old = { navigationTabOrder: ["issues", "threads"], hiddenNavigationTabs: ["usage"] };
+    expect(decodePreferences(JSON.stringify(old)).toolbars).toEqual({
+      home: ["issues", "threads", "pullRequests", "settings", "newThread"],
+    });
+    const { toolbars } = decodePreferences(JSON.stringify({ ...old, toolbars: {} }));
+    expect(toolbars).toEqual({});
+  });
+
   it("defaults a missing or unreadable file", () => {
     expect(DEFAULT_PREFERENCES.streamingHapticsEnabled).toBe(false);
     expect(DEFAULT_PREFERENCES.resizeImageAttachments).toBe(true);
@@ -106,8 +115,7 @@ describe("decodePreferences", () => {
       labsWarningAccepted: true,
       useLastProjectForNewThreads: false,
       lastThreadProject: { environmentId: "env-1", projectId: "proj-1" },
-      navigationTabOrder: ["threads", "issues", "pullRequests", "usage"],
-      hiddenNavigationTabs: ["usage"],
+      toolbars: { home: ["issues", "settings"], thread: ["files", "pin"] },
       threadSwipes: { full: "pin", secondary: "copy-thread" },
       threadRowLayout: {
         top: ["projectIcon", "title:truncate", "time"],

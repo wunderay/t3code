@@ -247,7 +247,8 @@ export function ComposerAddSecretSheet(props: {
           label={gt`Add to message`}
           tone="primary"
           fullWidth
-          disabled={saving || !filled || trimmedName === "" || problem !== null}
+          loading={saving}
+          disabled={!filled || trimmedName === "" || problem !== null}
           onPress={() => void save(value)}
         />
       </ScrollView>

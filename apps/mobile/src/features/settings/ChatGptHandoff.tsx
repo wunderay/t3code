@@ -16,6 +16,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { Menu } from "../../components/ui/Menu";
 import { ControlPill } from "../../components/ui/ControlPill";
+import { LoadingLine } from "../../components/ui/Loading";
 import { uuidv4 } from "../../lib/uuid";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -175,9 +176,7 @@ export function ChatGptHandoff({
               />
             </>
           ) : null}
-          {query.isPending && !query.data ? (
-            <Text className="text-foreground-muted">{gt`Checking…`}</Text>
-          ) : null}
+          {query.isPending && !query.data ? <LoadingLine label={gt`Checking…`} /> : null}
           <ControlPill
             label={gt`Cancel`}
             variant="pill"

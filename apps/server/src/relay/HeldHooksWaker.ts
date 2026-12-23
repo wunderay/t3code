@@ -3,6 +3,7 @@ import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
+import { onDuty } from "../hot/Duty.ts";
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import { readHoldWebhooksWhileOffline, readRelayConnection } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -36,6 +37,7 @@ export const layer = Layer.effectDiscard(
       // Coalesce cloudflared's several connections per reconnect into one wake.
       Stream.debounce("3 seconds"),
       Stream.runForEach(() => wake),
+      onDuty,
       Effect.forkScoped,
     );
   }),

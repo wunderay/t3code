@@ -8,6 +8,7 @@ import { useMessages } from "../../i18n/messages.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { RemoteImage } from "../../ui/RemoteImage.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { TextButton } from "./ForgeUI.tsx";
@@ -295,52 +296,13 @@ export const ForgeListRow = memo(function ForgeListRow(props: {
   );
 });
 
-function Bar(props: { readonly width: number; readonly height: number }) {
-  const theme = useTheme();
-  return (
-    <View
-      layout={{ width: props.width, height: props.height }}
-      style={{ background: theme.subtle, cornerRadius: props.height / 2 }}
-    />
-  );
+/** The rows of a first page still loading, in one list cell. */
+export function ForgeListSkeleton() {
+  const m = useMessages();
+  return <SkeletonRows label={m(msg("Loading…"))} rows={6} height={84} mark detail />;
 }
 
-/** A row-shaped placeholder while the first page loads; static, so it never repaints. */
-export function ForgeListRowSkeleton(props: { readonly index: number }) {
-  const theme = useTheme();
-  const titleWidth = [240, 190, 260, 210, 170, 230][props.index % 6]!;
-  return (
-    <View layout={{ flexDirection: "row", gap: 12, paddingLeft: 16, paddingRight: 16 }}>
-      <View layout={{ paddingTop: 10 }}>
-        <View
-          layout={{ width: 20, height: 20 }}
-          style={{ background: theme.subtle, cornerRadius: 10 }}
-        />
-      </View>
-      <View layout={{ flex: 1, gap: 8, paddingTop: 12, paddingBottom: 12 }}>
-        <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <View
-            layout={{ width: 16, height: 16 }}
-            style={{ background: theme.subtle, cornerRadius: 8 }}
-          />
-          <Bar width={120} height={10} />
-        </View>
-        <Bar width={titleWidth} height={14} />
-        <Bar width={70} height={10} />
-        <View
-          layout={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 1 }}
-          style={{ background: theme.separator }}
-        />
-      </View>
-    </View>
-  );
-}
-
-export const FORGE_LIST_SKELETON_ROWS = Array.from({ length: 8 }, (_, index) => ({
-  type: "skeleton" as const,
-  key: `skeleton:${index}`,
-  data: { index },
-}));
+export const FORGE_LIST_SKELETON = { type: "skeleton", key: "skeleton", data: {} } as const;
 
 /** A failure above the rows: an environment or tracker whose items are missing from the list. */
 export function ForgeListNotice(props: { readonly message: string }) {

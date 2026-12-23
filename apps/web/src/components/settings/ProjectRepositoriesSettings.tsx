@@ -19,6 +19,7 @@ import { FolderIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { useId, useState } from "react";
 
+import { SkeletonRows } from "../LoadingGhosts";
 import { checkProjectAccess, reportProjectFailure } from "../../hooks/useProjectGroupUpdate";
 import type { SidebarProjectGroupMember } from "../../sidebarProjectGrouping";
 import { useEnvironments } from "../../state/environments";
@@ -272,6 +273,7 @@ function AddTrackedFolderDialog(props: {
   readonly onAdd: (folder: ProjectTrackedFolder) => void;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const inputId = useId();
   // Repositories next to the project folder are the common case, so the listing starts there.
   const [query, setQuery] = useState(
@@ -367,9 +369,12 @@ function AddTrackedFolderDialog(props: {
                   {browseQuery.error}
                 </p>
               ) : browseQuery.isPending && browseQuery.data === null ? (
-                <p role="status" className="px-2 py-1.5 text-sm text-muted-foreground">
-                  <T>Loading folders…</T>
-                </p>
+                <SkeletonRows
+                  label={gt`Loading folders…`}
+                  rows={4}
+                  icon
+                  rowClassName="px-2 py-1.5"
+                />
               ) : hiddenCount > 0 ? (
                 <p className="px-2 py-1.5 text-xs text-muted-foreground">
                   <T>

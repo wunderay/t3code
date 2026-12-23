@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
+import * as Generation from "../hot/Generation.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
 const secretStoreErrorContext = {
@@ -369,4 +370,6 @@ export const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(ServerSecretStore, make);
+export const layer = Layer.effect(ServerSecretStore, make).pipe(
+  Generation.hostLayer("server-secret-store", 1),
+);

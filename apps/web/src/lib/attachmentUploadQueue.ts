@@ -39,6 +39,7 @@ import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
+import { holdClientSwapWhile } from "./clientSwap";
 import { forgetVoiceRecording, readVoiceRecording } from "./voiceRecordingStore";
 
 const MAX_UPLOADS_PER_ENVIRONMENT = 3;
@@ -51,6 +52,11 @@ interface AttachmentUploadStore {
 export const useAttachmentUploadStore = create<AttachmentUploadStore>(() => ({
   uploadsByImageId: {},
 }));
+holdClientSwapWhile(() =>
+  Object.values(useAttachmentUploadStore.getState().uploadsByImageId).some(
+    ({ status }) => status === "uploading",
+  ),
+);
 
 interface UploadJob {
   readonly image: ComposerImageAttachment | ComposerFileAttachment;

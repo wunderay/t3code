@@ -1,10 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 
+import { keepAcrossClientSwap } from "../../lib/clientSwap";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 
 /** Threads whose next message starts a fresh provider session, keyed by thread, valued by when it was armed. */
 const freshSessionArmsAtom = Atom.make<Readonly<Record<string, number>>>({}).pipe(Atom.keepAlive);
+keepAcrossClientSwap(
+  "fresh-sessions",
+  () => appAtomRegistry.get(freshSessionArmsAtom),
+  (arms) => appAtomRegistry.set(freshSessionArmsAtom, arms),
+);
 
 export function armFreshSession(threadKey: string): void {
   appAtomRegistry.set(freshSessionArmsAtom, {

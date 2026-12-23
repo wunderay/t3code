@@ -6,8 +6,8 @@ import * as Schema from "effect/Schema";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { formatHostForUrl, isWildcardHost } from "@t3tools/shared/hostClassification";
-import packageJson from "../package.json" with { type: "json" };
 import type * as ServerConfig from "./config.ts";
+import { installedVersion } from "./hot/Generation.ts";
 
 export const RuntimeConnectTunnel = Schema.Struct({
   pid: Schema.Int,
@@ -77,7 +77,7 @@ export const makePersistedServerRuntimeState = (input: {
   readonly serviceManaged?: boolean;
   readonly managedPolicy?: PersistedServerRuntimeState["managedPolicy"];
 }): Effect.Effect<PersistedServerRuntimeState> =>
-  Effect.map(DateTime.now, (now) => ({
+  Effect.map(Effect.all([DateTime.now, installedVersion]), ([now, serverVersion]) => ({
     version: 1,
     pid: process.pid,
     ...(input.config.host ? { host: input.config.host } : {}),
@@ -87,7 +87,7 @@ export const makePersistedServerRuntimeState = (input: {
     ...(input.config.devUrl ? { devUrl: input.config.devUrl.toString() } : {}),
     startedAt: DateTime.formatIso(now),
     ...(input.serviceManaged ? { serviceManaged: true } : {}),
-    serverVersion: packageJson.version,
+    serverVersion,
     ...(input.managedPolicy === undefined ? {} : { managedPolicy: input.managedPolicy }),
   }));
 

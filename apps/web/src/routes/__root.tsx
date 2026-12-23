@@ -44,6 +44,7 @@ import { isShellLessPage } from "../components/sidebar/mainAppLocation";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
 import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
 import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
+import { LiveBuildCoordinator } from "../components/LiveBuildCoordinator";
 import { TailnetAutoConnectCoordinator } from "../components/TailnetAutoConnectCoordinator";
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
@@ -227,6 +228,7 @@ function RootRouteBranch() {
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />
+      <LiveBuildCoordinator />
       {/* Hosts refuse web pages a code, so only the desktop app looks. */}
       {isElectron ? <TailnetAutoConnectCoordinator /> : null}
       {isElectron ? <DesktopHostRequestNotice /> : null}
@@ -293,7 +295,7 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
     <StandalonePage>
       <StandalonePageHeader title={gt`Something went wrong.`} description={message} />
 
-      <div className="mt-5 flex flex-wrap gap-2">
+      <div className="mt-5 flex flex-wrap gap-2" data-app-crashed>
         <Button
           size="sm"
           onClick={() =>

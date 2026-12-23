@@ -35,6 +35,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as Config from "../config.ts";
+import { kept } from "../hot/Generation.ts";
 import { macAgentUsage } from "./Model.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import { readWindowsFixedDrivesNative, type WindowsFixedDrive } from "./windowsFixedDrives.ts";
@@ -698,12 +699,17 @@ const make = Effect.fn("makeHostResources")(function* () {
   const probes = yield* HostSystemProbes;
   const config = yield* Config.ServerConfig;
   const scope = yield* Scope.Scope;
-  const levels = yield* Ref.make(CALM);
-  const severeSince = yield* Ref.make<HostPressureSevereSince>({});
-  const macWarning = yield* Ref.make<{ since: number; lastSeen: number; critical: boolean } | null>(
-    null,
+  // A person hides a warning until its episode ends, which a live build does not do.
+  const { levels, severeSince, macWarning, lastSampledAt } = yield* kept(
+    "host pressure episodes",
+    1,
+    Effect.all({
+      levels: Ref.make(CALM),
+      severeSince: Ref.make<HostPressureSevereSince>({}),
+      macWarning: Ref.make<{ since: number; lastSeen: number; critical: boolean } | null>(null),
+      lastSampledAt: Ref.make<number | null>(null),
+    }),
   );
-  const lastSampledAt = yield* Ref.make<number | null>(null);
   const unreadSamples = yield* Ref.make({ memory: 0, cpu: 0, io: 0, disk: 0 });
   const lastHostCpu = yield* Ref.make<CpuReading | null>(null);
   const lastAgentCpu = yield* Ref.make<{

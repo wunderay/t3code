@@ -207,6 +207,22 @@ export interface SupervisorConnectionState {
   readonly confirmedResumes?: number;
 }
 
+/**
+ * Nothing to wait for on this connection: the first quick retries failed, or trying again would
+ * not help. Once `before`, it stays so through the retries that follow, until it connects.
+ */
+export function connectionGaveUp(
+  { phase, attempt }: SupervisorConnectionState,
+  before = false,
+): boolean {
+  return (
+    phase === "offline" ||
+    phase === "blocked" ||
+    (phase === "backoff" && attempt > 2) ||
+    (before && phase !== "connected")
+  );
+}
+
 export const NO_REFUSED_ROUTES: ReadonlyArray<string> = Object.freeze([]);
 
 export type ConnectionProjectionPhase = "disconnected" | "synchronizing" | "ready";

@@ -16,6 +16,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import * as Duty from "../hot/Duty.ts";
+import * as Generation from "../hot/Generation.ts";
 import WorkflowsMigration from "../persistence/Migrations/110_Workflows.ts";
 import WorkflowSkippedRunsMigration from "../persistence/Migrations/113_WorkflowSkippedRuns.ts";
 import WorkflowRunTagsMigration from "../persistence/Migrations/115_WorkflowRunTags.ts";
@@ -768,4 +770,53 @@ it.effect(
         assert.equal(freed.result, "go on");
       }).pipe(Effect.scoped, Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))));
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("at a handover a step has stopped in the old engine before the new one runs it", () =>
+  Effect.gen(function* () {
+    const { fileSystem, at, directory, made } = yield* setup();
+    const log: Array<string> = [];
+    const entered = yield* Deferred.make<void>();
+    Object.assign(globalThis, {
+      t3Handover: (line: string) => {
+        Deferred.doneUnsafe(entered, Exit.void);
+        return log.push(line);
+      },
+    });
+    // Takes an hour to stop, and ends the second time it runs.
+    yield* fileSystem.writeFileString(
+      at("guard.ts"),
+      `T3.workflow("guard", { version: 1, payload: Schema.Struct({}) }, () =>
+        T3.step("watch", { returns: Schema.Null }, Effect.suspend(() =>
+          globalThis.t3Handover("start") > 1 ? Effect.succeed(null) : Effect.never.pipe(
+            Effect.onInterrupt(() => Effect.andThen(
+              Effect.sleep("1 hour"),
+              Effect.sync(() => globalThis.t3Handover("stopped")),
+            )),
+          ),
+        )),
+      );\n`,
+    );
+    yield* Effect.gen(function* () {
+      const host = Generation.makeHost(Layer.makeMemoMapUnsafe());
+      const generation = (duty: Duty.DutyRecord) =>
+        WorkflowRuntime.gateOnDuty(made, directory, Effect.succeed(true), Stream.never).pipe(
+          Effect.map(Context.get(Workflows.Workflows)),
+          Effect.provideService(Generation.Host, host),
+          Effect.provideService(Duty.Duty, duty),
+        );
+      const first = Duty.make(true);
+      Duty.startShift(first, undefined);
+      const old = yield* generation(first);
+      const second = Duty.make(false);
+      const fresh = yield* generation(second);
+      const { runId } = yield* old.start("guard", {}, { idempotencyKey: "g" });
+      yield* Deferred.await(entered);
+
+      Duty.endShift(first, 0);
+      Duty.startShift(second, 0);
+      yield* fresh.waitFor(runId, (run) => run.status === "completed");
+      assert.deepStrictEqual(log, ["start", "stopped", "start"]);
+    }).pipe(Effect.scoped, Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))));
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

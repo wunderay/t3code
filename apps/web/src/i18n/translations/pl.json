@@ -8218,6 +8218,19 @@
       }
     ]
   ],
+  "62bfb59454ef4be1": "Nie udało się odpowiedzieć w sprawie kompilacji",
+  "eb00449263936d9d": ["Uruchomić nową kompilację T3 Code na ", ["environment"], "?"],
+  "8eac6e4c502eb57e": [
+    "To kompilacja ",
+    ["hash"],
+    " z ",
+    ["folder"],
+    " i może zrobić wszystko, co Twoje konto. Agenci pracują dalej."
+  ],
+  "893f1b9432662b16": "Zezwól",
+  "1ae0b93d7114b03a": ["Nowa kompilacja T3 Code na ", ["environment"]],
+  "700d206c3848642c": "T3 Code został zmieniony",
+  "99e98c1b7e986063": "Ta strona przeładuje się, gdy nic, co tu wpisano lub rozpoczęto, nie zostanie utracone.",
   "2a4f4579de5fe8cc": [
     "To środowisko jest zarządzane przez ",
     {
@@ -9416,6 +9429,11 @@
   "f438fadd0a448d3c": ["Ukryj terminal (", ["shortcut"], ")"],
   "e78f574e0e98f656": "Ukryj terminal",
   "9b1326a11cfe3308": "Nie ma jeszcze sesji terminala dla tego wątku.",
+  "d927fecf115f9755": ["Krok ", ["current"], " z ", ["total"]],
+  "73117d4b8973d75f": "Trwa aktualizacja T3 Code",
+  "b7f73a461c3fff64": "T3 Code zamknie się i samo otworzy ponownie.",
+  "cd2f180f5b06f3aa": "Potem agenci będą kontynuować pracę.",
+  "4f231fa43279e499": "Trwa to dłużej niż zwykle. Jeśli nic się nie dzieje, zamknij T3 Code i otwórz ponownie.",
   "f49a87f1d9610d58": "Uruchamia się podczas uruchamiania wątku worktree i przy przywracaniu jego folderu",
   "98afc858aabb8604": "Uruchamia się podczas usuwania worktree wątku",
   "7e8476e7306acabe": "Pozwolić temu projektowi uruchamiać jego własne polecenia worktree?",
@@ -11900,6 +11918,7 @@
   "2f99392641dd648d": "Otwórz fork w tym czacie",
   "d953677bb0d9bf59": "Otwórz wątek nadrzędny w tym czacie",
   "9700c9049eca60f7": "Powiązane wątki",
+  "4cd343414fdf5bba": "Sortuj wątki",
   "a0670e2dc3d3c7af": ["Otwórz na ", ["label"]],
   "658f0fb266dfb29d": "Nie udało się otworzyć wątku nadrzędnego",
   "7e2cba596d81ca14": "Wątek nadrzędny został usunięty",
@@ -13552,6 +13571,7 @@
   "da538f16f19de0d3": "Wczytywanie…",
   "4a60f865b23293c1": ["Szukaj plików ", ["projectName"]],
   "2a318dcf1e4415f9": [["error"], " Kliknij, aby ponowić próbę."],
+  "647d0f1fcd176e83": "Wczytywanie plików…",
   "2610f6db57c5e312": ["Pliki ", ["projectName"]],
   "bb60a3700a8053c6": "Dostępnych jest więcej wyników. Doprecyzuj wyszukiwanie.",
   "ffe1f2305d0a274d": "Wczytywanie plików…",
@@ -14388,6 +14408,10 @@
   ],
   "c58ba8b3cb30b7ea": "Zaimportuj projekty i ich wątki",
   "acb2dde56f6e0bf1": "Ukryj",
+  "8cecc5804d8e07a0": [["machine"], " uruchamia się ponownie. T3 Code połączy się sam."],
+  "615df65aaa3188b3": "Przy długiej historii czatów może to chwilę potrwać.",
+  "d1d9319495db677c": "Aktualizacja nie została ukończona",
+  "ced837b914af7e98": "Wróć do T3 Code",
   "cd12ee95288b3b73": [
     [
       "count",
@@ -15699,6 +15723,9 @@
   "97c62fbe95afd1cf": "Pokazuj najpierw najnowszą aktywność",
   "d17f0d32825215a6": "Od najnowszych",
   "fec209115d4b4c5c": "Od najstarszych",
+  "183e20a7427af916": "Ostatnio aktywne",
+  "33a67ef7346d21fb": "Nazwa",
+  "8baeefd9d43770d7": "Drzewo rodziny",
   "23858658171de9af": [
     "Nie znaleziono ",
     [
@@ -19300,6 +19327,30 @@
   "130e51beb6cf5aad": "Powiąż środowisko",
   "122c3e355699e69d": "Agenci tutaj będą wtedy mogli uruchamiać wątki tam, wysyłać wiadomości i czekać na nie. Pojawi się w sekcji Autoryzowani klienci w Udostępnianiu i dostępie tamtego środowiska, gdzie można to unieważnić.",
   "dc9a0b68d101e904": "Już powiązane. Ponowne powiązanie odnawia go z wybranym dostępem.",
+  "d0ae3590e76c92ef": "Menu i działania aplikacji komputerowej są nadal z zainstalowanej wersji",
+  "8a7dfac204589089": "Niektóre zmiany wymagają instalacji",
+  "9adecbb64e931f55": "Aplikacja komputerowa zachowuje zainstalowaną wersję tych elementów, dopóki nie zainstalujesz swojej kompilacji i nie uruchomisz jej ponownie. Cała reszta już działa.",
+  "590e0d03df67e0f5": "Nie udało się wycofać.",
+  "6ed06d87120d4d08": "Nowa kompilacja czeka na Twoją zgodę.",
+  "3586e0bfb7dc0a85": "Próba nowej kompilacji poza Twoją pracą.",
+  "851f51f2eebb049f": "Trwa zmiana. Agenci pracują dalej.",
+  "bb47bdef55f85abc": ["Kompilacja na żywo na ", ["environment"]],
+  "6b991f9b424157bb": "Działa zainstalowana wersja",
+  "424be00ff920d0c3": ["Działa kompilacja ", ["hash"]],
+  "2276bb6b93dde074": ["Z ", ["folder"], ". Zastąpiła zainstalowaną wersję."],
+  "8e86841bd48e1190": [
+    "Z ",
+    ["folder"],
+    ". Zastąpiła kompilację ",
+    ["hash"],
+    " z ",
+    ["before"],
+    "."
+  ],
+  "6bb464666d35beac": "Wycofaj",
+  "a544eae0c61ac974": "Wątki nadal na poprzednim kodzie",
+  "09ec08195fe0bd61": "Każdy przejdzie na działający kod z następną wiadomością, gdy jego agent skończy.",
+  "8b54e70ad264598a": "Praca rozpoczęta na poprzednim kodzie jeszcze się kończy",
   "9920fdb274a59504": "Preferuj",
   "ca272a649715dd4d": "Normalnie",
   "796905c02c52d80b": "Rzadziej",
@@ -19429,10 +19480,10 @@
   "5446e5374cd0f737": "Szukaj licencji open source",
   "e9eacd84866775f5": "Szukaj licencji",
   "625344d95c2375c8": "Uwagi podmiotów trzecich",
+  "c2eb589d3b4f2076": "Wczytywanie uwag open source…",
   "63e2c8e62b42ac1e": "Szukaj licencji",
   "c25215fb0fe7b236": "Uwagi open source są niedostępne",
   "dfabc4c20ab78d41": "Żadna licencja nie pasuje do tego wyszukiwania.",
-  "a6f0345697704afa": "Wczytywanie uwag open source…",
   "b52370a0dcac31a2": "Podgląd animacji panelu powtórek",
   "1ecf552066a9867c": ["Wyślij ", ["signal"]],
   "7048eb1a797cac72": [
@@ -19541,6 +19592,7 @@
   "4e75e24839ff0af8": ["Usuń ", ["name"], " z projektu"],
   "a2aa9ead8070e476": "Nie udało się usunąć folderu",
   "ef0e6fc93fbefb08": ["Dodaj ", ["name"], " do projektu"],
+  "04f2e951064db98f": "Wczytywanie folderów…",
   "6d08f0285e2bbf34": "Dodaj folder",
   "b7820a37d8ff1918": "Repozytoria w tym folderze są częścią projektu, gdy tylko się w nim znajdą. Dodaj folder, aby sprowadzić jeden z innego miejsca.",
   "111a44209dc6e701": "Usuń",
@@ -19548,7 +19600,6 @@
   "2c5c798252f91fdc": "Dodaj",
   "7e4d1ce9725c2327": "Śledź repozytorium lub folder w dowolnym miejscu na komputerze tego projektu.",
   "477d4252dc7c3df4": "Ścieżka folderu",
-  "d00aa47a947923ee": "Wczytywanie folderów…",
   "a4203e75586b0b84": [
     {
       "i": 1,
@@ -20326,6 +20377,7 @@
   "1c4e8f979f5fe1f0": "Nasłuchiwanie",
   "9eef6c4b1c023fee": ["Włącz ", ["title"]],
   "8e922e5211799412": ["Akcje dla ", ["title"]],
+  "96177ae2af11c8a2": "Ładowanie dostawy…",
   "8b56e0605e19e3dc": "Zaplanowane uruchomienie",
   "f0d49fad92e40d2e": "Prompt wysłany do agenta",
   "bb1b44f68d7576b1": "Uruchomienie zaplanowane po zamknięciu okna; jeszcze go nie rozpoczęto.",
@@ -20335,6 +20387,7 @@
   "c4a5007af7ea4eb1": "Zapytanie",
   "87735bb456317f47": "Treść (ucięta)",
   "d713a16db5371d65": "Treść",
+  "8ef0fae8e374c375": "Ładowanie dostaw…",
   "87a8aa2d2ec7fee1": [
     [
       "count",
@@ -20454,9 +20507,7 @@
     }
   ],
   "9bb9879a90bfb76d": "Ostatnie żądania do adresu URL webhooka tego zadania.",
-  "53f3f42caf314bb9": "Ładowanie dostawy…",
   "f906d0b2fa139ae0": "Podpis zweryfikowany",
-  "5cc9980a293fe634": "Ładowanie dostaw…",
   "a2caf8e617dec086": "Nie ma jeszcze żadnych żądań.",
   "97528ac911519be9": "Adres URL pojawi się po zapisaniu.",
   "6402ef271989506f": "Zmień",
@@ -20656,6 +20707,7 @@
   "a03f1edc7c67a30c": "Potwierdzenie aktualizacji nie powiodło się.",
   "d37284be709c98cf": "Nie udało się zainstalować aktualizacji",
   "922783a6b2755f58": "Instalacja nie powiodła się.",
+  "b0e1fc3b311da39c": [["machine"], " nadal działa w wersji ", ["version"], "."],
   "3ef224a6d1edb064": "Nie udało się sprawdzić aktualizacji",
   "3bd99f4244a51051": "Sprawdzenie aktualizacji nie powiodło się.",
   "a2574f8f3909bcee": "Pobierz",
@@ -24219,7 +24271,6 @@
   "84c900d1ae72adc6": "Zapisz",
   "5912d817be03247a": "Plik zmienił się na dysku podczas edycji. Zapisanie nadpisze tę zmianę.",
   "0b1e6f5608826387": "Wczytaj plik i porzuć moje zmiany",
-  "f47b4c06aeb77c1c": "Wczytywanie plików workflowów…",
   "c7e4523200298174": [
     "Każdy plik w",
     " ",
@@ -24255,6 +24306,9 @@
   "543a3951db444a35": "Wszystkie rodzaje",
   "a38e1ea592180dcf": "Kolejność",
   "ac0aa5d12ede894b": "Wczytywanie uruchomień workflowów",
+  "cffdc2b20cace254": "Wczytywanie plików workflowów…",
+  "2f5a7fc2b59e90be": "Wczytywanie uruchomienia…",
+  "78b5caa9d9ab4698": "Wczytywanie kroków…",
   "cbffef669b8d6c8f": "Jeszcze się nie uruchomiło.",
   "3c5913885f50099a": "Żadne uruchomienie nie pasuje do filtra.",
   "faddd2cd3785f761": "Nic nie czeka na Ciebie.",
@@ -24340,7 +24394,6 @@
       "c": "Przeczytaj przewodnik"
     }
   ],
-  "4af0894e3bf41cce": "Wczytywanie uruchomienia…",
   "5d8d278ff828102d": "Wszystkie workflowy",
   "3b0f1659172107e4": "Wszystkie rodzaje",
   "33f61ceb98a7f91d": "Od najstarszych",
@@ -24511,7 +24564,6 @@
     }
   ],
   "8bffb377e2a6a7de": "jego wersja nie jest już zarejestrowana",
-  "f92d9132f7b85d1a": "Wczytywanie kroków…",
   "6ebc59f64c761a49": "Jeszcze nic.",
   "e3ae04e712a854da": [
     {
@@ -24621,7 +24673,6 @@
   ],
   "5b89593fcd070edf": "możliwe zawieszenie",
   "16f1a3f1b6ae2035": "Ten wątek już tam nie ma.",
-  "4963c6955bddfb92": "Wczytywanie wątku…",
   "11dd359b78813cb2": "Okruszek workflowów",
   "6dee991a67aeabcf": "Środowisko",
   "1cc2901cea59419c": "Sposób wyświetlania workflowów",
@@ -24633,8 +24684,6 @@
   "16f7df687349b399": "Definicje",
   "bf25ea7a59cfa33d": "Potrzebuje Ciebie",
   "ff20ebd6cbe36638": "Wszystkie uruchomienia",
-  "f0a212aadfe1257b": "Wczytywanie edytora…",
-  "2400254d362de84d": "Wczytywanie uruchomień workflowów…",
   "20f194e003885e95": [
     "Włącz je dla tego serwera w",
     " ",
@@ -25130,6 +25179,7 @@
   "172bd168010e1783": "Żaden model mowy nie pasuje.",
   "15cf1e5f6faf65ee": "Żaden głos nie pasuje.",
   "466fedece1f482ae": "Model",
+  "34cee2928e7ad757": "Wczytywanie modeli transkrypcji…",
   "b04d07a7e53f477b": "Model OpenRouter, który transkrybuje Twoje dyktowanie.",
   "e7099a2abf7a2773": "tts text to speech synteza mowy czytanie na głos czytaj mów głos odtwarzanie Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["Obserwowanie pull requestów ", ["references"]],
@@ -26832,6 +26882,7 @@
   "7c513e3df48b4e4a": "Model (domyślny, jeśli puste)",
   "635238e8c2712f88": "Co ma zrobić sesja w chmurze?",
   "7bf80b0f25115d02": "Zadanie",
+  "0a04564b811f98a4": "Ładowanie sesji w chmurze…",
   "6b3b1ab9f76552b7": "Otwórz w przeglądarce",
   "7b1c9779dce9f6f2": "Skopiuj polecenie, które przenosi ją na tę maszynę",
   "153dca26049e2574": "Zakończona",
@@ -26842,7 +26893,6 @@
   "02bcaccc3a2c3e6c": "Sesja działa na maszynach dostawcy z wypchniętej gałęzi projektu i zużywa twój limit u dostawcy. Aby zamiast tego pracować w chmurze z wątku, włącz w Ustawieniach opcję Uruchamiaj w Claude Code cloud lub Uruchamiaj w Codex cloud dla instancji.",
   "bba1e3a22505b87f": "Uruchamianie…",
   "7a4e5e17bc86fd03": "Uruchom",
-  "83053f53d962b625": "Ładowanie sesji w chmurze…",
   "b0b9a66ac1e358d5": "Brak sesji w chmurze.",
   "813b80a5f5f5b855": "Zapomnij",
   "273dd0a74077f8a0": "Ollama",

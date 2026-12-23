@@ -1,6 +1,8 @@
 import { FetchHttpClient } from "effect/http";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { makeProviderThread } from "../../testkit/PersistenceFixtures.ts";
+import * as Generation from "../hot/Generation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -58,7 +60,10 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -413,7 +418,9 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provide(
+    SqlitePersistence.layerMemory.pipe(Generation.hostLayer("runtime-layer-test-database", 1)),
+  ),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provideMerge(ServerSettings.layerTest()),
@@ -4603,6 +4610,141 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       }),
   );
 });
+
+it.effect(
+  "the next server generation tells a parent about a child the last one saw still holding",
+  () =>
+    Effect.gen(function* () {
+      const host = Generation.makeHost(Layer.makeMemoMapUnsafe());
+      const start = Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const context = yield* Layer.buildWithMemoMap(
+          layerTest,
+          Layer.makeMemoMapUnsafe(),
+          scope,
+        ).pipe(Effect.provideService(Generation.Host, host));
+        return {
+          orchestrator: Context.get(context, Orchestrator.OrchestratorV2),
+          eventSink: Context.get(context, EventSink.EventSinkV2),
+          close: Scope.close(scope, Exit.void),
+        };
+      });
+      const first = yield* start;
+      const parentThreadId = ThreadId.make("parent-across-generations");
+      yield* first.orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${parentThreadId}:create`),
+        threadId: parentThreadId,
+        projectId: ProjectId.make(`${parentThreadId}:project`),
+        title: "Delegating parent",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      yield* first.orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${parentThreadId}:message`),
+        threadId: parentThreadId,
+        messageId: MessageId.make(`${parentThreadId}:message`),
+        text: "Delegate a build",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const parentRun = (yield* first.orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+      yield* first.orchestrator.dispatch({
+        type: "delegated_task.request",
+        commandId: CommandId.make(`${parentThreadId}:delegate`),
+        parentThreadId,
+        parentRunId: parentRun.id,
+        parentNodeId: parentRun.rootNodeId!,
+        task: "Build in the background",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        completionWake: "always",
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      const taskIn = (generation: typeof first) =>
+        Effect.map(
+          generation.orchestrator.getThreadProjection(parentThreadId),
+          ({ subagents }) => subagents[0]!,
+        );
+      const childThreadId = (yield* taskIn(first)).childThreadId!;
+      const run = (yield* first.orchestrator.getThreadProjection(childThreadId)).runs[0]!;
+      const now = yield* DateTime.now;
+      const providerThread = makeProviderThread(
+        childThreadId,
+        ProviderThreadId.make(`${childThreadId}:provider-thread`),
+        now,
+        {
+          pendingBackgroundTasks: [
+            { taskId: "build", description: "build", kind: "command", awaited: true },
+          ],
+        },
+      );
+      yield* first.eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${childThreadId}:holding`),
+            type: "provider-thread.updated",
+            threadId: childThreadId,
+            occurredAt: now,
+            payload: providerThread,
+          },
+          {
+            id: EventId.make(`${childThreadId}:completed`),
+            type: "run.updated",
+            threadId: childThreadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              ...run,
+              providerThreadId: providerThread.id,
+              status: "completed",
+              startedAt: now,
+              completedAt: now,
+            },
+          },
+        ],
+      });
+      const holding = yield* Generation.kept(
+        "child holding rosters",
+        1,
+        Effect.sync(() => new Map<string, ReadonlySet<string>>()),
+      ).pipe(Effect.provideService(Generation.Host, host));
+      yield* Effect.yieldNow.pipe(Effect.repeat({ until: () => holding.size === 1, times: 200 }));
+      assert.equal(holding.size, 1);
+      const second = yield* start;
+      yield* first.close;
+      assert.equal((yield* taskIn(second)).status, "running");
+
+      yield* second.eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${childThreadId}:settled`),
+            type: "provider-thread.updated",
+            threadId: childThreadId,
+            occurredAt: now,
+            payload: { ...providerThread, pendingBackgroundTasks: [] },
+          },
+        ],
+      });
+      const settled = yield* Effect.yieldNow.pipe(
+        Effect.andThen(taskIn(second)),
+        Effect.repeat({ until: ({ status }) => status !== "running", times: 200 }),
+      );
+      assert.equal(settled.status, "completed");
+      yield* second.close;
+    }).pipe(Effect.scoped),
+);
 
 const layerWorkflowAgentThreadsDependencies = Layer.mergeAll(
   layerThreadLaunchBase,

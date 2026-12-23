@@ -31,6 +31,7 @@ import { ProviderDriverKind } from "@t3tools/contracts";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "./providerDriverMeta";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Spinner } from "../ui/spinner";
 
 function errorMessage(error: unknown, m: M): string {
   return error instanceof Error && error.message.trim()
@@ -246,7 +247,8 @@ export function AcpRegistrySearchStep({
       ) : null}
 
       {isInitialSearch ? (
-        <div className="flex min-h-20 items-center justify-center text-sm text-muted-foreground">
+        <div className="flex min-h-20 items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Spinner size="sm" aria-hidden />
           <T>Searching the registry...</T>
         </div>
       ) : null}

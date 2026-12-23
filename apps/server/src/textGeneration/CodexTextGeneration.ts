@@ -37,6 +37,7 @@ import {
 } from "@t3tools/shared/model";
 import { getCodexServiceTierOptionValue } from "../codexModelOptions.ts";
 import { ThreadIsolation } from "../provider/threadIsolation.ts";
+import { keptByModules } from "../hot/Generation.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 const CODEX_TIMEOUT_MS = 180_000;
@@ -70,7 +71,7 @@ const codexMcpServerOffFlags = (names: ReadonlyArray<string>) =>
   );
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 // Each run gets its own isolated folder, released when it ends.
-let textRuns = 0;
+const textRuns = keptByModules("codex text runs", 1, () => ({ count: 0 }));
 
 type CodexTextGenerationSnapshot = Pick<ServerProvider, "models" | "version" | "installedVersion">;
 // Codex's own snake_case feature names; Codex special-cases an ephemeral "thread_title".
@@ -298,8 +299,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     const outputPath = yield* writeTempFile(operation, "codex-output", "").pipe(
       Effect.onError(() => removeTempFileDir(schemaPath)),
     );
-    textRuns += 1;
-    const isolationKey = `codex-text:${textRuns}`;
+    textRuns.count += 1;
+    const isolationKey = `codex-text:${textRuns.count}`;
 
     const runCodexCommand = Effect.fn("runCodexJson.runCodexCommand")(function* () {
       const resolved = resolveRuntime

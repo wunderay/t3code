@@ -29,6 +29,7 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
+import { makeEnvironmentServerWelcomeState } from "../state/environmentServers.ts";
 import { runStream, subscribe, refreshVcsBranch } from "./client.ts";
 
 const TARGET = new PrimaryConnectionTarget({
@@ -268,6 +269,34 @@ describe("environment RPC", () => {
       ).toBeUndefined();
       expect(subscriptions).toEqual(["opening", "fallback"]);
       yield* Fiber.interrupt(subscriptionFiber);
+    }),
+  );
+
+  it.effect("asks the server for live builds and keeps the last state of one", () =>
+    Effect.gen(function* () {
+      const inputs: Array<unknown> = [];
+      const liveBuild = { running: null, change: null, problem: "It failed.", finishing: 0 };
+      const client = {
+        [WS_METHODS.subscribeServerLifecycle]: (input: unknown) => {
+          inputs.push(input);
+          return Stream.concat(
+            Stream.make({ version: 1, sequence: 1, type: "liveBuild", payload: liveBuild }),
+            Stream.never,
+          );
+        },
+      } as unknown as WsRpcProtocolClient;
+      const { activeSession, supervisor } = yield* makeHarness();
+      yield* SubscriptionRef.set(activeSession, Option.some(session(client)));
+      const state = yield* makeEnvironmentServerWelcomeState().pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      );
+      const received = yield* SubscriptionRef.changes(state).pipe(
+        Stream.map((current) => current.liveBuild),
+        Stream.filter((current) => current !== null),
+        Stream.runHead,
+      );
+      expect(received).toEqual(Option.some(liveBuild));
+      expect(inputs).toEqual([{ liveBuilds: true }]);
     }),
   );
 

@@ -11,6 +11,7 @@ import {
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import {
+  archiveLoading,
   type ArchivedSnapshotEntry,
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
@@ -40,12 +41,13 @@ import { environmentThreadShells, threadEnvironment } from "../../state/threads.
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { type SwipeActionSpec, SwipeActions } from "../../ui/SwipeActions.tsx";
 import { filterGroup, filterMenu, NavigationBar } from "../../ui/NavigationBar.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { rem, useTextRoles } from "../../ui/typography.ts";
 import { chooseOption, confirmAlert, showAlert } from "../../ui/uikit.ts";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
-import { Note, SETTINGS_SECTION_GAP, SettingsPage } from "./controls.tsx";
+import { SETTINGS_SECTION_GAP, SettingsPage } from "./controls.tsx";
 
 const orchestration = createOrchestrationEnvironmentAtoms(connectionAtomRuntime, {
   shellState: environmentShell.stateValueAtom,
@@ -319,6 +321,7 @@ export function ArchiveScreen() {
     query,
     sortOrder,
   });
+  const loading = archiveLoading(archive, environmentIds.length, groups.length > 0);
   const filtered = query.trim() !== "" || activeEnvironmentId !== null;
 
   const refresh = () => {
@@ -362,7 +365,7 @@ export function ArchiveScreen() {
       <SettingsPage
         lazy
         gap={0}
-        refreshControl={{ refreshing: archive.isLoading && groups.length > 0, onRefresh: refresh }}
+        refreshControl={{ refreshing: loading === "spinner", onRefresh: refresh }}
       >
         {archive.error === null ? null : (
           <View key="error" layout={{ paddingBottom: SETTINGS_SECTION_GAP }}>
@@ -373,9 +376,11 @@ export function ArchiveScreen() {
           </View>
         )}
         {groups.length === 0 ? (
-          archive.isLoading ? (
-            <Note key="loading">{m(msg("Loading archive..."))}</Note>
-          ) : (
+          loading === "skeleton" ? (
+            <GroupedSection key="loading">
+              <SkeletonRows label={m(msg("Loading archive..."))} rows={4} height={64} mark detail />
+            </GroupedSection>
+          ) : archive.error !== null && !filtered ? null : (
             <View key="empty" layout={{ alignItems: "center", gap: 6, paddingTop: 48 }}>
               <Text fontSize={17} fontWeight="semibold" color={theme.foreground}>
                 {filtered ? m(msg("No matching threads")) : m(msg("No archived threads"))}

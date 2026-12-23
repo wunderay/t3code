@@ -19,6 +19,7 @@ import {
   type ProviderReplayTranscript,
   type ProviderUserInputAnswers,
   type RuntimeMode,
+  type ThreadToolOverrides,
 } from "@t3tools/contracts";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -274,6 +275,11 @@ export type OrchestratorFixtureInputStep =
       /** Picks another model of the same provider instance; later messages use it. */
       readonly type: "set_model";
       readonly model: string;
+    }
+  | {
+      /** Replaces the thread's tool switches, as its Tools menu does. */
+      readonly type: "set_tool_overrides";
+      readonly toolOverrides: ThreadToolOverrides;
     };
 
 export interface OrchestratorFixtureInput {
@@ -894,6 +900,17 @@ export function materializeFixtureInput(input: {
             }),
             threadId: ids.threadId,
             modelSelection,
+          });
+          break;
+        case "set_tool_overrides":
+          pushDispatch({
+            type: "thread.tool-overrides.set",
+            commandId: yield* idAllocator.allocate.command({
+              fixtureName: input.scenario,
+              commandName: "set-tool-overrides",
+            }),
+            threadId: ids.threadId,
+            toolOverrides: step.toolOverrides,
           });
           break;
         case "fork":

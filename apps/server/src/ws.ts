@@ -49,6 +49,7 @@ import {
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
@@ -251,6 +252,9 @@ import * as OllamaRuntime from "@t3tools/provider-opencode/server/OllamaRuntime"
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
+import * as LiveBuilds from "./hot/LiveBuilds.ts";
+import * as LiveClients from "./hot/clients.ts";
+import { Duty } from "./hot/Duty.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -1256,6 +1260,8 @@ const SERVER_CONFIG_WS_RPC_TAGS = [
 export const ServerConfigWsRpcGroup = pickServerWsRpcGroup(SERVER_CONFIG_WS_RPC_TAGS);
 
 const SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS = [
+  WS_METHODS.serverAnswerLiveBuild,
+  WS_METHODS.serverRollbackLiveBuild,
   WS_METHODS.serverProbe,
   WS_METHODS.serverReportClientActivity,
   WS_METHODS.subscribeServerLifecycle,
@@ -2292,6 +2298,7 @@ export const layerServerConfigWsRpc = (options: {
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const hostResources = yield* HostResources.HostResources;
+      const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const canManageProviders = currentSession.scopes.includes(AuthProvidersManageScope);
@@ -2779,6 +2786,16 @@ export const layerServerConfigWsRpc = (options: {
                       })),
                     )
                   : Stream.empty;
+              const serverUpdateNoticeUpdates =
+                input.serverUpdateNotice === true
+                  ? serverSelfUpdate.notice.pipe(
+                      Stream.map((targetVersion) => ({
+                        version: 1 as const,
+                        type: "serverUpdateNoticeUpdated" as const,
+                        payload: { targetVersion },
+                      })),
+                    )
+                  : Stream.empty;
               // A thread marked as started without isolation changes the status, not settings.
               const settingsUpdates = Stream.merge(
                 settingsChanges,
@@ -2807,7 +2824,10 @@ export const layerServerConfigWsRpc = (options: {
                     settingsUpdates,
                     Stream.merge(
                       environmentThemeUpdates,
-                      Stream.merge(usageLimitSourceUpdates, hostPressureUpdates),
+                      Stream.merge(
+                        usageLimitSourceUpdates,
+                        Stream.merge(hostPressureUpdates, serverUpdateNoticeUpdates),
+                      ),
                     ),
                   ),
                 ),
@@ -2876,6 +2896,7 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
+      const liveBuilds = yield* LiveBuilds.LiveBuilds;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
       yield* Effect.addFinalizer(() =>
         Ref.get(rpcClientIds).pipe(
@@ -2909,7 +2930,7 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
               ),
             ),
           ),
-        [WS_METHODS.subscribeServerLifecycle]: (_input) =>
+        [WS_METHODS.subscribeServerLifecycle]: (input) =>
           Stream.unwrap(
             Effect.gen(function* () {
               const liveBuffer = yield* Queue.unbounded<ServerLifecycleStreamEvent>();
@@ -2926,9 +2947,13 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
               const liveEvents = Stream.fromQueue(liveBuffer).pipe(
                 Stream.filter((event) => event.sequence > snapshot.sequence),
               );
-              return Stream.concat(rpcInitialItems(snapshotEvents), liveEvents);
+              return Stream.concat(rpcInitialItems(snapshotEvents), liveEvents).pipe(
+                Stream.filter((event) => event.type !== "liveBuild" || input.liveBuilds === true),
+              );
             }),
           ),
+        [WS_METHODS.serverAnswerLiveBuild]: (input) => liveBuilds.answer(input),
+        [WS_METHODS.serverRollbackLiveBuild]: () => Effect.asVoid(liveBuilds.rollback),
         [WS_METHODS.subscribeResourceTelemetry]: (_input) =>
           Stream.unwrap(
             Effect.map(resourceTelemetry.subscribe, ({ latest, changes }) =>
@@ -5251,10 +5276,14 @@ export const makeWsRoute = <E, R>(
           : undefined,
         middleware,
       };
+      const client = yield* LiveClients.make;
       const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
         const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
         yield* startRpcServer(connection).pipe(
-          Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol, { ackWindow })),
+          Effect.provideService(
+            RpcServer.Protocol,
+            client.protocol(withOutputWindow(protocol, { ackWindow })),
+          ),
           Effect.forkScoped,
         );
         return httpEffect;
@@ -5268,7 +5297,9 @@ export const makeWsRoute = <E, R>(
           Object.create(request, {
             upgrade: {
               value: Effect.map(request.upgrade, (socket) =>
-                withSocketHeartbeat(splitFrames ? splitLargeSocketFrames(socket) : socket),
+                client.socket(
+                  withSocketHeartbeat(splitFrames ? splitLargeSocketFrames(socket) : socket),
+                ),
               ),
             },
           }),
@@ -5317,6 +5348,22 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
+    const duty = yield* Duty;
+    if (duty !== undefined) {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      duty.signIn = Effect.acquireRelease(
+        auth.issueSession({
+          scopes: [AuthOrchestrationReadScope],
+          subject: "cli",
+          label: "t3 live",
+          ttl: Duration.minutes(1),
+        }),
+        ({ sessionId }) => auth.revokeSession(sessionId).pipe(Effect.ignore({ log: true })),
+      ).pipe(
+        Effect.map(({ token }) => token),
+        Effect.orDie,
+      );
+    }
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
         Effect.provide(

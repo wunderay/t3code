@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
+import { LoadingLine } from "../../components/ui/Loading";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentSessionId } from "../../state/session";
@@ -108,9 +109,13 @@ export function WorkflowStepSheet({ route }: StaticScreenProps<WorkflowStepParam
               })}
             </Card>
           ) : beat === undefined ? (
-            <Text className="pt-6 text-center text-sm text-foreground-muted">
-              {detail.error ?? live.error ?? gt`Loading the step…`}
-            </Text>
+            (detail.error ?? live.error) === null ? (
+              <LoadingLine label={gt`Loading the step…`} className="text-center pt-6" />
+            ) : (
+              <Text className="pt-6 text-center text-sm text-foreground-muted">
+                {detail.error ?? live.error}
+              </Text>
+            )
           ) : (
             <BeatCard
               beat={beat}

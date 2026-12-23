@@ -286,7 +286,8 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           </Text>
           <Button
             label={gt`Resume queue`}
-            disabled={workspaceMissing || resuming || busyRunId !== null}
+            loading={resuming}
+            disabled={workspaceMissing || busyRunId !== null}
             onPress={async () => {
               if (workspaceMissing || busyRef.current) return;
               busyRef.current = true;

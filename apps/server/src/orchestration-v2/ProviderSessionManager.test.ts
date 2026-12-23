@@ -276,6 +276,32 @@ const layerGatedToolCallSweepProjectionStore = (sweeps: ToolCallSweepGate) =>
     }),
   ).pipe(Layer.provide(layerTestStores));
 
+type Unreadable = "thread" | "providerThreads" | "none";
+
+// Reads of the thread, or of its provider threads alone, fail while the ref names them.
+const layerUnreadableProjectionStore = (unreadable: Ref.Ref<Unreadable>) =>
+  Layer.effect(
+    ProjectionStore.ProjectionStoreV2,
+    Effect.gen(function* () {
+      const delegate = yield* ProjectionStore.ProjectionStoreV2;
+      return ProjectionStore.ProjectionStoreV2.of({
+        ...delegate,
+        getThread: (threadId) =>
+          Effect.flatMap(Ref.get(unreadable), (part) =>
+            part === "thread"
+              ? Effect.fail(new ProjectionStore.ProjectionStoreReadError({ threadId }))
+              : delegate.getThread(threadId),
+          ),
+        getThreadRecords: (threadId, fields, filter) =>
+          Effect.flatMap(Ref.get(unreadable), (part) =>
+            part === "providerThreads" && String(fields) === part
+              ? Effect.fail(new ProjectionStore.ProjectionStoreReadError({ threadId }))
+              : delegate.getThreadRecords(threadId, fields, filter),
+          ),
+      });
+    }),
+  ).pipe(Layer.provide(layerTestStores));
+
 const CodexCapabilities: OrchestrationV2ProviderCapabilities = CodexProviderCapabilities;
 const ExclusiveCapabilities: OrchestrationV2ProviderCapabilities = {
   ...CodexCapabilities,
@@ -456,6 +482,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
       readonly initialProviderItemIdentityVersion?: 2;
     }) => Effect.Effect<void>;
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
+    readonly owesReply?: Effect.Effect<boolean>;
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
     readonly backgroundTasksEndWithProcess?: boolean;
     readonly canResumeAfterRestart?: boolean;
@@ -600,6 +627,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.hasPendingBackgroundWork === undefined
             ? {}
             : { hasPendingBackgroundWork: options.hasPendingBackgroundWork }),
+          ...(options.owesReply === undefined ? {} : { owesReply: options.owesReply }),
           ...(options.hasPendingBackgroundWorkForThread === undefined
             ? {}
             : {
@@ -711,6 +739,7 @@ function layerTest(input: {
     readonly paused: Deferred.Deferred<void>;
   };
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
+  readonly owesReply?: Effect.Effect<boolean>;
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly canResumeAfterRestart?: boolean;
@@ -741,6 +770,7 @@ function layerTest(input: {
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
   readonly toolCallSweepGate?: ToolCallSweepGate;
+  readonly unreadable?: Ref.Ref<Unreadable>;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -776,6 +806,7 @@ function layerTest(input: {
       ...(input.hasPendingBackgroundWork === undefined
         ? {}
         : { hasPendingBackgroundWork: input.hasPendingBackgroundWork }),
+      ...(input.owesReply === undefined ? {} : { owesReply: input.owesReply }),
       ...(input.hasPendingBackgroundWorkForThread === undefined
         ? {}
         : { hasPendingBackgroundWorkForThread: input.hasPendingBackgroundWorkForThread }),
@@ -899,6 +930,9 @@ function layerTest(input: {
           ...(input.toolCallSweepGate === undefined
             ? []
             : [layerGatedToolCallSweepProjectionStore(input.toolCallSweepGate)]),
+          ...(input.unreadable === undefined
+            ? []
+            : [layerUnreadableProjectionStore(input.unreadable)]),
         ),
       ),
     ),
@@ -3105,6 +3139,8 @@ const openUnisolatable = <E>(
     readonly close: Effect.Effect<void>;
     /** Opens the same session id again. */
     readonly reopen: Effect.Effect<void>;
+    /** Opens it for a turn the provider began itself. */
+    readonly openForProviderTurn: Effect.Effect<void>;
     /** A release of the first open arriving late, as from a slow finalizer. */
     readonly releaseFirstOpen: Effect.Effect<void>;
     readonly switchOff: Effect.Effect<void>;
@@ -3184,6 +3220,15 @@ const openUnisolatable = <E>(
         close: Effect.orDie(manager.close(providerSessionId)),
         reopen: Effect.orDie(
           manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy }),
+        ),
+        openForProviderTurn: Effect.orDie(
+          manager.open({
+            threadId,
+            providerSessionId,
+            modelSelection,
+            runtimePolicy,
+            startedByProvider: true,
+          }),
         ),
         releaseFirstOpen: isolation
           .release(providerSessionId)
@@ -3380,6 +3425,19 @@ it.effect(
             assert.equal(yield* openCount, 1);
           }),
       );
+      // A turn the provider began, which already runs in the session's process.
+      yield* openUnisolatable(
+        "cursor",
+        off,
+        ({ openCount, reopen, openForProviderTurn, updateSettings }) =>
+          Effect.gen(function* () {
+            yield* updateSettings(edit);
+            yield* openForProviderTurn;
+            assert.equal(yield* openCount, 1);
+            yield* reopen;
+            assert.equal(yield* openCount, 2);
+          }),
+      );
       // Background work, or a probe for it that fails, until it ends.
       const background = yield* Ref.make<"running" | "failing" | "none">("running");
       yield* openUnisolatable(
@@ -3426,6 +3484,367 @@ it.effect(
         },
       );
     }),
+);
+
+const stdioServer = (command: string) => ({
+  enabled: true,
+  transport: { type: "stdio" as const, command, args: [], env: [] },
+});
+
+/** Removes the `files` server and adds another. */
+const webInstead = { mcpServers: { files: null, web: stdioServer("web") } };
+
+/** One thread whose session got the `files` server, and another thread on the same session. */
+const withToolSession = <E>(
+  options: Omit<Parameters<typeof layerTest>[0], "state" | "idleTimeoutMs" | "serverSettingsLayer">,
+  check: (session: {
+    /** Opens the session for the thread's next message, as a turn start does, and names its servers. */
+    readonly message: Effect.Effect<ReadonlyArray<string>>;
+    /** The same for a turn the provider began itself. */
+    readonly providerTurn: Effect.Effect<ReadonlyArray<string>>;
+    readonly state: Effect.Effect<TestProviderRuntimeState>;
+    readonly update: (
+      patch: Parameters<ServerSettings.ServerSettingsService["Service"]["updateSettings"]>[0],
+    ) => Effect.Effect<void>;
+    readonly setOverrides: (toolOverrides: ThreadToolOverrides) => Effect.Effect<void>;
+    /** Runs `effect` while a turn of the thread holds the session. */
+    readonly duringTurn: <A>(effect: Effect.Effect<A>) => Effect.Effect<A>;
+    /** Opens the session for the other thread, with a run in this state. */
+    readonly other: (run: "running" | "completed") => Effect.Effect<void>;
+  }) => Effect.Effect<void, E>,
+) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-tool-change");
+      const otherId = ThreadId.make("thread-tool-change-other");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      const providerThreadOf = (id: ThreadId) =>
+        makeProviderThread({
+          idAllocator,
+          threadId: id,
+          providerSessionId,
+          now,
+          nativeThreadId: `native-${id}`,
+        });
+      const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+      yield* eventSink.write({
+        events: [
+          created,
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: otherId, now }),
+          ...[threadId, otherId].map((id) => ({
+            id: EventId.make(`provider-thread:${id}`),
+            type: "provider-thread.updated" as const,
+            threadId: id,
+            driver: CODEX_DRIVER,
+            occurredAt: now,
+            payload: providerThreadOf(id),
+          })),
+        ],
+      });
+      const open = (id: ThreadId, startedByProvider = false) =>
+        manager
+          .open({
+            threadId: id,
+            providerSessionId,
+            modelSelection,
+            runtimePolicy,
+            startedByProvider,
+          })
+          .pipe(
+            Effect.flatMap((session) =>
+              session.resumeThread({ providerThread: providerThreadOf(id), modelSelection }),
+            ),
+            Effect.andThen(mcpSessions.read(id)),
+            Effect.map((session) => session?.tools?.servers.map((server) => server.name) ?? []),
+            Effect.orDie,
+          );
+      assert.deepEqual(yield* open(threadId), ["files"]);
+      yield* check({
+        message: open(threadId),
+        providerTurn: open(threadId, true),
+        state: Ref.get(state),
+        update: (patch) => Effect.orDie(serverSettings.updateSettings(patch)),
+        setOverrides: (toolOverrides) =>
+          eventSink
+            .write({
+              events: [
+                {
+                  ...created,
+                  id: EventId.make("thread-tool-overrides"),
+                  type: "thread.tool-overrides-updated",
+                  payload: { ...created.payload, toolOverrides },
+                },
+              ],
+            })
+            .pipe(Effect.orDie, Effect.asVoid),
+        duringTurn: (effect) =>
+          manager.holdForTurnStart(
+            { providerSessionId, providerThreadId: providerThreadOf(threadId).id, runOrdinal: 1 },
+            effect,
+          ),
+        other: (status) =>
+          Effect.gen(function* () {
+            const runId = idAllocator.derive.run({ threadId: otherId, ordinal: 1 });
+            yield* eventSink.write({
+              events: [
+                {
+                  id: yield* idAllocator.allocate.event({ threadId: otherId }),
+                  type: "run.created",
+                  threadId: otherId,
+                  runId,
+                  providerInstanceId: modelSelection.instanceId,
+                  occurredAt: now,
+                  payload: {
+                    id: runId,
+                    threadId: otherId,
+                    ordinal: 1,
+                    providerInstanceId: modelSelection.instanceId,
+                    modelSelection,
+                    providerThreadId: providerThreadOf(otherId).id,
+                    userMessageId: yield* idAllocator.allocate.message({
+                      threadId: otherId,
+                      ordinal: 1,
+                    }),
+                    rootNodeId: null,
+                    activeAttemptId: null,
+                    status,
+                    requestedAt: now,
+                    startedAt: now,
+                    completedAt: status === "completed" ? now : null,
+                    checkpointId: null,
+                    contextHandoffId: null,
+                  },
+                },
+              ],
+            });
+            yield* open(otherId);
+          }).pipe(Effect.orDie, Effect.asVoid),
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.unwrap(
+          // One settings service, so the test's edits reach the manager.
+          Effect.map(
+            Layer.build(ServerSettings.layerTest({ mcpServers: { files: stdioServer("files") } })),
+            (context) => {
+              const serverSettingsLayer = Layer.succeedContext(context);
+              return layerTest({
+                ...options,
+                state,
+                idleTimeoutMs: 60_000,
+                serverSettingsLayer,
+              }).pipe(Layer.provideMerge(serverSettingsLayer));
+            },
+          ),
+        ),
+      ),
+    );
+  });
+
+it.effect("a tool change applies at the thread's next message and resumes the conversation", () =>
+  withToolSession({}, ({ message, state, update, setOverrides }) =>
+    Effect.gen(function* () {
+      const opened = Effect.map(state, ({ openCount }) => openCount);
+      yield* message;
+      // A setting that gives agents no tools leaves the session alone.
+      yield* update({ promptSuggestionsEnabled: true });
+      yield* message;
+      assert.equal(yield* opened, 1);
+      // Each edit, an added, changed or removed server and a switched-off skill or tool, restarts
+      // it once, and the same conversation resumes.
+      const edits: ReadonlyArray<readonly [Effect.Effect<void>, ReadonlyArray<string>]> = [
+        [update({ mcpServers: { web: stdioServer("web") } }), ["files", "web"]],
+        [update({ mcpServers: { web: stdioServer("web-2") } }), ["files", "web"]],
+        [setOverrides({ mcpServers: { web: false } }), ["files"]],
+        [update({ mcpServers: { files: null } }), []],
+        [update({ disabledSkills: ["grill-me"] }), []],
+        [update({ enableAgentBrowserAccess: false }), []],
+        [update({ mcpGatewayEnabled: true }), []],
+      ];
+      let openCount = 1;
+      for (const [edit, servers] of edits) {
+        yield* edit;
+        assert.equal(yield* opened, openCount);
+        assert.deepEqual(yield* message, servers);
+        openCount += 1;
+        yield* message;
+        assert.equal(yield* opened, openCount);
+      }
+      const { resumeCount, closeCount, interruptCount } = yield* state;
+      assert.deepEqual([resumeCount, closeCount, interruptCount], [openCount, openCount - 1, 0]);
+    }),
+  ),
+);
+
+it.effect("a tool change waits for a turn, background work or a dev server to end", () =>
+  Effect.gen(function* () {
+    const background = yield* Ref.make<"running" | "failing" | "none">("none");
+    const listening = yield* Ref.make(false);
+    const probe = Ref.get(background).pipe(
+      Effect.flatMap((work) =>
+        work === "failing" ? Effect.die("probe failed") : Effect.succeed(work === "running"),
+      ),
+    );
+    yield* withToolSession(
+      {
+        hasPendingBackgroundWork: probe,
+        hasPendingBackgroundWorkForThread: probe,
+        portDiscoveryLayer: PortScanner.layerTestWith({
+          hasAgentServerForThreads: () => Ref.get(listening),
+        }),
+      },
+      ({ message, state, update, duringTurn }) =>
+        Effect.gen(function* () {
+          yield* update(webInstead);
+          assert.deepEqual(yield* duringTurn(message), ["files"]);
+          for (const work of ["running", "failing"] as const) {
+            yield* Ref.set(background, work);
+            assert.deepEqual(yield* message, ["files"]);
+          }
+          yield* Ref.set(background, "none");
+          yield* Ref.set(listening, true);
+          assert.deepEqual(yield* message, ["files"]);
+          const { openCount, unloadedNativeThreadIds, interruptCount } = yield* state;
+          assert.deepEqual([openCount, unloadedNativeThreadIds.length, interruptCount], [1, 0, 0]);
+          yield* Ref.set(listening, false);
+          assert.deepEqual(yield* message, ["web"]);
+          assert.equal((yield* state).openCount, 2);
+        }),
+    );
+  }),
+);
+
+it.effect("a tool change waits for the agent's reply to work that ended", () =>
+  Effect.gen(function* () {
+    const owesReply = yield* Ref.make(true);
+    yield* withToolSession(
+      { owesReply: Ref.get(owesReply), capabilities: ExclusiveCapabilities },
+      ({ message, state, update }) =>
+        Effect.gen(function* () {
+          yield* update(webInstead);
+          assert.deepEqual(yield* message, ["files"]);
+          assert.equal((yield* state).openCount, 1);
+          yield* Ref.set(owesReply, false);
+          assert.deepEqual(yield* message, ["web"]);
+          assert.equal((yield* state).openCount, 2);
+        }),
+    );
+  }),
+);
+
+it.effect("a turn the provider began keeps the process it runs in, and its tools", () =>
+  withToolSession({}, ({ message, providerTurn, state, update }) =>
+    Effect.gen(function* () {
+      yield* update(webInstead);
+      assert.deepEqual(yield* providerTurn, ["files"]);
+      assert.equal((yield* state).openCount, 1);
+      assert.deepEqual(yield* message, ["web"]);
+      assert.equal((yield* state).openCount, 2);
+    }),
+  ),
+);
+
+it.effect("an agent that cannot resume keeps its conversation and its tools", () =>
+  withToolSession({ canResumeAfterRestart: false }, ({ message, state, update }) =>
+    Effect.gen(function* () {
+      yield* update(webInstead);
+      assert.deepEqual(yield* message, ["files"]);
+      assert.equal((yield* state).openCount, 1);
+    }),
+  ),
+);
+
+it.effect("a running session keeps its tools while they cannot be read", () =>
+  Effect.gen(function* () {
+    const unreadable = yield* Ref.make<Unreadable>("none");
+    yield* withToolSession({ unreadable }, ({ message, state, update }) =>
+      Effect.gen(function* () {
+        yield* update(webInstead);
+        yield* Ref.set(unreadable, "thread");
+        assert.deepEqual(yield* message, ["files"]);
+        assert.equal((yield* state).openCount, 1);
+        yield* Ref.set(unreadable, "none");
+        assert.deepEqual(yield* message, ["web"]);
+      }),
+    );
+  }),
+);
+
+it.effect("a tool change reloads one thread of a session another thread is working on", () =>
+  Effect.gen(function* () {
+    const background = yield* Ref.make(false);
+    const unreadable = yield* Ref.make<Unreadable>("none");
+    yield* withToolSession(
+      {
+        hasPendingBackgroundWorkForThread: Ref.get(background),
+        unreadable,
+      },
+      ({ message, state, update, other }) =>
+        Effect.gen(function* () {
+          yield* other("running");
+          yield* update(webInstead);
+          // Its own background work, or a thread list that cannot be read, holds the reload too.
+          yield* Ref.set(background, true);
+          assert.deepEqual(yield* message, ["files"]);
+          yield* Ref.set(background, false);
+          yield* Ref.set(unreadable, "providerThreads");
+          assert.deepEqual(yield* message, ["files"]);
+          yield* Ref.set(unreadable, "none");
+          assert.deepEqual((yield* state).unloadedNativeThreadIds, []);
+
+          assert.deepEqual(yield* message, ["web"]);
+          assert.deepEqual(yield* message, ["web"]);
+          const reloaded = yield* state;
+          assert.deepEqual(reloaded.unloadedNativeThreadIds, ["native-thread-tool-change"]);
+          assert.deepEqual([reloaded.openCount, reloaded.interruptCount], [1, 0]);
+          assert.equal(reloaded.resumeCount, 3);
+
+          // With no thread working, the whole session restarts instead.
+          yield* other("completed");
+          yield* update({ mcpServers: { files: stdioServer("files") } });
+          assert.deepEqual(yield* message, ["files", "web"]);
+          assert.equal((yield* state).openCount, 2);
+        }),
+    );
+  }),
+);
+
+it.effect("a thread the provider will not unload keeps its tools until the session restarts", () =>
+  Effect.gen(function* () {
+    const unloading = yield* Deferred.make<void>();
+    yield* withToolSession(
+      {
+        beforeUnload: Deferred.succeed(unloading, undefined).pipe(Effect.andThen(Effect.never)),
+        hasPendingBackgroundWorkForThread: Effect.succeed(false),
+      },
+      ({ message, state, update, other }) =>
+        Effect.gen(function* () {
+          yield* other("running");
+          yield* update(webInstead);
+          const reply = yield* Effect.forkChild(message);
+          yield* Deferred.await(unloading);
+          yield* TestClock.adjust("10 seconds");
+          assert.deepEqual(yield* Fiber.join(reply), ["files"]);
+          // The provider may have let go of the thread, so the message resumed it.
+          assert.equal((yield* state).resumeCount, 3);
+          // The next message does not wait for another unload.
+          assert.deepEqual(yield* message, ["files"]);
+          assert.equal((yield* state).openCount, 1);
+          yield* other("completed");
+          assert.deepEqual(yield* message, ["web"]);
+          assert.equal((yield* state).openCount, 2);
+        }),
+    );
+  }),
 );
 
 // regression: a steering restart onto another account's Codex instance left the native thread

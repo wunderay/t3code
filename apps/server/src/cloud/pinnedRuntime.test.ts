@@ -16,6 +16,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import { asLiveBuildOf } from "../../testkit/LiveBuildHost.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import {
   ensurePinnedRuntimeInstalled,
@@ -753,14 +754,15 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
 
 it.layer(NodeServices.layer)("pointServicePathAtRuntime", (it) => {
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "points only a service child's PATH at its own runtime",
+    "points only a service child's PATH at the installed runtime, also from a live build",
     () =>
       Effect.gen(function* () {
         const installedPath = "/home/user/.t3/runtime/versions/1.0.0:/usr/bin:/bin";
         const service = { PATH: installedPath, [SERVICE_LAUNCHER_CONTEXT_ENV]: "{}" };
         const foreground = { PATH: installedPath };
         for (const environment of [service, foreground]) {
-          yield* pointServicePathAtRuntime("/home/user/.t3", "1.1.0").pipe(
+          yield* pointServicePathAtRuntime("/home/user/.t3").pipe(
+            asLiveBuildOf("1.1.0"),
             Effect.provideService(HostProcess.Platform, "darwin"),
             Effect.provideService(HostProcess.Environment, environment),
           );

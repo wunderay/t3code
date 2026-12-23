@@ -1,6 +1,5 @@
-// Which test suites `.avalon/ci` may narrow to `vitest related` on the changed files.
-// stdin: changed paths, one per line, relative to the project. stdout: the suites'
-// names, or nothing when every affected suite must run in full.
+// Which test suites a change may run in part, for near.cjs: not those whose setup or vite
+// config runs a changed file.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -33,12 +32,12 @@ function exportedFile(root, dir, name, spec) {
 }
 
 // Per suite, the files its setupFiles and globalSetup run and the workspace packages
-// they import: `related` follows test imports only, so it misses changes there. Null
+// they import: near.cjs follows test imports only, so it misses changes there. Null
 // when an entry is computed or an import cannot be followed.
 function setupFiles(root, ws) {
   const dirOf = new Map(ws.map((p) => [p.name, p.dir]));
   let certain = true;
-  const reach = (start, own = { certain: true }, exact = false) => {
+  const reach = (start, own) => {
     const files = new Set();
     const dirs = new Set();
     const visit = (file) => {
@@ -54,8 +53,8 @@ function setupFiles(root, ws) {
         else {
           const name = [...dirOf.keys()].find((n) => spec === n || spec.startsWith(`${n}/`));
           if (!name) continue;
-          // A config's import is one file of the package when its exports map says so.
-          const target = exact && exportedFile(root, dirOf.get(name), name, spec);
+          // One file of the package, when its exports map says which.
+          const target = exportedFile(root, dirOf.get(name), name, spec);
           if (target) visit(target);
           else dirs.add(`${dirOf.get(name)}/`);
         }
@@ -73,7 +72,7 @@ function setupFiles(root, ws) {
   };
   const reachConfig = (file) => {
     const own = { certain: true };
-    const r = reach([file], own, true);
+    const r = reach([file], own);
     return { files: r.files, dirs: r.dirs, unsure: !own.certain };
   };
   const bySuite = new Map();
@@ -154,62 +153,4 @@ function classify(files, ws, decide, setup) {
   return { related: [...related], mention: [...mention] };
 }
 
-const narrow = (...args) => classify(...args).related;
-
-// The scanning tests: they walk the tree or run tools over it, so no import or name
-// links them to a change.
-const SCANNING =
-  "readdir|globSync|fast-glob|\\.glob\\(|import\\.meta\\.glob|ls-files|opendir|\\bwalk\\w*\\(";
-const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
-const SOURCE = /\.([cm]?[jt]sx?)$/;
-
-// The files to run `vitest related` on for a "mention" suite: the changed files, every
-// file of the suite naming a changed file (its name without extension) and the scanning
-// tests. Null when that cannot be told: a changed file with a name too short or common to
-// search for, or a data file naming one (a fixture read by path; styles, pages, docs and snapshots do not count).
-function selection(root, dir, changed, git = gitGrep) {
-  const files = new Set(changed);
-  for (const f of changed) {
-    const stem = path.basename(f).replace(/(\.test)?\.[^.]+$/, "");
-    if (stem.length < 4 || stem === "index") return null;
-    for (const hit of git(root, dir, ["-F", "-e", stem])) {
-      if (SOURCE.test(hit)) files.add(hit);
-      else if (!/\.(snap|css|html|md)$|__snapshots__\//.test(hit)) return null;
-    }
-  }
-  for (const hit of git(root, dir, ["-E", "-e", SCANNING])) if (TEST_FILE.test(hit)) files.add(hit);
-  return [...files];
-}
-
-function gitGrep(root, dir, args) {
-  const r = require("child_process").spawnSync(
-    "git",
-    ["grep", "-l", "--untracked", ...args, "--", dir],
-    { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 },
-  );
-  if (r.status === 1) return [];
-  if (r.status !== 0) throw new Error(`git grep failed: ${r.stderr}`);
-  return r.stdout.split("\n").filter(Boolean);
-}
-
-module.exports = { IMPORTS, resolve, exportedFile, setupFiles, narrow, classify, selection };
-
-// stdout: `related<TAB>names`, then per "mention" suite `mention<TAB>name<TAB>file...`
-// (relative to the project); a suite on neither line runs in full.
-if (require.main === module) {
-  const c = require("../.github/scripts/ci-changes.cjs");
-  const ws = c.readWorkspace();
-  const files = fs.readFileSync(0, "utf8").split("\n").filter(Boolean);
-  const { related, mention } = classify(files, ws, c.decide, setupFiles(process.cwd(), ws));
-  console.log(`related\t${related.join(" ")}`);
-  for (const name of mention) {
-    const dir = ws.find((p) => p.name === name).dir;
-    let chosen;
-    try {
-      chosen = selection(process.cwd(), dir, files);
-    } catch {
-      chosen = null;
-    }
-    if (chosen) console.log(["mention", name, ...chosen].join("\t"));
-  }
-}
+module.exports = { IMPORTS, resolve, exportedFile, setupFiles, classify };

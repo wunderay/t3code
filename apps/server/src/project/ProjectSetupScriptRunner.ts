@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { busy } from "../hot/Duty.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
@@ -686,6 +687,7 @@ export const make = Effect.gen(function* () {
         }).pipe(Effect.andThen(observed?.abandon() ?? Effect.void), Effect.as(false)),
       ),
       Effect.ensuring(Effect.sync(() => readiness.unsubscribe())),
+      busy,
       Effect.forkIn(serviceScope),
     );
 

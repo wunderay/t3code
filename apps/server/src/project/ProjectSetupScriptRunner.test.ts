@@ -22,6 +22,7 @@ import { TestClock } from "effect/testing";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ServerConfig from "../config.ts";
+import * as Duty from "../hot/Duty.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -462,9 +463,12 @@ describe("ProjectSetupScriptRunner", () => {
 
   it.effect("types into a quiet shell that has no line editor and completes at its prompt", () =>
     Effect.gen(function* () {
+      const duty = Duty.make(true);
       const { writes, emitOutput, completion } = yield* setup({
         command: "printf '%s\\n' 'setup-ready'\n".repeat(120),
-      });
+      }).pipe(Effect.provideService(Duty.Duty, duty));
+      yield* TestClock.adjust(1);
+      expect(duty.activity.isIdle()).toBe(false);
       yield* TestClock.adjust("3 seconds");
       const submitted = yield* Queue.take(writes);
       expect(submitted).toContain("setup-ready");

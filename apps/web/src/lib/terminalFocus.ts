@@ -3,6 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { awaitsFocusAfterClientSwap, keepMapAcrossClientSwap } from "./clientSwap";
 
 export type TerminalFocusOwner = "drawer" | "right-panel";
 
@@ -39,6 +40,7 @@ interface TerminalFocusTarget {
 
 const focusTargets = new Set<TerminalFocusTarget>();
 const lastThreadFocus = new Map<string, "composer" | { terminalId: string }>();
+keepMapAcrossClientSwap("thread-focus", lastThreadFocus);
 // One request at a time: the newest terminal the user asked for wins, so an
 // older request never fires later and steals focus.
 let pendingFocus: { readonly threadKey: string; readonly terminalId: string } | null = null;
@@ -196,6 +198,9 @@ export function restoreFocusOnThreadEnter(
   content.root.ownerDocument.addEventListener("focusin", onFocusIn);
   content.root.ownerDocument.addEventListener("pointerdown", onPointerDown, true);
   content.root.ownerDocument.addEventListener("keydown", onKeyDown, true);
+  const focusComposer = () => {
+    if (!awaitsFocusAfterClientSwap()) content.focusComposer();
+  };
   const restore = () => {
     const previous = lastThreadFocus.get(threadKey);
     const drawer = selectThreadTerminalUiState(
@@ -207,7 +212,7 @@ export function restoreFocusOnThreadEnter(
       ? panel.surfaces.find((surface) => surface.id === panel.activeSurfaceId)
       : null;
     if (previous === "composer") {
-      content.focusComposer();
+      focusComposer();
     } else if (
       previous &&
       ((drawer.terminalOpen &&
@@ -220,7 +225,7 @@ export function restoreFocusOnThreadEnter(
       focusTerminal(threadRef, previous.terminalId);
     } else if (drawer.terminalOpen && drawer.activeTerminalId) {
       focusTerminal(threadRef, drawer.activeTerminalId);
-    } else content.focusComposer();
+    } else focusComposer();
   };
   if (requestedByHandler) remember();
   else restore();

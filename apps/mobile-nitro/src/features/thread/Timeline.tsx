@@ -88,6 +88,7 @@ import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { Shimmer } from "../../ui/Shimmer.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { alert, prompt } from "../../ui/uikit.ts";
 import { AgentRequestCard, isAgentRequestActivityGroup } from "./AgentRequestCards.tsx";
@@ -373,23 +374,6 @@ const RUN_FOLD_ROW = {
   paddingRight: 8,
 } as const;
 const RUN_FOLD_DIVIDER = { height: 1, marginBottom: 4 } as const;
-const RUN_FOLD_SKELETON_OUTER = {
-  gap: 8,
-  paddingLeft: 12,
-  paddingRight: 12,
-  paddingBottom: 10,
-} as const;
-const RUN_FOLD_SKELETON_ROW = {
-  flexDirection: "row",
-  alignItems: "center",
-  gap: 8,
-} as const;
-const RUN_FOLD_SKELETON_ICON = { width: 12, height: 12 } as const;
-const RUN_FOLD_SKELETON_BARS = [
-  { height: 10, width: "40%" },
-  { height: 10, width: "60%" },
-  { height: 10, width: "33%" },
-] as const;
 const WORK_TOGGLE_OUTER = { paddingLeft: 20, paddingRight: 16, gap: 2 } as const;
 const WORK_TOGGLE_THOUGHT = { flexDirection: "row", alignItems: "flex-start", gap: 6 } as const;
 const WORK_TOGGLE_ROW = {
@@ -412,8 +396,6 @@ const SENT_MESSAGE_OUTER = {
 interface TimelineThemeStyles {
   readonly userBubble: { readonly background: string; readonly cornerRadius: 20 };
   readonly divider: { readonly background: string };
-  readonly skeletonIcon: { readonly background: string; readonly cornerRadius: 4 };
-  readonly skeletonBar: { readonly background: string; readonly cornerRadius: 5 };
 }
 const timelineThemeStyles = new WeakMap<Theme, TimelineThemeStyles>();
 function getTimelineThemeStyles(theme: Theme): TimelineThemeStyles {
@@ -422,8 +404,6 @@ function getTimelineThemeStyles(theme: Theme): TimelineThemeStyles {
     cached = {
       userBubble: { background: theme.userBubble, cornerRadius: 20 },
       divider: { background: theme.borderSubtle },
-      skeletonIcon: { background: theme.subtleStrong, cornerRadius: 4 },
-      skeletonBar: { background: theme.subtleStrong, cornerRadius: 5 },
     };
     timelineThemeStyles.set(theme, cached);
   }
@@ -1098,14 +1078,7 @@ const RunFold = memo(function RunFold(props: {
         ) : null}
       </View>
       {loading ? (
-        <View layout={RUN_FOLD_SKELETON_OUTER}>
-          {RUN_FOLD_SKELETON_BARS.map((barLayout) => (
-            <View key={barLayout.width} layout={RUN_FOLD_SKELETON_ROW}>
-              <View layout={RUN_FOLD_SKELETON_ICON} style={styles.skeletonIcon} />
-              <View layout={barLayout} style={styles.skeletonBar} />
-            </View>
-          ))}
-        </View>
+        <SkeletonRows label={m(msg("Loading…"))} height={22} paddingHorizontal={12} />
       ) : null}
       <View layout={RUN_FOLD_DIVIDER} style={styles.divider} />
     </View>

@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
+import * as Duty from "../hot/Duty.ts";
 import * as ProjectCloneTracker from "./ProjectCloneTracker.ts";
 import { ProjectConflictError } from "./ProjectService.ts";
 
@@ -200,17 +201,19 @@ describe("ProjectCloneTracker", () => {
   it.effect("cancel interrupts the clone and removes the partial checkout", () => {
     const hanging = hangingClone();
     const harness = makeHarness({ clone: hanging.clone });
+    const duty = Duty.make(true);
     return Effect.gen(function* () {
       const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
       yield* tracker.start(startInput, harness.hooks);
       yield* Deferred.await(hanging.started);
+      expect(duty.activity.isIdle()).toBe(false);
 
       expect(yield* tracker.cancel(projectId)).toBe(true);
       expect((yield* tracker.get(projectId))?.phase).toBe("cancelled");
       expect(harness.discarded).toEqual(["/workspace/t3code"]);
       expect(yield* tracker.cancel(projectId)).toBe(false);
       expect(yield* tracker.retry(projectId)).toBe(true);
-    }).pipe(Effect.provide(harness.layer));
+    }).pipe(Effect.provide(harness.layer), Effect.provideService(Duty.Duty, duty));
   });
 
   it.effect("reports done only after the project settles, and a late cancel keeps it", () => {

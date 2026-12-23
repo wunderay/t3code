@@ -6,6 +6,7 @@ import {
   pullRequestPendingEditsAtom,
   pullRequestPendingEditsFor,
 } from "@t3tools/client-runtime/state/pull-requests";
+import { awaitsFirstAnswer } from "@t3tools/client-runtime/state/shell";
 import {
   executeAtomQuery,
   runAtomCommand,
@@ -18,7 +19,7 @@ import { msg } from "gt-i18n";
 import { useMemo, useState } from "react";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { environmentCatalog } from "../../state/environments.ts";
+import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
 import {
   type ForgeEnvironment,
   formatQueryError,
@@ -63,9 +64,14 @@ const sourcesFamily = Atom.family((key: string) => {
     targets.map((target) => {
       const pages = currentPages(get, target);
       const editing = get(pullRequestPendingEditsAtom(target.environmentId)).length > 0;
+      const result = get(pullRequests.list(target));
       return {
         target,
-        result: get(pullRequests.list(target)),
+        result,
+        awaited: awaitsFirstAnswer(
+          result,
+          get(environmentPresentations.connectionPhaseAtom(target.environmentId)) === "connected",
+        ),
         pages:
           pages === null
             ? null
@@ -347,7 +353,7 @@ export function usePullRequestList(
   const hasMore = sources.some(
     ({ pages, target }) => pages !== null && nextPullRequestListInput(pages, target.input) !== null,
   );
-  const waiting = sources.some(({ result }) => result.waiting || result._tag === "Initial");
+  const waiting = sources.some(({ awaited }) => awaited);
 
   return {
     listing,

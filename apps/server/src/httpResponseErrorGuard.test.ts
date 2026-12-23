@@ -240,6 +240,7 @@ describe("rejectRequestsUntilServing", () => {
       "text/html",
     );
     const startupHtml = startup.body;
+    expect(startupHtml).toContain("T3 Code is updating");
     expect(startupHtml).toContain("Step 2 of 7");
     expect(startupHtml).not.toContain("<script>");
     expect(startup.headers["cache-control"]).toBe("no-store");
@@ -247,11 +248,12 @@ describe("rejectRequestsUntilServing", () => {
     progress = { current: 3, total: 7 };
     const step = await fetchResponse(port, "/.well-known/t3/environment");
     expect(JSON.parse(step.body)).toEqual({ status: "starting", migration: progress });
+    expect(step.headers["access-control-allow-origin"]).toBe("*");
     progress = null;
     const finished = await fetchResponse(port, "/.well-known/t3/environment");
     expect(JSON.parse(finished.body)).toEqual({ status: "starting", migration: null });
     const finishingPage = await fetchResponse(port, "/", false, "text/html");
-    expect(finishingPage.body).not.toContain("Finishing update");
+    expect(finishingPage.body).not.toContain("T3 Code is updating");
 
     const earlyUpgrade = await fetchResponse(port, "/rpc", true);
     expect(earlyUpgrade.statusCode).toBe(503);

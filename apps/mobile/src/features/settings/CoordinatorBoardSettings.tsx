@@ -18,6 +18,7 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 import * as Dialog from "../../components/ui/Dialog";
+import { LoadingLine } from "../../components/ui/Loading";
 import { uuidv4 } from "../../lib/uuid";
 import { coordinatorEnvironment } from "../../state/coordinator";
 import { useProjects } from "../../state/entities";
@@ -241,7 +242,8 @@ function Board({
   const [limits, setLimits] = useState<Partial<Record<keyof CoordinatorBoard["limits"], string>>>(
     {},
   );
-  if (!board) return <Text>{query.error ?? gt`Loading…`}</Text>;
+  if (!board)
+    return query.error ? <Text>{query.error}</Text> : <LoadingLine label={gt`Loading…`} />;
   const use = Number(weights.use ?? board.weights.use);
   const time = Number(weights.time ?? board.weights.time);
   const valid = Number.isFinite(use + time) && use >= 0 && time >= 0 && use + time > 0;

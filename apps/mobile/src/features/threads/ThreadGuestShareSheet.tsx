@@ -20,11 +20,12 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
+import { LoadingLine } from "../../components/ui/Loading";
 import { useDeadlinePassed } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { serverEnvironment } from "../../state/server";
-import { environmentThreadDetails } from "../../state/threads";
+import { environmentThreadDetails, threadLoadErrorAtom } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useThreadGuestShare } from "./ThreadGuestShareBar";
 
@@ -67,7 +68,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     environmentThreadDetails.statusAtom(threadRef),
     (status) => status === "deleted",
   );
-  const threadLoadError = useAtomValue(environmentThreadDetails.errorAtom(threadRef));
+  const threadLoadError = useAtomValue(threadLoadErrorAtom(threadRef));
   const canCreate = useAtomValue(serverEnvironment.createGuestShare.permissionAtom(environmentId));
   const createGuestShare = useAtomCommand(serverEnvironment.createGuestShare, {
     reportFailure: false,
@@ -193,13 +194,15 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
             </Text>
           </View>
           <View className="gap-1.5">
-            {!threadLoaded ? (
+            {!threadLoaded && !threadDeleted && threadLoadError === null ? (
+              <LoadingLine label={gt`Checking for an active link…`} />
+            ) : !threadLoaded ? (
               <Text className="text-sm text-foreground-muted">
                 {threadDeleted
                   ? gt`This thread was deleted.`
                   : threadLoadError !== null
                     ? threadErrorText(threadLoadError, m)
-                    : gt`Checking for an active link…`}
+                    : null}
               </Text>
             ) : activeShare !== null ? (
               <Text className="text-sm text-foreground">

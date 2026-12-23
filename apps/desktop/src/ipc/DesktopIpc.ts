@@ -100,8 +100,25 @@ export class DesktopIpc extends Context.Service<
 export const make = (
   ipcMain: DesktopIpcMain,
   isTrustedSender: DesktopIpcSenderGuard,
-): DesktopIpc["Service"] =>
-  DesktopIpc.of({
+): DesktopIpc["Service"] => {
+  /** What was registered for each channel. The last one answers, until its scope closes. */
+  const registered = new Map<string, Array<() => void>>();
+  const register = (channel: string, listen: () => void) => {
+    listen();
+    const all = registered.get(channel) ?? [];
+    registered.set(channel, all);
+    all.push(listen);
+    return { listen, all };
+  };
+  const unregister = ({ listen, all }: ReturnType<typeof register>, stopListening: () => void) => {
+    const answers = all.at(-1) === listen;
+    all.splice(all.indexOf(listen), 1);
+    if (!answers) return;
+    stopListening();
+    all.at(-1)?.();
+  };
+
+  return DesktopIpc.of({
     handle: Effect.fn("desktop.ipc.registerInvoke")(function* <E, R>({
       channel,
       handler,
@@ -112,26 +129,27 @@ export const make = (
 
       yield* Effect.acquireRelease(
         Effect.try({
-          try: () => {
-            ipcMain.removeHandler(channel);
-            ipcMain.handle(channel, (event, raw) =>
-              runPromise(
-                Effect.gen(function* () {
-                  yield* Effect.annotateCurrentSpan({ channel });
-                  if (!(yield* isTrustedSender(event))) {
-                    return yield* new DesktopIpcUntrustedSenderError({ channel });
-                  }
-                  return yield* handler(raw, event);
-                }).pipe(Effect.annotateLogs({ channel }), Effect.withSpan("desktop.ipc.invoke")),
-              ),
-            );
-          },
+          try: () =>
+            register(`invoke ${channel}`, () => {
+              ipcMain.removeHandler(channel);
+              ipcMain.handle(channel, (event, raw) =>
+                runPromise(
+                  Effect.gen(function* () {
+                    yield* Effect.annotateCurrentSpan({ channel });
+                    if (!(yield* isTrustedSender(event))) {
+                      return yield* new DesktopIpcUntrustedSenderError({ channel });
+                    }
+                    return yield* handler(raw, event);
+                  }).pipe(Effect.annotateLogs({ channel }), Effect.withSpan("desktop.ipc.invoke")),
+                ),
+              );
+            }),
           catch: (cause) =>
             new DesktopIpcRegistrationError({ handlerKind: "invoke", channel, cause }),
         }),
-        () =>
+        (registration) =>
           Effect.try({
-            try: () => ipcMain.removeHandler(channel),
+            try: () => unregister(registration, () => ipcMain.removeHandler(channel)),
             catch: (cause) =>
               new DesktopIpcUnregistrationError({ handlerKind: "invoke", channel, cause }),
           }).pipe(Effect.orDie),
@@ -149,38 +167,40 @@ export const make = (
 
       yield* Effect.acquireRelease(
         Effect.try({
-          try: () => {
-            ipcMain.removeAllListeners(channel);
-            ipcMain.on(channel, (event) => {
-              event.returnValue = runSync(
-                Effect.gen(function* () {
-                  // Throwing here would surface as an uncaught main-process exception.
-                  if (!(yield* isTrustedSender(event))) {
-                    yield* Effect.logWarning("Rejected sync IPC from an untrusted sender.");
-                    return undefined;
-                  }
-                  return yield* handler();
-                }).pipe(
-                  Effect.annotateLogs({ channel }),
-                  trace
-                    ? Effect.withSpan("desktop.ipc.invokeSync", { attributes: { channel } })
-                    : Effect.withTracerEnabled(false),
-                ),
-              );
-            });
-          },
+          try: () =>
+            register(`sync ${channel}`, () => {
+              ipcMain.removeAllListeners(channel);
+              ipcMain.on(channel, (event) => {
+                event.returnValue = runSync(
+                  Effect.gen(function* () {
+                    // Throwing here would surface as an uncaught main-process exception.
+                    if (!(yield* isTrustedSender(event))) {
+                      yield* Effect.logWarning("Rejected sync IPC from an untrusted sender.");
+                      return undefined;
+                    }
+                    return yield* handler();
+                  }).pipe(
+                    Effect.annotateLogs({ channel }),
+                    trace
+                      ? Effect.withSpan("desktop.ipc.invokeSync", { attributes: { channel } })
+                      : Effect.withTracerEnabled(false),
+                  ),
+                );
+              });
+            }),
           catch: (cause) =>
             new DesktopIpcRegistrationError({ handlerKind: "sync", channel, cause }),
         }),
-        () =>
+        (registration) =>
           Effect.try({
-            try: () => ipcMain.removeAllListeners(channel),
+            try: () => unregister(registration, () => ipcMain.removeAllListeners(channel)),
             catch: (cause) =>
               new DesktopIpcUnregistrationError({ handlerKind: "sync", channel, cause }),
           }).pipe(Effect.orDie),
       );
     }),
   });
+};
 
 export const layer = (ipcMain: DesktopIpcMain) =>
   Layer.effect(

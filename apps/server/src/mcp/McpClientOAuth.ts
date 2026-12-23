@@ -21,6 +21,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { transportErrorCode, UNTRUSTED_CERTIFICATE_CODES } from "../httpClientErrors.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
+import * as Generation from "../hot/Generation.ts";
 
 /** Safe to show: never carries a URL with a code, a token or a secret. */
 export class McpClientOAuthError extends Schema.TaggedError<McpClientOAuthError>()(
@@ -859,4 +860,6 @@ const make = Effect.gen(function* () {
   return McpClientOAuth.of({ start, complete, status, accessToken, holdsToken, signOut });
 });
 
-export const layer = Layer.effect(McpClientOAuth, make);
+export const layer = Layer.effect(McpClientOAuth, make).pipe(
+  Generation.hostLayer("mcp-client-oauth", 1),
+);

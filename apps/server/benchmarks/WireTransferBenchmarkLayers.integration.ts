@@ -50,6 +50,7 @@ import * as SessionStore from "../src/auth/SessionStore.ts";
 import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
+import * as ServerSelfUpdate from "../src/cloud/selfUpdate.ts";
 import * as CloudSessions from "../src/cloudSessions/CloudSessions.ts";
 import * as Coordinator from "../src/coordinator/Coordinator.ts";
 import * as ServerConfigModule from "../src/config.ts";
@@ -59,6 +60,7 @@ import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../src/environmentTheme.ts";
 import * as HomeWidgets from "../src/homeWidgets.ts";
 import * as GitWorkflowService from "../src/git/GitWorkflowService.ts";
+import * as LiveBuilds from "../src/hot/LiveBuilds.ts";
 import * as Keybindings from "../src/keybindings.ts";
 import * as EventLoopMonitor from "../src/observability/EventLoopMonitor.ts";
 import { CodexProviderCapabilities } from "../src/orchestration-v2/Adapters/CodexAdapterSupport.ts";
@@ -347,6 +349,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
         readPressure: Effect.succeed(CALM_HOST_PRESSURE),
       }),
     ),
+    Layer.mock(ServerSelfUpdate.ServerSelfUpdate, { notice: Stream.never }),
     Layer.succeed(
       ServerRuntimeStartup.ServerRuntimeStartup,
       ServerRuntimeStartup.ServerRuntimeStartup.of({
@@ -782,6 +785,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
     Layer.mock(OllamaRuntime.OllamaRuntime)({}),
     Layer.mock(Coordinator.Coordinator)({}),
     Layer.mock(CloudSessions.CloudSessions)({}),
+    Layer.mock(LiveBuilds.LiveBuilds)({}),
     ThreadLaunchService.layer,
     layerThreadWorktreeRestore,
     VcsStatusBroadcaster.layer.pipe(

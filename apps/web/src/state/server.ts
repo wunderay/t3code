@@ -16,7 +16,10 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
 import { createOutdatedServerUpdateCommand } from "@t3tools/client-runtime/state/outdatedServerUpdate";
-import { createEnvironmentServerConfigsAtom } from "@t3tools/client-runtime/state/shell";
+import {
+  createEnvironmentServerConfigsAtom,
+  createServerUpdateStartedAtom,
+} from "@t3tools/client-runtime/state/shell";
 import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -45,6 +48,10 @@ export const updateOutdatedServer = createOutdatedServerUpdateCommand(connection
 export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
+});
+export const serverUpdateStartedAtom = createServerUpdateStartedAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  updateStateAtom: serverEnvironment.updateStateAtom,
 });
 
 interface PrimaryServerState {

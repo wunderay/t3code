@@ -3,6 +3,7 @@ import type { ThreadGroup } from "@t3tools/contracts";
 import { threadGroupHeadingPermissions } from "@t3tools/client-runtime/state/thread-list";
 import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
+import { awaitsThreads, everyMachineAnswered } from "@t3tools/client-runtime/state/workspace";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
@@ -36,6 +37,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useBarInset } from "../../components/ui/useBarInset";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useProjects } from "../../state/entities";
 import {
@@ -829,18 +831,22 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     !catalogState.isLoadingConnections &&
     !catalogState.hasReadyEnvironment &&
     !catalogState.hasConnectingEnvironment;
-  const listEmpty = (
-    <View>
-      <Text
-        className={
-          Platform.OS === "android"
-            ? "px-4 py-4 text-center text-sm text-drawer-foreground-muted"
-            : "px-2 py-4 text-sm text-drawer-foreground-muted"
-        }
-      >
-        {catalogState.isLoadingConnections
-          ? gt`Loading threads…`
-          : showAddEnvironment
+  const listEmpty =
+    catalogState.isLoadingConnections ||
+    (props.searchQuery.trim().length === 0 && awaitsThreads(catalogState)) ? (
+      <View className="self-stretch">
+        <SkeletonRows label={gt`Loading threads…`} rows={6} detail className="min-h-16 px-3" />
+      </View>
+    ) : (
+      <View>
+        <Text
+          className={
+            Platform.OS === "android"
+              ? "px-4 py-4 text-center text-sm text-drawer-foreground-muted"
+              : "px-2 py-4 text-sm text-drawer-foreground-muted"
+          }
+        >
+          {showAddEnvironment
             ? gt`No environments connected`
             : props.searchQuery.trim().length > 0
               ? threadSearch.isPending
@@ -850,21 +856,23 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                   : gt`No matching threads`
               : selectedProjectScope !== null
                 ? gt`No threads in ${{ project: selectedProjectScope.title }}`
-                : gt`No threads yet`}
-      </Text>
-      {showAddEnvironment ? (
-        <View className={Platform.OS === "android" ? "self-center" : "px-2"}>
-          <Button
-            tone="primary"
-            size="compact"
-            icon="plus"
-            label={gt`Add environment`}
-            onPress={props.onOpenEnvironmentSettings}
-          />
-        </View>
-      ) : null}
-    </View>
-  );
+                : everyMachineAnswered(catalogState)
+                  ? gt`No threads yet`
+                  : gt`Environment unavailable`}
+        </Text>
+        {showAddEnvironment ? (
+          <View className={Platform.OS === "android" ? "self-center" : "px-2"}>
+            <Button
+              tone="primary"
+              size="compact"
+              icon="plus"
+              label={gt`Add environment`}
+              onPress={props.onOpenEnvironmentSettings}
+            />
+          </View>
+        ) : null}
+      </View>
+    );
 
   const recentSearchesOverlay = (
     <RecentSearchList

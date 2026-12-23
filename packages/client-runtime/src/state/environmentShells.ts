@@ -144,8 +144,8 @@ export class ShellSyncError extends Schema.TaggedError<ShellSyncError>()("ShellS
   }
 }
 
-/** @public The shell's sync error in the active language. */
-export function shellErrorText(_error: ShellSyncError, resolve: M = mSource): string {
+/** The shell's sync error in the active language. */
+export function shellErrorText(resolve: M = mSource): string {
   return resolve(SHELL_SYNCHRONIZATION_ERROR_MESSAGE);
 }
 

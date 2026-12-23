@@ -1,52 +1,48 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { SavedToolbars } from "@t3tools/client-runtime/toolbars";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
-import {
-  DEFAULT_NAVIGATION_TAB_CAPACITY,
-  enabledNavigationTabs,
-  NAVIGATION_TAB_ORDER,
-  overflowNavigationTabs,
-  resolveHiddenNavigationTabs,
-  resolveNavigationTabOrder,
-  toggleNavigationTabVisibility,
-  visibleNavigationTabs,
-} from "./navigationTabs.ts";
+import { arrangeHomeToolbar, makeHomeBar, toolbarsFromNavigationTabs } from "./navigationTabs.ts";
 
-describe("navigationTabs", () => {
-  it("defaults to Chats, PRs, Usage in the bar and Issues in Settings overflow", () => {
-    expect(resolveNavigationTabOrder(undefined)).toEqual(NAVIGATION_TAB_ORDER);
-    expect(visibleNavigationTabs(undefined, undefined, DEFAULT_NAVIGATION_TAB_CAPACITY)).toEqual([
-      "threads",
-      "pullRequests",
-      "usage",
-    ]);
-    expect(overflowNavigationTabs(undefined, undefined, DEFAULT_NAVIGATION_TAB_CAPACITY)).toEqual([
-      "issues",
-    ]);
+describe("the home bar", () => {
+  it("is Chats, PRs, Usage, Settings and New chat by default, with Issues in Settings", () => {
+    expect(arrangeHomeToolbar(undefined)).toEqual({
+      showsNewChat: true,
+      tabs: ["threads", "pullRequests", "usage", "settings"],
+      offBar: ["issues"],
+    });
   });
 
-  it("completes partial or unknown saved orders without duplicates", () => {
-    expect(resolveNavigationTabOrder(["issues", "unknown", "threads", "issues"])).toEqual([
-      "issues",
-      "threads",
-      "pullRequests",
-      "usage",
-    ]);
+  it("gives New chat's room to one more button when it is off", () => {
+    const all = ["issues", "threads", "pullRequests", "usage", "settings"];
+    expect(arrangeHomeToolbar(all)).toEqual({ showsNewChat: false, tabs: all, offBar: [] });
+    expect(arrangeHomeToolbar([...all, "newThread"])).toMatchObject({
+      tabs: ["issues", "threads", "pullRequests", "settings"],
+      offBar: ["usage"],
+    });
   });
 
-  it("toggles visibility and promotes overflow tabs into the bar", () => {
-    const hidden = toggleNavigationTabVisibility([], "usage");
-    expect(resolveHiddenNavigationTabs(hidden)).toEqual(["usage"]);
-    expect(enabledNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual([
-      "threads",
-      "pullRequests",
-      "issues",
-    ]);
-    expect(visibleNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual([
-      "threads",
-      "pullRequests",
-      "issues",
-    ]);
-    expect(overflowNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual([]);
-    expect(toggleNavigationTabVisibility(hidden, "usage")).toEqual([]);
+  it("changes once its settings page closes", () => {
+    const registry = AtomRegistry.make();
+    const saved = Atom.make<{ toolbars: SavedToolbars }>({ toolbars: {} }).pipe(Atom.keepAlive);
+    const { homeBarAtom, holdHomeBar } = makeHomeBar(registry, saved);
+    const release = holdHomeBar();
+    registry.set(saved, { toolbars: { home: ["issues", "settings"] } });
+    expect(registry.get(homeBarAtom)).toEqual(arrangeHomeToolbar(undefined));
+    release();
+    expect(registry.get(homeBarAtom).tabs).toEqual(["issues", "settings"]);
+  });
+});
+
+describe("tabs saved by an older version", () => {
+  it("keep their order, and hidden ones stay off the bar", () => {
+    expect(toolbarsFromNavigationTabs(["issues", "unknown", "threads"], ["pullRequests"])).toEqual({
+      home: ["issues", "threads", "usage", "settings", "newThread"],
+    });
+  });
+
+  it("are the default bar when they never changed", () => {
+    expect(toolbarsFromNavigationTabs([], [])).toEqual({});
+    expect(toolbarsFromNavigationTabs(undefined, undefined)).toEqual({});
   });
 });

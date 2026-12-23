@@ -44,6 +44,7 @@ import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { prompt } from "../../ui/uikit.ts";
 import { ChoiceRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
@@ -561,13 +562,17 @@ export function ServerSettingsScreen() {
       <View layout={{ flex: 1 }}>
         {navBar}
         <SettingsPage lazy>
-          <Note>
-            {scopeConfigPending
-              ? m(msg("Loading…"))
-              : projectSelected
+          {scopeConfigPending ? (
+            <GroupedSection>
+              <SkeletonRows label={m(msg("Loading…"))} rows={4} />
+            </GroupedSection>
+          ) : (
+            <Note>
+              {projectSelected
                 ? m(msg("Select a project with a checkout on a connected environment."))
                 : m(msg("Connect an environment to change its settings."))}
-          </Note>
+            </Note>
+          )}
         </SettingsPage>
       </View>
     );

@@ -79,6 +79,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { usePinnedAccount } from "./usePinnedAccount";
 import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -1282,13 +1283,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     supportsAttachmentUploads,
   ]);
 
-  const accountRouteKey = scopedThreadKey(routeThreadRef);
-  const [pinnedAccount, setPinnedAccount] = useState<{
-    routeKey: string;
-    instanceId: ProviderInstanceId;
-  } | null>(null);
-  const pinnedAccountId =
-    pinnedAccount?.routeKey === accountRouteKey ? pinnedAccount.instanceId : null;
+  const [pinnedAccountId, onPinnedAccountChange] = usePinnedAccount(
+    scopedThreadKey(routeThreadRef),
+    activeThreadModelSelection?.instanceId,
+  );
   const {
     providerInstanceEntries,
     selectedProviderEntry,
@@ -3474,9 +3472,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         selectedModelSelection={selectedModelSelection}
         onProviderModelSelect={onProviderModelSelect}
         pinnedAccountId={pinnedAccountId}
-        onPinnedAccountChange={(instanceId) => {
-          setPinnedAccount(instanceId === null ? null : { routeKey: accountRouteKey, instanceId });
-        }}
+        onPinnedAccountChange={onPinnedAccountChange}
         activeThreadModelSelection={activeThreadModelSelection}
         selectedModelForPickerWithCustomFallback={selectedModelForPickerWithCustomFallback}
         lockedProvider={lockedProvider}

@@ -42,6 +42,8 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import { lock } from "proper-lockfile";
 
 import * as ServerConfig from "../config.ts";
+import { busy } from "../hot/Duty.ts";
+import { isRunning, keptInstallation } from "./keptInstallation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   ANTIGRAVITY_CLI_MANIFEST_BASE,
@@ -223,12 +225,6 @@ interface ProbedExternalAntigravity {
   readonly retryable?: boolean;
 }
 
-function isRunning(state: ProviderInstallState) {
-  return (
-    state.phase === "downloading" || state.phase === "extracting" || state.phase === "verifying"
-  );
-}
-
 export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.make")(function* (
   options: AntigravityInstallationOptions,
 ) {
@@ -286,13 +282,10 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             error.reason._tag === "Unknown"),
       }),
     );
-  const gate = yield* Semaphore.make(1);
   const refreshLock = yield* Semaphore.make(1);
-  const leases = new Map<string, number>();
   // Only the detached root falls outside future removals. Never sweep another server's trees.
   let pendingRootRemoval: Effect.Effect<void, PlatformError> | undefined;
-  let running: { readonly operationId: string; readonly fiber: Fiber.Fiber<void> } | undefined;
-  const state = yield* SubscriptionRef.make<ProviderInstallState>({
+  const { state, gate, leases, active } = yield* keptInstallation("antigravity", {
     driver: DRIVER,
     operationId: null,
     phase: "idle",
@@ -1887,12 +1880,12 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
           Effect.ignoreCause,
           Effect.ensuring(
             Effect.sync(() => {
-              if (running?.operationId === operationId) running = undefined;
+              if (active.running?.operationId === operationId) active.running = undefined;
             }),
           ),
         );
-        const fiber = yield* Effect.forkIn(Effect.interruptible(work), serviceScope);
-        running = { operationId, fiber };
+        const fiber = yield* Effect.forkIn(busy(Effect.interruptible(work)), serviceScope);
+        active.running = { operationId, fiber };
         return next;
       }).pipe(Effect.uninterruptible),
     );
@@ -1908,8 +1901,8 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             "This installation is no longer current. Refresh its status before cancelling.",
           );
         }
-        if (running?.operationId === operationId && isRunning(current)) {
-          yield* Fiber.interrupt(running.fiber);
+        if (active.running?.operationId === operationId && isRunning(current)) {
+          yield* Fiber.interrupt(active.running.fiber);
         }
         return yield* SubscriptionRef.get(state);
       }),
@@ -1998,6 +1991,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   );
 
   yield* Effect.gen(function* () {
+    if (isRunning(yield* SubscriptionRef.get(state))) return;
     const canRemove = yield* holdsManagedRuntime;
     yield* SubscriptionRef.update(state, (current) => ({ ...current, canRemove }));
     if (!(yield* fs.exists(activePath))) return;

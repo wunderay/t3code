@@ -10,6 +10,7 @@ import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 
 import * as ServerConfig from "../config.ts";
 import * as Settings from "../serverSettings.ts";
+import * as Generation from "../hot/Generation.ts";
 
 /**
  * Agent CLIs start shells and tools without `windowsHide`, so each opens a console window. Node
@@ -96,12 +97,14 @@ export function agentRuntimeOptions(
   };
 }
 
-let serverRuntimeOptions: RuntimeOptions | undefined;
+const server = Generation.keptByModules("server runtime options", 1, () => ({
+  runtimeOptions: undefined as RuntimeOptions | undefined,
+}));
 
 /** A user's terminal gets the server's own runtime options back, without the agents' preload. */
 export function withoutAgentPreload(env: NodeJS.ProcessEnv): void {
-  if (serverRuntimeOptions === undefined) return;
-  for (const [name, value] of Object.entries(serverRuntimeOptions)) {
+  if (server.runtimeOptions === undefined) return;
+  for (const [name, value] of Object.entries(server.runtimeOptions)) {
     if (value === undefined) delete env[name];
     else env[name] = value;
   }
@@ -177,10 +180,10 @@ export const layer = Layer.effectDiscard(
       NODE_OPTIONS: environment.NODE_OPTIONS,
       BUN_OPTIONS: environment.BUN_OPTIONS,
     };
-    serverRuntimeOptions = base;
+    server.runtimeOptions = base;
     for (const [name, value] of Object.entries(agentRuntimeOptions(base, loadable, true))) {
       if (value === undefined) delete environment[name];
       else environment[name] = value;
     }
   }),
-);
+).pipe(Generation.hostLayer("hidden-agent-windows", 1));

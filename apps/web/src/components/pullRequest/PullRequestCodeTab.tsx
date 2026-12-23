@@ -67,6 +67,7 @@ import {
 } from "react";
 import { mSource, msg, T, useGT, useMessages, Var, plural, part, select } from "gt-react";
 
+import { holdClientSwapWhile } from "~/lib/clientSwap";
 import { observeIntersection } from "~/lib/observeIntersection";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -394,6 +395,9 @@ interface DraftAnchor {
 
 // The viewer remounts a file's annotations when a refresh re-keys it, so draft text lives outside.
 const draftCommentTexts = new WeakMap<DraftAnchor, string>();
+const openDraftComments = new Set<DraftAnchor>();
+// A draft scrolled out of view has no field that shows its text.
+holdClientSwapWhile(() => [...openDraftComments].some((draft) => draftCommentTexts.get(draft)));
 
 function PullRequestDraftCommentAnnotation({
   draft,
@@ -511,6 +515,12 @@ function PullRequestCodeTab({
     range: SelectedLineRange;
   } | null>(null);
   const [draft, setDraft] = useState<DraftAnchor | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the client swap, outside React, that a draft is open
+  useEffect(() => {
+    if (draft === null) return;
+    openDraftComments.add(draft);
+    return () => void openDraftComments.delete(draft);
+  }, [draft]);
   const [threadPending, setThreadPending] = useState(false);
   const [orphansOpen, setOrphansOpen] = useState(false);
   // Scope slices before reset to prevent using a previous pull request's data or cursor.

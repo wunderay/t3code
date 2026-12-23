@@ -293,6 +293,65 @@ function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: strin
 const TASK_ID = ScheduledTaskId.make("task-1");
 const AUTOMATION_PROMPT = "Triage the inbox\n\nLabel every new issue and close duplicates.";
 
+it("draws message bars only while the first messages are late", async () => {
+  setup();
+  const props = baseProps();
+  const timeline = (phase: "loading" | "failed" | null, shown: boolean, entries: Entry[] = []) => (
+    <MessagesTimeline
+      {...props}
+      timelineEntries={entries}
+      syncing={phase !== null}
+      loadFailed={phase === "failed"}
+      hideEmptyPlaceholder={phase !== null}
+      footerStatus={shown && phase !== null ? <p>{phase}</p> : null}
+    />
+  );
+  const bars = () => screen.container.querySelectorAll("[data-timeline-loading-bars]").length;
+  await using screen = await renderElement(timeline("loading", false));
+  expect(bars()).toBe(0);
+  await screen.rerender(timeline("loading", true));
+  expect(bars()).toBe(1);
+  await screen.rerender(timeline("failed", true));
+  expect(bars()).toBe(0);
+  await expect.element(screen.getByText("No messages yet")).not.toBeInTheDocument();
+  await screen.rerender(timeline("loading", true));
+  // The status line may outlive the wait; the bars never do.
+  await screen.rerender(timeline("loading", true, [message("m", {}, "Hello")]));
+  expect(bars()).toBe(0);
+  await screen.rerender(timeline(null, false));
+  expect(bars()).toBe(0);
+});
+
+it("shows both loading exchanges whole on a switch to a chat that is not loaded, moving nothing", async () => {
+  setup();
+  await page.viewport(900, 900);
+  const props = baseProps();
+  const timeline = (thread: string, entries: Entry[], late = entries.length === 0) => (
+    <MessagesTimeline
+      {...props}
+      routeThreadKey={thread}
+      contentInsetEndAdjustment={150}
+      timelineEntries={entries}
+      syncing={late}
+      hideEmptyPlaceholder={late}
+      footerStatus={late ? <p>Loading</p> : null}
+    />
+  );
+  await using screen = await renderElement(timeline("one", [message("Hello")]));
+  await expect.element(screen.getByText("Hello")).toBeVisible();
+  const list = screen.container.querySelector(".messages-timeline-scroll")!;
+  const layout = () => [list.isConnected, list.scrollTop, list.scrollHeight - list.clientHeight];
+
+  await screen.rerender(timeline("two", []));
+  const bars = screen.container.querySelector<HTMLElement>("[data-timeline-loading-bars]")!;
+  expect(bars.children).toHaveLength(2);
+  await expect.element(bars).toBeInViewport({ ratio: 1 });
+  expect(layout()).toEqual([true, 0, 0]);
+  await screen.rerender(timeline("two", [message("Hi", {}, "two")]));
+  await expect.element(screen.getByText("Hi")).toBeVisible();
+  expect(layout()).toEqual([true, 0, 0]);
+});
+
 it("opens Edit on the first destination prompt and only offers a conversation rewind", async () => {
   const props = baseProps();
   const runs = ["failed", "destination", "later"].map((id) => RunId.make(id));

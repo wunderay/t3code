@@ -9,6 +9,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { LoadingLine } from "../../components/ui/Loading";
 import { useEnvironmentServerConfig, useProject } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
@@ -125,7 +126,9 @@ export function useIgnoredFileCopy(
               </View>
             ) : null}
             <SettingsError message={listing.error} />
-            {listing.isPending ? <ListRowLayout label={gt`Finding ignored files…`} /> : null}
+            {listing.isPending ? (
+              <LoadingLine label={gt`Finding ignored files…`} className="p-4" />
+            ) : null}
             {listing.isSuccess && !files.length ? (
               <ListRowLayout
                 label={query ? gt`No ignored files match.` : gt`No ignored files to copy.`}

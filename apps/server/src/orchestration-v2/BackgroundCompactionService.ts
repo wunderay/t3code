@@ -255,7 +255,7 @@ export const make = Effect.gen(function* () {
         sourceNativeThreadId == null
       )
         return;
-      const session = yield* providerSessions.get(providerThread.providerSessionId);
+      const session = yield* providerSessions.get(providerThread.providerSessionId, input.threadId);
       const prepareCompaction = Option.isSome(session)
         ? session.value.prepareCompaction
         : undefined;
@@ -391,7 +391,7 @@ export const make = Effect.gen(function* () {
         target = { providerSessionId: providerThread.providerSessionId, nativeThreadId };
         sessions.set(providerThreadId, target);
       }
-      const session = yield* providerSessions.get(target.providerSessionId);
+      const session = yield* providerSessions.get(target.providerSessionId, threadId);
       if (Option.isNone(session) || session.value.prepareCompaction === undefined) {
         unsupported.set(providerThreadId, target.providerSessionId);
         return undefined;

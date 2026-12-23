@@ -5,6 +5,8 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import type * as Scope from "effect/Scope";
 
+import * as Generation from "../hot/Generation.ts";
+
 export interface PreviewAgentTurnChange {
   readonly threadId: ThreadId;
   readonly active: boolean;
@@ -30,9 +32,15 @@ export class PreviewAgentActivity extends Context.Service<
 >()("t3/preview/PreviewAgentActivity") {}
 
 const make = Effect.gen(function* () {
-  const changes = yield* PubSub.unbounded<PreviewAgentTurnChange>();
-  // A token per turn, so overlapping turns on one thread end only when the last does.
-  const turns = new Map<ThreadId, Set<symbol>>();
+  const { changes, turns } = yield* Generation.kept(
+    "preview agent turns",
+    1,
+    Effect.all({
+      changes: PubSub.unbounded<PreviewAgentTurnChange>(),
+      // A token per turn, so overlapping turns on one thread end only when the last does.
+      turns: Effect.sync(() => new Map<ThreadId, Set<symbol>>()),
+    }),
+  );
 
   const begin = Effect.fn("PreviewAgentActivity.begin")(function* (threadId: ThreadId) {
     const existing = turns.get(threadId);

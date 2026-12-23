@@ -3,12 +3,18 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
+import { askToSwap } from "../../../test/clientSwap";
 import { act, render } from "../../../test/render";
 import { toastManager } from "../ui/toast";
 import { CoordinatorOwnerPanel, DangerLifts } from "./CoordinatorBoardSettings";
 import { CoordinatorForm, Grants, NeedsYou } from "./CoordinatorSettings";
 
-const mocks = vi.hoisted(() => ({ board: vi.fn(), execute: vi.fn(), pick: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  board: vi.fn(),
+  execute: vi.fn(),
+  pick: vi.fn(),
+  leadThreadId: null as string | null,
+}));
 
 vi.mock(import("../../state/coordinator"), () => ({
   coordinatorEnvironment: {
@@ -16,7 +22,11 @@ vi.mock(import("../../state/coordinator"), () => ({
     snapshot: () =>
       Atom.make(
         AsyncResult.success({
-          configuration: { enabled: false, labels: DEFAULT_COORDINATOR_LABELS },
+          configuration: {
+            enabled: false,
+            coordinatorThreadId: mocks.leadThreadId,
+            labels: DEFAULT_COORDINATOR_LABELS,
+          },
           pause: { active: false },
           goals: [],
           cards: [],
@@ -77,7 +87,9 @@ describe("CoordinatorOwnerPanel", () => {
     await userEvent.click(
       screen.getByText("Weights, limits, budgets, danger list and cloud runs to check"),
     );
-    await expect.element(screen.getByText("Loading routing and budgets…")).toBeVisible();
+    await expect
+      .element(screen.getByRole("status", { name: "Loading routing and budgets…" }))
+      .toBeInTheDocument();
     expect(mocks.board).toHaveBeenCalled();
   });
 
@@ -269,5 +281,23 @@ describe("CoordinatorForm", () => {
         },
       },
     });
+  });
+
+  it("hands a prompt draft over to the next client build after leaving settings", async () => {
+    setup();
+    mocks.leadThreadId = "lead";
+    using _lead = { [Symbol.dispose]: () => (mocks.leadThreadId = null) };
+    await using screen = await render(
+      <CoordinatorForm environmentId={EnvironmentId.make("local")} />,
+    );
+    await userEvent.click(screen.getByText("Custom prompt and memory"));
+    await userEvent.fill(
+      screen.getByRole("textbox", { name: "Custom prompt (Markdown)" }),
+      "Prefer small changes",
+    );
+    await screen.unmount();
+    expect(askToSwap()).toBe(true);
+    expect(JSON.stringify({ ...sessionStorage })).toContain("Prefer small changes");
+    sessionStorage.clear();
   });
 });

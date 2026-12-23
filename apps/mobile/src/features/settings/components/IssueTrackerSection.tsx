@@ -28,6 +28,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { Menu } from "../../../components/ui/Menu";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
+import { SkeletonRows } from "../../../components/ui/Loading";
 import { useProjects } from "../../../state/entities";
 import { issueTrackerEnvironment } from "../../../state/issueTrackers";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -101,6 +102,10 @@ function EnvironmentTrackers(props: {
         <View className="p-4">
           <Button label={gt`Try again`} tone="secondary" onPress={query.refresh} />
         </View>
+      </SettingsSection>
+    ) : query.data === null ? (
+      <SettingsSection title={props.title}>
+        <SkeletonRows label={props.title} detail className="min-h-18" />
       </SettingsSection>
     ) : null;
   }

@@ -24,6 +24,8 @@ vi.mock("react-native", () => ({
   },
 }));
 
+const reloadScreenOptions = { backgroundColor: "#123456" };
+
 function makeUpdateClient(overrides: Partial<AppUpdateClient> = {}): AppUpdateClient {
   return {
     isEnabled: true,
@@ -53,6 +55,9 @@ function makeUpdateEnvironment(overrides: Partial<AppUpdateEnvironment> = {}): {
     environment: {
       confirmInstallNow: vi.fn(async () => true),
       flushPendingWrites: vi.fn(async () => {}),
+      showRestart: vi.fn(async () => reloadScreenOptions),
+      hideRestart: vi.fn(async () => {}),
+      alertFailure: vi.fn(async () => {}),
       isSafeToRestartInBackground: vi.fn(async () => true),
       onNextBackground: vi.fn((apply: () => void, _includeCurrent: boolean) => {
         backgroundCallbacks.push(apply);
@@ -124,6 +129,44 @@ describe("runAppUpdateCheck", () => {
     expect(client.reloadAsync).toHaveBeenCalledOnce();
   });
 
+  it("says that the app is updating before a restart, and why it did not", async () => {
+    const calls: string[] = [];
+    const client = makeAvailableUpdateClient({
+      reloadAsync: vi.fn(async () => {
+        calls.push("reload");
+        throw new Error("The bundle is damaged.");
+      }),
+    });
+    const { environment, foregroundStayCallbacks } = makeUpdateEnvironment({
+      showRestart: async () => {
+        calls.push("show");
+        return reloadScreenOptions;
+      },
+      flushPendingWrites: async () => void calls.push("flush"),
+      hideRestart: async () => void calls.push("hide"),
+      alertFailure: async (message) => void calls.push(message),
+    });
+
+    // "Install Now" in the dialog has no caller to tell.
+    await runAppUpdateCheck({ client, deferral: createAppUpdateDeferral(), environment });
+    foregroundStayCallbacks[0]!();
+    await vi.waitFor(() =>
+      expect(calls).toEqual(["show", "flush", "reload", "hide", "The bundle is damaged."]),
+    );
+    expect(client.reloadAsync).toHaveBeenCalledWith({ reloadScreenOptions });
+  });
+
+  it("shows nothing for a restart in the background", async () => {
+    const client = makeAvailableUpdateClient();
+    const { environment, backgroundCallbacks } = makeUpdateEnvironment();
+
+    await runAppUpdateCheck({ client, deferral: createAppUpdateDeferral(), environment });
+    backgroundCallbacks[0]!();
+    await vi.waitFor(() => expect(client.reloadAsync).toHaveBeenCalledWith());
+
+    expect(environment.showRestart).not.toHaveBeenCalled();
+  });
+
   it("coalesces overlapping launch and manual checks", async () => {
     let resolveCheck!: (result: {
       readonly isAvailable: boolean;
@@ -160,6 +203,21 @@ describe("runAppUpdateCheck", () => {
     await runAppUpdateCheck({ client });
     expect(client.checkForUpdateAsync).toHaveBeenCalledTimes(2);
   });
+});
+
+it("takes the updating screen down when a restart nobody asked for cannot save first", async () => {
+  const client = makeUpdateClient({
+    checkForUpdateAsync: vi.fn(async () => ({ isAvailable: false, isRollBackToEmbedded: true })),
+    fetchUpdateAsync: vi.fn(async () => ({ isNew: false, isRollBackToEmbedded: true })),
+  });
+  const { environment } = makeUpdateEnvironment({
+    flushPendingWrites: vi.fn(async () => {
+      throw new Error("The disk is full.");
+    }),
+  });
+  await runAppUpdateCheck({ client, deferral: createAppUpdateDeferral(), environment });
+  expect(client.reloadAsync).not.toHaveBeenCalled();
+  expect(environment.hideRestart).toHaveBeenCalledOnce();
 });
 
 describe("installAppUpdateChecks", () => {

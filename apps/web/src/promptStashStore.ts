@@ -11,6 +11,7 @@ import {
   PersistedComposerImageAttachment,
 } from "./composerDraftStore";
 import { removeInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { holdClientSwapWhile } from "./lib/clientSwap";
 import { createMemoryStorage, type StateStorage } from "./lib/storage";
 
 export const PROMPT_STASH_STORAGE_KEY = "t3code:prompt-stash:v2";
@@ -113,6 +114,7 @@ const encodingChannel =
 const ENCODING_REPLY_TIMEOUT_MS = 1_000;
 type EncodingMessage = { ask: string } | { encoding: string };
 const releaseOwnEncoding = new Map<string, () => void>();
+holdClientSwapWhile(() => releaseOwnEncoding.size > 0);
 const watchedEncodingEntryIds = new Set<string>();
 const answeredEncodingEntryIds = new Set<string>();
 

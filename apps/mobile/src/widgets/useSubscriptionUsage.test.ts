@@ -1,3 +1,8 @@
+import {
+  EMPTY_SHELL_STATE,
+  type EnvironmentShellState,
+  ShellSyncError,
+} from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -53,13 +58,18 @@ vi.mock("../state/presentation", async () => {
 });
 
 vi.mock("../state/shell", async () => {
-  const { Atom } = await import("effect/reactivity");
-  const Option = await import("effect/Option");
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const { AVAILABLE_CONNECTION_STATE } = await import("@t3tools/client-runtime/connection");
+  const { createShellLoadStepAtom, EMPTY_SHELL_STATE } =
+    await import("@t3tools/client-runtime/state/shell");
+  const connection = Atom.make(
+    AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" as const }),
+  );
+  const stateValueAtom = Atom.family((_id: EnvironmentId) => Atom.make(EMPTY_SHELL_STATE));
   return {
     environmentShell: {
-      stateValueAtom: Atom.family((_id: string) =>
-        Atom.make({ status: "synchronizing", error: Option.none<string>() }),
-      ),
+      stateValueAtom,
+      loadStepAtom: createShellLoadStepAtom(() => connection, stateValueAtom),
     },
   };
 });
@@ -95,10 +105,13 @@ const presentationsAtom = environmentPresentations.presentationsAtom as unknown 
 >;
 
 const shellAtom = (environmentId: EnvironmentId) =>
-  environmentShell.stateValueAtom(environmentId) as unknown as Atom.Writable<{
-    status: string;
-    error: Option.Option<string>;
-  }>;
+  environmentShell.stateValueAtom(environmentId) as Atom.Writable<EnvironmentShellState>;
+const setShell = (environmentId: EnvironmentId, status: EnvironmentShellState["status"]) =>
+  registry.set(shellAtom(environmentId), {
+    ...EMPTY_SHELL_STATE,
+    status,
+    error: status === "empty" ? Option.some(new ShellSyncError({ cause: "gone" })) : Option.none(),
+  });
 
 const connected = EnvironmentId.make("env-connected");
 const connecting = EnvironmentId.make("env-connecting");
@@ -120,9 +133,7 @@ describe("installSubscriptionUsageRefresh", () => {
         [failed, { connection: { phase: "connected" } }],
       ]),
     );
-    registry.set(shellAtom(connected), { status: "live", error: Option.none() });
-    // A shell that failed never goes live; its quotas still refresh.
-    registry.set(shellAtom(failed), { status: "cached", error: Option.some("Shell failed") });
+    setShell(connected, "live");
 
     const dispose = installSubscriptionUsageRefresh();
     registry.set(catalogAtom, { isReady: true });
@@ -132,10 +143,24 @@ describe("installSubscriptionUsageRefresh", () => {
     fixture.appState = "active";
     for (const listener of fixture.appStateListeners) listener();
     await Promise.resolve();
+    expect(fixture.refreshed).toEqual([connected]);
+
+    // A shell that keeps failing never goes live; its quotas still refresh, whatever it retries.
+    setShell(failed, "synchronizing");
+    setShell(failed, "empty");
+    setShell(failed, "synchronizing");
+    expect(fixture.refreshed).toEqual([connected]);
+    setShell(failed, "empty");
     expect(fixture.refreshed).toEqual([connected, failed]);
+    setShell(failed, "synchronizing");
+    fixture.refreshed = [];
+    const disposeRetrying = installSubscriptionUsageRefresh();
+    await Promise.resolve();
+    expect(fixture.refreshed).toEqual([connected, failed]);
+    disposeRetrying();
 
     // The refresh waits for the thread list, so it never competes with it on a cold start.
-    registry.set(shellAtom(syncing), { status: "live", error: Option.none() });
+    setShell(syncing, "live");
     expect(fixture.refreshed).toEqual([connected, failed, syncing]);
 
     dispose();
@@ -149,7 +174,7 @@ describe("installSubscriptionUsageRefresh", () => {
     fixture.refreshed = [];
     registry.set(catalogAtom, { isReady: true });
     registry.set(presentationsAtom, new Map([[connected, { connection: { phase: "connected" } }]]));
-    registry.set(shellAtom(connected), { status: "live", error: Option.none() });
+    setShell(connected, "live");
 
     const dispose = installSubscriptionUsageRefresh();
     await Promise.resolve();

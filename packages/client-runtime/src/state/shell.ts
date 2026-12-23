@@ -7,17 +7,23 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./environmentShells.ts";
+import { FAILED, LOADING } from "./loadStep.ts";
+import type { ServerUpdateState } from "./server.ts";
 
 export interface EnvironmentShellSummary {
   readonly hasSnapshot: boolean;
   readonly hasSynchronizingShell: boolean;
-  readonly firstError: string | null;
+  /** A connected machine's threads are on their way. */
+  readonly hasSyncingConnectedShell: boolean;
+  /** A connected machine keeps failing to list its threads. */
+  readonly hasFailedShell: boolean;
 }
 
 const EMPTY_ENVIRONMENT_SHELL_SUMMARY: EnvironmentShellSummary = Object.freeze({
   hasSnapshot: false,
   hasSynchronizingShell: false,
-  firstError: null,
+  hasSyncingConnectedShell: false,
+  hasFailedShell: false,
 });
 
 const EMPTY_SERVER_CONFIGS: ReadonlyMap<EnvironmentId, ServerConfig> = new Map();
@@ -29,7 +35,8 @@ function shellSummariesEqual(
   return (
     left.hasSnapshot === right.hasSnapshot &&
     left.hasSynchronizingShell === right.hasSynchronizingShell &&
-    left.firstError === right.firstError
+    left.hasSyncingConnectedShell === right.hasSyncingConnectedShell &&
+    left.hasFailedShell === right.hasFailedShell
   );
 }
 
@@ -48,6 +55,8 @@ function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boo
 export function createEnvironmentShellSummaryAtom(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly shellStateValueAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
+  /** `createShellLoadStepAtom`'s. */
+  readonly shellLoadStepAtom: (environmentId: EnvironmentId) => Atom.Atom<number>;
   /** `createWorkspaceConnectionAtoms`'s machines that the workspace does not wait for. */
   readonly leftOutEnvironmentIdsAtom: Atom.Atom<ReadonlySet<EnvironmentId>>;
 }) {
@@ -55,17 +64,18 @@ export function createEnvironmentShellSummaryAtom(input: {
   return Atom.make((get) => {
     let hasSnapshot = false;
     let hasSynchronizingShell = false;
-    let firstError: string | null = null;
+    let hasSyncingConnectedShell = false;
+    let hasFailedShell = false;
 
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const state = get(input.shellStateValueAtom(environmentId));
       // Each retry leaves the shell synchronizing. A machine the workspace leaves out is not
       // waited for; its cached rows still count.
       if (!get(input.leftOutEnvironmentIdsAtom).has(environmentId)) {
-        hasSynchronizingShell ||= state.status === "synchronizing";
-        if (firstError === null) {
-          firstError = Option.getOrNull(state.error)?.message ?? null;
-        }
+        const step = get(input.shellLoadStepAtom(environmentId));
+        hasSynchronizingShell ||= state.status === "synchronizing" && step !== FAILED;
+        hasSyncingConnectedShell ||= state.status !== "live" && step >= LOADING && step < FAILED;
+        hasFailedShell ||= step === FAILED;
       }
       if (Option.isNone(state.snapshot)) {
         continue;
@@ -76,7 +86,8 @@ export function createEnvironmentShellSummaryAtom(input: {
     const next: EnvironmentShellSummary = {
       hasSnapshot,
       hasSynchronizingShell,
-      firstError,
+      hasSyncingConnectedShell,
+      hasFailedShell,
     };
     if (shellSummariesEqual(previousSummary, next)) {
       return previousSummary;
@@ -105,6 +116,23 @@ export function createEnvironmentServerConfigsAtom(input: {
     previousServerConfigs = next;
     return previousServerConfigs;
   }).pipe(Atom.withLabel("environment-server-configs"));
+}
+
+/**
+ * Whether a server update has run on an enabled machine, whoever started it. Stays true, so what
+ * reports a failed update outlives the update.
+ */
+export function createServerUpdateStartedAtom(input: {
+  readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
+  readonly updateStateAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerUpdateState>;
+}) {
+  return Atom.make((get): boolean => {
+    if (Option.getOrElse(get.self<boolean>(), () => false)) return true;
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      if (get(input.updateStateAtom(environmentId)).status === "running") return true;
+    }
+    return false;
+  }).pipe(Atom.withLabel("server-update-started"));
 }
 
 /**
@@ -166,10 +194,12 @@ export {
   type EnvironmentShellState,
   type EnvironmentShellStatus,
   type ShellCommandReceipt,
+  shellErrorText,
   shellSnapshotSequence,
   ShellSyncError,
 } from "./environmentShells.ts";
 export * as EnvironmentShells from "./environmentShells.ts";
+export * from "./loadStep.ts";
 export * from "./models.ts";
 export * from "./shellCommands.ts";
 export * from "./shellReducer.ts";

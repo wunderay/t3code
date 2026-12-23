@@ -16,6 +16,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // A test that imports the app passed the default 5 s on a busy runner. As apps/mobile's ceiling.
+    testTimeout: 60_000,
     setupFiles: [
       "../../packages/shared/src/testing/i18n.ts",
       "../../packages/shared/src/testing/gitEnv.ts",

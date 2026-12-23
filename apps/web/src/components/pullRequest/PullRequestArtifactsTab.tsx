@@ -23,6 +23,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
+import { SkeletonRows } from "../LoadingGhosts";
 import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import { PullRequestsUnavailableState } from "./PullRequestsUnavailableState";
 
@@ -115,11 +116,7 @@ export default function PullRequestArtifactsTab({
   useImperativeHandle(active ? refreshRef : null, () => refresh, [refresh]);
   if (!active) return null;
   if (!data && !error) {
-    return (
-      <div className="m-auto">
-        <Spinner tone="muted" size="md" />
-      </div>
-    );
+    return <SkeletonRows label={gt`Loading…`} icon detail />;
   }
   if (!error && data?.items.length === 0 && page === 1) {
     return (

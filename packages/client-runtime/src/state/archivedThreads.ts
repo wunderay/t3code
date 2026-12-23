@@ -44,6 +44,21 @@ function parseArchivedThreadsEnvironmentKey(key: string): ReadonlyArray<Environm
   );
 }
 
+/**
+ * How an archive page of `machines` machines shows that it loads: with a skeleton until each has
+ * answered once, or else with its refresh spinner, so that a retry beside an error is seen too.
+ */
+export function archiveLoading(
+  archive: ArchivedThreadSnapshotsState,
+  machines: number,
+  listed: boolean,
+): "skeleton" | "spinner" | null {
+  if (!archive.isLoading) return null;
+  return !listed && archive.error === null && archive.snapshots.length < machines
+    ? "skeleton"
+    : "spinner";
+}
+
 export function createArchivedThreadSnapshotsAtomFamily<E>(options: {
   readonly getSnapshotAtom: (
     environmentId: EnvironmentId,

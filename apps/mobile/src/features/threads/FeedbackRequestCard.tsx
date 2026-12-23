@@ -83,7 +83,8 @@ function PendingFeedbackRequest(props: {
   const canAnswer = useAtomValue(
     serverEnvironment.answerFeedbackRequest.permissionAtom(props.environmentId),
   );
-  const [submitting, setSubmitting] = useState(false);
+  const [answering, setAnswering] = useState<"send" | "decline" | null>(null);
+  const submitting = answering !== null;
   const [error, setError] = useState<string | null>(null);
   const [includeConversation, setIncludeConversation] = useState(false);
   // Two taps can land before a re-render; this guard is synchronous.
@@ -92,7 +93,7 @@ function PendingFeedbackRequest(props: {
   const send = async (reply: "send" | "decline") => {
     if (inFlight.current) return;
     inFlight.current = true;
-    setSubmitting(true);
+    setAnswering(reply);
     setError(null);
     const result = await answer({
       environmentId: props.environmentId,
@@ -104,7 +105,7 @@ function PendingFeedbackRequest(props: {
       },
     }).finally(() => {
       inFlight.current = false;
-      setSubmitting(false);
+      setAnswering(null);
     });
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
     pipe(
@@ -154,6 +155,7 @@ function PendingFeedbackRequest(props: {
       ) : null}
       <Button
         label={gt`Send`}
+        loading={answering === "send"}
         tone="primary"
         fullWidth
         disabled={submitting || !canAnswer}
@@ -161,6 +163,7 @@ function PendingFeedbackRequest(props: {
       />
       <Button
         label={gt`Don't send`}
+        loading={answering === "decline"}
         tone="text"
         disabled={submitting || !canAnswer}
         onPress={() => void send("decline")}

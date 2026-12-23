@@ -15,6 +15,7 @@ import {
   splitAtPunctuation,
   wavAudio,
 } from "./synthesisAudio.ts";
+import { installedUrl } from "../hot/installedApp.ts";
 import { rawAsset } from "../rawAsset.ts";
 
 const entry =
@@ -32,13 +33,13 @@ export async function runLocalSynthesisWorker() {
   const run = new Function("baseUrl", `return (async () => {${entry}})();`) as (
     baseUrl: string,
   ) => Promise<void>;
-  await run(import.meta.url);
+  await run(installedUrl());
 }
 
 const workerArgs = () =>
   NodeSea.isSea()
     ? ["__speech-worker", "synthesis"]
-    : ["--input-type=module", "-e", `const baseUrl = ${JSON.stringify(import.meta.url)};${entry}`];
+    : ["--input-type=module", "-e", `const baseUrl = ${JSON.stringify(installedUrl())};${entry}`];
 
 type Reply = {
   readonly type: "t3-synthesis-reply";

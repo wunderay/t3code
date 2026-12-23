@@ -86,6 +86,15 @@
     ["port"],
     "). If a T3 Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
+  "2a1e7a38488005f5": "T3 Code stopped while it changed the desktop app, so the installed one runs.",
+  "de4f9060df888caa": "The build's files have changed. Apply it again.",
+  "b3a34767e194af0e": "You did not allow the changed desktop app.",
+  "9a059458cd5ab2c6": "The build uses another version of Effect than the installed app.",
+  "85223af454aed991": [
+    "The build's menus and actions need parts that only an install brings: ",
+    ["parts"],
+    "."
+  ],
   "8d0e24a49eef1cd1": "Check the dev server, then try again.",
   "84da4a267b180590": "Build the web app into this folder. The window reloads when index.html appears.",
   "248cca9d2ff58753": "Custom frontend unavailable",
@@ -236,5 +245,11 @@
   "b5df3cbb96b1773e": "T3 Code could not confirm that local work has finished. Retry when idle.",
   "bef4973e11f1c7af": "A desktop update is waiting.",
   "142d0e08b299efd0": "Minimize T3 Code to let tools finish. It will restart after a minute of inactivity. Quitting now stops local work.",
-  "f7ec089a1d19775c": "Restart when idle"
+  "f7ec089a1d19775c": "Restart when idle",
+  "43f9fc0cfd7367ad": "Use the changed desktop app?",
+  "2e6b06132260f8f2": "This live build also changes T3 Code's menus and what its window can do on this computer. Only use code you trust: it can do anything your account can. Your agents keep running.",
+  "88021fa6d74d1e43": "Use the changed interface?",
+  "2d447d2b46045c41": "Only use code you trust. T3 Code switches once uploads, recordings and open forms are finished and separate thread windows are closed. Your agents keep running, and pages in the built-in browser reload once no agent is using them. To go back, open the command palette and choose Custom frontend.",
+  "9e97c80823aa338a": "The changed interface did not start.",
+  "6479e14d8e31476f": "T3 Code went back to the previous one. Your agents kept running."
 }

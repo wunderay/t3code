@@ -12,6 +12,7 @@ import {
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { iosThreadMenuTitle } from "@t3tools/client-runtime/mobile-thread-title";
+import type { ThreadToolbarItem } from "@t3tools/client-runtime/toolbars";
 import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/project-grouping";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
 import {
@@ -33,10 +34,7 @@ import {
   formatModelSelectionEffort,
   threadRuntimeHasInterruptibleRun,
 } from "@t3tools/client-runtime/state/thread-execution";
-import {
-  EMPTY_ENVIRONMENT_THREAD_STATE,
-  threadErrorText,
-} from "@t3tools/client-runtime/state/threads";
+import { threadErrorText } from "@t3tools/client-runtime/state/threads";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import {
   buildThreadFeed,
@@ -63,8 +61,6 @@ import { formatModelSlugName } from "@t3tools/shared/model";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { videoMimeType } from "@t3tools/shared/video";
 import * as DateTime from "effect/DateTime";
-import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
@@ -109,8 +105,9 @@ import {
   environmentThreadDetails,
   environmentThreadShells,
   projectAtomOrNone,
+  threadContentAtom,
   threadEnvironment,
-  threadStateAtom,
+  threadLoadErrorAtom,
   unconfirmedEnvironmentAtom,
   visitThread,
 } from "../../state/threads.ts";
@@ -120,9 +117,10 @@ import { notifyClipboardWriteStart, subscribeClipboardWriteStart } from "../../p
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { appearanceTypographyAtom } from "../../ui/fonts.ts";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
-import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { type MenuItem, NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
+import { MessagesSkeleton } from "../../ui/Skeleton.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import {
   confirm,
@@ -149,6 +147,11 @@ import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Comp
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
 import { useThreadGitMenu } from "./git/useThreadGitMenu.ts";
+import {
+  arrangeThreadToolbar,
+  type ThreadToolbarButtons,
+  threadToolbarButtons,
+} from "./threadToolbar.ts";
 import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
 import { LinkedThreadScreen } from "./LinkedThreadScreen.tsx";
 import { threadLinkStep } from "./messageLinks.ts";
@@ -411,18 +414,16 @@ export type ThreadInspectorPreviewProps = DetailRoutes["Thread"] & {
  * still be behind while its socket has not answered since the app came back.
  */
 function useSyncingMessages(threadRef: ScopedThreadRef, hasDetail: boolean) {
-  const { environmentId, threadId } = threadRef;
-  // A stream error keeps `cached` but shows as an error, so it never reads as syncing.
-  const status = useAtomValue(threadStateAtom(environmentId, threadId), (result) => {
-    const state = AsyncResult.getOrElse(result, () => EMPTY_ENVIRONMENT_THREAD_STATE);
-    return Option.isSome(state.error) ? null : state.status;
-  });
+  const { environmentId } = threadRef;
+  const status = useAtomValue(environmentThreadDetails.statusAtom(threadRef));
+  const failed = useAtomValue(threadLoadErrorAtom(threadRef)) !== null;
   const unconfirmed = useAtomValue(unconfirmedEnvironmentAtom(environmentId));
   const connected =
     useAtomValue(environmentPresentations.connectionPhaseAtom(environmentId)) === "connected";
   const checkingIn =
     hasDetail &&
     connected &&
+    !failed &&
     (status === "cached" || status === "synchronizing" || (unconfirmed && status === "live"));
   const [shown, setShown] = useState(false);
   if (!checkingIn && shown) setShown(false);
@@ -811,6 +812,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           },
         ]
       : []),
+    {
+      id: "customize-toolbar",
+      title: m(msg("Customize toolbar…")),
+      icon: "slider.horizontal.3",
+      onPress: () => navigation.push("ThreadToolbar"),
+    },
   ];
   const serverBrowserEnabled = useServerBrowserEnabled(environmentId);
   const browserTabCount = useThreadServerBrowserTabCount({
@@ -1067,14 +1074,15 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       };
 
   // apps/mobile shows these beside its floating working control; here they are header buttons.
-  const headerActions = [
+  const fixedButtons: ReadonlyArray<MenuItem> = [
     ...(inspectorPreview?.onBackToAgents === undefined
       ? []
       : [
           {
             id: "back-to-agents",
             title: m(msg("Agents")),
-            systemImage: "chevron.left",
+            icon: "chevron.left",
+            onPress: inspectorPreview.onBackToAgents,
           },
         ]),
     ...(inspectorPreview === undefined
@@ -1083,7 +1091,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           {
             id: "maximize",
             title: m(msg("Expand")),
-            systemImage: "arrow.up.left.and.arrow.down.right",
+            icon: "arrow.up.left.and.arrow.down.right",
+            onPress: inspectorPreview.onMaximize,
           },
         ]),
     ...(hostPressure === null
@@ -1092,54 +1101,138 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           {
             id: "host-pressure",
             title: hostPressure.title,
-            systemImage: "exclamationmark.triangle",
+            icon: "exclamationmark.triangle",
+            onPress: () => showThreadHostPressureNote(hostPressure),
           },
         ]),
-    ...(devicePreviewCount > 0 && inspectorPreview === undefined
-      ? [
-          {
-            id: "devices",
-            title: m(
-              msg`${plural({ count: devicePreviewCount }, { "=1": "View device", other: part`View ${{ count: devicePreviewCount }} devices` })}`,
-            ),
-            systemImage: "iphone",
-          },
-        ]
-      : []),
-    ...(browserTabCount > 0 && inspectorPreview === undefined
-      ? [
-          {
-            id: "browser",
-            title: m(
-              msg`${plural({ count: browserTabCount }, { "=1": "View browser", other: part`View ${{ count: browserTabCount }} browser tabs` })}`,
-            ),
-            systemImage: "globe",
-          },
-        ]
-      : []),
-    ...(cwd === null || inspectorPreview !== undefined
-      ? []
-      : [
-          { id: "files", title: m(msg("Files")), systemImage: "folder" },
-          ...(Platform.OS === "android"
-            ? [
-                {
-                  id: "git",
-                  title: m(msg({ context: "screen title" })`Git`),
-                  systemImage: "arrow.triangle.branch",
-                },
-                {
-                  id: "terminal",
-                  title: m(msg({ context: "screen title" })`Terminal`),
-                  systemImage: "terminal",
-                },
-              ]
-            : []),
-        ]),
-    ...(canUseInspectorColumn && cwd === null
-      ? [{ id: "inspector", title: m(msg("Toggle inspector")), systemImage: "sidebar.right" }]
-      : []),
   ];
+  const gitMenuItems = [...gitMenu.items, ...threadMenuItems];
+  const android = Platform.OS === "android";
+  // On iOS, Git and Terminal are menus of their own; Android opens their screens and has their
+  // menus in the overflow menu.
+  const toolbarButtons: ThreadToolbarButtons =
+    inspectorPreview !== undefined
+      ? {}
+      : {
+          ...threadToolbarButtons([
+            ...gitMenuItems,
+            ...(titleMenu?.items.map(({ id, title }) => ({
+              id,
+              title,
+              onPress: () => void titleMenu.onSelect(id),
+            })) ?? []),
+          ]),
+          ...(devicePreviewCount > 0
+            ? {
+                devices: {
+                  id: "devices",
+                  title: m(
+                    msg`${plural({ count: devicePreviewCount }, { "=1": "View device", other: part`View ${{ count: devicePreviewCount }} devices` })}`,
+                  ),
+                  icon: "iphone",
+                  onPress: openDevicePreview,
+                },
+              }
+            : {}),
+          ...(browserTabCount > 0
+            ? {
+                browser: {
+                  id: "browser",
+                  title: m(
+                    msg`${plural({ count: browserTabCount }, { "=1": "View browser", other: part`View ${{ count: browserTabCount }} browser tabs` })}`,
+                  ),
+                  icon: "globe",
+                  onPress: openBrowserPreview,
+                },
+              }
+            : {}),
+          ...(cwd !== null
+            ? {
+                files: {
+                  id: "files",
+                  title: m(msg("Files")),
+                  icon: "folder",
+                  onPress: () => {
+                    if (canUseInspector) toggleInspectorMode("files");
+                    else navigation.push("ThreadFiles", { environmentId, threadId });
+                  },
+                },
+              }
+            : canUseInspectorColumn
+              ? {
+                  files: {
+                    id: "inspector",
+                    title: m(msg("Toggle inspector")),
+                    icon: "sidebar.right",
+                    onPress: () => toggleInspectorMode(activeInspectorMode),
+                  },
+                }
+              : {}),
+          ...(android && cwd === null
+            ? {}
+            : {
+                git: {
+                  id: "git",
+                  title: android ? m(msg({ context: "screen title" })`Git`) : gitMenu.title,
+                  icon: android
+                    ? "arrow.triangle.branch"
+                    : "point.topleft.down.curvedto.point.bottomright.up",
+                  onPress: () => {
+                    if (canUseInspector) toggleInspectorMode("git");
+                    else navigation.push("GitOverview", { environmentId, threadId });
+                  },
+                },
+              }),
+          ...((android ? cwd === null : terminalMenuItems.length === 0)
+            ? {}
+            : {
+                terminal: {
+                  id: "terminal",
+                  title: android
+                    ? m(msg({ context: "screen title" })`Terminal`)
+                    : m(msg("Terminal")),
+                  icon: "terminal",
+                  onPress: () => {
+                    if (canUseInspectorColumn) toggleInspectorMode("terminal");
+                    else navigation.push("ThreadTerminal", { environmentId, threadId });
+                  },
+                },
+              }),
+        };
+  const savedToolbar = useAtomValue(preferencesAtom, (p) => p.toolbars.thread);
+  const toolbar = arrangeThreadToolbar(
+    Platform.OS,
+    savedToolbar,
+    toolbarButtons,
+    contentSides.contentWidth,
+  );
+  const headerMenuItems: Partial<Record<ThreadToolbarItem, ReadonlyArray<MenuItem>>> = {
+    git: gitMenuItems,
+    terminal: terminalMenuItems,
+  };
+  const isHeaderMenu = (id: ThreadToolbarItem) => !android && headerMenuItems[id] !== undefined;
+  const barButtons = toolbar.visible.flatMap((id) => {
+    const button = toolbarButtons[id];
+    return button
+      ? [{ ...button, items: headerMenuItems[id] ?? [], isMenu: isHeaderMenu(id) }]
+      : [];
+  });
+  const headerButtons = [...fixedButtons, ...barButtons.filter((button) => !button.isMenu)];
+  const headerMenus =
+    inspectorPreview !== undefined
+      ? []
+      : android
+        ? [
+            { id: "git", title: gitMenu.title, icon: "", items: gitMenuItems },
+            { id: "terminal", title: "", icon: "", items: terminalMenuItems },
+          ]
+        : barButtons.filter((button) => button.isMenu);
+  const moreItems =
+    inspectorPreview !== undefined
+      ? activityMenuItems
+      : toolbar.offBar.flatMap((id) =>
+          isHeaderMenu(id) ? (headerMenuItems[id] ?? []) : (toolbarButtons[id] ?? []),
+        );
 
   const { latestRun, runlessWorkStartedAt, activeWorkStartedAt, providerSubagentStatus } =
     useMemo(() => {
@@ -1190,7 +1283,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           title,
           subtitle,
           contentSides.contentWidth,
-          headerActions.length + 1 + Number(terminalMenuItems.length > 0),
+          fixedButtons.length + toolbar.visible.length + Number(moreItems.length > 0),
         )
       : { title, subtitle };
 
@@ -1317,59 +1410,22 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             subtitle: header.subtitle,
             ...(titleMenu ? { menu: titleMenu } : {}),
           }}
-          {...(inspectorPreview !== undefined
-            ? { menu: { title: m(msg("More actions")), items: activityMenuItems } }
-            : {
-                menus: [
-                  {
-                    id: "git",
-                    title: gitMenu.title,
-                    icon: "point.topleft.down.curvedto.point.bottomright.up",
-                    items: [...gitMenu.items, ...threadMenuItems],
-                  },
-                  ...(terminalMenuItems.length === 0
-                    ? []
-                    : [
-                        {
-                          id: "terminal",
-                          title: m(msg("Terminal")),
-                          icon: "terminal",
-                          items: terminalMenuItems,
-                        },
-                      ]),
-                ],
-              })}
-          {...(headerActions.length === 0
+          {...(moreItems.length === 0
             ? {}
-            : {
-                actions: {
-                  items: headerActions,
-                  onSelect: (id) => {
-                    if (id === "back-to-agents") {
-                      inspectorPreview?.onBackToAgents?.();
-                    } else if (id === "maximize") {
-                      inspectorPreview?.onMaximize();
-                    } else if (id === "host-pressure" && hostPressure !== null) {
-                      showThreadHostPressureNote(hostPressure);
-                    } else if (id === "devices") {
-                      openDevicePreview();
-                    } else if (id === "browser") {
-                      openBrowserPreview();
-                    } else if (id === "git") {
-                      if (canUseInspector) toggleInspectorMode("git");
-                      else navigation.push("GitOverview", { environmentId, threadId });
-                    } else if (id === "terminal") {
-                      if (canUseInspectorColumn) toggleInspectorMode("terminal");
-                      else navigation.push("ThreadTerminal", { environmentId, threadId });
-                    } else if (id === "inspector") {
-                      toggleInspectorMode(activeInspectorMode);
-                    } else if (id === "files") {
-                      if (canUseInspector) toggleInspectorMode("files");
-                      else navigation.push("ThreadFiles", { environmentId, threadId });
-                    }
-                  },
-                },
-              })}
+            : { menu: { title: m(msg("More actions")), items: moreItems } })}
+          menus={headerMenus}
+          {...(android
+            ? {}
+            : { order: [...fixedButtons.map(({ id }) => id), ...barButtons.map(({ id }) => id)] })}
+          actions={{
+            items: headerButtons.map(({ id, title, icon, disabled = false }) => ({
+              id,
+              title,
+              systemImage: icon,
+              disabled,
+            })),
+            onSelect: (id) => headerButtons.find((button) => button.id === id)?.onPress(),
+          }}
         />
         <ThreadTimelinePane
           threadRef={threadRef}
@@ -2047,18 +2103,37 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     <TimelineContext.Provider value={actions}>
       {timeline}
       {showEmptyPlaceholder ? (
-        <EmptyThreadPlaceholder left={contentSidesLeft} right={contentSidesRight} />
+        <EmptyThreadPlaceholder
+          threadRef={threadRef}
+          left={contentSidesLeft}
+          right={contentSidesRight}
+        />
       ) : null}
     </TimelineContext.Provider>
   );
 });
 
 /** Mounted only when the thread is empty, so reading top safe area never runs during timeline scroll. */
-function EmptyThreadPlaceholder(props: { readonly left: number; readonly right: number }) {
+function EmptyThreadPlaceholder(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly left: number;
+  readonly right: number;
+}) {
   const theme = useTheme();
   const m = useMessages();
   const vertical = useSafeArea("top");
   const bottomInset = useBottomInset();
+  const content = useAtomValue(threadContentAtom(props.threadRef));
+  if (content.kind === "loading") {
+    return (
+      <MessagesSkeleton
+        label={m(msg("Loading messages…"))}
+        left={props.left + 16}
+        right={props.right + 16}
+        bottom={bottomInset + 84}
+      />
+    );
+  }
   return (
     <View
       layout={{
@@ -2079,7 +2154,7 @@ function EmptyThreadPlaceholder(props: { readonly left: number; readonly right: 
         textAlign="center"
         numberOfLines={0}
       >
-        {m(msg("No conversation yet"))}
+        {content.kind === "ready" ? m(msg("No conversation yet")) : content.title}
       </Text>
       <Text
         fontSize={14}
@@ -2088,7 +2163,13 @@ function EmptyThreadPlaceholder(props: { readonly left: number; readonly right: 
         numberOfLines={0}
         layout={{ maxWidth: 320 }}
       >
-        {m(msg("Ask the agent to inspect the repo, run a command, or continue the active thread."))}
+        {content.kind === "ready"
+          ? m(
+              msg(
+                "Ask the agent to inspect the repo, run a command, or continue the active thread.",
+              ),
+            )
+          : content.detail}
       </Text>
     </View>
   );

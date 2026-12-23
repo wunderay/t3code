@@ -56,6 +56,10 @@ function loadRouters() {
   };
 }
 
+vi.mock("../../components/ui/Loading", () => ({
+  LoadingLine: () => null,
+  SkeletonRows: () => null,
+}));
 vi.mock("../layout/workspace/useSelectWorkspaceDetail", async () => {
   const { selectWorkspaceDetail } = await import("../layout/workspace/workspace-detail-selection");
   return {

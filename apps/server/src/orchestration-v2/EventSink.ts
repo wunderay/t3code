@@ -45,6 +45,8 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { Duty, eventsOfShift } from "../hot/Duty.ts";
+import { kept } from "../hot/Generation.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
@@ -316,6 +318,42 @@ export class EventSinkV2 extends Context.Service<EventSinkV2, EventSinkV2Shape>(
   "t3/orchestration-v2/EventSink/EventSinkV2",
 ) {}
 
+const makeLiveEvents = Effect.gen(function* () {
+  // Channels per thread, counted rather than set: a released channel can close after its replacement opens.
+  const threadChannelCounts = new Map<ThreadId, number>();
+  return {
+    liveEvents: yield* PubSub.unbounded<OrchestrationV2StoredEvent>(),
+    liveReactorEvents: {
+      withTurnItems: yield* PubSub.unbounded<OrchestrationV2StoredEvent>(),
+      lifecycle: yield* PubSub.unbounded<OrchestrationV2StoredEvent>(),
+    } satisfies Record<ReactorEventStream, PubSub.PubSub<OrchestrationV2StoredEvent>>,
+    liveEventsByType: new Map<
+      OrchestrationV2DomainEvent["type"],
+      PubSub.PubSub<OrchestrationV2StoredEvent>
+    >(),
+    threadChannelCounts,
+    liveEventsByThread: yield* RcMap.make({
+      lookup: (threadId: ThreadId) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            threadChannelCounts.set(threadId, (threadChannelCounts.get(threadId) ?? 0) + 1);
+          }).pipe(Effect.andThen(PubSub.unbounded<OrchestrationV2StoredEvent>())),
+          (pubsub) =>
+            Effect.sync(() => {
+              const count = (threadChannelCounts.get(threadId) ?? 1) - 1;
+              if (count > 0) threadChannelCounts.set(threadId, count);
+              else threadChannelCounts.delete(threadId);
+            }).pipe(Effect.andThen(PubSub.shutdown(pubsub))),
+        ),
+    }),
+    // Serialize commit and publish; reordered publication makes clients drop earlier sequences.
+    publishLane: yield* Semaphore.make(1),
+    // Project locks don't serialize one command id sent for two projects, so without this both
+    // could run beforeCommit and the one that loses the receipt would still have written.
+    beforeCommitLane: yield* Semaphore.make(1),
+  };
+});
+
 const layerBase: Layer.Layer<
   EventSinkV2,
   never,
@@ -338,34 +376,15 @@ const layerBase: Layer.Layer<
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
-    const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
-    const liveReactorEvents: Record<
-      ReactorEventStream,
-      PubSub.PubSub<OrchestrationV2StoredEvent>
-    > = {
-      withTurnItems: yield* PubSub.unbounded<OrchestrationV2StoredEvent>(),
-      lifecycle: yield* PubSub.unbounded<OrchestrationV2StoredEvent>(),
-    };
-    // Channels per thread, counted rather than set: a released channel can close after its replacement opens.
-    const threadChannelCounts = new Map<ThreadId, number>();
-    const liveEventsByThread = yield* RcMap.make({
-      lookup: (threadId: ThreadId) =>
-        Effect.acquireRelease(
-          Effect.sync(() => {
-            threadChannelCounts.set(threadId, (threadChannelCounts.get(threadId) ?? 0) + 1);
-          }).pipe(Effect.andThen(PubSub.unbounded<OrchestrationV2StoredEvent>())),
-          (pubsub) =>
-            Effect.sync(() => {
-              const count = (threadChannelCounts.get(threadId) ?? 1) - 1;
-              if (count > 0) threadChannelCounts.set(threadId, count);
-              else threadChannelCounts.delete(threadId);
-            }).pipe(Effect.andThen(PubSub.shutdown(pubsub))),
-        ),
-    });
-    const liveEventsByType = new Map<
-      OrchestrationV2DomainEvent["type"],
-      PubSub.PubSub<OrchestrationV2StoredEvent>
-    >();
+    const {
+      liveEvents,
+      liveReactorEvents,
+      liveEventsByType,
+      liveEventsByThread,
+      threadChannelCounts,
+      publishLane,
+      beforeCommitLane,
+    } = yield* kept("live events", 1, makeLiveEvents);
     const publishLiveEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(function* (events: ReadonlyArray<OrchestrationV2StoredEvent>) {
@@ -415,8 +434,6 @@ const layerBase: Layer.Layer<
           Effect.andThen(publishLiveEvents(events)),
         );
 
-    // Serialize commit and publish; reordered publication makes clients drop earlier sequences.
-    const publishLane = yield* Semaphore.make(1);
     const publishInOrder = <A, E, R>(
       commit: (
         takeLane: Effect.Effect<void>,
@@ -1352,10 +1369,6 @@ const layerBase: Layer.Layer<
       return { receipt: result.receipt, committed: result.event !== undefined };
     });
 
-    // Project locks don't serialize one command id sent for two projects, so without this both
-    // could run beforeCommit and the one that loses the receipt would still have written.
-    const beforeCommitLane = yield* Semaphore.make(1);
-
     const commitProjectCommandEffect = Effect.fn("orchestrationV2.EventSink.commitProjectCommand")(
       function* (input: Parameters<EventSinkV2Shape["commitProjectCommand"]>[0]) {
         const { beforeCommit } = input;
@@ -1437,9 +1450,9 @@ const layerBase: Layer.Layer<
         (input?.threadId === undefined || stored.event.threadId === input.threadId) &&
         (input?.eventType === undefined || stored.event.type === input.eventType) &&
         (reactor === undefined || reactorEventStreamIncludes(reactor, stored));
-      const replay = (throughSequence: number) =>
+      const replay = (throughSequence: number, after = afterSequence) =>
         catchUp({
-          afterSequence,
+          afterSequence: after,
           throughSequence,
           ...(input?.threadId === undefined ? {} : { threadId: input.threadId }),
           ...(input?.eventType === undefined ? {} : { eventType: input.eventType }),
@@ -1478,21 +1491,28 @@ const layerBase: Layer.Layer<
           project: projectStoredEventForWire,
         });
       }
-      return Stream.unwrap(
-        Effect.gen(function* () {
-          const subscription = yield* subscribe;
-          const highWater = yield* eventStore.latestSequence();
-          const fresh = Stream.fromSubscription(subscription).pipe(
-            Stream.filter((stored) => stored.sequence > Math.max(highWater, afterSequence)),
-          );
-          // Unscoped subscriptions read a channel that already holds exactly what they match.
-          const live =
-            input?.threadId === undefined && input?.eventType === undefined
-              ? fresh
-              : fresh.pipe(Stream.filter(matches));
-          return Stream.concat(replay(highWater), live);
-        }),
-      );
+      const follow = (after: number) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const subscription = yield* subscribe;
+            const highWater = yield* eventStore.latestSequence();
+            const fresh = Stream.fromSubscription(subscription).pipe(
+              Stream.filter((stored) => stored.sequence > Math.max(highWater, after)),
+            );
+            // Unscoped subscriptions read a channel that already holds exactly what they match.
+            const live =
+              input?.threadId === undefined && input?.eventType === undefined
+                ? fresh
+                : fresh.pipe(Stream.filter(matches));
+            return Stream.concat(replay(highWater, after), live);
+          }),
+        );
+      // One thread's events are read by whoever waits for them there, in any generation.
+      return input?.threadId === undefined
+        ? eventsOfShift(afterSequence, (after, through) =>
+            through === undefined ? follow(after) : replay(through, after),
+          )
+        : follow(afterSequence);
     };
 
     // Waits only for queued provider snapshots of `threadIds`, the threads this write touches.
@@ -1611,6 +1631,14 @@ const layerBase: Layer.Layer<
       }),
       threadViewers.isViewed,
     );
+
+    const duty = yield* Duty;
+    if (duty !== undefined) {
+      duty.atLastEvent = (use) =>
+        commitThenPublishNow(eventStore.latestSequence(), (sequence) =>
+          Effect.sync(() => use(sequence)),
+        ).pipe(Effect.orDie);
+    }
 
     return EventSinkV2.of({
       consumeProviderEvents: coordinator.consume,

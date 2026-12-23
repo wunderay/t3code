@@ -22,6 +22,7 @@ import {
   type ThirdPartyLicenseEntry,
 } from "@t3tools/shared/thirdPartyLicenses";
 
+import { SkeletonRows } from "../LoadingGhosts";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -312,9 +313,7 @@ export function OpenSourceLicensesPanel() {
         ) : errorMessage !== null ? (
           <LicenseManifestError message={errorMessage} onRetry={retry} />
         ) : (
-          <p className="px-3 py-5 text-sm/6 text-muted-foreground sm:px-4">
-            <T>Loading open-source notices…</T>
-          </p>
+          <SkeletonRows label={gt`Loading open-source notices…`} rows={6} detail />
         )}
       </SettingsSection>
     </SettingsPageContainer>

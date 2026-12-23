@@ -31,7 +31,6 @@ import {
 } from "react";
 import { msg, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
-import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -127,6 +126,7 @@ import {
   SYNCING_SHOW_DELAY_MS,
 } from "@t3tools/client-runtime/state/shell";
 import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
+import { environmentCatalog } from "../../connection/catalog";
 import { threadEnvironment, unconfirmedEnvironmentAtom } from "../../state/threads";
 import {
   historyWindowPages,
@@ -138,10 +138,11 @@ import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/t
 import { useProjects, useSideChats } from "../../state/entities";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import {
+  createConnectionGaveUpAtom,
   projectThreadContentPresentation,
   THREAD_CONTENT_READY,
   threadSyncStatusLabel,
-} from "./threadContentPresentation";
+} from "@t3tools/client-runtime/state/thread-content-presentation";
 import {
   Inspector,
   useAdaptiveWorkspaceLayout,
@@ -152,7 +153,6 @@ import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import type { InspectorContent } from "../layout/inspector-panes";
 import {
   reopenedThreadOutcome,
-  threadDetailErrorIsCurrent,
   threadRouteConnectionWait,
   threadRouteIsHydrating,
   threadRouteOpensDraft,
@@ -183,6 +183,7 @@ function firstRouteParam(value: string | string[] | undefined): string | null {
 
 const RECONNECT_ERROR_DELAY_MS = 5_000;
 const NO_ENVIRONMENT_ATOM = Atom.make(false);
+const connectionGaveUpAtom = createConnectionGaveUpAtom(environmentCatalog.stateAtom);
 const AVAILABLE_CONNECTION_STATE_ATOM: Atom.Atom<{
   readonly connectionState: EnvironmentConnectionPhase;
 }> = Atom.make({ connectionState: "available" as const });
@@ -524,12 +525,6 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
       : scopedThreadKey(selectedThread.environmentId, selectedThread.id);
   const detailStatus = useSelectedThreadDetailStatus();
   const detailError = useSelectedThreadDetailError();
-  const [errorBeforeConnected, setErrorBeforeConnected] = useState(() =>
-    routeConnectionState === "connected" ? Option.none<ThreadSyncError>() : detailError,
-  );
-  if (routeConnectionState !== "connected" && errorBeforeConnected !== detailError) {
-    setErrorBeforeConnected(detailError);
-  }
   const routeThreadShown = selectedThread !== null && selectedThreadKey === routeThreadKey;
   const focused = useIsFocused();
   const reopening =
@@ -607,11 +602,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     return withInspectorHeader(<OpeningThreadLoadingScreen />);
   }
 
-  const detailHasError = threadDetailErrorIsCurrent({
-    connectionState: routeConnectionState,
-    error: detailError,
-    errorBeforeConnected,
-  });
+  const detailHasError = detailError !== null;
   const reopened = reopenedUnproven
     ? reopenedThreadOutcome({
         // A subagent opened beside the chat lives in this route's params, not on a route above.
@@ -636,11 +627,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     // ThreadRouteContent draws its own inspector header so it can show the sync status.
     return (
       <InspectorHeaderShownContext value={props.inspectorPresentation !== undefined}>
-        <ThreadRouteContent
-          {...props}
-          detailStatus={detailStatus}
-          detailError={Option.getOrNull(detailError)}
-        />
+        <ThreadRouteContent {...props} detailStatus={detailStatus} detailError={detailError} />
       </InspectorHeaderShownContext>
     );
   }
@@ -1489,6 +1476,9 @@ function ThreadRouteContent(
       serverOwned: false,
     };
   })();
+  const environmentGaveUp = useAtomValue(
+    environmentId === null ? NO_ENVIRONMENT_ATOM : connectionGaveUpAtom(environmentId),
+  );
   // Queued creation displays its prompt before server creation; temporary not-found is expected.
   const contentPresentation =
     creationState !== null
@@ -1499,6 +1489,7 @@ function ThreadRouteContent(
             detailError: props.detailError === null ? null : threadErrorText(props.detailError, m),
             detailDeleted: props.detailStatus === "deleted",
             connectionState: routeConnectionState,
+            connectionGaveUp: environmentGaveUp,
             resolve: m,
           },
           m,

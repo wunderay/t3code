@@ -5,10 +5,14 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import * as ServerConfig from "../config.ts";
+import * as Settings from "../serverSettings.ts";
 import { HIDE_WINDOWS_PRELOAD, agentRuntimeOptions, shortPath } from "./HiddenAgentWindows.ts";
 
 describe("agentRuntimeOptions", () => {
@@ -32,6 +36,30 @@ describe("agentRuntimeOptions", () => {
     expect(agentRuntimeOptions(base, "C:\\hide.cjs", false)).toBe(base);
   });
 });
+
+it.effect("a live build's terminals get the server's own runtime options too", () =>
+  Effect.gen(function* () {
+    const env: NodeJS.ProcessEnv = { NODE_OPTIONS: "--max-old-space-size=64" };
+    const load = Effect.promise(() => {
+      vi.resetModules();
+      return import("./HiddenAgentWindows.ts");
+    });
+    yield* Layer.build((yield* load).layer).pipe(
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(HostProcess.Environment, env),
+    );
+    expect(env.NODE_OPTIONS).toContain("hide-agent-windows.cjs");
+    (yield* load).withoutAgentPreload(env);
+    expect(env).toEqual({ NODE_OPTIONS: "--max-old-space-size=64" });
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-hidden-windows-" }),
+        Settings.ServerSettingsService.layerTest(),
+      ).pipe(Layer.provideMerge(NodeServices.layer)),
+    ),
+  ),
+);
 
 describe("HIDE_WINDOWS_PRELOAD", () => {
   // Records the options each launcher receives once the preload has wrapped it.

@@ -1,3 +1,4 @@
+import { Spinner } from "../ui/spinner";
 import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import { TERMINAL_PALETTES, terminalOutputSpans } from "@t3tools/shared/terminalOutput";
@@ -73,7 +74,8 @@ export function CommandOutputPanel(props: {
     }
     if (data === null) {
       return (
-        <div className="text-muted-foreground italic">
+        <div role="status" className="flex items-center gap-1.5 text-muted-foreground italic">
+          <Spinner size="xs" aria-hidden />
           <T>Loading output…</T>
         </div>
       );

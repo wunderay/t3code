@@ -140,8 +140,8 @@ export declare class T3UIKit extends HybridObject {
   setComposeTabHidden(hidden: boolean): void;
 
   /**
-   * Android's compose FAB above the docked tab bar belongs to the Chats tab, so it shows only while
-   * that tab is selected. iOS keeps its compose button beside the tab bar and ignores this.
+   * Shows or hides the compose button beside (iOS) or above (Android) the tab bar, which the user
+   * can take off. Where the bar is a rail, iOS keeps the one in the list's header.
    */
   setComposeFabShown(shown: boolean): void;
 

@@ -3,11 +3,15 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Generation from "../hot/Generation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 
@@ -198,6 +202,47 @@ it.effect("does not keep credentials of other threads alive", () =>
 
     expect(yield* registry.resolve(token)).toBeUndefined();
   }),
+);
+
+it.effect("the next server generation keeps a running agent's credential alive", () =>
+  Effect.gen(function* () {
+    // A second copy of the module, as a second build has.
+    const copy = "./McpSessionRegistry.ts?generation=2";
+    const next: typeof McpSessionRegistry = yield* Effect.promise(() => import(copy));
+    expect(next.layer).not.toBe(McpSessionRegistry.layer);
+    const host = Generation.makeHost(Layer.makeMemoMapUnsafe());
+    const start = Effect.fnUntraced(function* (module: typeof McpSessionRegistry) {
+      const scope = yield* Scope.make();
+      const context = yield* Layer.buildWithScope(module.layer, scope).pipe(
+        Effect.provideService(Generation.Host, host),
+      );
+      return {
+        registry: Context.getUnsafe(context, McpSessionRegistry.McpSessionRegistry),
+        close: Scope.close(scope, Exit.void),
+      };
+    });
+    const first = yield* start(McpSessionRegistry);
+    const threadId = ThreadId.make("thread-across-generations");
+    const { config } = yield* first.registry.issue({
+      threadId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    });
+    const token = config.authorizationHeader.slice("Bearer ".length);
+    const second = yield* start(next);
+    yield* first.close;
+
+    // Longer than a credential lives without a sign of life, in steps shorter than that.
+    for (let hour = 0; hour < 48; hour++) {
+      yield* TestClock.adjust("1 hour");
+      yield* next.touchActiveMcpThread(threadId);
+    }
+    expect((yield* second.registry.resolve(token))?.thread?.threadId).toBe(threadId);
+    yield* second.close;
+  }).pipe(
+    Effect.provideService(HttpServer.HttpServer, fakeHttpServer),
+    Effect.provideService(ServerEnvironment.ServerEnvironment, fakeEnvironment),
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  ),
 );
 
 it.effect("only a trusted touch restores an expired token with its original scope", () =>

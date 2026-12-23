@@ -2,7 +2,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
@@ -14,6 +14,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
+import { askToSwap } from "../../test/clientSwap";
 import { render } from "../../test/render";
 
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -25,12 +26,14 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-// Its own file: the app's shell subscription outlives a test, and it must list this thread.
+const thread = threadWithHistory("thread-permissions-strip", 1);
+const emptyThread = threadWithHistory("thread-worktree-pick", 0);
+
+// Its own file: the app's shell subscription outlives a test, and it must list these threads.
 it.each([false, true])(
   "a started thread keeps Permissions in a separated context row (strip kept in active threads: %s)",
   async (persistComposerContextStrip) => {
-    const thread = threadWithHistory("thread-permissions-strip", 1);
-    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _environment = installFakeEnvironment([thread, emptyThread], { acceptCommands: true });
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
       onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -57,3 +60,28 @@ it.each([false, true])(
     ).toBe("true");
   },
 );
+
+it("a live build waits for the first message once New worktree is picked for an empty server thread", async () => {
+  using _environment = installFakeEnvironment([thread, emptyThread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    persistComposerContextStrip: true,
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${emptyThread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const workspace = page.getByRole("combobox", { name: "Workspace" });
+  await expect.element(workspace).toBeVisible();
+  expect(askToSwap()).toBe(true);
+  await userEvent.click(workspace);
+  await userEvent.click(page.getByRole("option", { name: "New worktree" }));
+  await expect.element(workspace).toHaveTextContent("New worktree");
+  expect(askToSwap()).toBe(false);
+  await userEvent.click(workspace);
+  await userEvent.click(page.getByRole("option", { name: "Current checkout" }));
+  await expect.element(workspace).toHaveTextContent("Current checkout");
+  expect(askToSwap()).toBe(true);
+});

@@ -34,6 +34,7 @@ import {
   movePreparingComposerImagesToThread,
 } from "./components/chat/preparingComposerImages";
 import { releaseDraftAttachments } from "./lib/attachmentUploadQueue";
+import { holdClientSwapWhile, keepAcrossClientSwap } from "./lib/clientSwap";
 import {
   carryDisplacedCustomAnswerIntoPrompt,
   threadContextsReferencedByAnswer,
@@ -45,6 +46,16 @@ export const usePendingUserInputAnswers = create<
   Record<string, Record<string, PendingUserInputDraftAnswer>>
 >(() => ({}));
 export const usePendingUserInputQuestionIndex = create<Record<string, number>>(() => ({}));
+keepAcrossClientSwap(
+  "question-answers",
+  usePendingUserInputAnswers.getState,
+  usePendingUserInputAnswers.setState,
+);
+keepAcrossClientSwap(
+  "question-index",
+  usePendingUserInputQuestionIndex.getState,
+  usePendingUserInputQuestionIndex.setState,
+);
 
 // Tracks pending question requests observed open so off-screen voice commits ignore requests
 // that resolved after the user switched threads.
@@ -221,6 +232,9 @@ export function trackOpenQuestionAttachmentDraft(
 export const useQuestionAttachmentPreparation = create<{ counts: Record<string, number> }>(() => ({
   counts: {},
 }));
+holdClientSwapWhile(() =>
+  Object.values(useQuestionAttachmentPreparation.getState().counts).some((count) => count > 0),
+);
 
 export function countQuestionAttachments(keys: ReadonlyArray<DraftId>): number {
   const store = useComposerDraftStore.getState();

@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { FAILED } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
-import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { useEffect, useRef } from "react";
 import { Platform } from "nitro-ui-core";
@@ -69,8 +69,8 @@ function snapshotAtom(locale: string, resolve: MessageResolver) {
 
 const shellSettledAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
-    const shell = get(environmentShell.stateValueAtom(environmentId));
-    return shell.status === "live" || Option.isSome(shell.error);
+    const { status } = get(environmentShell.stateValueAtom(environmentId));
+    return status === "live" || get(environmentShell.loadStepAtom(environmentId)) === FAILED;
   }),
 );
 

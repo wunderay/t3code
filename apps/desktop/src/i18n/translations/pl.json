@@ -87,6 +87,15 @@
     ["port"],
     "). Jeśli aplikacja T3 Code na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz T3 Code ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
+  "2a1e7a38488005f5": "T3 Code zatrzymał się podczas zmiany aplikacji komputerowej, więc działa zainstalowana.",
+  "de4f9060df888caa": "Pliki kompilacji się zmieniły. Zastosuj ją ponownie.",
+  "b3a34767e194af0e": "Nie zezwolono na zmienioną aplikację komputerową.",
+  "9a059458cd5ab2c6": "Kompilacja używa innej wersji Effect niż zainstalowana aplikacja.",
+  "85223af454aed991": [
+    "Menu i akcje kompilacji wymagają części, które dodaje tylko instalacja: ",
+    ["parts"],
+    "."
+  ],
   "8d0e24a49eef1cd1": "Sprawdź serwer deweloperski i spróbuj ponownie.",
   "84da4a267b180590": "Zbuduj aplikację webową do tego folderu. Okno przeładuje się, gdy pojawi się index.html.",
   "248cca9d2ff58753": "Własny frontend jest niedostępny",
@@ -237,5 +246,11 @@
   "b5df3cbb96b1773e": "T3 Code nie może potwierdzić zakończenia zadań lokalnych. Spróbuj ponownie, gdy zadania się zakończą.",
   "bef4973e11f1c7af": "Aktualizacja aplikacji komputerowej oczekuje na instalację.",
   "142d0e08b299efd0": "Zminimalizuj T3 Code, aby narzędzia mogły dokończyć pracę. Po minucie bezczynności aplikacja uruchomi się ponownie. Zamknięcie jej teraz zatrzyma zadania lokalne.",
-  "f7ec089a1d19775c": "Uruchom ponownie po zakończeniu pracy"
+  "f7ec089a1d19775c": "Uruchom ponownie po zakończeniu pracy",
+  "43f9fc0cfd7367ad": "Użyć zmienionej aplikacji komputerowej?",
+  "2e6b06132260f8f2": "Ta kompilacja na żywo zmienia też menu T3 Code i to, co jego okno może robić na tym komputerze. Używaj tylko kodu, któremu ufasz: może zrobić wszystko, co Twoje konto. Twoi agenci pracują dalej.",
+  "88021fa6d74d1e43": "Użyć zmienionego interfejsu?",
+  "2d447d2b46045c41": "Używaj tylko kodu, któremu ufasz. T3 Code przełączy się, gdy zakończą się przesyłania i nagrania, nie będzie otwartych formularzy, a osobne okna wątków zostaną zamknięte. Agenci działają dalej, a strony we wbudowanej przeglądarce odświeżą się, gdy żaden agent nie będzie ich używał. Aby wrócić, otwórz paletę poleceń i wybierz Własny frontend.",
+  "9e97c80823aa338a": "Zmieniony interfejs się nie uruchomił.",
+  "6479e14d8e31476f": "T3 Code wrócił do poprzedniego. Agenci działali dalej."
 }

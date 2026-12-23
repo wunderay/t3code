@@ -15,6 +15,7 @@ import { cn } from "~/lib/utils";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
 
+import { SkeletonRows } from "../LoadingGhosts";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
@@ -48,9 +49,11 @@ function LazyChecksBody({
     return <p className="text-muted-foreground text-xs">{detailQuery.error}</p>;
   }
   if (detailQuery.data === null) {
-    return (
+    return detailQuery.isPending ? (
+      <SkeletonRows label={gt`Loading checks…`} icon rowClassName="py-0.5" />
+    ) : (
       <p className="text-muted-foreground text-xs">
-        {detailQuery.isPending ? gt`Loading checks…` : gt`No checks reported`}
+        <T>No checks reported</T>
       </p>
     );
   }

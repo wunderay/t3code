@@ -17,7 +17,8 @@ import * as DesktopCustomFrontend from "../app/DesktopCustomFrontend.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
+import { applyLanguage, m, onLocaleChange, useCatalogs } from "../i18n/messages.ts";
+import { kept } from "../live/kept.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
@@ -205,6 +206,12 @@ const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
   yield* desktopWindow.activate;
   yield* checkForUpdatesFromMenu;
 }).pipe(Effect.withSpan("desktop.menu.handleCheckForUpdatesClick"));
+
+/**
+ * Shows each menu of the app again: its own one's and those of live builds. The last one shows,
+ * until its scope closes.
+ */
+const menus = kept("application menus", 1, (): Array<() => void> => []);
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -500,16 +507,35 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  yield* frontend.onChange(() => runFork(configure));
-  let rebuildsOnLocaleChange = false;
+  const showAgain = () => {
+    runFork(
+      Effect.promise(useCatalogs).pipe(
+        Effect.andThen(applySavedLanguage),
+        Effect.andThen(configure),
+      ),
+    );
+  };
+  const rebuild = () => {
+    if (menus.at(-1) === showAgain) runFork(configure);
+  };
+  let stopRebuilding: (() => void) | undefined;
+  yield* Effect.acquireRelease(
+    Effect.sync(() => menus.push(showAgain)),
+    () =>
+      Effect.sync(() => {
+        stopRebuilding?.();
+        const shown = menus.at(-1) === showAgain;
+        menus.splice(menus.indexOf(showAgain), 1);
+        if (shown) menus.at(-1)?.();
+      }),
+  );
+  yield* frontend.onChange(rebuild);
   return DesktopApplicationMenu.of({
     configure: applySavedLanguage.pipe(
       Effect.andThen(configure),
       Effect.tap(() =>
         Effect.sync(() => {
-          if (rebuildsOnLocaleChange) return;
-          rebuildsOnLocaleChange = true;
-          onLocaleChange(() => runFork(configure));
+          stopRebuilding ??= onLocaleChange(rebuild);
         }),
       ),
     ),

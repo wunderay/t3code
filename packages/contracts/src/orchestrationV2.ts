@@ -3733,7 +3733,7 @@ export const OrchestrationV2Command = Schema.Union([
     expectedGroup: Schema.optional(Schema.NullOr(ThreadGroup)),
   }),
   Schema.Struct({
-    /** Replaces the thread's tool switches; the next turn starts a session with them. */
+    /** Replaces the thread's tool switches; they apply at its next turn that finds it idle. */
     type: Schema.Literal("thread.tool-overrides.set"),
     commandId: CommandId,
     threadId: ThreadId,

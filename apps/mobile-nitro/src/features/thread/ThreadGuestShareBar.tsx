@@ -153,11 +153,12 @@ export function ThreadGuestPendingMessage(props: {
   const theme = useTheme();
   const m = useMessages();
   const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
-  const [busy, setBusy] = useState(false);
+  const [resolving, setResolving] = useState<"send" | "dismiss" | null>(null);
+  const busy = resolving !== null;
 
   const resolve = async (decision: "send" | "dismiss") => {
     if (busy) return;
-    setBusy(true);
+    setResolving(decision);
     const result = await runAtomCommand(
       appAtomRegistry,
       threadEnvironment.resolveGuestMessage,
@@ -172,7 +173,7 @@ export function ThreadGuestPendingMessage(props: {
       },
       { reportFailure: false },
     );
-    setBusy(false);
+    setResolving(null);
     alertOnFailure(
       decision === "send"
         ? mNow(msg("Could not send guest message"))
@@ -220,6 +221,7 @@ export function ThreadGuestPendingMessage(props: {
             label={m(msg("Dismiss"))}
             tone="secondary"
             compact
+            loading={resolving === "dismiss"}
             disabled={busy}
             onPress={() => void resolve("dismiss")}
           />
@@ -227,6 +229,7 @@ export function ThreadGuestPendingMessage(props: {
             label={m(msg({ context: "verb, button" })`Send`)}
             tone="primary"
             compact
+            loading={resolving === "send"}
             disabled={busy}
             onPress={() => void resolve("send")}
           />

@@ -11,6 +11,7 @@ import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { askToSwap } from "../../../test/clientSwap";
 
 const diffAtoms = await vi.hoisted(async () => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
@@ -423,6 +424,9 @@ it("keeps an unfinished inline comment when a background refresh changes another
 
   await expect.element(screen.getByText("4 files", { exact: true })).toBeVisible();
   await expect.element(input()).toHaveValue("Unsent review note");
+  expect(askToSwap()).toBe(false);
+  await screen.unmount();
+  expect(askToSwap()).toBe(true);
 });
 
 // An agent's push re-keys every file, which remounts the conversations drawn on their lines.

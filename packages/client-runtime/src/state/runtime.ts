@@ -3,6 +3,7 @@ import { errorDisplayMessage, translatableMessage } from "../errors/translatable
 import type { QueryPersistence } from "./queryPersistence.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { followStreamInEnvironment } from "./environmentStreams.ts";
+import { showRetriedFailure } from "./loadStep.ts";
 import * as EnvironmentSessions from "./environmentSessions.ts";
 import {
   connectionChanges,
@@ -31,7 +32,13 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
-import type { ConnectionAttemptError } from "../connection/model.ts";
+import {
+  type ConnectionAttemptError,
+  ConnectionBlockedError,
+  connectionGaveUp,
+  ConnectionTransientError,
+  type SupervisorConnectionState,
+} from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import {
   type EnvironmentRpcInput,
@@ -45,6 +52,7 @@ import {
   isLostTransportCause,
   request,
   requestGuarded,
+  RetriedFailure,
   RpcPermissionGuard,
   subscribe,
 } from "../rpc/client.ts";
@@ -144,6 +152,8 @@ interface EnvironmentSubscriptionAtomOptions<Input, A, E, R> {
   readonly idleTtlMs?: number;
   /** Keeps a completed value this long after its last reader leaves, so reopening skips a resubscribe. */
   readonly completedTtlMs?: number;
+  /** For readers that show a loading state: it ends when a first value keeps failing to load. */
+  readonly endsLoading?: true;
 }
 
 export type SettledAsyncResult<A, E> = AsyncResult.Success<A, E> | AsyncResult.Failure<A, E>;
@@ -791,6 +801,51 @@ export function environmentSessionGenerationAtom<R, ER>(
   return family(environmentId);
 }
 
+/** Why a machine that is not connected cannot answer. */
+export const connectionError = (
+  environmentId: EnvironmentIdType,
+  { phase, lastFailure }: SupervisorConnectionState,
+) =>
+  lastFailure ??
+  new EnvironmentRpcUnavailableError({
+    environmentId,
+    ...translatableMessage(
+      phase === "offline"
+        ? msg`Environment ${{ environmentId }} is offline.`
+        : phase === "blocked"
+          ? msg`Environment ${{ environmentId }} is blocked.`
+          : msg`Environment ${{ environmentId }} is not connected.`,
+    ),
+  });
+
+/** Whether `error` is a `connectionError`: the machine was not asked, so it said nothing. */
+export const isConnectionError = Schema.is(
+  Schema.Union([ConnectionTransientError, ConnectionBlockedError, EnvironmentRpcUnavailableError]),
+);
+
+/**
+ * `stream`, which also tells `RetriedFailure` once the machine cannot be reached: without a
+ * session nothing is asked, so nothing fails either.
+ */
+export const reportUnreachable = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
+  Stream.merge(
+    stream,
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const { state, target } = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        const report = yield* RetriedFailure;
+        return SubscriptionRef.changes(state).pipe(
+          Stream.filter((current) => current.phase === "available" || connectionGaveUp(current)),
+          Stream.mapEffect((current) =>
+            report(Cause.fail(connectionError(target.environmentId, current)), true),
+          ),
+          Stream.drain,
+        );
+      }),
+    ),
+    { haltStrategy: "left" },
+  );
+
 export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   options: EnvironmentQueryAtomOptions<
@@ -884,21 +939,7 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
             case "available":
             case "offline":
             case "blocked":
-              if (connectionState.lastFailure !== null) {
-                return Effect.fail(connectionState.lastFailure);
-              }
-              return Effect.fail(
-                new EnvironmentRpcUnavailableError({
-                  environmentId: target.environmentId,
-                  ...translatableMessage(
-                    connectionState.phase === "offline"
-                      ? msg`Environment ${{ environmentId: target.environmentId }} is offline.`
-                      : connectionState.phase === "blocked"
-                        ? msg`Environment ${{ environmentId: target.environmentId }} is blocked.`
-                        : msg`Environment ${{ environmentId: target.environmentId }} is not connected.`,
-                  ),
-                }),
-              );
+              return Effect.fail(connectionError(target.environmentId, connectionState));
           }
         };
         const onAnswer = options.onAnswer;
@@ -993,14 +1034,18 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
   const live = Atom.family((key: string) => {
     const target = parseEnvironmentRpcKey<Input>(key);
     return runtime
-      .atom(
-        Stream.suspend(() =>
-          followStreamInEnvironment(
+      .atom((get) => {
+        const stream = Stream.suspend(() => {
+          const subscribed = options.subscribe(target.input, target.environmentId);
+          return followStreamInEnvironment(
             target.environmentId,
-            options.subscribe(target.input, target.environmentId),
-          ),
-        ).pipe(options.completeWhen ? Stream.takeUntil(options.completeWhen) : (stream) => stream),
-      )
+            options.endsLoading ? reportUnreachable(subscribed) : subscribed,
+          );
+        }).pipe(options.completeWhen ? Stream.takeUntil(options.completeWhen) : (stream) => stream);
+        return options.endsLoading
+          ? Stream.provideService(stream, RetriedFailure, showRetriedFailure(get))
+          : stream;
+      })
       .pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key)));
   });
   const { completeWhen, completedTtlMs } = options;
@@ -1140,6 +1185,7 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
     readonly idleTtlMs?: number;
     readonly completeWhen?: (value: B) => boolean;
     readonly completedTtlMs?: number;
+    readonly endsLoading?: true;
     readonly transform?: (
       stream: Stream.Stream<
         EnvironmentRpcStreamValue<TTag>,
@@ -1158,6 +1204,7 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
     ...(options.completeWhen === undefined ? {} : { completeWhen: options.completeWhen }),
     ...(options.completedTtlMs === undefined ? {} : { completedTtlMs: options.completedTtlMs }),
     ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
+    ...(options.endsLoading === undefined ? {} : { endsLoading: options.endsLoading }),
     subscribe: (input: EnvironmentRpcInput<TTag>) => {
       const stream = subscribe(options.tag, input);
       return options.transform === undefined

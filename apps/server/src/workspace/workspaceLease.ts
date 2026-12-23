@@ -10,6 +10,8 @@ import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 
+import { keptByModules } from "../hot/Generation.ts";
+
 const EXCLUSIVE = Number.MAX_SAFE_INTEGER;
 
 // Resolve symlinks on the nearest existing ancestor so symlinked parents and
@@ -52,7 +54,7 @@ const canonicalizeLeaseKey = async (cwd: string) => {
 
 // Share only in-flight lookups so a later turn cannot race a checkout to the
 // same semaphore, and a subsequent operation can still observe a changed link.
-const pendingKeys = new Map<string, Promise<string>>();
+const pendingKeys = keptByModules("lease key lookups", 1, () => new Map<string, Promise<string>>());
 const leaseKey = (cwd: string) =>
   Effect.promise(() => {
     const pending = pendingKeys.get(cwd);
@@ -72,8 +74,12 @@ const withCanonicalKey = <A, E, R>(
     ),
   );
 
-const makeKeyedLease = () => {
-  const leases = new Map<string, { semaphore: Semaphore.Semaphore; users: number }>();
+const makeKeyedLease = (name: string) => {
+  const leases = keptByModules(
+    `${name} leases`,
+    1,
+    () => new Map<string, { semaphore: Semaphore.Semaphore; users: number }>(),
+  );
   return <A, E, R>(
     cwd: string,
     permits: number,
@@ -96,10 +102,10 @@ const makeKeyedLease = () => {
     });
 };
 
-const workspaceLease = makeKeyedLease();
-const checkoutLease = makeKeyedLease();
-const terminalLease = makeKeyedLease();
-const turnStartLease = makeKeyedLease();
+const workspaceLease = makeKeyedLease("workspace");
+const checkoutLease = makeKeyedLease("checkout");
+const terminalLease = makeKeyedLease("terminal");
+const turnStartLease = makeKeyedLease("turn start");
 
 /** Exclusive over the folder: for work that removes, recreates or rewrites it. */
 export const withWorkspaceLease = <A, E, R>(
@@ -190,8 +196,10 @@ interface Reservation {
   readonly kind: "restore" | "turn-start";
 }
 
-const reservations = new Set<Reservation>();
-let reservationReleased = Deferred.makeUnsafe<void>();
+const reserved = keptByModules("workspace reservations", 1, () => ({
+  held: new Set<Reservation>(),
+  released: Deferred.makeUnsafe<void>(),
+}));
 
 // path.relative folds win32 drive-letter case and treats a POSIX backslash as
 // part of a name, unlike a raw prefix check.
@@ -213,22 +221,22 @@ const reserve = (
   tracker: Quiescence.QuiescenceTracker,
 ): Effect.Effect<void> =>
   Effect.suspend(() => {
-    for (const held of reservations) {
+    for (const held of reserved.held) {
       if (conflicts(path, held, reservation)) {
         return tracker
-          .waiting(Deferred.await(reservationReleased))
+          .waiting(Deferred.await(reserved.released))
           .pipe(Effect.andThen(reserve(path, reservation, tracker)));
       }
     }
-    reservations.add(reservation);
+    reserved.held.add(reservation);
     return Effect.void;
   });
 
 const release = (reservation: Reservation) =>
   Effect.sync(() => {
-    if (!reservations.delete(reservation)) return;
-    const released = reservationReleased;
-    reservationReleased = Deferred.makeUnsafe<void>();
+    if (!reserved.held.delete(reservation)) return;
+    const released = reserved.released;
+    reserved.released = Deferred.makeUnsafe<void>();
     Deferred.doneUnsafe(released, Effect.void);
   });
 

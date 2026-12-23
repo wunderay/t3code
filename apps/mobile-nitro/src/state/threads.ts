@@ -7,8 +7,10 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import { createEnvironmentProjectAtoms } from "@t3tools/client-runtime/state/projects";
 import {
   createSteadyShellAtoms,
+  createThreadLoadErrorAtom,
   type EnvironmentProject,
 } from "@t3tools/client-runtime/state/shell";
+import { createThreadContentAtom } from "@t3tools/client-runtime/state/thread-content-presentation";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import {
   createEnvironmentThreadDetailAtoms,
@@ -40,6 +42,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import { createForegroundReturnTracker } from "../connection/appStateWakeups.ts";
 import { connectionAtomRuntime } from "../connection/runtime.ts";
+import { m as mNow } from "../i18n/messages.ts";
 import { currentAppState, onAppStateChange } from "../platform/deviceSignals.ts";
 import { randomUUID } from "../platform/native.ts";
 import { environmentCatalog, environmentPresentations, environmentShell } from "./environments.ts";
@@ -51,6 +54,7 @@ export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAt
 export const olderSettledThreads = createOlderSettledThreadAtoms(
   connectionAtomRuntime,
   environmentShell.stateAtom,
+  environmentShell.loadStepAtom,
 );
 
 /** Threads of these projects the shell left out (older settled threads), for a removal confirm. */
@@ -97,10 +101,29 @@ const deliveredThreadStateAtom = Atom.family((key: string) => {
 });
 
 /** `environmentThreads.stateAtom`, held back while the outbox has not delivered the thread. */
-export const threadStateAtom = (environmentId: EnvironmentId, threadId: ThreadId) =>
+const threadStateAtom = (environmentId: EnvironmentId, threadId: ThreadId) =>
   deliveredThreadStateAtom(scopedThreadKey({ environmentId, threadId }));
 
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(threadStateAtom);
+export const threadLoadErrorAtom = createThreadLoadErrorAtom(
+  environmentCatalog.stateAtom,
+  environmentThreadDetails,
+);
+
+export const threadContentAtom = createThreadContentAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  connectionStateAtom: environmentCatalog.stateAtom,
+  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
+  hasDetailAtom: (ref) =>
+    Atom.make(
+      (get) =>
+        get(environmentThreadDetails.quietThreadAtom(ref)) !== null ||
+        get(undeliveredThreadKeysAtom).has(scopedThreadKey(ref)),
+    ),
+  statusAtom: environmentThreadDetails.statusAtom,
+  loadErrorAtom: threadLoadErrorAtom,
+  resolve: mNow,
+});
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
@@ -163,6 +186,7 @@ const steadyShells = createSteadyShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
   shellStateAtom: environmentShell.stateValueAtom,
+  shellLoadStepAtom: environmentShell.loadStepAtom,
   rowActionsAtom: threadEnvironment.rowActionsAtom,
   connectionStateAtom: environmentCatalog.stateAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,

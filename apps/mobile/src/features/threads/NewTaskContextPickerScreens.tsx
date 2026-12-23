@@ -372,9 +372,7 @@ export function NewTaskBranchPickerRouteScreen() {
     cwd: flow.selectedProject?.workspaceRoot || null,
     query: debouncedBranchQuery,
   });
-  const branchesLoading =
-    branchSearchQuery !== debouncedBranchQuery ||
-    (branchState.isPending && branchState.data === null);
+  const branchesLoading = branchSearchQuery !== debouncedBranchQuery || branchState.isLoading;
   const refreshBranches = () => {
     if (!flow.selectedProject) return;
     setPendingConnectionError(null);

@@ -6,6 +6,7 @@ import type { PullRequestReviewGuideExcerpt } from "@t3tools/contracts";
 import { excerptRows, fileDiffRows, rowsToPatch } from "@t3tools/client-runtime/review-guide-tour";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { LoadingLine } from "../../../components/ui/Loading";
 import { resolveNativeReviewDiffView } from "../../diffs/nativeReviewDiffSurface";
 import { buildNativeReviewDiffData } from "../../review/nativeReviewDiffAdapter";
 import { buildReviewParsedDiff } from "../../review/reviewModel";
@@ -118,11 +119,17 @@ export function ReviewGuideExcerpt({
               onPressLine={onOpen}
             />
           </View>
+        ) : loading ? (
+          <View
+            style={{
+              minHeight: (excerpt.end - excerpt.start + 1) * nativeReviewDiffStyle.rowHeight,
+            }}
+          >
+            <LoadingLine label={gt`Loading ${{ path: excerpt.path }}…`} className="p-3" />
+          </View>
         ) : (
           <Text className="p-3 text-xs text-foreground-muted">
-            {loading
-              ? gt`Loading ${{ path: excerpt.path }}…`
-              : gt`${{ location: `${excerpt.path}:${excerpt.start}–${excerpt.end}` }} is not in the loaded diff.`}
+            {gt`${{ location: `${excerpt.path}:${excerpt.start}–${excerpt.end}` }} is not in the loaded diff.`}
           </Text>
         )}
       </View>

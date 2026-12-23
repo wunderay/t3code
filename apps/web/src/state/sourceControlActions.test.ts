@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const state = vi.hoisted(() => ({
   scopes: new Map<string, Set<string>>(),
   requests: [] as { action: string; environmentId: string | null }[],
+  holdsReload: (): boolean => false,
 }));
 
 vi.mock("gt-react", async (importOriginal) => {
@@ -21,6 +22,9 @@ vi.mock("gt-react", async (importOriginal) => {
 vi.mock("react", () => ({ useCallback: (callback: unknown) => callback }));
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: () => ({ operation: null, error: null, isRunning: false }),
+}));
+vi.mock("../lib/clientSwap", () => ({
+  holdClientSwapWhile: (isBusy: () => boolean) => (state.holdsReload = isBusy),
 }));
 vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: {} }));
 vi.mock("../components/sourceControlAppAccessToast", () => ({
@@ -142,6 +146,14 @@ describe("source control callback grants", () => {
     expect((await action.run())._tag).toBe("Failure");
     expect(state.requests).toEqual([]);
   });
+});
+
+it.each(cases)("a reload into a live build waits for $name", async ({ create }) => {
+  state.scopes.get(secondary)!.add(AuthSourceControlWriteScope);
+  const done = create().run();
+  expect(state.holdsReload()).toBe(true);
+  await done;
+  expect(state.holdsReload()).toBe(false);
 });
 
 describe("pull request worktree attachment permission", () => {

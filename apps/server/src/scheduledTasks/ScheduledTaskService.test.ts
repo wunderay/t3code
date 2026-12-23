@@ -38,6 +38,7 @@ import {
   makeScheduledTaskServiceLayer,
   makeStubLaunchResult,
 } from "../../testkit/ScheduledTaskHarness.ts";
+import * as Duty from "../hot/Duty.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -309,6 +310,34 @@ it.effect(
       assert.equal(byId.get("due-bad-date")?.last_run_status, "never");
       assert.equal(byId.get("due-bad-date")?.run_count, 0);
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("a newer server generation leaves the runs in progress in the older one alone", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const now = "2026-09-09T12:00:00.000Z";
+    yield* insertRow(sql, { id: "in-progress", next: now, enabled: 1, status: "running" }, now);
+    // Its thread is gone, so whoever watches for the outcome ends the wait at once.
+    yield* insertRow(sql, { id: "awaited", next: now, enabled: 0, status: "succeeded" }, now);
+    yield* sql`UPDATE scheduled_tasks SET last_run_at = ${now},
+      pending_outcome_thread_id = 'thread:gone', pending_outcome_message_id = 'message:gone'
+      WHERE task_id = 'awaited'`;
+    const read = sql`SELECT * FROM scheduled_tasks ORDER BY task_id`;
+    const before = yield* read;
+    yield* TestClock.setTime(Date.parse(now) + 1_000);
+    const duty = Duty.make(false);
+    yield* Effect.gen(function* () {
+      yield* Layer.build(makeScheduledTaskServiceLayer({ sql }));
+      yield* TestClock.adjust(1);
+      assert.deepStrictEqual(yield* read, before);
+
+      Duty.startShift(duty, 0);
+      yield* TestClock.adjust(1);
+      const [awaited, inProgress] = yield* read;
+      assert.isNull(awaited?.pending_outcome_message_id);
+      assert.deepStrictEqual(inProgress, before[1]);
+    }).pipe(Effect.scoped, Effect.provideService(Duty.Duty, duty));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 const restartAfterInterruptedRun = (

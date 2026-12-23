@@ -112,6 +112,7 @@ import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 import { useShallow } from "zustand/react/shallow";
 import { draftModelSelectionApplies } from "./lib/chatThreadActions";
+import { holdClientSwapWhile } from "./lib/clientSwap";
 import { createDeferredStorage, createMemoryStorage } from "./lib/storage";
 import { getDefaultServerModel } from "./providerModels";
 import {
@@ -4945,6 +4946,21 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
 composerDraftLoadedState = partializeComposerDraftStoreState(composerDraftStore.getState());
 
 export const useComposerDraftStore = composerDraftStore;
+
+// Drafts come back from storage, so hold while one, or an image or file in one, is not in it.
+holdClientSwapWhile(
+  () =>
+    !composerDebouncedStorage.flush() ||
+    composerDraftPendingWrite !== composerDraftLastWrite ||
+    // The rewound message returns to its draft only after the server has dropped it.
+    composerDraftStore.getState().rewindingThreadKeys.size > 0 ||
+    Object.values(composerDraftStore.getState().draftsByThreadKey).some(
+      (draft) =>
+        draft.nonPersistedImageIds.length > 0 ||
+        // Storage keeps no bytes, so a file whose upload failed would have to be attached again.
+        draft.files.some((file) => file.file !== null && file.uploadedAttachmentId === undefined),
+    ),
+);
 
 export function subscribeComposerDraftModelReconciliation(input: {
   readonly registry: AtomRegistry.AtomRegistry;

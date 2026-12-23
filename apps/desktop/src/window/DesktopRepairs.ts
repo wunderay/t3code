@@ -1,7 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers -- The maintenance host also starts from a backend failure, before any window or Effect service it could use exists.
+import { isAppPage, receiveAllowed } from "./allowClient.ts";
 import { idleDatabase, idleProcesses, idleServer, idleWindow } from "./idleRestart.ts";
-import { desktopClient } from "./liveClient.ts";
+import { desktopClient, reloadPage, type LiveClientPage } from "./liveClient.ts";
+import { desktopShell } from "../live/liveShell.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { CLIENT_READY_SCRIPT, CLIENT_STARTED_SCRIPT } from "@t3tools/shared/clientSwap";
 import { checkDrives, driveRoots } from "@t3tools/shared/windowsDriveProtection";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
@@ -366,8 +369,7 @@ export async function installRepairs(
       checking = false;
     }
   };
-  const trusted = (frame: Electron.WebFrameMain | null) =>
-    frame === parent.webContents.mainFrame && frame.url.startsWith(applicationUrl);
+  const trusted = isAppPage(parent.webContents, applicationUrl);
   const preference = paths.join(home, "restart-when-idle");
   const localRequest = paths.join(environment.resourcesPath, "restart-" + process.pid + ".pending");
   const supported = environment.platform === "win32";
@@ -475,20 +477,81 @@ export async function installRepairs(
       inspecting = false;
     }
   });
-  const poll = () => {
-    if (!background()) reset();
-    else {
-      parent.webContents.send("t3:check-restart");
-      void desktopClient
-        .poll(
-          paths.join(home, "clients", environment.appVersion),
-          (path) => runIO(fs.readFileString(path).pipe(Effect.orElseSucceed(() => undefined))),
-          idle,
-          () => parent.webContents.reloadIgnoringCache(),
-        )
-        .catch(() => notify("Client reload failed"));
-    }
+  // A page that crashed or hangs never answers, which counts as no.
+  const ask = (question: string) =>
+    runIO(
+      Effect.promise(() =>
+        parent.webContents.executeJavaScript(question).catch(() => undefined),
+      ).pipe(
+        Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.undefined }),
+        Effect.map((answer) => answer === true),
+      ),
+    );
+  const trust = (message: string, detail: string) =>
+    Electron.dialog
+      .showMessageBox(parent, {
+        type: "question",
+        message,
+        detail,
+        buttons: [m(msg("Cancel")), m(msg("Trust and Use"))],
+        defaultId: 0,
+        cancelId: 0,
+      })
+      .then(({ response }) => response === 1);
+  const approveShell = () =>
+    trust(
+      m(msg("Use the changed desktop app?")),
+      m(
+        msg(
+          "This live build also changes T3 Code's menus and what its window can do on this computer. Only use code you trust: it can do anything your account can. Your agents keep running.",
+        ),
+      ),
+    );
+  const clientPage: LiveClientPage = {
+    approve: () =>
+      trust(
+        m(msg("Use the changed interface?")),
+        m(
+          msg(
+            "Only use code you trust. T3 Code switches once uploads, recordings and open forms are finished and separate thread windows are closed. Your agents keep running, and pages in the built-in browser reload once no agent is using them. To go back, open the command palette and choose Custom frontend.",
+          ),
+        ),
+      ),
+    // apps/web/src/lib/clientSwap.ts answers.
+    ready: () => ask(CLIENT_READY_SCRIPT),
+    started: () => ask(CLIENT_STARTED_SCRIPT),
+    reload: () => runIO(reloadPage(parent.webContents)),
+    refused: () =>
+      void Electron.dialog
+        .showMessageBox(parent, {
+          type: "warning",
+          message: m(msg("The changed interface did not start.")),
+          detail: m(msg("T3 Code went back to the previous one. Your agents kept running.")),
+        })
+        .catch(() => shared.log({ client: "dialog unavailable" })),
   };
+  const followLiveBuild = async () => {
+    if (await desktopShell.poll(approveShell)) {
+      const { problem } = desktopShell.status();
+      if (problem !== null) shared.log({ shell: problem });
+      notify("");
+    }
+    // After the app itself, whose handlers the client of the same build may use.
+    if (!desktopShell.working()) await desktopClient.poll(clientPage);
+  };
+  const poll = () => {
+    void followLiveBuild().catch(() => {
+      shared.log({ client: "swap failed" });
+      notify("Client reload failed");
+    });
+    if (!supported) return;
+    if (!background()) reset();
+    else parent.webContents.send("t3:check-restart");
+  };
+  receiveAllowed(parent.webContents, applicationUrl, (hash) => {
+    desktopClient.allow(hash);
+    desktopShell.allow(hash);
+  });
   parent.webContents.ipc.handle("t3:repairs", async (event, action: unknown, value: unknown) => {
     if (!trusted(event.senderFrame)) throw Error("Untrusted repair settings request");
     if (action === "configure") shared.configure(value);
@@ -512,6 +575,7 @@ export async function installRepairs(
     } else if (action !== "status") throw Error("Unknown repair action");
     return {
       ...shared.status(),
+      liveBuild: desktopShell.status(),
       ...(environment.platform === "win32"
         ? {
             idleRestart: automatic,
@@ -548,7 +612,7 @@ export async function installRepairs(
   void runIO(
     Effect.sync(() => {
       checkDrill();
-      if (supported) poll();
+      poll();
     }).pipe(Effect.repeat(Schedule.spaced("10 seconds"))),
     { signal: lifetime.signal },
   ).catch(() => {

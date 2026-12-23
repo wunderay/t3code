@@ -1,3 +1,4 @@
+import { SkeletonRows } from "../LoadingGhosts";
 import { useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -64,6 +65,30 @@ export function CloudSessionsPage() {
     </SidebarInset>
   ) : (
     <CloudSessions environmentId={environmentId} />
+  );
+}
+
+/** What stands in for the list: rows until it is known, and nothing for an error, which has its own line. */
+export function NoCloudSessions({
+  query,
+}: {
+  readonly query: { data: unknown; error: string | null; isPending: boolean };
+}) {
+  const gt = useGT();
+  if (query.data === null) {
+    return query.isPending && query.error === null ? (
+      <SkeletonRows
+        label={gt`Loading cloud sessions…`}
+        detail
+        className="divide-y divide-border rounded-lg border border-border"
+        rowClassName="px-3 py-2.5"
+      />
+    ) : null;
+  }
+  return (
+    <p className="px-1 text-sm text-muted-foreground">
+      <T>No cloud sessions yet.</T>
+    </p>
   );
 }
 
@@ -284,13 +309,7 @@ function CloudSessions({ environmentId }: { readonly environmentId: EnvironmentI
                 <p className="text-xs text-destructive-foreground">{sessionsQuery.error}</p>
               ) : null}
               {sessions.length === 0 ? (
-                <p className="px-1 text-sm text-muted-foreground">
-                  {sessionsQuery.isPending ? (
-                    <T>Loading cloud sessions…</T>
-                  ) : (
-                    <T>No cloud sessions yet.</T>
-                  )}
-                </p>
+                <NoCloudSessions query={sessionsQuery} />
               ) : (
                 <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
                   {sessions.map((session) => (

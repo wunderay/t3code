@@ -1,4 +1,5 @@
 import { T, useGT } from "gt-react";
+import { useHoldClientSwap } from "~/hooks/useHoldClientSwap";
 import { useState } from "react";
 import {
   AuthSourceControlWriteScope,
@@ -55,6 +56,8 @@ export function PullRequestMarkdownEditor({
     setSeed(value);
     setDraft(value);
   }
+  // The preview takes the place of the field.
+  useHoldClientSwap(draft !== value);
   const empty = draft.trim().length === 0;
   const saveDisabled = !canWriteSourceControl || saving || (empty && !allowEmpty);
 

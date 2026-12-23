@@ -34,14 +34,16 @@ import type {
   TurnItemId,
 } from "@t3tools/contracts";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjects } from "./projects";
+import { orchestrationEnvironment } from "./orchestration";
 import { environmentPresentations } from "./presentation";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
 import {
   allEnvironmentProjectSnapshotsReadyAtom,
   allEnvironmentShellsBootstrappedAtom,
+  shellsAnswerAtom,
 } from "./shell";
 import { environmentThreadDetails, environmentThreadShells, threadFamilies } from "./threads";
 import { waitForAtomValue } from "./waitForAtomValue";
@@ -50,6 +52,7 @@ import {
   hasAnyThreadSubagents,
   hasSettledDelegatedChild,
 } from "@t3tools/client-runtime/state/thread-subagents";
+import { threadShellActiveAt } from "@t3tools/client-runtime/state/thread-family-sort";
 import { quietThreadShellList, threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 
 const EMPTY_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
@@ -206,6 +209,10 @@ export function usePaletteThreadShells(): ReadonlyArray<EnvironmentThreadShell> 
 
 export function useAllEnvironmentShellsBootstrapped(): boolean {
   return useAtomValue(allEnvironmentShellsBootstrappedAtom);
+}
+
+export function useShellsAnswer() {
+  return useAtomValue(shellsAnswerAtom);
 }
 
 export function useAllEnvironmentProjectSnapshotsReady(): boolean {
@@ -762,6 +769,85 @@ const reopenedRemoteTasksAtomFamily = Atom.family((key: string) => {
 export function useReopenedRemoteTasks(ref: ScopedThreadRef | null): ReadonlySet<NodeId> {
   return useAtomValue(
     ref === null ? EMPTY_NODE_ID_SET_ATOM : reopenedRemoteTasksAtomFamily(threadKey(ref)),
+  );
+}
+
+interface RemoteTaskThread {
+  readonly title: string;
+  /** Null until its environment has listed the thread here. */
+  readonly activeAt: DateTime.Utc | null;
+}
+
+const EMPTY_REMOTE_THREADS: ReadonlyMap<string, RemoteTaskThread> = new Map();
+const EMPTY_REMOTE_THREADS_ATOM = Atom.make(EMPTY_REMOTE_THREADS);
+
+export const createRemoteTaskThreadsAtom = (read: {
+  readonly tasks: Atom.Atom<
+    ReadonlyArray<{ readonly remoteChild?: ScopedThreadRef | undefined }> | undefined
+  >;
+  readonly shell: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<Pick<EnvironmentThreadShell, "title" | "source"> | null>;
+  readonly connectionPhase: (environmentId: EnvironmentId) => Atom.Atom<string | undefined>;
+  readonly titles: (target: {
+    readonly environmentId: EnvironmentId;
+    readonly input: { readonly threadIds: ReadonlyArray<ThreadId> };
+  }) => Atom.Atom<AsyncResult.AsyncResult<Readonly<Record<string, string>>, unknown>>;
+}) =>
+  Atom.make((get): ReadonlyMap<string, RemoteTaskThread> => {
+    // One more thread to look up is a new query, empty until it answers.
+    const known = Option.getOrElse(
+      get.self<ReadonlyMap<string, RemoteTaskThread>>(),
+      () => EMPTY_REMOTE_THREADS,
+    );
+    const threads = new Map<string, RemoteTaskThread>();
+    const unlisted = new Map<EnvironmentId, Set<ThreadId>>();
+    for (const { remoteChild: child } of get(read.tasks) ?? []) {
+      if (child === undefined) continue;
+      const shell = get(read.shell(child));
+      const thread =
+        shell === null
+          ? known.get(threadKey(child))
+          : { title: shell.title, activeAt: threadShellActiveAt(shell.source) };
+      if (thread !== undefined) threads.set(threadKey(child), thread);
+      if (shell === null && get(read.connectionPhase(child.environmentId)) === "connected") {
+        const threadIds = unlisted.get(child.environmentId) ?? new Set();
+        unlisted.set(child.environmentId, threadIds.add(child.threadId));
+      }
+    }
+    for (const [environmentId, threadIds] of unlisted) {
+      const query = read.titles({ environmentId, input: { threadIds: [...threadIds] } });
+      const found = Option.getOrUndefined(AsyncResult.value(get(query)));
+      if (found === undefined) continue;
+      for (const threadId of threadIds) {
+        const childKey = threadKey({ environmentId, threadId });
+        const title = found[threadId];
+        // The answer leaves out a deleted thread.
+        if (title === undefined) threads.delete(childKey);
+        else threads.set(childKey, { title, activeAt: threads.get(childKey)?.activeAt ?? null });
+      }
+    }
+    return threads;
+  }).pipe(Atom.withEquality(Equal.equals));
+
+const remoteTaskThreadsAtomFamily = Atom.family((key: string) =>
+  createRemoteTaskThreadsAtom({
+    tasks: Atom.map(
+      environmentThreadDetails.quietThreadAtom(parseThreadKey(key)),
+      (thread) => thread?.projection.subagents,
+    ),
+    shell: environmentThreadShells.quietThreadShellAtom,
+    connectionPhase: environmentPresentations.connectionPhaseAtom,
+    titles: orchestrationEnvironment.threadTitles,
+  }).pipe(Atom.withLabel(`web-remote-task-threads:${key}`)),
+);
+
+/** By thread key, what is known of the threads that `ref`'s remote tasks run in. */
+export function useRemoteTaskThreads(
+  ref: ScopedThreadRef | null,
+): ReadonlyMap<string, RemoteTaskThread> {
+  return useAtomValue(
+    ref === null ? EMPTY_REMOTE_THREADS_ATOM : remoteTaskThreadsAtomFamily(threadKey(ref)),
   );
 }
 

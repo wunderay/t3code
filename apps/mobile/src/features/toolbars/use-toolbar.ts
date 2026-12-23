@@ -1,18 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
-import { Platform } from "react-native";
-
-import type { ToolbarName } from "../../persistence/mobile-preferences";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { HOME_TOOLBAR, type HomeToolbarItem } from "./home-toolbar";
 import {
-  resolveToolbar,
-  storedToolbar,
+  editSavedToolbars,
   threadToolbar,
   type ThreadToolbarItem,
   type ToolbarDefinition,
-} from "./toolbar-model";
+  type ToolbarName,
+} from "@t3tools/client-runtime/toolbars";
+import { AsyncResult } from "effect/reactivity";
+import { Platform } from "react-native";
+
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { HOME_TOOLBAR, type HomeToolbarItem } from "./home-toolbar";
 
 export type ToolbarItem = HomeToolbarItem | ThreadToolbarItem;
 
@@ -32,10 +31,8 @@ export function useEditToolbar<Item extends ToolbarItem>(
   const save = useAtomCommand(saveMobilePreferences);
   return (change: (layout: ReadonlyArray<Item>) => ReadonlyArray<Item>) =>
     void save({
-      transform: (current) => {
-        const saved = current.toolbars?.[name];
-        const stored = storedToolbar(definition, change(resolveToolbar(definition, saved)));
-        return { toolbars: { ...current.toolbars, [name]: stored } };
-      },
+      transform: (current) => ({
+        toolbars: editSavedToolbars(current.toolbars, name, definition, change),
+      }),
     });
 }

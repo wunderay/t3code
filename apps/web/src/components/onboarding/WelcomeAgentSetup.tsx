@@ -14,6 +14,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
+import { useAtomValue } from "@effect/atom-react";
 import type { Atom } from "effect/reactivity";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
@@ -38,8 +39,10 @@ import {
 } from "../../onboarding/welcomeSetup.logic";
 import { isFirstClassAgentDriver, welcomeAgentState } from "../../onboarding/welcomePage.logic";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentUnreachableAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
+import { environmentShellWaitAtom, FAILED } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import { CommandBlock } from "../CommandBlock";
@@ -48,6 +51,7 @@ import { ProviderAuthCredentialsForm } from "../settings/ProviderAuthenticationS
 import { readProviderAuthCallbackMode } from "../settings/providerSignInRouting";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
+import { Spinner } from "../ui/spinner";
 
 type ComputerSettings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
 type Platform = "darwin" | "linux" | "windows" | "unknown";
@@ -128,6 +132,19 @@ export function ReadyMark() {
       <T context="agent status">Ready</T>
     </span>
   );
+}
+
+/** Turns only while the computer can still answer; the text beside it stays. */
+export function AnswerSpinner({
+  environmentId,
+  size,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly size: "xs" | "sm";
+}) {
+  const turnedOff = useAtomValue(environmentUnreachableAtom(environmentId));
+  const wait = useAtomValue(environmentShellWaitAtom(environmentId));
+  return !turnedOff && wait < FAILED ? <Spinner size={size} aria-hidden /> : null;
 }
 
 function commandFailureMessage(result: AtomCommandResult<unknown, unknown>, m: M) {
@@ -589,7 +606,10 @@ export function SetupAgentRow({
         provider.message ??
         null)
       ) : phase === "wait" ? (
-        gt`Checking…`
+        <span className="flex items-center gap-1.5">
+          <AnswerSpinner environmentId={environmentId} size="xs" />
+          {gt`Checking…`}
+        </span>
       ) : waiting ? (
         installedLine
       ) : (

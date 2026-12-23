@@ -1,4 +1,5 @@
 import type { MessageId, RunId } from "@t3tools/contracts";
+import { keepMapAcrossClientSwap } from "~/lib/clientSwap";
 
 export interface TimelineRunObservation {
   readonly threadKey: string | null;
@@ -108,6 +109,7 @@ export interface RememberedTimelinePosition {
 }
 
 const rememberedTimelinePositions = new Map<string, RememberedTimelinePosition>();
+keepMapAcrossClientSwap("timeline-positions", rememberedTimelinePositions);
 
 export function readTimelinePosition(threadKey: string) {
   return rememberedTimelinePositions.get(threadKey);

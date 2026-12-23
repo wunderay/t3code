@@ -43,6 +43,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
+import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useFloatingBottom } from "../../ui/bottomInsets.ts";
@@ -77,8 +78,9 @@ function useNowMinuteMs(): number {
   return Date.parse(`${minute}:00Z`);
 }
 
-/** The collapsed pill's height and the room above it. */
-const HOST_PRESSURE_COLLAPSED_HEIGHT = 42 + 2 + 8;
+const ROW_HEIGHT = 42;
+/** With Dismiss all, whose summary beside it needs a second line. */
+const ROW_WITH_BUTTON_HEIGHT = 48;
 
 // Leaving the warning for another screen collapses it, as opening a thread does.
 const CollapseWarning = createContext<() => void>(() => {});
@@ -122,7 +124,9 @@ export function HostPressurePill(props: {
     }
   }
   const visible = loaded && strained.length > 0;
-  const clearance = visible ? bottomOffset + HOST_PRESSURE_COLLAPSED_HEIGHT : 0;
+  const rowHeight = strained.length > 1 ? ROW_WITH_BUTTON_HEIGHT : ROW_HEIGHT;
+  // The collapsed pill, its border and the room above it.
+  const clearance = visible ? bottomOffset + rowHeight + 2 + 8 : 0;
   const { onClearanceChange } = props;
   useEffect(() => {
     onClearanceChange?.(clearance);
@@ -168,14 +172,14 @@ export function HostPressurePill(props: {
         <Pressable
           onPress={() => setExpanded((current) => !current)}
           layout={{
-            minHeight: 42,
+            minHeight: rowHeight,
             flexDirection: "row",
             alignItems: "center",
             gap: 8,
             paddingLeft: 14,
             paddingRight: 12,
-            paddingTop: 8,
-            paddingBottom: 8,
+            paddingTop: 4,
+            paddingBottom: 4,
           }}
         >
           <Icon name="exclamationmark.triangle" size={14} color={theme.warningForeground} />
@@ -183,12 +187,20 @@ export function HostPressurePill(props: {
             fontSize={13}
             fontWeight="medium"
             color={theme.warningForeground}
-            numberOfLines={1}
+            numberOfLines={only === null ? 2 : 1}
             iosRenderer="label"
             layout={{ flex: 1, minWidth: 0 }}
           >
             {title}
           </Text>
+          {only === null ? (
+            <Button
+              label={m(msg("Dismiss all"))}
+              compact
+              surface={theme.warningBackground}
+              onPress={() => hide(canHideUntilClear ? "untilClear" : "hour")}
+            />
+          ) : null}
           <Icon
             name={expanded ? "chevron.up" : "chevron.down"}
             size={11}

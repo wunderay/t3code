@@ -1,6 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
+import { kept } from "../live/kept.ts";
+
 type Renderer = Pick<Electron.WebContents, "on" | "removeListener" | "isDestroyed">;
 
 type Claim = {
@@ -8,7 +10,11 @@ type Claim = {
   saving: boolean;
 };
 
-const documents = new WeakMap<Renderer, Map<string, Claim>>();
+const documents = kept(
+  "SSH onboarding claims",
+  1,
+  () => new WeakMap<Renderer, Map<string, Claim>>(),
+);
 
 export function watchDocument(renderer: Renderer) {
   const existing = documents.get(renderer);

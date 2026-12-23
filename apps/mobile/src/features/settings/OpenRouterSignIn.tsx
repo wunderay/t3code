@@ -33,6 +33,7 @@ export function OpenRouterSignIn({
   const gt = useGT();
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [code, setCode] = useState("");
+  const [finishing, setFinishing] = useState(false);
   const [error, setError] = useState("");
 
   const start = async () => {
@@ -79,6 +80,7 @@ export function OpenRouterSignIn({
 
   const finish = async (state: string) => {
     setError("");
+    setFinishing(true);
     try {
       await runSpeech(finishOpenRouterSignIn(prepared, state, code.trim()));
       onSignedIn();
@@ -89,6 +91,7 @@ export function OpenRouterSignIn({
           : gt`OpenRouter didn’t accept this code. Sign in again.`,
       );
     }
+    setFinishing(false);
   };
 
   return (
@@ -108,6 +111,7 @@ export function OpenRouterSignIn({
           <Button
             label={gt`Finish`}
             size="compact"
+            loading={finishing}
             disabled={!code.trim()}
             onPress={() => void finish(phase.state)}
           />
@@ -118,7 +122,7 @@ export function OpenRouterSignIn({
           tone="contrast"
           size="compact"
           leading={<ProviderIcon provider="openrouter" size={16} />}
-          disabled={phase.kind === "starting"}
+          loading={phase.kind === "starting"}
           onPress={() => void start()}
         />
       )}

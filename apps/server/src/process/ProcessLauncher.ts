@@ -8,6 +8,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as NonBlockingSpawner from "./NonBlockingSpawner.ts";
+import * as Generation from "../hot/Generation.ts";
 
 /**
  * Exposes the active Linux process-launcher helper PID so callers such as port discovery can
@@ -71,4 +72,5 @@ const make = Effect.fn("ProcessLauncher.make")(function* (responseTimeout?: Dura
  */
 export const layerServer = Layer.effectContext(make()).pipe(
   Layer.provide(NonBlockingSpawner.layer),
+  Generation.hostLayer("process-launcher", 1),
 );

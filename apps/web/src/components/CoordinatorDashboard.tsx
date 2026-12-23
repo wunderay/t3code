@@ -11,6 +11,7 @@ import type { CoordinatorSnapshot, EnvironmentId } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { Link } from "@tanstack/react-router";
 import { msg, part, Plural, plural, T, useGT, useMessages, Var } from "gt-react";
+import { SkeletonRows } from "./LoadingGhosts";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { coordinatorEnvironment } from "../state/coordinator";
 import { useQuietThreadShells } from "../state/entities";
@@ -496,9 +497,16 @@ export function CoordinatorDashboard({
           labels={data.configuration.labels}
           now={now}
         />
+      ) : error === null ? (
+        <SkeletonRows
+          label={gt`Loading…`}
+          detail
+          className="space-y-3"
+          rowClassName="rounded-lg border px-3 py-3"
+        />
       ) : (
         <p role="status" className="text-sm text-muted-foreground">
-          {error ?? gt`Loading…`}
+          {error}
         </p>
       )}
     </aside>

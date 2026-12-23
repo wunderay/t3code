@@ -21,6 +21,10 @@ const state = vi.hoisted(() => ({
   gitResult: Promise.resolve<object | null>(null),
 }));
 
+vi.mock("../../../components/ui/Loading", () => ({
+  LoadingLine: () => null,
+  SkeletonRows: () => null,
+}));
 vi.mock("../../../lib/appState", () => ({
   subscribeAppActive: (wake: () => void) => {
     state.wake = wake;
@@ -83,7 +87,7 @@ vi.mock("../../../state/use-selected-thread-git-state", () => ({
   }),
 }));
 vi.mock("../../../state/queries", () => ({
-  usePaginatedBranches: () => ({ data: null, refs: [], isPending: false }),
+  usePaginatedBranches: () => ({ data: null, refs: [], isLoading: false }),
 }));
 vi.mock("../../../state/use-selected-thread-git-actions", () => ({
   useSelectedThreadGitActions: () => ({

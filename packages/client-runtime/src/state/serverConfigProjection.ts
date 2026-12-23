@@ -325,6 +325,17 @@ export function applyServerConfigProjection(
           source: "live",
         });
       });
+    case "serverUpdateNoticeUpdated":
+      return Option.map(current, (projection) => {
+        const { serverUpdateNotice: _previous, ...config } = projection.config;
+        const { targetVersion } = event.payload;
+        return {
+          config:
+            targetVersion === null ? config : { ...config, serverUpdateNotice: targetVersion },
+          latestEvent: event,
+          source: "live",
+        };
+      });
     case "usageLimitSourcesUpdated":
       return Option.flatMap(current, (projection) => {
         const previous = projection.config.usageLimitSources;

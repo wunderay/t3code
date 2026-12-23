@@ -33,6 +33,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as AuthConnectDevices from "../persistence/AuthConnectDevices.ts";
 import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
+import * as Generation from "../hot/Generation.ts";
 
 export interface BootstrapGrant {
   readonly method: ServerAuthBootstrapMethod;
@@ -351,13 +352,37 @@ const PAIRING_TOKEN_PATTERN = new RegExp(
   "i",
 );
 
+/** What a client may pair with from the start. Made once, so a live build does not renew it. */
+const seededGrants = Effect.fnUntraced(function* (config: ServerConfig.ServerConfig["Service"]) {
+  const grants = new Map<string, StoredBootstrapGrant>();
+  if (config.desktopBootstrapToken && config.desktopBootstrapSecret === undefined) {
+    grants.set(config.desktopBootstrapToken, {
+      method: "desktop-bootstrap",
+      scopes: AuthAdministrativeClientScopes,
+      subject: "desktop-bootstrap",
+      expiresAt: DateTime.add(yield* DateTime.now, {
+        milliseconds: Duration.toMillis(DESKTOP_BOOTSTRAP_TTL_HOURS),
+      }),
+      // Reloads and expired bearer sessions must be able to re-exchange the desktop seed.
+      remainingUses: "unbounded",
+    });
+  }
+  return grants;
+});
+
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const config = yield* ServerConfig.ServerConfig;
   const pairingLinks = yield* AuthPairingLinks.AuthPairingLinkRepository;
   const connectDevices = yield* AuthConnectDevices.AuthConnectDeviceRepository;
-  const seededGrantsRef = yield* Ref.make(new Map<string, StoredBootstrapGrant>());
-  const changesPubSub = yield* PubSub.unbounded<BootstrapCredentialChange>();
+  const { seededGrantsRef, changesPubSub } = yield* Generation.kept(
+    "pairing grants",
+    1,
+    Effect.all({
+      seededGrantsRef: Effect.flatMap(seededGrants(config), Ref.make),
+      changesPubSub: PubSub.unbounded<BootstrapCredentialChange>(),
+    }),
+  );
   const generatePairingToken = Effect.gen(function* () {
     let credential = "";
     while (credential.length < PAIRING_CODE_LENGTH) {
@@ -382,13 +407,6 @@ const make = Effect.gen(function* () {
     return credential;
   });
 
-  const seedGrant = (credential: string, grant: StoredBootstrapGrant) =>
-    Ref.update(seededGrantsRef, (current) => {
-      const next = new Map(current);
-      next.set(credential, grant);
-      return next;
-    });
-
   const emitUpsert = (pairingLink: AuthPairingLink) =>
     PubSub.publish(changesPubSub, {
       type: "pairingLinkUpserted",
@@ -410,20 +428,6 @@ const make = Effect.gen(function* () {
       : isValidDesktopBootstrapToken(desktopBootstrapSecret, credential, nowMs).pipe(
           Effect.provideService(Mac.Mac, mac),
         );
-
-  if (config.desktopBootstrapToken && desktopBootstrapSecret === undefined) {
-    const now = yield* DateTime.now;
-    yield* seedGrant(config.desktopBootstrapToken, {
-      method: "desktop-bootstrap",
-      scopes: AuthAdministrativeClientScopes,
-      subject: "desktop-bootstrap",
-      expiresAt: DateTime.add(now, {
-        milliseconds: Duration.toMillis(DESKTOP_BOOTSTRAP_TTL_HOURS),
-      }),
-      // Reloads and expired bearer sessions must be able to re-exchange the desktop seed.
-      remainingUses: "unbounded",
-    });
-  }
 
   const listActive: PairingGrantStore["Service"]["listActive"] = Effect.fn(
     "PairingGrantStore.listActive",

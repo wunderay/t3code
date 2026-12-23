@@ -15,6 +15,7 @@ import {
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type ReactNode, useState } from "react";
+import { SkeletonRows } from "../LoadingGhosts";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { randomUUID } from "../../lib/utils";
 import { coordinatorEnvironment } from "../../state/coordinator";
@@ -287,12 +288,20 @@ function DangerLiftList({
   const { data: board, error } = useEnvironmentQuery(
     coordinatorEnvironment.board({ environmentId, input: {} }),
   );
-  if (!board?.danger)
-    return (
+  if (!board)
+    return error === null ? (
+      <SkeletonRows
+        label={gt`Loading the danger list…`}
+        className="space-y-1 pt-2"
+        rowClassName=""
+      />
+    ) : (
       <p role="status" className="text-xs text-muted-foreground">
-        {error ?? gt`Loading the danger list…`}
+        {error}
       </p>
     );
+  // An older server sends no list.
+  if (!board.danger) return null;
   return (
     <div className="space-y-1 pt-2">
       {board.danger.map((rule) => (
@@ -376,9 +385,11 @@ function CoordinatorBoardSettings({
   const [caps, setCaps] = useState<Record<string, { usd?: string; hours?: string }>>({});
   const [notice, setNotice] = useState<string | null>(null);
   if (!board)
-    return (
+    return error === null ? (
+      <SkeletonRows label={gt`Loading routing and budgets…`} rows={4} detail rowClassName="py-2" />
+    ) : (
       <p role="status" className="text-sm text-muted-foreground">
-        {error ?? gt`Loading routing and budgets…`}
+        {error}
       </p>
     );
   const off = disabled || !allowed;

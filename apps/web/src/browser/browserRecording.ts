@@ -10,6 +10,7 @@ import { Atom } from "effect/reactivity";
 
 import { previewBridge } from "~/components/preview/previewBridge";
 import { ensureClientSettingsHydrated, getClientSettings } from "~/hooks/useSettings";
+import { holdClientSwapWhile } from "~/lib/clientSwap";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 import { createRecordingCompositor } from "./recordingCompositor";
@@ -173,6 +174,7 @@ export function useActiveBrowserRecordingTabIds(): ReadonlySet<string> {
 }
 
 const activeRecordings = new Map<string, ActiveRecording>();
+holdClientSwapWhile(() => activeRecordings.size > 0);
 let displayMediaGrantTail = Promise.resolve();
 let displayMediaGrantQueueDepth = 0;
 

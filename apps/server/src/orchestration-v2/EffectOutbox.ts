@@ -32,6 +32,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../serverActivation.ts";
+import { kept } from "../hot/Generation.ts";
 
 export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
@@ -406,14 +407,22 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
   EffectOutboxV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const available = {
-      control: yield* Queue.dropping<void>(64),
-      turns: yield* Queue.dropping<void>(64),
-      titles: yield* Queue.dropping<void>(64),
-      housekeeping: yield* Queue.dropping<void>(64),
-    } satisfies Record<EffectLane, Queue.Queue<void>>;
-    const cancellationSignals = new Map<string, Deferred.Deferred<void>>();
-    const settledSignals = new Map<string, Deferred.Deferred<void>>();
+    const { available, cancellationSignals, settledSignals } = yield* kept(
+      "effect outbox signals",
+      1,
+      Effect.gen(function* () {
+        return {
+          available: {
+            control: yield* Queue.dropping<void>(64),
+            turns: yield* Queue.dropping<void>(64),
+            titles: yield* Queue.dropping<void>(64),
+            housekeeping: yield* Queue.dropping<void>(64),
+          } satisfies Record<EffectLane, Queue.Queue<void>>,
+          cancellationSignals: new Map<string, Deferred.Deferred<void>>(),
+          settledSignals: new Map<string, Deferred.Deferred<void>>(),
+        };
+      }),
+    );
     const signalSettled = (effectIds: ReadonlyArray<string>) =>
       Effect.forEach(
         effectIds,

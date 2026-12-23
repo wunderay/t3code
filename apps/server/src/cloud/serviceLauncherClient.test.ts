@@ -14,6 +14,7 @@ import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { asLiveBuildOf } from "../../testkit/LiveBuildHost.ts";
 import * as DatabaseMigrationProgress from "../persistence/DatabaseMigrationProgress.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { SERVICE_LOG_MAX_BYTES } from "../serviceLauncher.ts";
@@ -266,6 +267,24 @@ it.effect("stops the server when the launcher asks over IPC", () =>
     host.emit({ type: "stop" });
     yield* Fiber.join(stopped);
   }),
+);
+
+it.effect.each([
+  { childVersion: "0.1.1613", managed: true },
+  { childVersion: "0.1.1700", managed: "version-mismatch" },
+])(
+  "a live build of another version, applied to 0.1.1613, starts under a launcher of $childVersion: $managed",
+  ({ childVersion, managed }) =>
+    Effect.gen(function* () {
+      const host = new FakeLauncherProcess({ protocol: SERVICE_LAUNCHER_PROTOCOL, childVersion });
+      const mode = yield* ServiceLauncherClient.resolveServiceLauncherMode().pipe(
+        Effect.provideService(ServiceLauncherClient.ServiceLauncherHostProcess, host),
+        Effect.provideService(HostProcess.Environment, host.env),
+        asLiveBuildOf("0.1.1613"),
+        Effect.match({ onFailure: (error) => error.operation, onSuccess: (mode) => mode.managed }),
+      );
+      expect(mode).toBe(managed);
+    }),
 );
 
 it.effect("ignores launcher context inherited without an IPC channel", () =>

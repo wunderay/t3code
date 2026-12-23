@@ -129,6 +129,7 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
+import { ThreadMessageBars } from "./ThreadMessageBars";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
 import { TimelineMinimap } from "./TimelineMinimap";
@@ -294,6 +295,8 @@ interface MessagesTimelineProps {
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
   syncing?: boolean;
+  /** The messages keep failing to load: nothing may look on its way. */
+  loadFailed?: boolean;
   runlessWorkActive?: boolean;
   activeTurnStartedAt?: string | null;
   /** Replaces "Thinking" while the active run's provider has not started a turn. */
@@ -439,6 +442,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onReplyToResponse,
   isWorking,
   syncing = false,
+  loadFailed = false,
   runlessWorkActive = false,
   activeTurnStartedAt = null,
   providerStartingLabel = null,
@@ -1872,7 +1876,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     <TimelineListFooter
       composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
       onGrow={onFooterGrow}
-      status={footerStatus}
+      status={loading ? null : footerStatus}
     >
       {gapControls(null)}
       {footer}
@@ -1892,6 +1896,21 @@ const ConversationTimeline = memo(function ConversationTimeline({
     </TimelineListFooter>
   );
 
+  // Over the list and not in it, so nothing here scrolls, is measured, or is cut off. The status
+  // line is held back already and reads the wait out, so the bars under it need neither.
+  const statusOverlay =
+    (loading || showsEmptyState) && footerStatus !== null ? (
+      <div className="chat-composer-lane pointer-events-none absolute inset-x-0 top-0">
+        {listHeaderLeadingContent}
+        {footerStatus}
+        {loading && !loadFailed ? (
+          <div aria-hidden data-timeline-loading-bars className="motion-safe:animate-skeleton">
+            <ThreadMessageBars />
+          </div>
+        ) : null}
+      </div>
+    ) : null;
+
   if (showsEmptyState) {
     return (
       <>
@@ -1901,12 +1920,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-loading={hideEmptyPlaceholder ? "true" : undefined}
           style={{ paddingBottom: hideEmptyPlaceholder ? undefined : emptyPlaceholderInset }}
         >
-          {footerStatus === null ? null : (
-            <div className="chat-composer-lane pointer-events-none absolute inset-x-0 top-0">
-              {listHeaderLeadingContent}
-              {footerStatus}
-            </div>
-          )}
+          {statusOverlay}
           {hideEmptyPlaceholder ? null : (
             <Empty size="compact">
               <EmptyMedia variant="icon">
@@ -2001,6 +2015,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
             />
+            {statusOverlay}
             {timelineScrollNode ? (
               <TimelineMinimap
                 ref={minimapRef}

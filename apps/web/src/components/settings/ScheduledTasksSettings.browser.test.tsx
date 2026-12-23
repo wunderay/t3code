@@ -64,6 +64,8 @@ const state = vi.hoisted(() => ({
   connected: true,
   pendingPhase: null as "connecting" | "connected" | null,
   tasksLoaded: true,
+  // What reading a webhook task's deliveries gives: pending until it has data or an error.
+  deliveries: { data: null, error: null } as { data: unknown; error: string | null },
   remove: vi.fn(),
   tasks: [] as ScheduledTask[],
   secondary: false,
@@ -71,6 +73,7 @@ const state = vi.hoisted(() => ({
   settings: null as unknown as UnifiedSettings,
   upsert: vi.fn(),
 }));
+const deliveriesRead = {};
 const secondaryId = EnvironmentId.make("secondary");
 const permissions = new Map<string, Atom.Writable<boolean>>();
 type TaskList = { readonly tasks: ReadonlyArray<ScheduledTask>; readonly timeZone: string };
@@ -157,6 +160,7 @@ vi.mock(import("../../state/server"), async (original) => {
       },
       scheduledTasksLive: (({ environmentId }: { environmentId: string }) =>
         taskList(environmentId)) as never,
+      scheduledTaskWebhookDeliveries: (() => deliveriesRead) as never,
       upsertScheduledTask: {
         ...actual.serverEnvironment.upsertScheduledTask,
         run: state.upsert,
@@ -183,6 +187,7 @@ vi.mock(import("../../state/query"), async (original) => ({
     error: null,
     isPending: false,
     refresh: vi.fn(),
+    ...(request === deliveriesRead ? state.deliveries : null),
   })) as never,
 }));
 vi.mock(import("../../state/environments"), async (original) => ({
@@ -361,6 +366,26 @@ describe("ScheduledTasksSettings", () => {
     state.pendingPhase = null;
     await screen.rerender(<ScheduledTasksSettings key="disconnected" />);
     await expect.element(screen.getByText(/Not connected: Laptop/)).toBeVisible();
+  });
+
+  it("draws rows for webhook deliveries only until they load or fail", async () => {
+    setup();
+    state.tasks = [{ ...task, threadId: null, schedule: { type: "webhook", signature: null } }];
+    await using screen = await render(<ScheduledTasksSettings />);
+    const rows = page.getByRole("status", { name: "Loading deliveries…" });
+    for (const [deliveries, shown, loading] of [
+      [{ data: null, error: null }, "Recent requests to this task's webhook URL.", 1],
+      [{ data: null, error: "The server is gone." }, "The server is gone.", 0],
+      [{ data: { deliveries: [] }, error: null }, "No requests yet.", 0],
+    ] as const) {
+      state.deliveries = deliveries;
+      await screen.getByRole("button", { name: "Actions for Review issues" }).click();
+      await page.getByRole("menuitem", { name: "Deliveries" }).click();
+      await expect.element(page.getByText(shown)).toBeVisible();
+      expect(rows.elements()).toHaveLength(loading);
+      await page.getByRole("button", { name: "Done" }).click();
+      await expect.element(page.getByText(shown)).not.toBeInTheDocument();
+    }
   });
 
   it("creates on a permitted secondary and reacts to permission changes", async () => {

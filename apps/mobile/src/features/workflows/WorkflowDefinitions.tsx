@@ -21,6 +21,7 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -175,7 +176,7 @@ export function WorkflowDefinitions({ route }: StaticScreenProps<Params>) {
             <Button label={gt`Retry`} onPress={query.refresh} />
           </>
         ) : !data ? (
-          <Text>{gt`Loading…`}</Text>
+          <SkeletonRows label={gt`Loading…`} detail className="min-h-18 px-0" />
         ) : null}
         {data && (
           <>

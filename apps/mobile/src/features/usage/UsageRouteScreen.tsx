@@ -52,6 +52,7 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { useReduceMotionEnabled } from "../../lib/appState";
 import { AppText as Text } from "../../components/ui/AppText";
+import { LoadingLine } from "../../components/ui/Loading";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { cn } from "../../lib/cn";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -397,9 +398,10 @@ function UsageScreen(props: {
                     </Text>
                   ) : null}
                   {isPending ? (
-                    <Text className="py-16 text-center text-base text-foreground-muted">
-                      <T>Scanning provider transcripts…</T>
-                    </Text>
+                    <LoadingLine
+                      label={gt`Scanning provider transcripts…`}
+                      className="text-center py-16"
+                    />
                   ) : selectedEnvironments.length === 0 ? (
                     <Text className="py-16 text-center text-base text-foreground-muted">
                       {gt`Select an environment to see usage.`}

@@ -176,7 +176,7 @@ export const layer: Layer.Layer<
           session: Option.none(),
         };
       }
-      const session = yield* sessions.get(input.providerSessionId);
+      const session = yield* sessions.get(input.providerSessionId, input.threadId);
       if (Option.isNone(session)) {
         // Interrupt/restart against a already-released session must not fail
         // the durable effect (and retry 5x). The turn may still look running
@@ -252,7 +252,7 @@ export const layer: Layer.Layer<
           ) {
             return;
           }
-          const session = yield* sessions.get(input.providerSessionId);
+          const session = yield* sessions.get(input.providerSessionId, input.threadId);
           if (Option.isNone(session) || session.value.applyModelSelection === undefined) return;
           yield* session.value.applyModelSelection({
             providerThread,
@@ -268,7 +268,7 @@ export const layer: Layer.Layer<
           (candidate) => candidate.id === thread.activeProviderThreadId,
         );
         if (!providerThread?.providerSessionId) return;
-        const session = yield* sessions.get(providerThread.providerSessionId);
+        const session = yield* sessions.get(providerThread.providerSessionId, input.threadId);
         if (Option.isNone(session) || session.value.applyThreadTitle === undefined) return;
         yield* session.value.applyThreadTitle({ providerThread, title: input.title });
       }),
@@ -277,7 +277,7 @@ export const layer: Layer.Layer<
           const loaded = yield* load({ ...input, operation: "interrupt" });
           const session = Option.isSome(loaded.session)
             ? loaded.session
-            : yield* sessions.get(input.providerSessionId);
+            : yield* sessions.get(input.providerSessionId, input.threadId);
           if (Option.isNone(session)) {
             if (input.subagent !== undefined) {
               return yield* new ProviderTurnControlError({

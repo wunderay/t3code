@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { HOME_TOOLBAR, type HomeToolbarItem } from "./home-toolbar";
 import {
+  dropToolbarRow,
+  editSavedToolbars,
   placeToolbarItem,
+  readSavedToolbars,
   removeToolbarItem,
   resolveToolbar,
   splitThreadToolbar,
@@ -13,9 +15,18 @@ import {
   toolbarMoves,
   toolbarPalette,
   type ThreadToolbarItem,
+  type ToolbarDefinition,
   type ToolbarMove,
-} from "./toolbar-model";
+} from "./toolbars.ts";
 
+const HOME_ITEMS = ["threads", "reviews", "usage", "workflows", "settings", "newThread"] as const;
+type HomeToolbarItem = (typeof HOME_ITEMS)[number];
+const HOME_TOOLBAR: ToolbarDefinition<HomeToolbarItem> = {
+  items: HOME_ITEMS,
+  defaults: HOME_ITEMS,
+  required: ["settings"],
+  last: "newThread",
+};
 const THREAD = threadToolbar("ios");
 const always = () => true;
 
@@ -36,6 +47,23 @@ describe("a stored toolbar", () => {
   it("is an empty bar when the user emptied it, and the defaults when nothing is stored", () => {
     expect(resolveToolbar(THREAD, [])).toEqual([]);
     expect(resolveToolbar(THREAD, undefined)).toEqual(["files", "devin", "git", "terminal"]);
+  });
+});
+
+describe("the bars in a preferences file", () => {
+  it("keeps only button ids and drops a bar that is not a list", () => {
+    expect(readSavedToolbars({ home: ["usage", 7, null, "threads"], thread: "files" })).toEqual({
+      home: ["usage", "threads"],
+    });
+    expect(readSavedToolbars(null)).toBeUndefined();
+  });
+
+  it("changes one bar and leaves the other as saved", () => {
+    const saved = { home: ["settings"], thread: ["files"] };
+    expect(editSavedToolbars(saved, "thread", THREAD, () => THREAD.defaults)).toEqual({
+      home: ["settings"],
+      thread: undefined,
+    });
   });
 });
 
@@ -75,6 +103,23 @@ describe("editing a toolbar without dragging", () => {
   });
 });
 
+describe("dragging a button through the list of rows", () => {
+  const rows = ["files", "git", "terminal", null, "find", "pin"] as const;
+  const drop = (item: ThreadToolbarItem, to: number) =>
+    dropToolbarRow(THREAD, ["files", "devin", "git", "terminal"], rows, item, to);
+
+  it("moves it on the bar, keeping the place of one this device lacks", () => {
+    expect(drop("terminal", 0)).toEqual(["terminal", "files", "devin", "git"]);
+    expect(drop("files", 2)).toEqual(["devin", "git", "terminal", "files"]);
+  });
+
+  it("puts one on the bar above the heading and takes one off below it", () => {
+    expect(drop("find", 3)).toEqual(["files", "devin", "git", "terminal", "find"]);
+    expect(drop("git", 3)).toEqual(["files", "devin", "terminal"]);
+    expect(drop("find", 5)).toEqual(["files", "devin", "git", "terminal"]);
+  });
+});
+
 describe("splitting a toolbar", () => {
   it("moves the last buttons that don't fit ahead of the palette, never a required one", () => {
     expect(
@@ -98,9 +143,9 @@ describe("splitting a toolbar", () => {
   });
 
   it("fits more buttons on a wide bar and no fewer than the default on a narrow one", () => {
-    expect(threadToolbarCapacity("android", 320)).toBe(3);
-    expect(threadToolbarCapacity("ios", 375)).toBe(4);
-    expect(threadToolbarCapacity("ios", 820)).toBe(9);
+    expect(threadToolbarCapacity("android", 320, 3)).toBe(3);
+    expect(threadToolbarCapacity("ios", 375, 4)).toBe(4);
+    expect(threadToolbarCapacity("ios", 820, 4)).toBe(9);
   });
 
   it("gives a thread's buttons the room this device really has", () => {

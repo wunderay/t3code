@@ -32,6 +32,7 @@ import {
   isSaveChord,
   staleAfterSave,
 } from "./WorkflowDefinitionEditor.logic";
+import { WorkflowFilesSkeleton } from "./WorkflowSkeletons";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 
 type DefinitionEditor = Editor<"file", undefined, undefined>;
@@ -405,11 +406,7 @@ export default function WorkflowDefinitionEditor({
         <WorkflowsEmpty title={gt`Could not read the workflow files`} description={query.error} />
       );
     }
-    return (
-      <p className="p-6 text-sm text-muted-foreground" role="status">
-        <T>Loading the workflow files…</T>
-      </p>
-    );
+    return <WorkflowFilesSkeleton />;
   }
   const { directory, single, files, problems, revision } = query.data;
   const open = (next: string | null) => {

@@ -202,7 +202,8 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
           </Text>
           <Button
             label={m(msg("Resume queue"))}
-            disabled={workspaceMissing || resuming || busyRunId !== null}
+            loading={resuming}
+            disabled={workspaceMissing || busyRunId !== null}
             onPress={() => {
               if (workspaceMissing) return;
               setResuming(true);

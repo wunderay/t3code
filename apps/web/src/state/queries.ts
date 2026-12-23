@@ -37,6 +37,8 @@ import type {
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
@@ -245,9 +247,12 @@ function vcsRefPageAtom(targetKey: string, cursor: number | undefined) {
 export function readInitialBranchRefs(environmentId: EnvironmentId, cwd: string) {
   const page = vcsRefPageAtom(JSON.stringify([environmentId, cwd, ""]), undefined);
   return Effect.runPromise(
-    AtomRegistry.getResult(appAtomRegistry, page).pipe(
-      Effect.map((result) => result.refs),
+    AtomRegistry.toStream(appAtomRegistry, page).pipe(
+      // A read that keeps failing goes on trying behind its error.
+      Stream.filter(AsyncResult.isSuccess),
+      Stream.runHead,
       Effect.timeout("5 seconds"),
+      Effect.map((result) => (Option.isSome(result) ? result.value.value.refs : [])),
       Effect.orElseSucceed(() => []),
     ),
   );

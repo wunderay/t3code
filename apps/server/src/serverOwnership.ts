@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Runtime from "effect/Runtime";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import {
@@ -38,6 +39,7 @@ import {
   clearPersistedServerRuntimeState,
   isProcessAlive,
   persistServerRuntimeState,
+  readLiveServerRuntimeState,
   readPersistedServerRuntimeState,
   type PersistedServerRuntimeState,
 } from "./serverRuntimeState.ts";
@@ -84,6 +86,9 @@ export class ServerOwnershipError extends Schema.TaggedError<ServerOwnershipErro
     return `Could not acquire server ownership of ${this.stateDir}.`;
   }
 }
+
+/** Longer than a `t3` command holds the lock for a change it makes while no server runs. */
+const COMMAND_TIMEOUT = "5 seconds";
 
 const isSqliteBusy = (cause: unknown) =>
   cause instanceof Error &&
@@ -380,3 +385,18 @@ export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(functi
       persistServerRuntimeState({ path: statePath, state: { ...state, ownerId } }),
   };
 });
+
+/**
+ * `acquireServerOwnership` for a server that starts. A `t3` command may hold the lock for a moment,
+ * so it waits for that, unless another server has recorded that it runs.
+ */
+export const acquireStartingServerOwnership = (statePath: string) =>
+  acquireServerOwnership(statePath).pipe(
+    Effect.retry({
+      while: (error) =>
+        error._tag === "ServerAlreadyRunningError"
+          ? Effect.map(readLiveServerRuntimeState(statePath), Option.isNone)
+          : false,
+      schedule: Schedule.spaced("100 millis").pipe(Schedule.upTo({ duration: COMMAND_TIMEOUT })),
+    }),
+  );

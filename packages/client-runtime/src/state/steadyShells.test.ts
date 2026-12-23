@@ -16,6 +16,7 @@ import {
   type SupervisorConnectionState,
 } from "../connection/model.ts";
 import type { EnvironmentCatalogState } from "./connections.ts";
+import { createShellLoadStepAtom, LOADING } from "./loadStep.ts";
 import { v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { EMPTY_SHELL_STATE, type EnvironmentShellState, ShellSyncError } from "./shell.ts";
 import {
@@ -521,6 +522,7 @@ describe("createSteadyShellAtoms", () => {
       catalogValueAtom: catalog,
       snapshotAtom: snapshots,
       shellStateAtom: shellStates,
+      shellLoadStepAtom: createShellLoadStepAtom(connections, shellStates),
       rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
       connectionStateAtom: connections,
       serverConfigValueAtom: Atom.family((_: EnvironmentId) => Atom.make(null)),
@@ -581,6 +583,7 @@ describe("createSteadyShellAtoms", () => {
       shellStateAtom: Atom.family((_: EnvironmentId) =>
         Atom.make<EnvironmentShellState>({ ...EMPTY_SHELL_STATE, status: "live" }),
       ),
+      shellLoadStepAtom: () => Atom.make(LOADING),
       rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
       connectionStateAtom: connections,
       serverConfigValueAtom: Atom.family((_: EnvironmentId) => Atom.make(null)),
@@ -628,6 +631,7 @@ describe("createSteadyShellAtoms", () => {
         Atom.make<OrchestrationV2ShellSnapshot | null>(cached.get(environmentId) ?? null),
       ),
       shellStateAtom: shellStates,
+      shellLoadStepAtom: createShellLoadStepAtom(connections, shellStates),
       rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
       connectionStateAtom: connections,
       serverConfigValueAtom: configs,
@@ -663,13 +667,26 @@ describe("createSteadyShellAtoms", () => {
       [A, B],
       [A, B],
     ]);
-    // A shell error shows as an error, not as a sync that never ends.
-    registry.set(shellStates(B), {
-      ...EMPTY_SHELL_STATE,
-      status: "cached",
-      error: Option.some(new ShellSyncError({ cause: new Error("stream failed") })),
+    // A shell that keeps failing is not a sync that never ends, nor one that comes and goes.
+    const error = Option.some(new ShellSyncError({ cause: new Error("stream failed") }));
+    const synced = [error, null, error, null, error].map((failure) => {
+      registry.set(
+        shellStates(B),
+        failure === null
+          ? { ...EMPTY_SHELL_STATE, status: "synchronizing" }
+          : { ...EMPTY_SHELL_STATE, status: "cached", error: failure },
+      );
+      vi.advanceTimersByTime(SYNCING_SHOW_DELAY_MS);
+      return shown();
     });
-    expect(shown()).toEqual([[A], [A]]);
+    const [both, first] = [
+      [
+        [A, B],
+        [A, B],
+      ],
+      [[A], [A]],
+    ];
+    expect(synced).toEqual([both, both, first, first, first]);
     registry.set(shellStates(A), { ...EMPTY_SHELL_STATE, status: "live" });
     registry.set(shellStates(B), { ...EMPTY_SHELL_STATE, status: "live" });
     expect(shown()).toEqual([[], []]);

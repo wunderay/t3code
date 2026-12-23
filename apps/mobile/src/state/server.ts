@@ -3,7 +3,10 @@ import {
   createOutdatedServerDescriptionCommand,
   createOutdatedServerUpdateCommand,
 } from "@t3tools/client-runtime/state/outdatedServerUpdate";
-import { createEnvironmentServerConfigsAtom } from "@t3tools/client-runtime/state/shell";
+import {
+  createEnvironmentServerConfigsAtom,
+  createServerUpdateStartedAtom,
+} from "@t3tools/client-runtime/state/shell";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -18,4 +21,8 @@ export const updateOutdatedServer = createOutdatedServerUpdateCommand(connection
 export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
+});
+export const serverUpdateStartedAtom = createServerUpdateStartedAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  updateStateAtom: serverEnvironment.updateStateAtom,
 });

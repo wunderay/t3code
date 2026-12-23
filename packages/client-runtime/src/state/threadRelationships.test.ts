@@ -8,7 +8,9 @@ import {
   resolveMergeBackTargetThreadId,
   selectLatestSubagentsByChildThread,
   threadRelationshipRowStatus,
+  webThreadLineageSortKey,
 } from "./threadRelationships.ts";
+import { sortThreadFamily } from "./threadFamilySort.ts";
 
 describe("thread relationships", () => {
   it.each([["running", "completed"]])(
@@ -183,6 +185,35 @@ describe("thread relationships", () => {
 const current = ThreadId.make("thread-current");
 
 describe("web thread lineage ordering", () => {
+  it("keeps the parent, then a separate merge target, above the sorted rows", () => {
+    const current = ThreadId.make("current");
+    const row = (id: string, kind: "fork" | "transfer", isParent = false) => {
+      const threadId = ThreadId.make(id);
+      return {
+        threadId,
+        fromThreadId: current,
+        depth: 1,
+        edge: {
+          sourceThreadId: isParent ? threadId : current,
+          targetThreadId: isParent ? current : threadId,
+          kind,
+          status: "completed",
+        },
+      };
+    };
+    const rows = [row("a-fork", "fork"), row("target", "transfer"), row("z-parent", "fork", true)];
+    const order = sortThreadFamily(rows, "name", (each) =>
+      webThreadLineageSortKey({
+        row: each,
+        thread: null,
+        title: each.threadId,
+        currentThreadId: current,
+        mergeTargetThreadId: ThreadId.make("target"),
+      }),
+    );
+    expect(order.map(({ threadId }) => threadId)).toEqual(["z-parent", "target", "a-fork"]);
+  });
+
   it("prefers a newer pending follow-up over a completed task, but keeps a running task over a queued follow-up stamped later", () => {
     const childA = ThreadId.make("thread-child-followup");
     const childB = ThreadId.make("thread-child-running");

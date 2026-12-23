@@ -1,6 +1,7 @@
 import {
   AVAILABLE_CONNECTION_STATE,
-  connectionProjectionPhase,
+  connectionGaveUp,
+  type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
 import {
   createEnvironmentShellAtoms,
@@ -8,6 +9,9 @@ import {
   createShellEnvironmentAtoms,
   type EnvironmentShellState,
   type EnvironmentShellStatus,
+  FAILED,
+  LOADING,
+  nextLoadStep,
 } from "@t3tools/client-runtime/state/shell";
 import {
   type EnvironmentCatalogState,
@@ -67,32 +71,63 @@ export const liveShellEnvironmentIdsAtom = Atom.make((get) => {
   return next;
 }).pipe(Atom.withLabel("web-live-shell-environment-ids"));
 
-export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
+function connectionOf(
+  get: Atom.AtomContext,
+  environmentId: EnvironmentId,
+): SupervisorConnectionState {
+  return AsyncResult.getOrElse(
+    get(environmentCatalog.stateAtom(environmentId)),
+    () => AVAILABLE_CONNECTION_STATE,
+  );
+}
+
+export { FAILED, LOADING };
+
+/**
+ * How far the wait for a machine's data has come. The lowest of several machines is the answer
+ * they give together, and from `FAILED` up the wait is over. `PARTIAL` and `UNDISCOVERED`: some
+ * machines have answered, or the one this app belongs to is not even found.
+ */
+export const UNDISCOVERED = -1;
+export const PARTIAL = 1;
+export const UNREACHABLE = 4;
+/** Only this proves that a list without anything in it is empty. */
+export const KNOWN = 5;
+
+/**
+ * How the wait for an environment's live shell is going. A machine that cannot be reached stays
+ * so while it retries; once it connects, its shell is on the way again.
+ */
+export const environmentShellWaitAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): number => {
+    const shell = get(environmentShell.stateValueAtom(environmentId));
+    if (shell.status === "live") return LOADING;
+    const previous = Option.getOrElse(get.self<number>(), () => LOADING);
+    const lost = previous === UNREACHABLE;
+    return connectionGaveUp(connectionOf(get, environmentId), lost)
+      ? UNREACHABLE
+      : nextLoadStep(lost ? LOADING : previous, Option.getOrNull(shell.error));
+  }).pipe(Atom.withLabel(`web-environment-shell-wait:${environmentId}`)),
+);
+
+/** What the machines together have told about their projects and threads. */
+export const shellsAnswerAtom = Atom.make((get): number => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   if (!catalog.isReady || !catalogHasExpectedPrimary(catalog, expectsPrimaryEnvironment())) {
-    return false;
+    return UNDISCOVERED;
   }
-  for (const environmentId of enabledEnvironmentIds(catalog)) {
-    if (Option.isSome(get(environmentShell.stateValueAtom(environmentId)).snapshot)) {
-      continue;
-    }
-    const connection = AsyncResult.getOrElse(
-      get(environmentCatalog.stateAtom(environmentId)),
-      () => AVAILABLE_CONNECTION_STATE,
-    );
-    // An enabled environment only reads as available until its supervisor publishes.
-    if (
-      connection.phase === "available" ||
-      connectionProjectionPhase(connection) !== "disconnected"
-    ) {
-      return false;
-    }
-    if (connection.phase === "backoff" && connection.desired && connection.attempt <= 2) {
-      return false;
-    }
-  }
-  return true;
-}).pipe(Atom.withLabel("web-all-environment-shells-bootstrapped"));
+  const waits = Array.from(enabledEnvironmentIds(catalog), (environmentId) =>
+    get(environmentShell.hasSnapshotAtom(environmentId))
+      ? KNOWN
+      : get(environmentShellWaitAtom(environmentId)),
+  );
+  const lowest = Math.min(KNOWN, ...waits);
+  return lowest < FAILED ? (waits.includes(KNOWN) ? PARTIAL : LOADING) : lowest;
+}).pipe(Atom.withLabel("web-shells-answer"));
+
+export const allEnvironmentShellsBootstrappedAtom = Atom.make(
+  (get) => get(shellsAnswerAtom) >= UNREACHABLE,
+).pipe(Atom.withLabel("web-all-environment-shells-bootstrapped"));
 
 // Catalog can precede primary discovery; an empty or incomplete catalog cannot prove absence.
 function catalogIsComplete(
@@ -149,14 +184,7 @@ export const allReachableShellsLiveAtom = Atom.make((get) => {
   for (const environmentId of enabledEnvironmentIds(catalog)) {
     const shell = get(environmentShell.stateValueAtom(environmentId));
     if (shell.status === "live" && Option.isSome(shell.snapshot)) continue;
-    const state = AsyncResult.value(get(environmentCatalog.stateAtom(environmentId)));
-    if (Option.isNone(state)) return false;
-    const connection = state.value;
-    const settledOffline =
-      connection.phase === "offline" ||
-      connection.phase === "blocked" ||
-      (connection.phase === "backoff" && connection.attempt > 2);
-    if (!settledOffline) return false;
+    if (!connectionGaveUp(connectionOf(get, environmentId))) return false;
   }
   return true;
 }).pipe(Atom.withLabel("web-all-reachable-shells-live"));

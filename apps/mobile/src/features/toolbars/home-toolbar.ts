@@ -1,10 +1,11 @@
+import { splitToolbar, type ToolbarDefinition } from "@t3tools/client-runtime/toolbars";
+
 import {
   isSharedSlotTab,
   NAVIGATION_TAB_ORDER,
   type NavigationTab,
   type SharedSlotTab,
 } from "../layout/workspace/navigation-tab-order";
-import { splitToolbar, type ToolbarDefinition } from "./toolbar-model";
 
 export type HomeToolbarItem =
   | Exclude<NavigationTab, SharedSlotTab>

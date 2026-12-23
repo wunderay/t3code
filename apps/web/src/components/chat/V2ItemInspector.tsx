@@ -32,6 +32,7 @@ import { useDiffThemeName } from "../../lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 import { useTurnItemDetail } from "../../state/queries";
 import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import ChatMarkdown from "../ChatMarkdown";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
@@ -206,7 +207,8 @@ export function TurnItemDetailStatus(props: {
   const gt = useGT();
   if (props.pending) {
     return (
-      <div className="text-muted-foreground text-xs italic">
+      <div role="status" className="flex items-center gap-1.5 text-muted-foreground text-xs italic">
+        <Spinner size="xs" aria-hidden />
         <T>Loading output…</T>
       </div>
     );
@@ -234,7 +236,8 @@ function ToolOutput(props: ToolOutputState) {
   return props.output ? (
     <StructuredValue value={props.output} highlightJson />
   ) : props.pending ? (
-    <div className="text-muted-foreground italic">
+    <div role="status" className="flex items-center gap-1.5 text-muted-foreground italic">
+      <Spinner size="xs" aria-hidden />
       <T>Loading output…</T>
     </div>
   ) : props.error ? (

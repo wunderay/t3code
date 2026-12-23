@@ -24,6 +24,7 @@ import {
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 
+import { holdClientSwapWhile } from "../lib/clientSwap";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
 import { gitEnvironment } from "./git";
@@ -72,6 +73,19 @@ const ACTION_OPERATION = {
   preparePullRequestThread: "prepare_pull_request_thread",
 } as const satisfies Record<SourceControlActionKind, VcsActionOperation>;
 
+/** A server ends an action, such as a push, when the page that asked for it goes. */
+let runningActions = 0;
+holdClientSwapWhile(() => runningActions > 0);
+// Outside the hook: the React Compiler skips a function with `try`/`finally`.
+const countRunning = async <A>(action: () => Promise<A>) => {
+  runningActions += 1;
+  try {
+    return await action();
+  } finally {
+    runningActions -= 1;
+  }
+};
+
 function useAction<
   TArgs extends ReadonlyArray<unknown>,
   R extends AtomCommandResult<unknown, unknown>,
@@ -113,17 +127,19 @@ function useAction<
         AtomCommandSuccess<R>,
         AtomCommandFailure<R>
       >;
-    return input.managedExternally === true
-      ? execute()
-      : vcsActionManager.track(
-          appAtomRegistry,
-          input.scope,
-          {
-            operation,
-            label: m(input.label),
-          },
-          execute,
-        );
+    return countRunning(() =>
+      input.managedExternally === true
+        ? execute()
+        : vcsActionManager.track(
+            appAtomRegistry,
+            input.scope,
+            {
+              operation,
+              label: m(input.label),
+            },
+            execute,
+          ),
+    );
   };
 
   return {

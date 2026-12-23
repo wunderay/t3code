@@ -90,6 +90,7 @@ export function ReadAloudSection() {
   const [voices, setVoices] = useState<Speech.Voice[]>([]);
   const [error, setError] = useState("");
   const [key, setKey] = useState("");
+  const [keyAction, setKeyAction] = useState<"save" | "remove" | null>(null);
   const keyRequestVersion = useRef(0);
   const installSourceVersion = useRef(0);
   const state = useSyncExternalStore(
@@ -254,18 +255,21 @@ export function ReadAloudSection() {
     if (!prepared || !keyProvider) return;
     const requestVersion = ++keyRequestVersion.current;
     setError("");
-    void runSpeech(setCloudSpeechKey(prepared, keyProvider, null)).then(
-      () => {
-        if (requestVersion !== keyRequestVersion.current) return;
-        setError("");
-        setKey("");
-        setCatalogVersion((value) => value + 1);
-      },
-      () => {
-        if (requestVersion === keyRequestVersion.current)
-          setError(gt`Could not remove the API key.`);
-      },
-    );
+    setKeyAction("remove");
+    void runSpeech(setCloudSpeechKey(prepared, keyProvider, null))
+      .then(
+        () => {
+          if (requestVersion !== keyRequestVersion.current) return;
+          setError("");
+          setKey("");
+          setCatalogVersion((value) => value + 1);
+        },
+        () => {
+          if (requestVersion === keyRequestVersion.current)
+            setError(gt`Could not remove the API key.`);
+        },
+      )
+      .finally(() => setKeyAction(null));
   };
   return (
     <>
@@ -455,31 +459,35 @@ export function ReadAloudSection() {
             <Button
               label={gt`Save key`}
               size="compact"
-              disabled={!key.trim()}
+              loading={keyAction === "save"}
+              disabled={!key.trim() || keyAction !== null}
               onPress={() => {
                 if (!catalog.apiKeyProvider) return;
                 const requestVersion = ++keyRequestVersion.current;
                 setError("");
-                void runSpeech(
-                  setCloudSpeechKey(prepared, catalog.apiKeyProvider, key.trim()),
-                ).then(
-                  () => {
-                    if (requestVersion !== keyRequestVersion.current) return;
-                    setError("");
-                    setKey("");
-                    setCatalogVersion((value) => value + 1);
-                  },
-                  () => {
-                    if (requestVersion === keyRequestVersion.current)
-                      setError(gt`Could not save the API key.`);
-                  },
-                );
+                setKeyAction("save");
+                void runSpeech(setCloudSpeechKey(prepared, catalog.apiKeyProvider, key.trim()))
+                  .then(
+                    () => {
+                      if (requestVersion !== keyRequestVersion.current) return;
+                      setError("");
+                      setKey("");
+                      setCatalogVersion((value) => value + 1);
+                    },
+                    () => {
+                      if (requestVersion === keyRequestVersion.current)
+                        setError(gt`Could not save the API key.`);
+                    },
+                  )
+                  .finally(() => setKeyAction(null));
               }}
             />
             {keySaved && keyProvider && (
               <Button
                 label={gt`Remove shared API key`}
                 size="compact"
+                loading={keyAction === "remove"}
+                disabled={keyAction !== null}
                 onPress={() =>
                   Dialog.confirm({
                     title: gt`Remove the ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[keyProvider] }} key?`,

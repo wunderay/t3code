@@ -20,6 +20,7 @@ import { Linking, ScrollView, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useNowMinuteMs } from "../../lib/clock";
 import { Button } from "../../components/ui/Button";
+import { LoadingLine } from "../../components/ui/Loading";
 import { coordinatorEnvironment } from "../../state/coordinator";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useThreadShells } from "../../state/entities";
@@ -138,7 +139,11 @@ export function CoordinatorDashboard({
       {open && (
         <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ padding: 12, gap: 12 }}>
           {!dashboard ? (
-            <Text>{error ?? gt`Loading…`}</Text>
+            error ? (
+              <Text>{error}</Text>
+            ) : (
+              <LoadingLine label={gt`Loading…`} />
+            )
           ) : (
             <>
               <Text>

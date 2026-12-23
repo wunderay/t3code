@@ -26,6 +26,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { kept } from "../hot/Generation.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
@@ -756,7 +757,7 @@ export const make = Effect.gen(function* () {
   });
 
   // One at a time per file: two saves made from the same text must not both replace it.
-  const writeLocks = yield* KeyedLock.make<string>();
+  const writeLocks = yield* kept("workspace file writes", 1, KeyedLock.make<string>());
   const writeFile: WorkspaceFileSystem["Service"]["writeFile"] = Effect.fn(
     "WorkspaceFileSystem.writeFile",
   )(function* (input) {

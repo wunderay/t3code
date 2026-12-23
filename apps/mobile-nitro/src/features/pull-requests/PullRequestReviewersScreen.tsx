@@ -290,12 +290,13 @@ function ReviewerById(props: {
   const m = useMessages();
   const target = pullRequestTarget(props.params);
   const [id, setId] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<"request" | "remove" | null>(null);
+  const busy = asking !== null;
   const [error, setError] = useState<string | null>(null);
   const update = (requested: boolean) => {
     const reviewer = id.trim();
     if (!props.allowed || reviewer === "" || busy) return;
-    setBusy(true);
+    setAsking(requested ? "request" : "remove");
     setError(null);
     void runAtomCommand(
       appAtomRegistry,
@@ -306,7 +307,7 @@ function ReviewerById(props: {
       },
       { reportFailure: false },
     ).then((response) => {
-      setBusy(false);
+      setAsking(null);
       const failure = commandError(response);
       setError(failure);
       if (failure === null) appAtomRegistry.refresh(pullRequests.detail(target));
@@ -335,12 +336,14 @@ function ReviewerById(props: {
         label={m(msg("Request review"))}
         tone="secondary"
         enabled={enabled}
+        busy={asking === "request"}
         onPress={() => update(true)}
       />
       <TextButton
         key="remove"
         label={m(msg("Remove review request"))}
         color={enabled ? theme.primaryText : theme.tertiary}
+        busy={asking === "remove"}
         onPress={() => update(false)}
       />
       <ErrorText key="error" message={error} />

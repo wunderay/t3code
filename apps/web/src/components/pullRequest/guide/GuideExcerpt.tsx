@@ -24,6 +24,7 @@ import {
   type ReviewCommentContext,
 } from "~/reviewCommentContext";
 
+import { SkeletonRows } from "../../LoadingGhosts";
 import { DiffCommentAnnotation } from "../../diffs/DiffCommentAnnotation";
 import { DIFF_VIEW_UNSAFE_CSS } from "../../diffs/StyledDiffCodeView";
 import { Button } from "../../ui/button";
@@ -117,6 +118,7 @@ export function GuideExcerpt({
   onOpenFile: (path: string) => void;
 }) {
   const m = useMessages();
+  const gt = useGT();
   // Keep selections outside ExcerptDiff to survive head reloads.
   const [draft, setDraft] = useState<CommentDraft | null>(null);
   const slice = excerptSlice(file, excerpt, m);
@@ -141,11 +143,12 @@ export function GuideExcerpt({
           onOpenFile={onOpenFile}
         />
       ) : loading ? (
-        <p className="rounded-lg border border-border/60 px-3 py-2 text-xs text-muted-foreground">
+        <div className="rounded-lg border border-border/60 px-3 py-2 text-xs text-muted-foreground">
           <T>
             Loading <Var>{excerpt.path}</Var>...
           </T>
-        </p>
+          <SkeletonRows label={gt`Loading the diff...`} rows={4} rowClassName="" className="pt-2" />
+        </div>
       ) : (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 px-3 py-2 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">

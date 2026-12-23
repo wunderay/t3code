@@ -62,6 +62,7 @@ import {
   reduceDesktopUpdateStateOnDownloadLost,
   reduceDesktopUpdateStateOnDownloadProgress,
   reduceDesktopUpdateStateOnDownloadStart,
+  reduceDesktopUpdateStateOnInstallEnd,
   reduceDesktopUpdateStateOnInstallFailure,
   reduceDesktopUpdateStateOnNoUpdate,
   reduceDesktopUpdateStateOnUpdateAvailable,
@@ -998,6 +999,13 @@ export const make = Effect.gen(function* () {
       removeUpdateRestartMarker,
       removeUpdateInProgressMarker,
       removeInstallRecord,
+      Ref.get(updateStateRef).pipe(
+        Effect.flatMap((state) =>
+          state.installing === undefined
+            ? Effect.void
+            : setState(reduceDesktopUpdateStateOnInstallEnd(state)),
+        ),
+      ),
     ],
     { discard: true },
   );
@@ -1110,6 +1118,10 @@ export const make = Effect.gen(function* () {
               failed: true,
               deferred: true,
             };
+          }
+          if (state.downloadedVersion !== null) {
+            const installing = state.downloadedVersion;
+            yield* updateState((current) => ({ ...current, installing }));
           }
           yield* Ref.set(installRunningBackendsRef, runningInstances);
           // Finish stopping the backends even when native staging fails. Recovery restarts them.

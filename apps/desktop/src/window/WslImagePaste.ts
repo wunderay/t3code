@@ -2,6 +2,8 @@
 import * as NodeChildProcess from "node:child_process";
 import type { WebContents } from "electron";
 
+import { kept } from "../live/kept.ts";
+
 // WSLg offers Windows screenshots as text on X11 or only image/bmp on Wayland.
 // Neither gives Chromium a file. Read just the bitmap, without rewriting either clipboard.
 const readImage = `
@@ -14,7 +16,7 @@ $image.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
 $png.WriteTo([Console]::OpenStandardOutput())
 `;
 
-const pasteKeys = new WeakMap<WebContents, number>();
+const pasteKeys = kept("WSL image pastes", 1, () => new WeakMap<WebContents, number>());
 const inFlight = new WeakSet<WebContents>();
 
 export function trackWslImagePaste(contents: WebContents) {

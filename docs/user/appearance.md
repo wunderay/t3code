@@ -24,6 +24,7 @@ On mobile, choose the buttons at the bottom of the home screen and at the top of
 - Touch and hold a button to drag it onto the bar, off it, or to another place. Or tap it: a button below the bar is added, and one on the bar shows arrows to move it and a minus to remove it.
 - Buttons that are off the bar, or that don't fit, are in its **…** menu. In a thread, Pin, Snooze and Settle stay in the title's menu, and agents, side chats, background work and the single Git actions in the Git menu. Settings always stays on the home bar.
 - Changes apply at once, on this device only. **Restore defaults** brings back the original bar.
+- In the Nitro app, choose **Settings → Home toolbar** or **Thread toolbar**, and drag a button by its handle, hold the handle for a menu, or tap its plus or minus. Home buttons that are off the bar are at the top of Settings, and that bar changes when you close the page.
 
 ## Background image
 

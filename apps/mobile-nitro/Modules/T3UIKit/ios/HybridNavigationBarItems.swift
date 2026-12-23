@@ -640,7 +640,9 @@ final class NavigationBarItemsView: UIView, UISearchResultsUpdating, UISearchCon
     let totalTrailingTools = actions.count + (hasOverflowMenu ? 1 : 0)
     let groupTrailing =
       ComposeTab.isDuoDevice && !inInspector && !isPresentedModal && totalTrailingTools > 1
-    let actionKey = actions.map { "\($0.id)|\($0.title)|\($0.systemImage)" }.joined(separator: "\u{1F}")
+    let actionKey = actions.map {
+      "\($0.id)|\($0.title)|\($0.systemImage)|\($0.disabled == true)"
+    }.joined(separator: "\u{1F}")
     let buttonsChanged =
       appliedActionKey != actionKey || appliedHasMenu != hasOverflowMenu
       || appliedGroupedTrailing != groupTrailing || itemChanged
@@ -680,6 +682,7 @@ final class NavigationBarItemsView: UIView, UISearchResultsUpdating, UISearchCon
               })
           }
           button.accessibilityLabel = action.title
+          button.isEnabled = action.disabled != true
           if #available(iOS 26.0, *), Self.isStandaloneAction(action.id) {
             button.sharesBackground = false
           }
@@ -988,7 +991,8 @@ final class NavigationBarItemsView: UIView, UISearchResultsUpdating, UISearchCon
         elements.append(
           UIAction(
             title: action.title,
-            image: UIImage(systemName: action.systemImage)
+            image: UIImage(systemName: action.systemImage),
+            attributes: action.disabled == true ? .disabled : []
           ) { [weak self] _ in
             self?.onActionSelected?.callAndForget(action.id)
           })

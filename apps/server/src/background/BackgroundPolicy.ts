@@ -20,6 +20,7 @@ import * as Ref from "effect/Ref";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostPowerMonitor from "./HostPowerMonitor.ts";
+import * as Generation from "../hot/Generation.ts";
 
 export class BackgroundPolicy extends Context.Service<
   BackgroundPolicy,
@@ -197,7 +198,11 @@ function computeSnapshot(input: {
 export const make = Effect.fn("background.policy.make")(function* () {
   const hostPowerMonitor = yield* HostPowerMonitor.HostPowerMonitor;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const leasesRef = yield* Ref.make(new Map<string, ClientActivityLease>());
+  const leasesRef = yield* Generation.kept(
+    "client activity",
+    1,
+    Ref.make(new Map<string, ClientActivityLease>()),
+  );
 
   const backgroundActivitySettings = serverSettings.getSettings.pipe(
     Effect.map(resolveServerBackgroundActivitySettings),

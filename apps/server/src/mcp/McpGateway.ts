@@ -22,6 +22,7 @@ import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 import { StdioRoutes } from "./StdioMcp.ts";
 import { agentTools } from "./resolveAgentTools.ts";
+import * as Generation from "../hot/Generation.ts";
 
 export const MCP_GATEWAY_PATH_PREFIX = "/mcp/up/";
 
@@ -131,9 +132,16 @@ const withoutConfiguredSecret = (server: ResolvedMcpServer): ResolvedMcpServer =
 
 const make = Effect.gen(function* () {
   const oauth = yield* McpClientOAuth.McpClientOAuth;
-  const bindings = yield* Ref.make(new Map<ThreadId, ThreadBinding>());
-  const policyEpoch = yield* Ref.make(yield* Deferred.make<void>());
-  const serverEpochs = yield* Ref.make(new Map<string, Deferred.Deferred<void>>());
+  // A running command server stays on the code of the build that started it.
+  const { bindings, policyEpoch, serverEpochs } = yield* Generation.kept(
+    "mcp gateway",
+    1,
+    Effect.all({
+      bindings: Ref.make(new Map<ThreadId, ThreadBinding>()),
+      policyEpoch: Effect.flatMap(Deferred.make<void>(), Ref.make),
+      serverEpochs: Ref.make(new Map<string, Deferred.Deferred<void>>()),
+    }),
+  );
   const serverEpoch = Effect.fnUntraced(function* (name: string) {
     const known = (yield* Ref.get(serverEpochs)).get(name);
     if (known !== undefined) return known;

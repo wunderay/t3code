@@ -16,6 +16,7 @@ import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { useEnvironmentQuery } from "../../state/query";
@@ -95,10 +96,10 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
           <T>A message is still waiting to send from this device. Send or discard it first.</T>
         </Text>
       ) : null}
-      {targets.data === null ? (
-        <Text className="pt-4 text-sm text-foreground-muted">
-          {targets.error ?? gt`Asking linked machines…`}
-        </Text>
+      {targets.data === null && targets.error === null ? (
+        <SkeletonRows label={gt`Asking linked machines…`} rows={2} className="px-0" />
+      ) : targets.data === null ? (
+        <Text className="pt-4 text-sm text-foreground-muted">{targets.error}</Text>
       ) : options.length === 0 ? (
         <Text className="pt-4 text-sm text-foreground-muted">
           <T>This machine has no linked machines. Link one in Settings on desktop or web.</T>
@@ -138,7 +139,8 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
         <Button
           label={project.clone ? gt`Add project and move` : gt`Move`}
           tone="primary"
-          disabled={starting !== null || outboxWaiting}
+          loading={starting !== null}
+          disabled={outboxWaiting}
           onPress={() => {
             if (project.clone) project.clone();
             else void choose(picked, project.projectId);

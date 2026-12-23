@@ -7,9 +7,12 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as Generation from "../hot/Generation.ts";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 
 const driver = ProviderDriverKind.make("codex");
@@ -93,6 +96,70 @@ it.effect("publishes preceding snapshots before a control", () =>
     assert.deepEqual(yield* Queue.take(recorder.output), [control]);
     yield* Fiber.join(consumer);
   }),
+);
+
+it.effect("a write waits for its thread's snapshots queued in another server generation", () =>
+  Effect.gen(function* () {
+    const committing = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const first = yield* recordBatches(
+      Deferred.succeed(committing, undefined).pipe(Effect.andThen(Deferred.await(release))),
+    );
+    const second = yield* recordBatches();
+    const consumer = yield* first
+      .consume(Stream.make(snapshot("a", "from the first")), first.process, Effect.succeed(false))
+      .pipe(Effect.forkScoped);
+    yield* Deferred.await(committing);
+
+    const order: Array<string> = [];
+    const write = yield* second
+      .barrier(
+        Effect.sync(() => order.push("write")),
+        ["single-thread"],
+        "command",
+      )
+      .pipe(Effect.forkScoped);
+    yield* second.barrier(
+      Effect.sync(() => order.push("another thread")),
+      ["another-thread"],
+      "command",
+    );
+    yield* Effect.yieldNow;
+    assert.deepEqual(order, ["another thread"]);
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(write);
+    yield* Fiber.join(consumer);
+    assert.deepEqual(order, ["another thread", "write"]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provideService(Generation.Host, Generation.makeHost(Layer.makeMemoMapUnsafe())),
+  ),
+);
+
+it.effect("a write goes on when the generation it waits for closes", () =>
+  Effect.gen(function* () {
+    const first = yield* Scope.make();
+    const committing = yield* Deferred.make<void>();
+    const { consume, process } = yield* recordBatches(
+      Deferred.succeed(committing, undefined).pipe(Effect.andThen(Effect.never)),
+    ).pipe(Scope.provide(first));
+    const second = yield* recordBatches();
+    yield* consume(
+      Stream.make(snapshot("a", "never committed")),
+      process,
+      Effect.succeed(false),
+    ).pipe(Effect.forkIn(first));
+    yield* Deferred.await(committing);
+    const write = yield* second
+      .barrier(Effect.succeed("written"), ["single-thread"])
+      .pipe(Effect.forkScoped);
+    yield* Scope.close(first, Exit.void);
+    assert.equal(yield* Fiber.join(write), "written");
+    assert.equal(yield* second.barrier(Effect.succeed("again")), "again");
+  }).pipe(
+    Effect.scoped,
+    Effect.provideService(Generation.Host, Generation.makeHost(Layer.makeMemoMapUnsafe())),
+  ),
 );
 
 const recordCommits = Effect.fn("test.recordProviderCommits")(function* () {

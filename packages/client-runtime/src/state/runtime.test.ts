@@ -14,6 +14,7 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -27,22 +28,29 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { RpcClientError } from "effect/rpc";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   AVAILABLE_CONNECTION_STATE,
   ConnectionTransientError,
+  type ConnectionAttemptError,
   PrimaryConnectionTarget,
   type PreparedConnection,
   type SupervisorConnectionState,
 } from "../connection/model.ts";
+import { makeInMemoryStorage, type InMemoryStorage } from "../../testkit/FakePlatform.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import type { EnvironmentCacheStore } from "../platform/persistence.ts";
 import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import { createReviewEnvironmentAtoms } from "./review.ts";
 import { createPreviewEnvironmentAtoms } from "./preview.ts";
 import type { QueryPersistence } from "./queryPersistence.ts";
 import { createTerminalEnvironmentAtoms } from "./terminal.ts";
+import { createVcsEnvironmentAtoms } from "./vcs.ts";
+import * as VcsStatuses from "./vcsStatuses.ts";
 import {
   atomCommandFailureMessage,
   createAtomCommandScheduler,
@@ -101,7 +109,9 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
     rpcSession,
     isFinal,
     onAnswer,
+    storage = makeInMemoryStorage(),
   }: {
+    readonly storage?: InMemoryStorage;
     readonly refreshTrigger?: Atom.Atom<unknown>;
     readonly refreshIntervalMs?: number;
     readonly onAnswer?: QueryAnswerHandler<undefined, A>;
@@ -150,8 +160,15 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
     followStream,
     stateChanges: () => SubscriptionRef.changes(supervisorState),
   } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+  const cache: Layer.Layer<EnvironmentCacheStore, ConnectionAttemptError> = storage.makeLayer();
   const runtime = Atom.runtime(
-    Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+    VcsStatuses.layer.pipe(
+      Layer.provideMerge(
+        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+      ),
+      Layer.merge(cache),
+      Layer.merge(Layer.succeed(Clock.Clock, yield* Clock.Clock)),
+    ),
   );
   const family = createEnvironmentQueryAtomFamily(runtime, {
     label: "test.environment-query",
@@ -167,6 +184,7 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
 
   return {
     runtime,
+    session: yield* SubscriptionRef.get(supervisorSession),
     family,
     atom: family({ environmentId: QUERY_ENVIRONMENT.environmentId, input: undefined }),
     supervisorSession,
@@ -2568,6 +2586,171 @@ describe("runtime command runner", () => {
       expect(executed).toEqual([1, 3, 1]);
       registry.dispose();
     }),
+  );
+});
+
+describe("a stream that keeps failing before its first value", () => {
+  const environmentId = QUERY_ENVIRONMENT.environmentId;
+  const input = { cwd: "/repo", limit: 100 };
+  const refs = { refs: [], isRepo: true, hasPrimaryRemote: false, nextCursor: null, totalCount: 0 };
+  const cachedRefs = { ...refs, hasPrimaryRemote: true };
+  /** What a screen shows: a value, the error that ended its wait, or nothing yet. */
+  const shown = <A>(result: AsyncResult.AsyncResult<A, unknown>) =>
+    result._tag === "Success" ? result.value : result._tag === "Failure" ? "error" : "loading";
+
+  const mountRefs = Effect.fn(function* (options: {
+    readonly answer?: (call: number) => boolean;
+    readonly cached?: typeof refs;
+    readonly state?: Partial<SupervisorConnectionState>;
+  }) {
+    let calls = 0;
+    const rpcSession = {
+      client: {
+        [WS_METHODS.vcsListRefs]: () =>
+          Effect.suspend(() => {
+            calls += 1;
+            return options.answer?.(calls)
+              ? Effect.succeed(refs)
+              : Effect.fail(new TestQueryError({ message: "git failed" }));
+          }),
+      },
+    } as unknown as RpcSession.RpcSession;
+    const storage = makeInMemoryStorage();
+    if (options.cached) {
+      storage.vcsRefsCache.set(`${environmentId}::${input.cwd}`, options.cached);
+    }
+    const harness = yield* makeEnvironmentQueryHarness(Effect.void, {
+      rpcSession,
+      initialState: queryConnectionState(options.state),
+      storage,
+    });
+    if (options.state) yield* SubscriptionRef.set(harness.supervisorSession, Option.none());
+    const atom = createVcsEnvironmentAtoms(harness.runtime).listRefs({ environmentId, input });
+    const registry = yield* mountEnvironmentQuery(atom);
+    yield* TestClock.adjust(0);
+    return { ...harness, calls: () => calls, read: () => shown(registry.get(atom)) };
+  });
+
+  it.effect("shows the error of refs at the second failure and the refs once they load", () =>
+    Effect.gen(function* () {
+      const { calls, read } = yield* mountRefs({ answer: (call) => call === 4 });
+      expect([calls(), read()]).toEqual([1, "loading"]);
+      yield* TestClock.adjust("1 second");
+      expect([calls(), read()]).toEqual([2, "error"]);
+      yield* TestClock.adjust("2 seconds");
+      expect([calls(), read()]).toEqual([3, "error"]);
+      yield* TestClock.adjust("4 seconds");
+      expect([calls(), read()]).toEqual([4, refs]);
+    }),
+  );
+
+  it.effect("shows nothing of one failure", () =>
+    Effect.gen(function* () {
+      const { read } = yield* mountRefs({ answer: (call) => call === 2 });
+      expect(read()).toBe("loading");
+      yield* TestClock.adjust("1 second");
+      expect(read()).toEqual(refs);
+    }),
+  );
+
+  it.effect("keeps cached refs through every failure", () =>
+    Effect.gen(function* () {
+      const { calls, read } = yield* mountRefs({ cached: cachedRefs });
+      yield* TestClock.adjust("8 seconds");
+      expect([calls(), read()]).toEqual([4, cachedRefs]);
+    }),
+  );
+
+  it.effect.each(["available", "offline", "blocked"] as const)(
+    "ends the wait for refs of a machine that is %s, until it connects",
+    (phase) =>
+      Effect.gen(function* () {
+        const machine = yield* mountRefs({ answer: () => true, state: { phase } });
+        expect(machine.read()).toBe("error");
+        yield* SubscriptionRef.set(machine.supervisorState, queryConnectionState());
+        yield* SubscriptionRef.set(machine.supervisorSession, machine.session);
+        yield* TestClock.adjust(0);
+        expect([machine.calls(), machine.read()]).toEqual([1, refs]);
+
+        const cached = yield* mountRefs({ cached: cachedRefs, state: { phase } });
+        expect(cached.read()).toEqual(cachedRefs);
+      }),
+  );
+
+  it.effect("waits through a connection's first quick retries", () =>
+    Effect.gen(function* () {
+      const { read, supervisorState } = yield* mountRefs({
+        state: { phase: "backoff", attempt: 1, lastFailure: OFFLINE_QUERY_FAILURE },
+      });
+      expect(read()).toBe("loading");
+      yield* SubscriptionRef.set(
+        supervisorState,
+        queryConnectionState({ phase: "backoff", attempt: 3, lastFailure: OFFLINE_QUERY_FAILURE }),
+      );
+      yield* TestClock.adjust(0);
+      expect(read()).toBe("error");
+    }),
+  );
+
+  const mountServers = Effect.fn(function* (options: {
+    readonly answer: (call: number) => boolean;
+    readonly phase?: SupervisorConnectionState["phase"];
+  }) {
+    let calls = 0;
+    const lost = new RpcClientError.RpcClientError({
+      reason: new RpcClientError.RpcClientDefect({ message: "stream lost", cause: "lost" }),
+    });
+    const rpcSession = {
+      client: {
+        [WS_METHODS.subscribeDiscoveredLocalServers]: () =>
+          Stream.suspend(() =>
+            options.answer(++calls)
+              ? Stream.concat(Stream.succeed("servers"), Stream.never)
+              : Stream.fail(lost),
+          ),
+      },
+    } as unknown as RpcSession.RpcSession;
+    const harness = yield* makeEnvironmentQueryHarness(Effect.void, {
+      rpcSession,
+      initialState: queryConnectionState(options.phase && { phase: options.phase }),
+    });
+    if (options.phase) yield* SubscriptionRef.set(harness.supervisorSession, Option.none());
+    const atom = createPreviewEnvironmentAtoms(harness.runtime).discoveredServers({
+      environmentId,
+      input: {},
+    });
+    const registry = yield* mountEnvironmentQuery(atom);
+    const published: Array<unknown> = [];
+    registry.subscribe(atom, (result) => published.push(shown(result)));
+    yield* TestClock.adjust(0);
+    return { ...harness, published, state: () => [calls, shown(registry.get(atom))] };
+  });
+
+  it.effect("ends a subscription's loading state the same way, and redraws nothing after", () =>
+    Effect.gen(function* () {
+      const { published, state } = yield* mountServers({ answer: (call) => call === 4 });
+      expect(state()).toEqual([1, "loading"]);
+      yield* TestClock.adjust("2 seconds");
+      expect(state()).toEqual([2, "error"]);
+      published.length = 0;
+      yield* TestClock.adjust("4 seconds");
+      expect([state(), published]).toEqual([[3, "error"], []]);
+      yield* TestClock.adjust("8 seconds");
+      expect([state(), published]).toEqual([[4, "servers"], ["servers"]]);
+    }),
+  );
+
+  it.effect.each(["available", "offline", "blocked"] as const)(
+    "ends a subscription's wait for a machine that is %s, until it connects",
+    (phase) =>
+      Effect.gen(function* () {
+        const machine = yield* mountServers({ answer: () => true, phase });
+        expect(machine.state()).toEqual([0, "error"]);
+        yield* SubscriptionRef.set(machine.supervisorState, queryConnectionState());
+        yield* SubscriptionRef.set(machine.supervisorSession, machine.session);
+        yield* TestClock.adjust(0);
+        expect(machine.state()).toEqual([1, "servers"]);
+      }),
   );
 });
 

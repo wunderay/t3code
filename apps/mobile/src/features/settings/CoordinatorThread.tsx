@@ -135,9 +135,9 @@ function MobileCoordinatorThread({
               <Field label={gt`Expiry (ISO date, optional)`} value={expiry} onChange={setExpiry} />
               <Button
                 label={gt`Save thread permissions`}
+                loading={pending}
                 disabled={
                   !allowed ||
-                  pending ||
                   (mode === "custom" && !permissionCategory.trim()) ||
                   (!!expiry && !Number.isFinite(Date.parse(expiry)))
                 }

@@ -1,7 +1,10 @@
 import { RegistryContext } from "@effect/atom-react";
+import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthRelayReadScope,
+  AuthRelayWriteScope,
   AuthTerminalOperateScope,
   EnvironmentId,
   ProjectId,
@@ -44,6 +47,7 @@ const state = vi.hoisted(() => ({
   auth: { isLoaded: true, isSignedIn: false, userId: null as string | null },
   linkState: null as unknown,
   linkError: null as string | null,
+  linkPending: false,
   refreshLinkState: vi.fn(),
   scanError: null as string | null,
   scanPending: false,
@@ -86,7 +90,7 @@ vi.mock(import("../../cloud/cloudLinkState"), async (original) => {
     useCloudLinkState: (() => ({
       data: useAtomValue(state.linkState as Atom.Atom<EnvironmentCloudLinkStateResult | null>),
       error: state.linkError,
-      isPending: false,
+      isPending: state.linkPending,
       refresh: state.refreshLinkState,
     })) as never,
   };
@@ -190,6 +194,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ) => state[command]) as never,
 }));
 
+import { environmentCatalog } from "../../connection/catalog";
 import { welcomeImportSelectionKey } from "../../onboarding/welcomeState";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { WelcomePage } from "./WelcomePage";
@@ -366,6 +371,7 @@ function setup() {
   state.auth = { isLoaded: true, isSignedIn: false, userId: null };
   state.linkState = Atom.make<EnvironmentCloudLinkStateResult | null>(null).pipe(Atom.keepAlive);
   state.linkError = null;
+  state.linkPending = false;
   state.refreshLinkState.mockReset();
   state.scanError = null;
   state.scanPending = false;
@@ -401,6 +407,41 @@ it("reads no agent history until Find my projects is pressed, which can also all
     },
   });
   await vi.waitFor(() => button("Import 2 projects and start"));
+});
+
+it("turns a spinner for the project scan and for T3 Connect only while the computer can answer", async () => {
+  using _now = setup();
+  const connection = Atom.keepAlive(Atom.make(AsyncResult.success(AVAILABLE_CONNECTION_STATE)));
+  using _connection = vi
+    .spyOn(environmentCatalog, "stateAtom")
+    .mockReturnValue(connection as never);
+  appAtomRegistry.set(
+    sessionAtom(primaryId),
+    AsyncResult.success(
+      session([AuthOrchestrationOperateScope, AuthRelayReadScope, AuthRelayWriteScope]),
+    ),
+  );
+  state.cloud = true;
+  state.auth = { isLoaded: true, isSignedIn: true, userId: "user" };
+  state.scanPending = true;
+  state.linkPending = true;
+  await using _screen = await mountWelcome();
+  await click("Set up");
+  const spinning = () =>
+    [...document.querySelectorAll(".lucide-loader-circle")].map(
+      (spinner) => spinner.parentElement?.textContent,
+    );
+  const waits = ["Looking for projects in your Claude Code history…", "Checking T3 Connect…"];
+  expect(spinning()).toEqual(waits);
+
+  await act(async () =>
+    appAtomRegistry.set(
+      connection,
+      AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "offline" }),
+    ),
+  );
+  expect(spinning()).toEqual([]);
+  for (const text of waits) expect(pageText()).toContain(text);
 });
 
 it("completes accepted imports when permission is revoked after the final server write", async () => {

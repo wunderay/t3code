@@ -6,6 +6,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
+import { keptByModules } from "../hot/Generation.ts";
 import { canShareGroup, newGroupFor } from "../orchestration-v2/threadGroups.ts";
 import type * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
@@ -38,7 +39,7 @@ type Batch = {
   /** Set while the parent leaves an empty group. A launch that starts meanwhile waits for it. */
   undoing: Deferred.Deferred<void> | undefined;
 };
-const batches = new Map<ThreadId, Batch>();
+const batches = keptByModules("spawn groups", 1, () => new Map<ThreadId, Batch>());
 
 const enterBatch = (parentId: ThreadId) =>
   Effect.sync(() => {

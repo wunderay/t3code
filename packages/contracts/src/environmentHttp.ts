@@ -12,6 +12,7 @@ import {
   SpeechSynthesisTimingsRequest,
 } from "./readAloud.ts";
 import { BrowserLinkTarget } from "./settings.ts";
+import { LiveBuild, LiveBuildError, LiveBuildRequestInput, LiveBuildStatus } from "./liveBuilds.ts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -1290,6 +1291,38 @@ class EnvironmentConnectHttpApi extends HttpApiGroup.make("connect")
     }),
   ) {}
 
+const LiveBuildErrors = [
+  LiveBuildError,
+  EnvironmentAuthInvalidError,
+  EnvironmentScopeRequiredError,
+  EnvironmentInternalError,
+] as const;
+
+/** For `t3 live`. A build is approved over the WebSocket only, by a person in a client. */
+class EnvironmentLiveBuildsHttpApi extends HttpApiGroup.make("liveBuilds")
+  .add(
+    HttpApiEndpoint.get("status", "/api/live", {
+      headers: OptionalBearerHeaders,
+      success: LiveBuildStatus,
+      error: LiveBuildErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("request", "/api/live/request", {
+      headers: OptionalBearerHeaders,
+      payload: LiveBuildRequestInput,
+      success: LiveBuild,
+      error: LiveBuildErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("rollback", "/api/live/rollback", {
+      headers: OptionalBearerHeaders,
+      success: LiveBuildStatus,
+      error: LiveBuildErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 /**
  * What a linking environment asks of this one over its link, outside `/mcp`. The handler accepts
  * only a peer link's own session, so no agent's tool list ever carries it.
@@ -1339,4 +1372,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
-  .add(EnvironmentPeerLinkHttpApi) {}
+  .add(EnvironmentPeerLinkHttpApi)
+  .add(EnvironmentLiveBuildsHttpApi) {}

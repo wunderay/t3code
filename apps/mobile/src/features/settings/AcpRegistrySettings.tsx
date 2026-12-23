@@ -173,6 +173,9 @@ function ProjectAcp({
   const [providers, setProviders] = useState<readonly AcpRegistryConfigurableProvider[]>();
   const action = useSettingsAction();
   const busy = disabled || action.pending;
+  // What the pending action is, so only its own control shows progress.
+  const [running, setRunning] = useState<string | null>(null);
+  const isRunning = (id: string) => action.pending && running === id;
   const list = useAtomCommand(serverEnvironment.listAcpRegistrySessions, settingsActionOptions);
   const load = useAtomCommand(serverEnvironment.importAcpRegistrySession, settingsActionOptions);
   const remove = useAtomCommand(serverEnvironment.deleteAcpRegistrySession, settingsActionOptions);
@@ -205,6 +208,7 @@ function ProjectAcp({
   );
   const cursor = sessions?.nextCursor ?? sessions?.longNextCursor;
   const browse = async (next?: string) => {
+    setRunning(next === undefined ? "browse" : "more");
     const result = await action.run(() =>
       list({ environmentId, input: { ...input, ...(next === undefined ? {} : { cursor: next }) } }),
     );
@@ -228,6 +232,7 @@ function ProjectAcp({
         },
     );
   const importSession = async ({ sessionId, title, updatedAt }: AcpRegistrySession) => {
+    setRunning(sessionId);
     const result = await action.run(
       () => load({ environmentId, input: { ...input, sessionId, title, updatedAt } }),
       (cause) => {
@@ -239,6 +244,7 @@ function ProjectAcp({
       editSession(sessionId, { importedThreadId: result.threadId, nativeHistoryPending: false });
   };
   const refresh = async () => {
+    setRunning("providers");
     const result = await action.run(() => listProviders(target));
     if (result) setProviders(result.providers);
   };
@@ -257,6 +263,7 @@ function ProjectAcp({
         <ListActionRow
           label={gt`Native sessions`}
           description={gt`Resume agent-owned conversations as T3 threads.`}
+          loading={isRunning("browse")}
           disabled={busy}
           onPress={() => void browse()}
         />
@@ -281,6 +288,7 @@ function ProjectAcp({
                 <ControlPill
                   variant="pill"
                   label={nativeHistoryPending ? gt`Retry` : gt`Import`}
+                  loading={isRunning(sessionId)}
                   disabled={busy}
                   onPress={() => void importSession(session)}
                 />
@@ -290,6 +298,7 @@ function ProjectAcp({
                   variant="danger"
                   icon="trash"
                   accessibilityLabel={gt`Delete`}
+                  loading={isRunning(`delete:${sessionId}`)}
                   disabled={busy}
                   onPress={() =>
                     Dialog.alert(
@@ -300,12 +309,14 @@ function ProjectAcp({
                         {
                           text: gt`Delete`,
                           style: "destructive",
-                          onPress: () =>
+                          onPress: () => {
+                            setRunning(`delete:${sessionId}`);
                             void action
                               .run(() => remove({ environmentId, input: { ...input, sessionId } }))
                               .then((result) => {
                                 if (result) editSession(sessionId, null);
-                              }),
+                              });
+                          },
                         },
                       ],
                     )
@@ -318,11 +329,17 @@ function ProjectAcp({
       })}
       {sessions?.sessions.length === 0 ? <ListRowLayout label={gt`No results`} /> : null}
       {cursor !== undefined ? (
-        <ListActionRow label={gt`Load more`} disabled={busy} onPress={() => void browse(cursor)} />
+        <ListActionRow
+          label={gt`Load more`}
+          loading={isRunning("more")}
+          disabled={busy}
+          onPress={() => void browse(cursor)}
+        />
       ) : null}
       {provider.configurableProviders && canView ? (
         <ListActionRow
           label={gt`Configure providers`}
+          loading={isRunning("providers")}
           disabled={busy}
           onPress={() => void refresh()}
         />

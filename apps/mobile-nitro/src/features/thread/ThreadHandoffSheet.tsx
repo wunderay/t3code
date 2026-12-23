@@ -24,6 +24,7 @@ import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic } from "../../ui/uikit.ts";
 import { useHandoffProject } from "./useHandoffProject.tsx";
@@ -114,9 +115,13 @@ export function ThreadHandoffSheet() {
         </Text>
       ) : null}
       {targetsData === null ? (
-        <Text fontSize={14} color={theme.muted}>
-          {targetsError ?? m(msg("Asking linked machines…"))}
-        </Text>
+        targetsError === null ? (
+          <SkeletonRows label={m(msg("Asking linked machines…"))} rows={2} paddingHorizontal={0} />
+        ) : (
+          <Text fontSize={14} color={theme.muted}>
+            {targetsError}
+          </Text>
+        )
       ) : options.length === 0 ? (
         <Text fontSize={14} color={theme.muted}>
           {m(msg("This machine has no linked machines. Link one in Settings on desktop or web."))}

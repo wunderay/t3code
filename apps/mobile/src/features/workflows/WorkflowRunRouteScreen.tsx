@@ -27,6 +27,7 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useEnvironmentQuery } from "../../state/query";
@@ -346,9 +347,11 @@ function RunBody(props: { readonly environmentId: EnvironmentId; readonly node: 
       </View>
       {feed === null ? (
         <>
-          <Text className="px-1 text-sm text-foreground-muted">
-            {detail.error ?? gt`Loading the run's steps…`}
-          </Text>
+          {detail.error === null ? (
+            <SkeletonRows label={gt`Loading the run's steps…`} mark detail className="px-1" />
+          ) : (
+            <Text className="px-1 text-sm text-foreground-muted">{detail.error}</Text>
+          )}
           {/* What waits on a person comes with the run, not its steps, so it stays answerable. */}
           {run.status === "paused" ? pause : null}
           {node.questions.map((asked) => question(asked))}

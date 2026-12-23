@@ -13,6 +13,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { kept } from "../hot/Generation.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
 import { indexEntryStat, parseIndex, restatIndex, type IndexEntryStat } from "./gitIndexStat.ts";
@@ -127,6 +128,7 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
   readonly cacheDir: string;
   readonly execute: GitVcsDriver.GitVcsDriver["Service"]["execute"];
 }) {
+  const builds = yield* kept("worktree checkout builds", 1, Semaphore.make(1));
   const clone = yield* CheckoutCloner.CheckoutCloner;
   if (clone === undefined) return undefined;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -134,7 +136,6 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
   const scope = yield* Effect.scope;
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const environment = yield* HostProcess.Environment;
-  const builds = yield* Semaphore.make(1);
   const pendingBuilds = new Set<string>();
   // Bumped by `clear`, so a build that started before it does not publish its result.
   let generation = 0;

@@ -6,9 +6,9 @@ import {
   type ThreadSyncError,
   visibilityParentKey,
 } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
@@ -16,9 +16,9 @@ import ChatView from "./ChatView";
 import { CoordinatorThreadBoundary } from "./settings/CoordinatorBoundary";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
+import { LoadingThread, UnreachableEnvironmentState } from "./chat/LoadingThread";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
-import { Button } from "./ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { isElectron } from "../env";
@@ -258,7 +258,9 @@ export function ThreadRouteView({
     view = <ThreadLoadFailedState error={loadFailure} />;
   } else if (offShellBlocked) {
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
-    if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
+    if (!bootstrapComplete)
+      view = <LoadingThreadState environmentId={target.threadRef.environmentId} />;
+    else if (unlistedThread !== null) redirect = <Navigate to="/" replace />;
   } else if (poppedOut) {
     view = (
       <>
@@ -280,6 +282,8 @@ export function ThreadRouteView({
         />
       </CoordinatorThreadBoundary>
     );
+  } else if (renderState === "loading") {
+    view = <LoadingThreadState environmentId={target.threadRef.environmentId} />;
   }
 
   return (
@@ -295,6 +299,15 @@ export function ThreadRouteView({
   );
 }
 
+function LoadingThreadState({ environmentId }: { environmentId: EnvironmentId }) {
+  return (
+    <>
+      <WorkspacePageHeader electron={isElectron} />
+      <LoadingThread environmentId={environmentId} />
+    </>
+  );
+}
+
 function ThreadLoadFailedState({ error }: { error: ThreadSyncError }) {
   const messages = useMessages();
   return (
@@ -305,26 +318,6 @@ function ThreadLoadFailedState({ error }: { error: ThreadSyncError }) {
         </EmptyTitle>
         <EmptyDescription>{threadErrorText(error, messages)}</EmptyDescription>
       </EmptyHeader>
-    </Empty>
-  );
-}
-
-function UnreachableEnvironmentState() {
-  return (
-    <Empty className="flex-1">
-      <EmptyHeader>
-        <EmptyTitle>
-          <T>Thread unavailable</T>
-        </EmptyTitle>
-        <EmptyDescription>
-          <T>This thread is on an environment this app is not connected to.</T>
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button render={<Link to="/settings/connections" />} size="sm">
-          <T>Open Environments</T>
-        </Button>
-      </EmptyContent>
     </Empty>
   );
 }

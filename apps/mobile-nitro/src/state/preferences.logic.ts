@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/pull-request-list";
 import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
 import { readSearchQueryHistory } from "@t3tools/client-runtime/search-query-history";
+import { readSavedToolbars } from "@t3tools/client-runtime/toolbars";
 import {
   EnvironmentId,
   IssueInvolvement,
@@ -23,7 +24,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { MOBILE_THEME_IDS, type MobileThemeId } from "@t3tools/shared/mobileTheme";
 
-import { NAVIGATION_TAB_ORDER, type NavigationTab } from "../navigation/navigationTabs.ts";
+import { toolbarsFromNavigationTabs } from "../navigation/navigationTabs.ts";
 
 // apps/mobile's lib/appearancePreferences.ts & lib/terminalPreferences.ts.
 export const DEFAULT_BASE_FONT_SIZE = 16;
@@ -236,8 +237,6 @@ const ThreadProjectRef = Schema.Struct({
 });
 export type ThreadProjectRef = typeof ThreadProjectRef.Type;
 
-const NavigationTabSchema = Schema.Literals(NAVIGATION_TAB_ORDER);
-
 const ThreadRowLayoutSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
 
 const Preferences = Schema.Struct({
@@ -274,8 +273,10 @@ const Preferences = Schema.Struct({
   labsWarningAccepted: Schema.Boolean,
   useLastProjectForNewThreads: Schema.Boolean,
   lastThreadProject: Schema.NullOr(ThreadProjectRef),
-  navigationTabOrder: Schema.Array(NavigationTabSchema),
-  hiddenNavigationTabs: Schema.Array(NavigationTabSchema),
+  toolbars: Schema.Struct({
+    home: Schema.optional(Schema.Array(Schema.String)),
+    thread: Schema.optional(Schema.Array(Schema.String)),
+  }),
   threadSwipes: ThreadSwipePreferences,
   threadRowLayout: ThreadRowLayoutSchema,
   /** When `threadRowLayout` last changed here or by an agent; only newer agent sets apply. */
@@ -343,8 +344,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   labsWarningAccepted: false,
   useLastProjectForNewThreads: true,
   lastThreadProject: null,
-  navigationTabOrder: [],
-  hiddenNavigationTabs: [],
+  toolbars: {},
   threadSwipes: DEFAULT_THREAD_SWIPES,
   threadRowLayout: {},
   threadRowLayoutSetAt: "",
@@ -406,11 +406,6 @@ const stringArrayOr = (value: unknown, fallback: ReadonlyArray<string>): Readonl
 
 const fieldOr = <A>(schema: Schema.Schema<A>, value: unknown, fallback: A): A =>
   value === undefined ? fallback : cachedSchemaIs(schema)(value) ? value : fallback;
-
-function decodeNavigationTabs(value: unknown): ReadonlyArray<NavigationTab> {
-  if (!Array.isArray(value) || value.length === 0) return [];
-  return value.filter(cachedSchemaIs(NavigationTabSchema));
-}
 
 function decodeThreadRowLayout(value: unknown): Readonly<Record<string, ReadonlyArray<string>>> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
@@ -533,8 +528,9 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.lastThreadProject,
       DEFAULT_PREFERENCES.lastThreadProject,
     ),
-    navigationTabOrder: decodeNavigationTabs(record.navigationTabOrder),
-    hiddenNavigationTabs: decodeNavigationTabs(record.hiddenNavigationTabs),
+    toolbars:
+      readSavedToolbars(record.toolbars) ??
+      toolbarsFromNavigationTabs(record.navigationTabOrder, record.hiddenNavigationTabs),
     threadSwipes: fieldOr(ThreadSwipePreferences, record.threadSwipes, DEFAULT_THREAD_SWIPES),
     threadRowLayout: decodeThreadRowLayout(record.threadRowLayout),
     threadRowLayoutSetAt: stringOr(

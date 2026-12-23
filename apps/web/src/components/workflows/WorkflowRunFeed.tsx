@@ -94,6 +94,7 @@ import {
   type WorkflowRunTone,
 } from "@t3tools/client-runtime/workflows";
 import type { WorkflowPaneTab } from "./workflowPane.logic";
+import { WorkflowStepsSkeleton } from "./WorkflowSkeletons";
 import { WorkflowReferenceChip } from "./WorkflowReferences";
 import { useWorkflowThreadOpen } from "./useWorkflowThreadOpen";
 
@@ -617,9 +618,7 @@ export function WorkflowRunFeed({
             {detail.error ? (
               <p className="mt-4 text-xs text-destructive">{detail.error}</p>
             ) : feed === null ? (
-              <p className="mt-4 text-xs text-muted-foreground" role="status">
-                <T>Loading steps…</T>
-              </p>
+              <WorkflowStepsSkeleton />
             ) : null}
             {/* A question the run already asks is answerable without its step history. */}
             {run.status === "paused" ? (

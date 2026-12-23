@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 
+import { busy, isSuccessor } from "../hot/Duty.ts";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -88,7 +89,7 @@ const make = Effect.gen(function* () {
   // seconds, and the user is writing their description meanwhile.
   const serviceScope = yield* Effect.scope;
   // Clones a previous server process left half done.
-  yield* fs.remove(stagingDir, { recursive: true }).pipe(Effect.ignore);
+  if (!(yield* isSuccessor)) yield* fs.remove(stagingDir, { recursive: true }).pipe(Effect.ignore);
 
   // Fetches the exact commit `ls-remote` resolved, so the folder the session
   // names is the one that appears even when main moves meanwhile.
@@ -251,6 +252,7 @@ const make = Effect.gen(function* () {
       yield* cloneSource(source.commit).pipe(
         Effect.ignoreCause({ log: true }),
         Effect.ensuring(Effect.sync(() => cloning.delete(source.commit))),
+        busy,
         Effect.forkIn(serviceScope),
       );
     }

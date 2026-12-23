@@ -19,6 +19,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
+import { LoadingLine } from "../../components/ui/Loading";
 import { useAppForeground } from "../../lib/appState";
 import {
   useEnvironmentPreviewTunnelOff,
@@ -214,10 +215,10 @@ export function BrowserLauncher({
             description={discovered.error}
             onPress={discovered.refresh}
           />
+        ) : !discovered.data && discovered.isPending ? (
+          <LoadingLine label={gt`Loading…`} className="p-4" />
         ) : !servers.length ? (
-          <ListRowLayout
-            label={!discovered.data && discovered.isPending ? gt`Loading…` : gt`No servers found`}
-          />
+          <ListRowLayout label={gt`No servers found`} />
         ) : null}
         {servers.map((server) => {
           const { pid, port, requestedUrl } = server;

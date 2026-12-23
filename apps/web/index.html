@@ -485,7 +485,8 @@
         object-fit: contain;
       }
 
-      #boot-shell-progress {
+      #boot-shell-progress,
+      #boot-shell-changed {
         position: absolute;
         top: calc(100% + 8px);
         display: flex;
@@ -497,13 +498,40 @@
         font: 13px system-ui;
       }
 
-      #boot-shell-progress[hidden] {
+      #boot-shell-progress[hidden],
+      #boot-shell-changed[hidden] {
         display: none;
       }
 
-      #boot-shell-progress-title {
+      #boot-shell-progress-title,
+      #boot-shell-changed p {
         margin: 0;
         font-weight: 500;
+      }
+
+      /* A quick reload ends before anyone could read this. */
+      #boot-shell-changed {
+        animation: boot-shell-changed 1ms 400ms backwards;
+      }
+
+      @keyframes boot-shell-changed {
+        from {
+          opacity: 0;
+        }
+      }
+
+      /* The same contrast with the background in both modes: 15 to 1, then 5.6 to 1. */
+      html.dark #boot-shell-changed p {
+        opacity: 0.89;
+      }
+
+      #boot-shell-changed p + p {
+        opacity: 0.7;
+        font-weight: 400;
+      }
+
+      html.dark #boot-shell-changed p + p {
+        opacity: 0.54;
       }
 
       #boot-shell-progress-track {
@@ -783,7 +811,7 @@
         <div id="boot-shell-card" aria-label="T3 Code splash screen">
           <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
           <div id="boot-shell-progress" hidden>
-            <p id="boot-shell-progress-title">Finishing update</p>
+            <p id="boot-shell-progress-title">T3 Code is updating</p>
             <div id="boot-shell-progress-track" aria-hidden="true">
               <div id="boot-shell-progress-step"></div>
               <div id="boot-shell-progress-done"></div>
@@ -796,9 +824,27 @@
               This step can take a while with a lot of chat history. T3 Code opens when it's done.
             </p>
           </div>
+          <div id="boot-shell-changed" hidden>
+            <p>T3 Code was changed</p>
+            <p>It opens again now. Agents keep working.</p>
+          </div>
         </div>
       </div>
     </div>
+    <script>
+      try {
+        // The page before this one left it when it reloaded into a build (src/lib/clientSwap.ts).
+        const changed = document.getElementById("boot-shell-changed");
+        changed.hidden = sessionStorage.getItem("t3code:client-swap-view") === null;
+        // By then a build whose page does not start is the likelier reason.
+        setTimeout(() => {
+          changed.lastElementChild.textContent =
+            "It has not opened yet. If this stays, run “t3 live rollback” in a terminal. Agents keep working.";
+        }, 10_000);
+      } catch {
+        // Without storage it looks like any other reload.
+      }
+    </script>
     <script>
       const migrationPanel = document.getElementById("boot-shell-progress");
       const readMigrationProgress = window.desktopBridge?.getDatabaseMigrationProgress;
@@ -845,6 +891,26 @@
           if (migrationPanel.isConnected) setTimeout(updateMigrationProgress, 1000);
         };
         void updateMigrationProgress();
+      }
+    </script>
+    <script>
+      // A live build can bring a client that does not start. A tab that reloaded for one
+      // (src/lib/servedClient.ts) then takes what its server gives out next, as after a rollback.
+      try {
+        if (sessionStorage.getItem("t3code:reloaded-for-client")) {
+          const check = setInterval(async () => {
+            if (!document.querySelector("#root:empty, #boot-shell, [data-app-crashed]"))
+              return clearInterval(check);
+            const page = await fetch("/", { cache: "no-store" }).then(
+              (response) => response.text(),
+              () => "",
+            );
+            const entry = /<script type="module"[^>]* src="([^"]+)"/.exec(page)?.[1];
+            if (entry && !document.querySelector(`script[src="${entry}"]`)) location.reload();
+          }, 10_000);
+        }
+      } catch {
+        // Without storage no tab reloads for a build.
       }
     </script>
     <script type="module" src="/src/bootstrap.ts"></script>

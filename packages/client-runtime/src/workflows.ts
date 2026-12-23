@@ -193,6 +193,18 @@ export function listedWorkflowRuns(
   return { runs: showSkipped ? runs : runs.filter((run) => !hidden(run)), skipped };
 }
 
+/**
+ * What a list without a run says: "none" once any machine answered, "unavailable" if none did,
+ * and null where a machine's own error already says it.
+ */
+export function emptyWorkflowList(
+  machines: ReadonlyArray<{ readonly snapshot: unknown; readonly error: string | null }>,
+): "none" | "unavailable" | null {
+  const missing = machines.filter(({ snapshot }) => snapshot === null);
+  if (missing.some(({ error }) => error !== null)) return null;
+  return missing.length === machines.length ? "unavailable" : "none";
+}
+
 export function groupWorkflowRuns(
   workflows: ReadonlyArray<WorkflowSummary>,
   runs: ReadonlyArray<WorkflowRun>,

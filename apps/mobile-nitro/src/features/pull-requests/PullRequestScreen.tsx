@@ -88,6 +88,7 @@ import { projectAtomOrNone } from "../../state/threads.ts";
 import { fileIconName, Icon } from "../../ui/Icon.tsx";
 import { type MenuItem, NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import {
   copyText,
@@ -190,6 +191,7 @@ type Rows = {
   artifacts: PullRequestArtifactPage;
   workflowRuns: { readonly pr: PullRequestDetail };
   filesHeading: { readonly summary: string };
+  filesLoading: null;
   file: { readonly file: ReviewRenderableFile; readonly viewed: boolean };
   filesMore: { readonly busy: boolean };
   filters: { readonly filter: ActivityFilter; readonly hiddenCount: number };
@@ -520,6 +522,11 @@ function FiltersRow(props: Rows["filters"]) {
   );
 }
 
+function FilesLoading() {
+  const m = useMessages();
+  return <SkeletonRows label={m(msg("Loading changed files"))} mark detail />;
+}
+
 function FilesMore(props: Rows["filesMore"]) {
   const m = useMessages();
   const { loadMoreFiles } = useScreenActions();
@@ -616,6 +623,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
   artifacts: (left, right) => left.data === right.data,
   workflowRuns: (left, right) => left.data.pr === right.data.pr,
   filesHeading: (left, right) => left.data.summary === right.data.summary,
+  filesLoading: () => true,
   file: (left, right) =>
     left.data.file === right.data.file && left.data.viewed === right.data.viewed,
   filesMore: (left, right) => left.data.busy === right.data.busy,
@@ -671,6 +679,7 @@ const renderers: ListRenderers<Rows> = {
   artifacts: ({ item }) => <Artifacts {...item.data} />,
   workflowRuns: ({ item }) => <WorkflowRunsRow pr={item.data.pr} />,
   filesHeading: ({ item }) => <FilesHeading summary={item.data.summary} />,
+  filesLoading: () => <FilesLoading />,
   file: ({ item }) => <FileRow {...item.data} />,
   filesMore: ({ item }) => <FilesMore busy={item.data.busy} />,
   filters: ({ item }) => <FiltersRow {...item.data} />,
@@ -999,6 +1008,8 @@ export function PullRequestScreen() {
                 : m(msg("No text changes available.")),
           },
         });
+        if (diff.pending && !diff.error)
+          items.push({ type: "filesLoading", key: "files-loading", data: null });
       }
     };
 

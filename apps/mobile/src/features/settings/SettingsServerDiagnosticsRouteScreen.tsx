@@ -32,6 +32,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { useNowMinuteMs } from "../../lib/clock";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { useEnvironmentQuery } from "../../state/query";
@@ -272,13 +273,15 @@ function ResourceMonitorSection(props: {
             detail={snapshot.health.native.status}
           />
         </>
-      ) : (
-        <Row
-          label={
-            telemetry.error ??
-            (telemetry.isPending ? gt`Loading resource telemetry…` : gt`No resource telemetry yet.`)
-          }
+      ) : telemetry.error === null && telemetry.isPending ? (
+        <SkeletonRows
+          label={gt`Loading resource telemetry…`}
+          rows={2}
+          detail
+          className="min-h-18"
         />
+      ) : (
+        <Row label={telemetry.error ?? gt`No resource telemetry yet.`} />
       )}
       {peaks ? (
         <Row
@@ -405,14 +408,11 @@ function ProcessesSection(props: {
       ) : null}
       {processError || query.error ? <SettingsError message={processError ?? query.error} /> : null}
       {processes.length === 0 ? (
-        <Row
-          separated={data !== null}
-          label={
-            query.isPending && !data
-              ? gt`Loading live processes…`
-              : gt`No live descendant processes found.`
-          }
-        />
+        query.isPending && !data ? (
+          <SkeletonRows label={gt`Loading live processes…`} rows={4} detail className="min-h-18" />
+        ) : (
+          <Row separated={data !== null} label={gt`No live descendant processes found.`} />
+        )
       ) : (
         processes.map((process) => (
           <View key={process.pid} className="border-t border-border-subtle">
@@ -460,14 +460,18 @@ function ProcessHistorySection(props: {
       ) : null}
       {historyError || query.error ? <SettingsError message={historyError ?? query.error} /> : null}
       {(data?.topProcesses ?? []).length === 0 ? (
-        <Row
-          separated={peaks !== null}
-          label={
-            query.isPending && !data
-              ? gt`Collecting process resource samples…`
-              : gt`No process resource samples found for this window.`
-          }
-        />
+        query.isPending && !data ? (
+          <SkeletonRows
+            label={gt`Collecting process resource samples…`}
+            detail
+            className="min-h-18"
+          />
+        ) : (
+          <Row
+            separated={peaks !== null}
+            label={gt`No process resource samples found for this window.`}
+          />
+        )
       ) : (
         data!.topProcesses
           .slice(0, LIST_LIMIT)
@@ -499,9 +503,12 @@ function TraceSections(props: { readonly environmentId: EnvironmentId }) {
   const ended = (at: DateTime.Utc) =>
     formatCompactRelativeTime(DateTime.formatIso(at), messages, now);
   // Without data, a failed load says why instead of reading as empty.
-  const empty = (loadingLabel: string, emptyLabel: string) => (
-    <Row label={loading ? loadingLabel : data ? emptyLabel : (query.error ?? emptyLabel)} />
-  );
+  const empty = (loadingLabel: string, emptyLabel: string) =>
+    loading ? (
+      <SkeletonRows label={loadingLabel} detail className="min-h-18" />
+    ) : (
+      <Row label={data ? emptyLabel : (query.error ?? emptyLabel)} />
+    );
   return (
     <>
       <SettingsSection

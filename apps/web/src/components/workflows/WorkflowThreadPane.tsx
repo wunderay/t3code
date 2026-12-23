@@ -13,6 +13,7 @@ import ChatView from "../ChatView";
 import { PoppedOutThreadState } from "../ThreadPopoutHost";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { LinkedThread } from "../chat/LinkedThreadPane";
+import { LoadingThread } from "../chat/LoadingThread";
 import { useWorkflowThreadOpen } from "./useWorkflowThreadOpen";
 
 /** Opens the thread as a full thread view; `linked` reads it through `viaEnvironmentId`. */
@@ -69,9 +70,12 @@ function ConnectedWorkflowThreadPane({ threadRef }: { readonly threadRef: Scoped
     runShellCommand: openFull,
   };
   if (poppedOut) return <PoppedOutThreadState threadRef={threadRef} />;
+  if (shell === null && !snapshotLoaded) {
+    return <LoadingThread environmentId={threadRef.environmentId} />;
+  }
   return shell === null ? (
     <p className="p-3 text-xs text-muted-foreground" role="status">
-      {snapshotLoaded ? gt`This thread is no longer there.` : gt`Loading the thread…`}
+      {gt`This thread is no longer there.`}
     </p>
   ) : (
     // The attribute is how the embedded chat knows the keyboard is meant for it.

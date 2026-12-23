@@ -90,7 +90,7 @@ export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequ
   );
   const request = useAtomCommand(composerPullRequests.requestReviewers, { reportFailure: false });
   const [query, setQuery] = useState("");
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<"request" | "remove" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const [draft, setDraft] = useState(emptySelection<PullRequestReviewerCandidate>);
@@ -132,7 +132,7 @@ export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequ
   ) => {
     if (!allowed || inFlight.current) return;
     inFlight.current = true;
-    setPending(`${candidate.kind}:${candidate.id}`);
+    setPending(candidate.isRequested ? "remove" : "request");
     setError(null);
     const response = await request({
       ...target,
@@ -386,6 +386,7 @@ export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequ
                 <Button
                   label={gt`Request review`}
                   fullWidth
+                  loading={pending === "request"}
                   disabled={!allowed || !query.trim() || pending !== null}
                   onPress={() =>
                     void update({ id: query.trim(), kind: "user", isRequested: false })
@@ -395,6 +396,7 @@ export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequ
                   label={gt`Remove review request`}
                   fullWidth
                   tone="text"
+                  loading={pending === "remove"}
                   disabled={!allowed || !query.trim() || pending !== null}
                   onPress={() => void update({ id: query.trim(), kind: "user", isRequested: true })}
                 />

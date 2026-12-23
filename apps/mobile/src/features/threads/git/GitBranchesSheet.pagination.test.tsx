@@ -1,5 +1,6 @@
 import type { VcsListRefsInput, VcsListRefsResult, VcsRef } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
+import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { act, useLayoutEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,6 +13,7 @@ const harness = vi.hoisted(() => ({
   cwd: "",
   rows: new Map<string, PressProps>(),
   buttons: new Map<string, PressProps>(),
+  skeletons: new Map<string, PressProps>(),
   checkouts: [] as string[],
   pages: new Map<string, unknown>(),
   footer: undefined as string | undefined,
@@ -30,6 +32,13 @@ function useMounted(mounted: Map<string, PressProps>, props: PressProps) {
   });
 }
 
+vi.mock("../../../components/ui/Loading", () => ({
+  LoadingLine: () => null,
+  SkeletonRows: (props: PressProps) => {
+    useMounted(harness.skeletons, props);
+    return null;
+  },
+}));
 vi.mock("../../../lib/appState", () => ({ subscribeAppActive: vi.fn() }));
 vi.mock("@react-navigation/native", () => ({
   useFocusEffect: () => {},
@@ -152,6 +161,7 @@ function setup() {
   harness.pages.clear();
   harness.rows.clear();
   harness.buttons.clear();
+  harness.skeletons.clear();
   harness.checkouts = [];
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const registry = AtomRegistry.make();
@@ -178,6 +188,24 @@ function setup() {
     },
   };
 }
+
+it("shows why the branches did not load in place of the skeleton, and the branches once they do", () => {
+  harness.holds = () => true;
+  using screen = setup();
+  expect(harness.skeletons.size).toBe(1);
+  const [key, page] = [...harness.pages].find(([input]) => input.includes('"local"'))!;
+  const show = (result: AsyncResult.AsyncResult<VcsListRefsResult, Error>) => {
+    act(() => screen.registry.set(page as Atom.Writable<typeof result>, result));
+    screen.render();
+    return [harness.skeletons.size, harness.rows.size, harness.footer];
+  };
+  const failure = AsyncResult.failure<VcsListRefsResult, Error>(
+    Cause.fail(new Error("git failed")),
+  );
+  expect(show(failure)).toEqual([0, 0, "git failed"]);
+  expect(show(AsyncResult.waiting(failure))).toEqual([0, 0, "git failed"]);
+  expect(show(answer(JSON.parse(key) as VcsListRefsInput))).toEqual([0, 100, undefined]);
+});
 
 it("reaches local branches past the first page and checks them out", async () => {
   using screen = setup();

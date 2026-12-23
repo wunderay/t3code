@@ -222,6 +222,7 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         label: "environment-data:orchestration-v2:command-output",
         tag: ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
         idleTtlMs: 0,
+        endsLoading: true,
         completeWhen: (view: CommandOutputView) => !view.running,
         completedTtlMs: 5 * 60_000,
         // `scan` emits its seed first; skipping it keeps the row "loading" until the first frame.

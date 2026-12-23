@@ -43,6 +43,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import type { AddProjectTarget } from "~/hooks/useAddProjectTargets";
 import { useThreadCloudRun } from "~/hooks/useThreadCloudRun";
@@ -316,7 +317,8 @@ function CloudSubmenu({ selectedDriver, listed, loading, load }: CloudChoice) {
     return (
       <MenuGroup>
         {loading && listed === null ? (
-          <p className="px-2 py-1 text-muted-foreground text-xs">
+          <p className="flex items-center gap-2 px-2 py-1 text-muted-foreground text-xs">
+            <Spinner size="xs" aria-hidden />
             <T>Loading environments…</T>
           </p>
         ) : null}

@@ -237,6 +237,11 @@ export function themeColorContrastRatio(first: string, second: string): number {
   return firstChannels && secondChannels ? contrastRatio(firstChannels, secondChannels) : 1;
 }
 
+/** A fill that stands out from the solid `surface` under it as much on light as on dark. */
+export function themeFillOn(surface: string): string {
+  return themeColorWithContrast(surface, surface, 1.25);
+}
+
 export function themeColorWithContrast(
   accent: string,
   surface: string | ReadonlyArray<string>,
@@ -389,6 +394,8 @@ export function createMobileThemeVariables(
       groupedCard === c.surface ? (appearance === "dark" ? 0.46 : 0.54) : 0.8,
     ),
     "--color-foreground": c.text,
+    // On a dark screen the same share of the text color looks fainter.
+    "--color-skeleton": themeColorWithAlpha(c.text, appearance === "dark" ? 0.16 : 0.1),
     "--color-foreground-secondary": themeColorWithContrast(c.textMuted, textSurfaces),
     "--color-foreground-muted": themeColorWithContrast(c.mutedForeground, textSurfaces),
     "--color-foreground-tertiary": c.secondaryLabel,

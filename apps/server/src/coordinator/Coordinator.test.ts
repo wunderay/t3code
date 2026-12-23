@@ -39,6 +39,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as Duty from "../hot/Duty.ts";
 import * as Coordinator from "./Coordinator.ts";
 import * as CloudRuns from "./cloud/CloudRuns.ts";
 import * as Merges from "./Merges.ts";
@@ -5335,3 +5336,29 @@ it.effect("permissions read only threads with a pending request or one held for 
     ),
   );
 });
+
+it.effect("works only while its server generation is on duty", () =>
+  Effect.gen(function* () {
+    const log: Array<string> = [];
+    const duty = Duty.make(false);
+    const start = Effect.acquireRelease(
+      Effect.sync(() => log.push("started")),
+      () => Effect.sync(() => log.push("stopped")),
+    ).pipe(Effect.asVoid);
+    yield* Coordinator.run.pipe(
+      Effect.provideService(Coordinator.Coordinator, {
+        start,
+      } as Coordinator.Coordinator["Service"]),
+      Effect.provideService(Duty.Duty, duty),
+      Effect.forkChild,
+    );
+    yield* TestClock.adjust(1);
+    assert.deepEqual(log, []);
+    Duty.startShift(duty, 0);
+    yield* TestClock.adjust(1);
+    assert.deepEqual(log, ["started"]);
+    Duty.endShift(duty, 0);
+    yield* TestClock.adjust(1);
+    assert.deepEqual(log, ["started", "stopped"]);
+  }),
+);

@@ -30,6 +30,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
+import { SkeletonRows } from "../../../components/ui/Loading";
 import type { MessageResolver } from "../../../i18n/messages";
 import { filesystemEnvironment } from "../../../state/filesystem";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -107,9 +108,11 @@ function OtherRepositoryRows(props: {
     }),
   );
   if (folders.data === null) {
-    return (
+    return folders.error === null ? (
+      <SkeletonRows label={gt`Loading repositories…`} rows={2} mark />
+    ) : (
       <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
-        {folders.error ?? gt`Loading repositories…`}
+        {folders.error}
       </Text>
     );
   }

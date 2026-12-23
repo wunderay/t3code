@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { cn } from "../../lib/cn";
+import { AppActivityIndicator } from "./AppActivityIndicator";
 import { SymbolView } from "./AppSymbol";
 import { AppText as Text } from "./AppText";
 import { IconButton } from "./IconButton";
@@ -15,14 +16,16 @@ export function ControlPill(props: {
   readonly onPress?: () => void;
   readonly variant?: "circle" | "pill" | "primary" | "danger";
   readonly disabled?: boolean;
+  readonly loading?: boolean;
   readonly className?: string;
 }) {
   const variant = props.variant ?? "circle";
+  const disabled = props.disabled || props.loading;
   const { smallIconSize } = useAndroidControlSizing();
 
   const iconTintClassName =
     variant === "primary"
-      ? props.disabled
+      ? disabled
         ? "accent-icon-subtle"
         : "accent-primary-foreground"
       : variant === "danger"
@@ -38,7 +41,7 @@ export function ControlPill(props: {
         ? "h-[44px] flex-row items-center justify-center gap-2 rounded-full px-5 android:h-[48px]"
         : "h-[44px] flex-row items-center justify-center gap-2 rounded-full px-3.5 android:h-[48px]",
     variant === "primary"
-      ? props.disabled
+      ? disabled
         ? "bg-subtle-strong"
         : "bg-primary"
       : variant === "danger"
@@ -49,7 +52,7 @@ export function ControlPill(props: {
   const labelClassName = cn(
     "text-center text-xs font-t3-bold",
     variant === "primary"
-      ? props.disabled
+      ? disabled
         ? "text-foreground-muted"
         : "text-primary-foreground"
       : variant === "danger"
@@ -72,6 +75,7 @@ export function ControlPill(props: {
         label={props.label}
         onPress={props.onPress}
         disabled={props.disabled}
+        loading={props.loading}
         tone={variant === "primary" ? "primary" : "secondary"}
       />
     );
@@ -82,6 +86,7 @@ export function ControlPill(props: {
     props.accessibilityLabel &&
     props.icon &&
     !props.iconNode &&
+    !props.loading &&
     !props.label &&
     !props.className
   ) {
@@ -100,11 +105,14 @@ export function ControlPill(props: {
     <Pressable
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       accessibilityRole="button"
+      accessibilityState={{ disabled, busy: props.loading }}
       onPress={props.onPress}
-      disabled={props.disabled}
+      disabled={disabled}
       className={containerClassName}
     >
-      {props.iconNode ? (
+      {props.loading ? (
+        <AppActivityIndicator size="small" colorClassName="accent-foreground-muted" />
+      ) : props.iconNode ? (
         <View className="h-4 w-4 items-center justify-center">{props.iconNode}</View>
       ) : props.icon ? (
         <SymbolView

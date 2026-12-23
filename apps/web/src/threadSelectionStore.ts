@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import { keepAcrossClientSwap } from "./lib/clientSwap";
+
 export interface ThreadSelectionState {
   selectedThreadKeys: ReadonlySet<string>;
   anchorThreadKey: string | null;
@@ -111,3 +113,12 @@ export const useThreadSelectionStore = create<ThreadSelectionStore>((set, get) =
 
   hasSelection: () => get().selectedThreadKeys.size > 0,
 }));
+
+keepAcrossClientSwap(
+  "thread-selection",
+  (): ThreadSelectionState => {
+    const { selectedThreadKeys, anchorThreadKey } = useThreadSelectionStore.getState();
+    return { selectedThreadKeys, anchorThreadKey };
+  },
+  (selection) => useThreadSelectionStore.setState(selection),
+);

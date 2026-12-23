@@ -15,6 +15,7 @@ import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { SpinnerArea } from "../LoadingGhosts";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { MessageResolver } from "../../i18n/messages";
@@ -27,6 +28,7 @@ export function PairingPendingSurface() {
         title={gt`Pairing with this environment`}
         description={gt`Validating the pairing link and preparing your session.`}
       />
+      <SpinnerArea className="mt-6" />
     </StandalonePage>
   );
 }

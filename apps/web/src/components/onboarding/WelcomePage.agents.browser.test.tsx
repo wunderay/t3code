@@ -1,5 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
+  AVAILABLE_CONNECTION_STATE,
+  PrimaryConnectionTarget,
+  type SupervisorConnectionState,
+} from "@t3tools/client-runtime/connection";
+import { EMPTY_SHELL_STATE } from "@t3tools/client-runtime/state/shell";
+import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
@@ -13,6 +19,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
@@ -123,8 +130,10 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       : vi.fn().mockResolvedValue(AsyncResult.success(undefined))) as never,
 }));
 
+import { environmentCatalog } from "../../connection/catalog";
 import { createLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentShell } from "../../state/shell";
 import { WelcomePage } from "./WelcomePage";
 
 const primaryId = EnvironmentId.make("primary");
@@ -819,4 +828,80 @@ it("follows the Codex CLI install after Set up moves a signed-out ChatGPT accoun
     }),
   );
   expect(pageText()).not.toContain("Installing");
+});
+
+it("stops its spinners when the computer cannot be reached or is turned off, and keeps the text", async () => {
+  const cursor = {
+    instanceId: ProviderInstanceId.make("cursor"),
+    driver: ProviderDriverKind.make("cursor"),
+  };
+  const stillChecking = {
+    installed: false,
+    status: "warning",
+    auth: { status: "unknown" },
+  } as const;
+  setup([], { [cursor.instanceId]: { driver: cursor.driver, enabled: true } });
+  const connection = Atom.keepAlive(Atom.make(AsyncResult.success(AVAILABLE_CONNECTION_STATE)));
+  using _connection = vi
+    .spyOn(environmentCatalog, "stateAtom")
+    .mockReturnValue(connection as never);
+  using _shell = vi
+    .spyOn(environmentShell, "stateValueAtom")
+    .mockReturnValue(Atom.make(EMPTY_SHELL_STATE));
+  const target = new PrimaryConnectionTarget({
+    environmentId: primaryId,
+    label: "primary",
+    httpBaseUrl: "http://here.test",
+    wsBaseUrl: "ws://here.test",
+  });
+  const catalog = (enabled: boolean) => ({
+    isReady: true,
+    entries: new Map([[primaryId, { target, profile: Option.none(), enabled }]]),
+  });
+  const catalogAtom = Atom.keepAlive(Atom.make(catalog(true)));
+  const { catalogValueAtom } = environmentCatalog;
+  using stack = new DisposableStack();
+  Object.assign(environmentCatalog, { catalogValueAtom: catalogAtom });
+  stack.defer(() => void Object.assign(environmentCatalog, { catalogValueAtom }));
+  const providers = Atom.keepAlive(Atom.make<ReadonlyArray<ServerProvider> | null>(null));
+  state.providers = providers;
+  await using _screen = await mountWelcome();
+  const spinners = async (phase: SupervisorConnectionState["phase"], attempt: number) => {
+    await act(async () =>
+      appAtomRegistry.set(
+        connection,
+        AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, desired: true, phase, attempt }),
+      ),
+    );
+    return document.querySelectorAll(".lucide-loader-circle").length;
+  };
+  const runs = async () => [
+    await spinners("connecting", 1),
+    await spinners("backoff", 2),
+    await spinners("backoff", 3),
+    await spinners("connecting", 4),
+    await spinners("connected", 4),
+  ];
+
+  // The list of agents has not arrived.
+  expect(await runs()).toEqual([1, 1, 0, 0, 1]);
+  expect(pageText()).toContain("Checking primary…");
+
+  // It has, and the computer goes away while it checks two of them: one at the top, one in the fold.
+  await act(async () =>
+    appAtomRegistry.set(providers, [
+      agent("claudeAgent", "Claude Code"),
+      agent("codex", "Codex", stillChecking),
+      agent("codex", "Cursor", { ...cursor, ...stillChecking }),
+    ]),
+  );
+  await click("Add more agents");
+  expect(await runs()).toEqual([2, 2, 0, 0, 2]);
+  expect(pageText()).toContain("Checking…");
+
+  // Turned off elsewhere: its connection rests and no attempt fails.
+  await act(async () => appAtomRegistry.set(catalogAtom, catalog(false)));
+  expect(await spinners("available", 0)).toBe(0);
+  await act(async () => appAtomRegistry.set(catalogAtom, catalog(true)));
+  expect(await spinners("connecting", 1)).toBe(2);
 });

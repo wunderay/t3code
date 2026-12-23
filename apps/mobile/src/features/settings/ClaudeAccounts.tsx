@@ -273,7 +273,7 @@ export function AddProviderAccount({
               disabled={pending}
               onPress={() => setAdding(false)}
             />
-            <ControlPill variant="primary" label={gt`Add`} disabled={pending} onPress={add} />
+            <ControlPill variant="primary" label={gt`Add`} loading={pending} onPress={add} />
           </View>
         </View>
       ) : (
@@ -387,7 +387,7 @@ export function AccountForm({
           />
         ) : null}
         <ControlPill variant="pill" label={gt`Cancel`} disabled={pending} onPress={onDone} />
-        <ControlPill variant="primary" label={gt`Save`} disabled={pending} onPress={() => save()} />
+        <ControlPill variant="primary" label={gt`Save`} loading={pending} onPress={() => save()} />
       </View>
     </View>
   );

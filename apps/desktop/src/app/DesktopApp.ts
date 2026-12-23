@@ -3,7 +3,9 @@ import * as Config from "effect/Config";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -14,15 +16,20 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
-import { installDesktopIpcHandlers } from "../ipc/DesktopIpcHandlers.ts";
+import { installPageEvents } from "../ipc/pageEvents.ts";
+import { desktopShell, loadShell } from "../live/liveShell.ts";
+import {
+  DesktopApplicationMenu,
+  DesktopCliCommand,
+  installDesktopIpcHandlers,
+} from "../live/parts.ts";
+import type * as Shell from "../live/shell.ts";
 import * as DesktopAppActivation from "./DesktopAppActivation.ts";
 import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
 import * as DesktopClerk from "./DesktopClerk.ts";
 import * as DesktopCustomFrontend from "./DesktopCustomFrontend.ts";
 import * as DesktopCliShim from "./DesktopCliShim.ts";
-import * as DesktopCliCommand from "./DesktopCliCommand.ts";
-import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
-import { desktopClient } from "../window/liveClient.ts";
+import { desktopClient, hashClientBuild } from "../window/liveClient.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
@@ -214,9 +221,26 @@ const startLocalBackend = Effect.gen(function* () {
   const settings = yield* desktopSettings.get;
   const electronProtocol = yield* ElectronProtocol.ElectronProtocol;
   const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
+  const userDataPath = yield* (yield* DesktopAppIdentity.DesktopAppIdentity).resolveUserDataPath;
+  if (!environment.isDevelopment) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const runPromise = Effect.runPromiseWith(
+      yield* Effect.context<FileSystem.FileSystem | Path.Path>(),
+    );
+    yield* Effect.promise(() =>
+      desktopClient.open({
+        root: `${userDataPath}/repairs/clients/${environment.appVersion}`,
+        read: (path) =>
+          runPromise(fileSystem.readFileString(path).pipe(Effect.orElseSucceed(() => undefined))),
+        write: (path, text) => runPromise(fileSystem.writeFileString(path, text)),
+        hash: (directory) => runPromise(hashClientBuild(directory)),
+        overridden: () => frontend.current() !== undefined,
+      }),
+    );
+  }
   yield* electronProtocol.registerDesktopProtocol({
     custom: () => {
-      const assetDirectory = environment.isDevelopment ? undefined : desktopClient.directory();
+      const assetDirectory = desktopClient.directory();
       return frontend.current() ?? (assetDirectory ? { assetDirectory } : undefined);
     },
     scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
@@ -225,12 +249,11 @@ const startLocalBackend = Effect.gen(function* () {
       : { assetDirectory: environment.clientAssetsDir }),
     clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
   });
+  yield* installPageEvents();
   yield* installDesktopIpcHandlers();
   yield* logBootstrapInfo("bootstrap ipc handlers registered");
   // Before any window: the preload merges these items before the app reads storage.
-  yield* (yield* DesktopLegacyLocalStorage.DesktopLegacyLocalStorage).load(
-    yield* (yield* DesktopAppIdentity.DesktopAppIdentity).resolveUserDataPath,
-  );
+  yield* (yield* DesktopLegacyLocalStorage.DesktopLegacyLocalStorage).load(userDataPath);
 
   if (!settings.localEnvironmentEnabled) {
     yield* logBootstrapInfo("bootstrap skipping local environment (disabled in settings)");
@@ -314,6 +337,35 @@ const startLocalBackend = Effect.gen(function* () {
   );
   return true;
 }).pipe(Effect.withSpan("desktop.startLocalBackend"));
+
+/** Lets live builds replace IPC handlers and menus; DesktopRepairs.ts polls for them. */
+const openLiveShell = Effect.gen(function* () {
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  if (environment.isDevelopment) return;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const context = yield* Effect.context<Shell.Services>();
+  const runPromise = Effect.runPromiseWith(context);
+  desktopShell.open({
+    live: `${environment.stateDir}/live`,
+    version: environment.appVersion,
+    installed: environment.dirname,
+    read: (path) =>
+      runPromise(fileSystem.readFileString(path).pipe(Effect.orElseSucceed(() => undefined))),
+    write: (path, text) => runPromise(fileSystem.writeFileString(path, text)),
+    hash: async (build, file) => {
+      let code = "";
+      const hash = await runPromise(
+        hashClientBuild(build, (name, contents) => {
+          if (name === file) code = new TextDecoder().decode(contents);
+        }),
+      );
+      return hash === undefined ? undefined : { hash, code };
+    },
+    load: loadShell(environment.dirname),
+    context,
+  });
+  yield* Effect.addFinalizer(() => Effect.promise(desktopShell.settle).pipe(Effect.ignoreCause));
+});
 
 const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: boolean) {
   const state = yield* DesktopState.DesktopState;
@@ -470,6 +522,7 @@ const startup = Effect.gen(function* () {
   yield* applicationMenu.configure.pipe(
     Effect.ensuring(Deferred.succeed(languageReady, undefined)),
   );
+  yield* openLiveShell;
   // Portal identity is prepared pre-ready; MIME helpers must not gate the backend or window.
   yield* linuxUrlHandler.register.pipe(Effect.forkScoped);
   yield* bootstrap(backendStarted).pipe(

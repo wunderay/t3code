@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessLauncher from "./ProcessLauncher.ts";
+import * as Generation from "../hot/Generation.ts";
 
 const ProcessIdentity = Schema.Struct({
   pid: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: Number.MAX_SAFE_INTEGER })),
@@ -144,4 +145,6 @@ const make = Effect.gen(function* () {
   };
 });
 
-export const layer = Layer.effect(ProviderProcesses, make);
+export const layer = Layer.effect(ProviderProcesses, make).pipe(
+  Generation.hostLayer("provider-processes", 1),
+);

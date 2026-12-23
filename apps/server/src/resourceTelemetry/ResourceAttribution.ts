@@ -5,6 +5,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
+import * as Generation from "../hot/Generation.ts";
+
 export interface ResourceAttributionRecord {
   readonly component: string;
   readonly operation: string;
@@ -33,7 +35,11 @@ function nonNegativeInteger(value: number | undefined, fallback: number): number
 }
 
 const make = Effect.fn("resourceTelemetry.resourceAttribution.make")(function* () {
-  const entries = yield* Ref.make(new Map<string, ResourceAttributionEntry>());
+  const entries = yield* Generation.kept(
+    "resource attribution",
+    1,
+    Ref.make(new Map<string, ResourceAttributionEntry>()),
+  );
 
   const record: ResourceAttribution["Service"]["record"] = (input) =>
     Ref.update(entries, (current) => {

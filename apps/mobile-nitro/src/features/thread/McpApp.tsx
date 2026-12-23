@@ -775,9 +775,11 @@ export function McpAppScreen() {
       style={{ background: theme.screen }}
     >
       {app === undefined ? (
-        AsyncResult.isInitial(detail) ? null : (
-          <CenteredNote text={m(msg("This app cannot be shown."))} />
-        )
+        <CenteredNote
+          text={
+            AsyncResult.isInitial(detail) ? m(msg("Loading…")) : m(msg("This app cannot be shown."))
+          }
+        />
       ) : width > 0 ? (
         <McpAppFrame
           environmentId={params.environmentId}

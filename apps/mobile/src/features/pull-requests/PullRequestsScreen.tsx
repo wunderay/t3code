@@ -21,6 +21,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { AddEnvironmentEmptyState } from "../connection/AddEnvironmentEmptyState";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
@@ -33,6 +34,7 @@ import {
   usePullRequestListFilters,
   type PullRequestFilterMenu,
 } from "./PullRequestListFilters";
+import { awaitsEnvironment } from "@t3tools/client-runtime/state/workspace";
 import { SavedViewsMenu } from "../layout/workspace/SavedViewsMenu";
 import { pullRequestViewMatches } from "./pullRequestSavedViews";
 import { usePullRequestList } from "./usePullRequestList";
@@ -434,10 +436,22 @@ export function PullRequestsScreen(
             <AddEnvironmentEmptyState
               detail={gt`Add an environment in Settings to browse its pull requests.`}
             />
-          ) : result.isPending && connectedTargets.length > 0 ? (
-            <View className="items-center py-12">
-              <AppActivityIndicator colorClassName="accent-icon" />
-            </View>
+          ) : (
+              connectedTargets.length > 0
+                ? result.isPending
+                : awaitsEnvironment(
+                    environments,
+                    configs,
+                    environmentId ?? controls.projectEnvironmentId,
+                  )
+            ) ? (
+            <SkeletonRows
+              label={gt`Loading…`}
+              rows={6}
+              mark
+              detail
+              className={sidebar ? "min-h-21 px-3" : "min-h-21"}
+            />
           ) : (
             <View className="px-8 py-12">
               <EmptyState

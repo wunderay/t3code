@@ -7,7 +7,12 @@ import * as NodePath from "node:path";
 import { afterEach, assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
-import { addIsolatedFolder, setIsolationActive } from "./isolatedFolders.ts";
+import {
+  addIsolatedFolder,
+  isolatedGitConfig,
+  setFolderPreparation,
+  setIsolationActive,
+} from "./isolatedFolders.ts";
 import { explicitBareRepositoryEnv, isolatedFolderGitEnv } from "./VcsProcess.ts";
 
 const folders: Array<string> = [];
@@ -77,6 +82,33 @@ it.effect("runs nothing a thread's nested repository supplies", () =>
     setIsolationActive(Effect.succeed(true));
     yield* statusPoll(outer);
     assert.isFalse(NodeFS.existsSync(marker));
+  }),
+);
+
+it.effect("keeps a folder isolated for the Git code of the next server generation", () =>
+  Effect.gen(function* () {
+    // A second copy of the module, as a second build has.
+    const copy = "./isolatedFolders.ts?generation=2";
+    const next: typeof import("./isolatedFolders.ts") = yield* Effect.promise(() => import(copy));
+    assert.notStrictEqual(next.isolatedGitConfig, isolatedGitConfig);
+    addIsolatedFolder("/isolated-by-the-first");
+    setIsolationActive(Effect.succeed(true));
+    assert.isNotEmpty(yield* next.isolatedGitConfig("/isolated-by-the-first/sub"));
+    next.addIsolatedFolder("/isolated-by-the-next");
+    assert.isNotEmpty(yield* isolatedGitConfig("/isolated-by-the-next"));
+    next.setIsolationActive(Effect.succeed(false));
+    assert.isEmpty(yield* isolatedGitConfig("/isolated-by-the-first"));
+    // What keeps running sandboxes out of a worktree the next generation makes.
+    setFolderPreparation({
+      wanted: () => Effect.succeed(true),
+      prepare: () => Effect.void,
+      holds: Effect.succeed(true),
+      hold: () => Effect.succeed(true),
+      leave: () => Effect.void,
+    });
+    assert.isTrue(yield* next.holdsNewWorktrees);
+    setFolderPreparation();
+    assert.isFalse(yield* next.holdsNewWorktrees);
   }),
 );
 

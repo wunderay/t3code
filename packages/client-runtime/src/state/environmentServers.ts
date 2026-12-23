@@ -5,6 +5,7 @@ import {
   type ServerConfig,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   type ServerConfigStreamEvent,
+  type LiveBuildStatus,
   type ServerLifecycleLegacyThreadMigrationPayload,
   type ServerLifecycleReadyPayload,
   type ServerLifecycleWelcomePayload,
@@ -60,6 +61,7 @@ export interface ServerConfigSubscriptionOptions {
   readonly environmentThemes?: boolean | ((target: ConnectionTarget) => boolean);
   readonly usageLimitSources?: boolean;
   readonly hostPressure?: boolean;
+  readonly serverUpdateNotice?: boolean;
   readonly usageLimitsCommand?: boolean;
   readonly providerCatalogsOnDemand?: boolean;
   readonly providerCatalogDigests?: boolean;
@@ -185,12 +187,13 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     ) {
       // A cached stall would read as a fresh freeze on the next launch, and
       // serverTime changes every connect, which would rewrite the cache each time.
-      // Pressure is live-only.
+      // Pressure and the update notice are live-only.
       const {
         environmentThemes: _themes,
         usageLimitSources: _sources,
         lastEventLoopStall: _stall,
         hostPressure: _pressure,
+        serverUpdateNotice: _notice,
         serverTime: _serverTime,
         ...cacheable
       } = config;
@@ -278,6 +281,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       ...(environmentThemes ? { environmentThemes: true } : {}),
       ...(subscription.usageLimitSources === true ? { usageLimitSources: true } : {}),
       ...(subscription.hostPressure === true ? { hostPressure: true } : {}),
+      ...(subscription.serverUpdateNotice === true ? { serverUpdateNotice: true } : {}),
       ...(subscription.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
       ...(subscription.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
       ...(subscription.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
@@ -332,6 +336,7 @@ export interface EnvironmentServerWelcomeState {
 export interface EnvironmentServerLifecycleState extends EnvironmentServerWelcomeState {
   readonly updateOutcome: Option.Option<ServerSelfUpdateOutcome>;
   readonly legacyThreadMigration: Option.Option<ServerLifecycleLegacyThreadMigrationPayload>;
+  readonly liveBuild: LiveBuildStatus | null;
 }
 
 export const EMPTY_SERVER_LIFECYCLE_STATE: EnvironmentServerLifecycleState = {
@@ -340,13 +345,14 @@ export const EMPTY_SERVER_LIFECYCLE_STATE: EnvironmentServerLifecycleState = {
   welcome: null,
   updateOutcome: Option.none(),
   legacyThreadMigration: Option.none(),
+  liveBuild: null,
 };
 
 function applyServerLifecycleEvent(
   current: EnvironmentServerLifecycleState,
   session: RpcSession,
   event: {
-    readonly type: "welcome" | "ready" | "legacyThreadMigration";
+    readonly type: "welcome" | "ready" | "legacyThreadMigration" | "liveBuild";
     readonly payload: unknown;
   },
 ): EnvironmentServerLifecycleState {
@@ -374,6 +380,8 @@ function applyServerLifecycleEvent(
           event.payload as ServerLifecycleLegacyThreadMigrationPayload,
         ),
       };
+    case "liveBuild":
+      return { ...current, liveBuild: event.payload as LiveBuildStatus };
   }
 }
 
@@ -383,7 +391,7 @@ export function resolveServerWelcomeState(
   return state.currentSession === state.welcomeSession ? state.welcome : null;
 }
 
-const makeEnvironmentServerWelcomeState = Effect.fn("EnvironmentServerLifecycleState.make")(
+export const makeEnvironmentServerWelcomeState = Effect.fn("EnvironmentServerLifecycleState.make")(
   function* () {
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const initialSession = Option.getOrNull(yield* SubscriptionRef.get(supervisor.session));
@@ -434,7 +442,7 @@ const makeEnvironmentServerWelcomeState = Effect.fn("EnvironmentServerLifecycleS
               ? current
               : { ...current, currentSession },
         );
-        return {};
+        return { liveBuilds: true };
       }),
     ).pipe(
       Stream.runForEach(([session, event]) =>

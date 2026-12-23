@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { fakeTimers, render } from "../../../test/render";
+import { KNOWN } from "../../state/shell";
 import { IndexDraftLanding } from "../IndexDraftLanding";
 import { CoordinatorLanding } from "./CoordinatorBoundary";
 
@@ -36,8 +37,8 @@ vi.mock(import("../../state/primaryEnvironment"), () => ({
 // Projects as a cached shell holds them before the connection opens.
 vi.mock(import("../../state/entities"), () => ({
   readProject: () => project as never,
-  useAllEnvironmentShellsBootstrapped: () => true,
   useProjects: () => [project] as never,
+  useShellsAnswer: () => KNOWN,
   useVisibleThreadShells: () => [],
 }));
 
@@ -104,6 +105,7 @@ describe("CoordinatorLanding", () => {
     const atom = setup(true);
     await using screen = await landing(atom, snapshot(true));
     await expect.element(screen.getByRole("button", { name: "arrive" })).toBeVisible();
+    await expect.element(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument();
     expect(state.drafts).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "arrive" }));
     await vi.waitFor(() =>

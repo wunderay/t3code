@@ -91,6 +91,15 @@
     ["port"],
     "). Si une app T3 Code sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez T3 Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
+  "2a1e7a38488005f5": "T3 Code s’est arrêté pendant la modification de l’application de bureau, c’est donc la version installée qui s’exécute.",
+  "de4f9060df888caa": "Les fichiers du build ont changé. Appliquez-le à nouveau.",
+  "b3a34767e194af0e": "Vous n’avez pas autorisé l’application de bureau modifiée.",
+  "9a059458cd5ab2c6": "Le build utilise une autre version d’Effect que l’application installée.",
+  "85223af454aed991": [
+    "Les menus et les actions du build ont besoin de parties que seule une installation apporte : ",
+    ["parts"],
+    "."
+  ],
   "8d0e24a49eef1cd1": "Vérifiez le serveur de développement et réessayez.",
   "84da4a267b180590": "Compilez l’application web dans ce dossier. La fenêtre se recharge dès que index.html apparaît.",
   "248cca9d2ff58753": "Frontend personnalisé indisponible",
@@ -244,5 +253,11 @@
   "b5df3cbb96b1773e": "T3 Code n’a pas pu confirmer la fin des tâches locales. Réessayez une fois les tâches terminées.",
   "bef4973e11f1c7af": "Une mise à jour de l’application de bureau est en attente.",
   "142d0e08b299efd0": "Réduisez T3 Code pour laisser les outils terminer leur travail. L’application redémarrera après une minute d’inactivité. Si vous quittez maintenant, les tâches locales s’arrêteront.",
-  "f7ec089a1d19775c": "Redémarrer en cas d’inactivité"
+  "f7ec089a1d19775c": "Redémarrer en cas d’inactivité",
+  "43f9fc0cfd7367ad": "Utiliser l’application de bureau modifiée ?",
+  "2e6b06132260f8f2": "Ce build en direct modifie aussi les menus de T3 Code et ce que sa fenêtre peut faire sur cet ordinateur. N’utilisez que du code auquel vous faites confiance : il peut faire tout ce que peut votre compte. Vos agents continuent de travailler.",
+  "88021fa6d74d1e43": "Utiliser l’interface modifiée ?",
+  "2d447d2b46045c41": "N’utilisez que du code de confiance. T3 Code bascule une fois les envois, les enregistrements et les formulaires ouverts terminés et les fenêtres de fil séparées fermées. Vos agents continuent de tourner, et les pages du navigateur intégré se rechargent dès qu’aucun agent ne les utilise. Pour revenir en arrière, ouvrez la palette de commandes et choisissez Frontend personnalisé.",
+  "9e97c80823aa338a": "L’interface modifiée n’a pas démarré.",
+  "6479e14d8e31476f": "T3 Code est revenu à la précédente. Vos agents ont continué de tourner."
 }

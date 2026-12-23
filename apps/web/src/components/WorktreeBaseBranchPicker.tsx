@@ -108,17 +108,15 @@ export function WorktreeBaseBranchPicker({
   const hasNextPage = branches.data?.nextCursor != null;
   const shown = branches.refs.length;
   const total = branches.data?.totalCount ?? 0;
-  const statusText =
-    branches.error ??
-    (hasNextPage
-      ? gt`${plural(
-          { total },
-          {
-            one: part`Showing ${{ shown }} of ${{ total }} refs`,
-            other: part`Showing ${{ shown }} of ${{ total }} refs`,
-          },
-        )}`
-      : null);
+  const statusText = hasNextPage
+    ? gt`${plural(
+        { total },
+        {
+          one: part`Showing ${{ shown }} of ${{ total }} refs`,
+          other: part`Showing ${{ shown }} of ${{ total }} refs`,
+        },
+      )}`
+    : null;
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
     if (!next) setQuery("");
@@ -140,6 +138,7 @@ export function WorktreeBaseBranchPicker({
       isFetchingNextPage={branches.isFetchingNextPage}
       onLoadNext={branches.loadNext}
       statusText={statusText}
+      error={branches.error}
       isLoadingRefs={branches.isLoadingFirstPage}
       originControl={{ checked: startFromOrigin, onCheckedChange: onStartFromOriginChange }}
       popupProps={{ align: "start", side: "bottom", className: "flex w-80 flex-col" }}

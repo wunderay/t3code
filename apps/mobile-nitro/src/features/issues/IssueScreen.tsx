@@ -42,6 +42,7 @@ import { type MenuItem, NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { RemoteImage } from "../../ui/RemoteImage.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
+import { SkeletonBar } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { copyText, shareUrl } from "../../ui/uikit.ts";
 import { ForgeChangeRequest, ForgeMarkdown } from "../forge/ForgeMarkdown.tsx";
@@ -289,23 +290,6 @@ function ErrorRow(props: Rows["error"]) {
   );
 }
 
-function Bar(props: {
-  readonly height: number;
-  readonly width?: number;
-  readonly radius?: number;
-}) {
-  const theme = useTheme();
-  return (
-    <View
-      layout={{
-        height: props.height,
-        ...(props.width === undefined ? {} : { width: props.width }),
-      }}
-      style={{ background: theme.subtle, cornerRadius: props.radius ?? 4 }}
-    />
-  );
-}
-
 /** apps/mobile's IssueLoadingBody: the description and activity, drawn as placeholders. */
 function LoadingRow() {
   const m = useMessages();
@@ -314,15 +298,15 @@ function LoadingRow() {
       <View layout={{ gap: 12 }}>
         <SectionHeading title={m(msg("Description"))} />
         <View layout={{ gap: 12, paddingTop: 4, paddingBottom: 4 }}>
-          <Bar height={16} />
-          <Bar height={16} />
-          <Bar height={16} width={220} />
+          <SkeletonBar height={16} />
+          <SkeletonBar height={16} />
+          <SkeletonBar height={16} width={220} />
         </View>
       </View>
       <View layout={{ gap: 12 }}>
         <SectionHeading title={m(msg("Activity"))} />
-        <Bar height={80} radius={16} />
-        <Bar height={80} radius={16} />
+        <SkeletonBar height={80} radius={16} />
+        <SkeletonBar height={80} radius={16} />
       </View>
     </View>
   );
@@ -335,10 +319,10 @@ function LoadingRow() {
 function IssueSkeleton() {
   return (
     <View layout={{ gap: 12 }}>
-      <Bar height={14} width={72} />
-      <Bar height={22} />
-      <Bar height={22} width={200} />
-      <Bar height={14} width={160} />
+      <SkeletonBar height={14} width={72} />
+      <SkeletonBar height={22} />
+      <SkeletonBar height={22} width={200} />
+      <SkeletonBar height={14} width={160} />
       <View layout={{ height: 8 }} />
       <LoadingRow />
     </View>

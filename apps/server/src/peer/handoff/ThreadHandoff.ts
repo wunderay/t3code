@@ -34,6 +34,8 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
+import { kept } from "../../hot/Generation.ts";
+import * as Duty from "../../hot/Duty.ts";
 import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
@@ -658,7 +660,11 @@ const make = Effect.gen(function* () {
       readonly lfs: boolean;
     };
   }
-  const recovering = new Map<ThreadId, Recovery>();
+  const recovering = yield* kept(
+    "recovering handoffs",
+    1,
+    Effect.sync(() => new Map<ThreadId, Recovery>()),
+  );
   /** The move itself, from `departing`: package, send, import, then mark departed. */
   const departOnce = Effect.fn("ThreadHandoff.depart")(function* (
     thread: OrchestrationV2AppThread,
@@ -1041,14 +1047,18 @@ const make = Effect.gen(function* () {
           .call(scope, AttachmentToolkit.tools.t3_attachment_discard, handoff.environmentId, {
             attachmentId,
           })
-          .pipe(Effect.ignore, Effect.forkIn(handoffs));
+          .pipe(Effect.ignore, Duty.busy, Effect.forkIn(handoffs));
       }
     }
     return departed;
   });
 
   // A turn ending mid-move, or the startup sweep, would otherwise pack and send a second time.
-  const departing = new Set<string>();
+  const departing = yield* kept(
+    "departing threads",
+    1,
+    Effect.sync(() => new Set<string>()),
+  );
   const depart = Effect.fn("ThreadHandoff.departCurrent")(function* (threadId: ThreadId) {
     const { thread } = yield* threads.getThreadRecords(threadId, []).pipe(
       Effect.mapError(
@@ -1399,7 +1409,7 @@ const make = Effect.gen(function* () {
           yield* closeOpenRequests(input.threadId).pipe(Effect.ignoreCause({ log: true }));
         }
         return (yield* depart(input.threadId)) ?? moving;
-      }).pipe(Effect.forkIn(handoffs), Effect.flatMap(Fiber.join));
+      }).pipe(Duty.busy, Effect.forkIn(handoffs), Effect.flatMap(Fiber.join));
     },
   );
 
@@ -1528,7 +1538,7 @@ const make = Effect.gen(function* () {
         // Moves a restart cut short, or that were waiting for a turn that ended meanwhile.
         yield* Effect.forEach(
           Option.getOrUndefined(snapshot)?.threadIds ?? [],
-          (threadId) => settle(threadId).pipe(Effect.forkIn(handoffs)),
+          (threadId) => settle(threadId).pipe(Duty.busy, Effect.forkIn(handoffs)),
           { discard: true },
         );
         // Turns that ended from the snapshot on, during that sweep included, still settle.
@@ -1554,7 +1564,9 @@ const make = Effect.gen(function* () {
             ),
           ),
           // Each thread settles on its own fiber: one stalled move must not hold up the others.
-          Stream.runForEach((threadId) => settle(threadId).pipe(Effect.forkIn(handoffs))),
+          Stream.runForEach((threadId) =>
+            settle(threadId).pipe(Duty.busy, Effect.forkIn(handoffs)),
+          ),
         );
       }).pipe(Effect.ignoreCause({ log: true })),
     );

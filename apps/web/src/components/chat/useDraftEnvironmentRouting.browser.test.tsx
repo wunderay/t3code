@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/load-balancing";
 import * as Option from "effect/Option";
 import type { VcsListRefsInput, VcsRef } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import type { EnvironmentPresentation } from "../../state/environments";
 import type { ProjectReadFileResult, ServerProvider } from "@t3tools/contracts";
@@ -430,7 +431,9 @@ it.each([
       branch: null,
       environmentSelection: auto ? "auto" : "manual",
     });
-    const page = Atom.make<AsyncResult.AsyncResult<{ refs: VcsRef[] }>>(AsyncResult.initial());
+    const page = Atom.make<AsyncResult.AsyncResult<{ refs: VcsRef[] }, Error>>(
+      AsyncResult.initial(),
+    );
     resources.listRefs.mockReturnValue(page);
     const prepared = vi.fn();
     const props = {
@@ -440,6 +443,9 @@ it.each([
     };
     await using screen = await render(<Harness input={props} onPrepared={prepared} />);
     await screen.getByRole("button", { name: "Send" }).click();
+    // Refs that failed to load are still being retried.
+    const failure = AsyncResult.failure<never, Error>(Cause.fail(new Error("git failed")));
+    await act(async () => appAtomRegistry.set(page, failure));
     expect(prepared).not.toHaveBeenCalled();
     if (picked) await act(async () => store.setDraftThreadContext(draftId, { branch: picked }));
     await screen.rerender(

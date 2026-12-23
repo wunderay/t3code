@@ -1,3 +1,4 @@
+import { askToSwap } from "../../../test/clientSwap";
 import { act, render, type Screen } from "../../../test/render";
 import { AuthSourceControlWriteScope, EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
@@ -150,4 +151,17 @@ it("completes @mentions, also in parentheses, and !references on Enter, and Esca
   await expect.element(page.getByRole("listbox")).not.toBeInTheDocument();
   expect(onCancel).not.toHaveBeenCalled();
   expect(onSave).not.toHaveBeenCalled();
+});
+
+it("puts a live build off while its preview hides edited text", async () => {
+  setup();
+  permissions.allowed.add(secondary);
+  await using screen = await openEditor();
+  await userEvent.click(screen.getByText("Preview", { exact: true }));
+  expect(askToSwap()).toBe(true);
+  await userEvent.click(screen.getByText("Write", { exact: true }));
+  await userEvent.fill(screen.container.querySelector("textarea")!, "Edited description");
+  await userEvent.click(screen.getByText("Preview", { exact: true }));
+  expect(screen.container.querySelector("textarea")).toBeNull();
+  expect(askToSwap()).toBe(false);
 });

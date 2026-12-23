@@ -371,7 +371,7 @@ function PendingSecretRequest(props: {
           icon="lock"
           tone="primary"
           fullWidth
-          disabled={submitting}
+          loading={submitting}
           onPress={() => void enterValues()}
         />
       ) : (
@@ -379,7 +379,8 @@ function PendingSecretRequest(props: {
           label={m(msg("Save securely"))}
           tone="primary"
           fullWidth
-          disabled={submitting || reference.trim().length === 0}
+          loading={submitting}
+          disabled={reference.trim().length === 0}
           onPress={() => void saveReference()}
         />
       )}
@@ -455,7 +456,8 @@ function PendingFeedbackRequest(props: {
   const canAnswer = useAtomValue(
     serverEnvironment.answerFeedbackRequest.permissionAtom(props.environmentId),
   );
-  const [submitting, setSubmitting] = useState(false);
+  const [answering, setAnswering] = useState<"send" | "decline" | null>(null);
+  const submitting = answering !== null;
   const [error, setError] = useState<string | null>(null);
   const [includeConversation, setIncludeConversation] = useState(false);
   // Two taps can land before a re-render; this guard is synchronous.
@@ -465,7 +467,7 @@ function PendingFeedbackRequest(props: {
   const send = async (reply: "send" | "decline") => {
     if (inFlight.current) return;
     inFlight.current = true;
-    setSubmitting(true);
+    setAnswering(reply);
     setError(null);
     const result = await runAtomCommand(
       appAtomRegistry,
@@ -482,7 +484,7 @@ function PendingFeedbackRequest(props: {
       { reportFailure: false },
     ).finally(() => {
       inFlight.current = false;
-      setSubmitting(false);
+      setAnswering(null);
     });
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
     setError(feedbackRequestFailureMessage(squashAtomCommandFailure(result), mNow));
@@ -529,6 +531,7 @@ function PendingFeedbackRequest(props: {
         label={m(msg("Send"))}
         tone="primary"
         fullWidth
+        loading={answering === "send"}
         disabled={disabled}
         onPress={() => void send("send")}
       />
@@ -536,6 +539,7 @@ function PendingFeedbackRequest(props: {
         label={m(msg("Don't send"))}
         tone="text"
         fullWidth
+        loading={answering === "decline"}
         disabled={disabled}
         onPress={() => void send("decline")}
       />

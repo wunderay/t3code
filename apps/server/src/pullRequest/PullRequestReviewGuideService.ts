@@ -27,6 +27,7 @@ import type { ReviewGuideStackLayer } from "@t3tools/provider-core/server/textGe
 import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { busy } from "../hot/Duty.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
 import * as ServerConfig from "../config.ts";
@@ -561,6 +562,7 @@ const make = Effect.gen(function* () {
               ),
             ),
       ),
+      busy,
       Effect.forkIn(serviceScope),
     );
     return { guide: stored, run: running, currentHeadSha, started: true };

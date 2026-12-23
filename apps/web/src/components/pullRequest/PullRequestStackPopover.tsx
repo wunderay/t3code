@@ -2,6 +2,7 @@ import type { EnvironmentId, PullRequestRef, PullRequestStackMembership } from "
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 import { usePullRequestStack } from "~/state/usePullRequestStack";
+import { SkeletonRows } from "../LoadingGhosts";
 import { Menu, MenuTrigger, MenuPopup, MenuGroup, MenuGroupLabel, MenuItem } from "../ui/menu";
 import { PullRequestStackLayers } from "./PullRequestStackLayers";
 import { PullRequestStackHeader } from "./PullRequestStackHeader";
@@ -42,10 +43,13 @@ function StackBody({
   return (
     <>
       <PullRequestStackHeader number={stackNumber} />
-      <MenuGroupLabel>
-        {query.error ??
-          (query.isPending ? gt`Loading stack…` : gt`This pull request is no longer in a stack.`)}
-      </MenuGroupLabel>
+      {query.error === null && query.isPending ? (
+        <SkeletonRows label={gt`Loading stack…`} icon rowClassName="px-2 py-1" />
+      ) : (
+        <MenuGroupLabel>
+          {query.error ?? gt`This pull request is no longer in a stack.`}
+        </MenuGroupLabel>
+      )}
     </>
   );
 }

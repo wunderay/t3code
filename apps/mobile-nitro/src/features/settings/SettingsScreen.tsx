@@ -6,12 +6,14 @@ import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages, type MessageResolver } from "../../i18n/messages.ts";
+import { homeBarAtom } from "../../navigation/homeBar.ts";
 import {
-  NAVIGATION_TAB_SETTINGS_LABELS,
-  overflowNavigationTabs,
+  type arrangeHomeToolbar,
+  HOME_TOOLBAR_CATALOG,
   type NavigationTab,
 } from "../../navigation/navigationTabs.ts";
 import {
+  openNewChatWithDraft,
   type SelectedSplitDetail,
   useSelectedSplitDetail,
 } from "../../navigation/rootNavigation.ts";
@@ -24,7 +26,7 @@ import {
 import type { SettingsRoutes } from "../../routes.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environments.ts";
-import { preferencesAtom } from "../../state/preferences.ts";
+import { beginNewChat } from "../../state/newChat.ts";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { GroupedRow, GroupedSection, SidebarList } from "../../ui/Grouped.tsx";
 import { rem } from "../../ui/typography.ts";
@@ -34,7 +36,6 @@ import { useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { NOT_AVAILABLE_YET } from "./controls.tsx";
 import { useSettingsEnvironmentMenu } from "./EnvironmentPicker.tsx";
-import { NAVIGATION_TAB_ICONS } from "./NavigationTabsScreen.tsx";
 import { filterSettingsSections } from "./settingsSearch.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
 
@@ -92,8 +93,10 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "appearance";
     case "ThreadRows":
       return "thread-rows";
-    case "NavigationTabs":
-      return "navigation-tabs";
+    case "HomeToolbar":
+      return "home-toolbar";
+    case "ThreadToolbar":
+      return "thread-toolbar";
     case "Chat":
       return "chat";
     case "Keyboard":
@@ -154,7 +157,7 @@ const OVERFLOW_ROUTE: Readonly<
 
 /** apps/mobile's settings list, in its groups. Terms mirror its settings search keywords. */
 function settingsSections(input: {
-  readonly overflowTabs: ReadonlyArray<NavigationTab>;
+  readonly home: ReturnType<typeof arrangeHomeToolbar>;
   readonly environmentCount: number;
   readonly accountLabel: string;
   readonly accountLoaded: boolean;
@@ -165,21 +168,29 @@ function settingsSections(input: {
 }): ReadonlyArray<SettingsListSection> {
   const m = input.m;
   const noServer = input.noServerTargets;
-  const overflowSection: ReadonlyArray<SettingsListSection> =
-    input.overflowTabs.length === 0
+  const offBar: ReadonlyArray<SettingsListRow> = [
+    ...(input.home.showsNewChat
       ? []
       : [
           {
-            rows: input.overflowTabs.map((tab) => ({
-              id: `overflow-${tab}`,
-              icon: NAVIGATION_TAB_ICONS[tab],
-              title: m(NAVIGATION_TAB_SETTINGS_LABELS[tab]),
-              open: openPage(OVERFLOW_ROUTE[tab]),
-            })),
+            id: "new-chat",
+            icon: HOME_TOOLBAR_CATALOG.newThread.icon,
+            title: m(HOME_TOOLBAR_CATALOG.newThread.label),
+            open: () => {
+              beginNewChat();
+              openNewChatWithDraft();
+            },
           },
-        ];
+        ]),
+    ...input.home.offBar.map((tab) => ({
+      id: `overflow-${tab}`,
+      icon: HOME_TOOLBAR_CATALOG[tab].icon,
+      title: m(HOME_TOOLBAR_CATALOG[tab].label),
+      open: openPage(OVERFLOW_ROUTE[tab]),
+    })),
+  ];
   return [
-    ...overflowSection,
+    ...(offBar.length === 0 ? [] : [{ rows: offBar }]),
     {
       title: m(msg("Connections")),
       rows: [
@@ -304,17 +315,25 @@ function settingsSections(input: {
           open: openPage("ThreadRows"),
         },
         {
-          id: "navigation-tabs",
+          id: "home-toolbar",
           icon: "line.3.horizontal",
-          title: m(msg("Navigation tabs")),
+          title: m(msg("Home toolbar")),
           terms: [
+            msg({ context: "settings search keyword" })`customize toolbar`,
             msg({ context: "settings search keyword" })`tab bar`,
             msg({ context: "settings search keyword" })`tab order`,
             msg({ context: "settings search keyword" })`bottom tabs`,
             msg({ context: "settings search keyword" })`hide tab`,
             msg({ context: "settings search keyword" })`issues tab`,
           ],
-          open: openPage("NavigationTabs"),
+          open: openPage("HomeToolbar"),
+        },
+        {
+          id: "thread-toolbar",
+          icon: "slider.horizontal.3",
+          title: m(msg("Thread toolbar")),
+          terms: [msg({ context: "settings search keyword" })`customize toolbar`],
+          open: openPage("ThreadToolbar"),
         },
         {
           id: "chat",
@@ -575,14 +594,10 @@ export function SettingsScreen() {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const account = useAtomValue(cloudAccountAtom);
   const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
-  const preferences = useAtomValue(preferencesAtom);
+  const home = useAtomValue(homeBarAtom);
   const environmentMenu = useSettingsEnvironmentMenu();
   const m = useMessages();
   const [query, setQuery] = useState("");
-  const overflowTabs = overflowNavigationTabs(
-    preferences.navigationTabOrder,
-    preferences.hiddenNavigationTabs,
-  );
   const accountLabel = !accountLoaded
     ? m(msg("Checking"))
     : account === null
@@ -593,7 +608,7 @@ export function SettingsScreen() {
   const allSections = useMemo(
     () =>
       settingsSections({
-        overflowTabs,
+        home,
         environmentCount,
         accountLabel,
         accountLoaded,
@@ -603,7 +618,7 @@ export function SettingsScreen() {
         m,
       }),
     [
-      overflowTabs,
+      home,
       environmentCount,
       accountLabel,
       accountLoaded,

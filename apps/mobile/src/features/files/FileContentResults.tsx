@@ -7,6 +7,7 @@ import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
+import { LoadingLine } from "../../components/ui/Loading";
 import { projectContentSearch } from "../../state/projects";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useDebouncedValue } from "../../state/queries";
@@ -79,11 +80,13 @@ export function FileContentResults(props: {
       }
       ListEmptyComponent={
         <View className="p-4 gap-2">
-          <Text className="text-foreground-muted">
-            {tooLong
-              ? gt`Search query is too long.`
-              : (result.error ?? (result.data ? gt`No matches` : gt`Searching…`))}
-          </Text>
+          {!tooLong && !result.error && !result.data ? (
+            <LoadingLine label={gt`Searching…`} />
+          ) : (
+            <Text className="text-foreground-muted">
+              {tooLong ? gt`Search query is too long.` : (result.error ?? gt`No matches`)}
+            </Text>
+          )}
           {result.error ? <Button label={gt`Try again`} onPress={result.refresh} /> : null}
         </View>
       }

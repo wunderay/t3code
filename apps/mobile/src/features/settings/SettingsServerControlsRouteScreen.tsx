@@ -43,6 +43,8 @@ import { CloudSessionsSection } from "./components/CloudSessionsSection";
 import { ThreadIsolationSection } from "./components/ThreadIsolationSection";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { ListSection } from "../../components/ui/ListSection";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { IssueTrackerSection } from "./components/IssueTrackerSection";
@@ -421,13 +423,17 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         {!hasConnectedSelection || reference === null ? (
-          <Text className="px-2 text-base text-foreground-muted">
-            {scopeConfigPending
-              ? gt`Loading…`
-              : projectSelected
+          scopeConfigPending ? (
+            <ListSection>
+              <SkeletonRows label={gt`Loading…`} rows={4} />
+            </ListSection>
+          ) : (
+            <Text className="px-2 text-base text-foreground-muted">
+              {projectSelected
                 ? gt`Select a project with a checkout on a connected environment.`
                 : gt`Use the filter above to select a connected environment.`}
-          </Text>
+            </Text>
+          )
         ) : (
           <>
             <ManagedPolicyNotice targets={targets} />

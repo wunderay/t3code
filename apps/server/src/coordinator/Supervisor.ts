@@ -20,6 +20,7 @@ import * as Semaphore from "effect/Semaphore";
 // oxlint-disable effecttsgo/node-builtin-import -- this scoped stdio adapter owns exactly one native child and its three pipes.
 import * as NodeChildProcess from "node:child_process";
 import * as ServerConfig from "../config.ts";
+import { installedFolder } from "../hot/installedApp.ts";
 
 const Reply = Schema.Struct({
   id: Schema.String,
@@ -143,6 +144,7 @@ const make = Effect.gen(function* () {
         path.resolve(import.meta.dirname, "coordinator", name),
         path.resolve(import.meta.dirname, "../coordinator", name),
         path.resolve(import.meta.dirname, "../../coordinator", name),
+        path.resolve(installedFolder(), "coordinator", name),
         ...["../../../../native/coordinator", "../../../native/coordinator"].flatMap((directory) =>
           [path.join("target", target, "release"), "target/release", "target/debug"].map((output) =>
             path.resolve(import.meta.dirname, directory, output, name),

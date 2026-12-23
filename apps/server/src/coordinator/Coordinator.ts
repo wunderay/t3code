@@ -1,3 +1,5 @@
+import { kept } from "../hot/Generation.ts";
+import { busy, onDuty } from "../hot/Duty.ts";
 import { automaticSettlementBlocker } from "./settlement.ts";
 import { runtimeModeForGrant } from "./grants.ts";
 import { resolvedApprovalBounds, statesOperation } from "./approvalRequest.ts";
@@ -570,9 +572,9 @@ const make = Effect.gen(function* () {
   // Done once a snapshot shows the Coordinator on.
   const switchedOn = yield* Deferred.make<void>();
   const changes = yield* PubSub.sliding<CoordinatorSnapshot>(1);
-  const cycleGate = yield* Semaphore.make(1);
+  const cycleGate = yield* kept("coordinator cycle", 1, Semaphore.make(1));
   const wakeGate = yield* Semaphore.make(1);
-  const drainGate = yield* Semaphore.make(1);
+  const drainGate = yield* kept("coordinator drain", 1, Semaphore.make(1));
   const drainScheduled = yield* Ref.make(false);
   // Lost on restart, which only brings the next check-in forward.
   const wakes = yield* Ref.make<{
@@ -2107,6 +2109,7 @@ const make = Effect.gen(function* () {
         }),
       ),
       Effect.ensuring(Ref.set(drainScheduled, false)),
+      busy,
       Effect.forkIn(backgroundScope),
     );
   });
@@ -4225,6 +4228,7 @@ const make = Effect.gen(function* () {
     Effect.catch((cause) =>
       Effect.logWarning("Coordinator cycle stopped", { reason: cause.reason }),
     ),
+    busy,
     Effect.forkIn(backgroundScope),
   );
   const applyUserModelDirective = Effect.fn("Coordinator.applyUserModelDirective")(function* (
@@ -5116,3 +5120,11 @@ const make = Effect.gen(function* () {
   });
 });
 export const layer = Layer.effect(Coordinator, make);
+
+/** What `start` begins ends with the shift; the next one reads the store again. */
+export const run = Coordinator.pipe(
+  Effect.flatMap(({ start }) => start),
+  Effect.andThen(Effect.never),
+  Effect.scoped,
+  onDuty,
+);

@@ -29,6 +29,7 @@ import { telemetryChannel } from "../config.ts";
 import * as ManagedLimits from "./managedLimits.ts";
 import * as ManagedProviders from "./managedProviders.ts";
 import * as ManagedSettings from "./managedSettings.ts";
+import * as Generation from "../hot/Generation.ts";
 
 export class ManagedPolicy extends Context.Service<
   ManagedPolicy,
@@ -233,6 +234,7 @@ export const layer = Layer.effect(ManagedPolicy, make).pipe(
   Layer.provide(
     layerWindowsRegistry(async () => requireForFfi("ffi-rs") as typeof import("ffi-rs")),
   ),
+  Generation.hostLayer("managed-policy", 1),
 );
 
 /** A policy for tests; `undefined` means unmanaged. */

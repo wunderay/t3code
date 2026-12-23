@@ -18,7 +18,7 @@ import type { DetailRoutes } from "../../routes.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom } from "../../state/threadList.ts";
-import { environmentThreadDetails } from "../../state/threads.ts";
+import { environmentThreadDetails, threadLoadErrorAtom } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
@@ -71,7 +71,7 @@ export function ThreadGuestShareScreen() {
     environmentThreadDetails.statusAtom(threadRef),
     (status) => status === "deleted",
   );
-  const threadLoadError = useAtomValue(environmentThreadDetails.errorAtom(threadRef));
+  const threadLoadError = useAtomValue(threadLoadErrorAtom(threadRef));
   const guestShare = thread?.projection.thread.guestShare ?? null;
   const shareExpired = useDeadlinePassed(
     guestShare === null ? null : Date.parse(guestShare.expiresAt),

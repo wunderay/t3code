@@ -91,6 +91,15 @@
     ["port"],
     "). Om en T3 Code-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna T3 Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
+  "2a1e7a38488005f5": "T3 Code stannade medan det ändrade skrivbordsappen, så den installerade körs.",
+  "de4f9060df888caa": "Byggets filer har ändrats. Tillämpa det igen.",
+  "b3a34767e194af0e": "Du tillät inte den ändrade skrivbordsappen.",
+  "9a059458cd5ab2c6": "Bygget använder en annan version av Effect än den installerade appen.",
+  "85223af454aed991": [
+    "Byggets menyer och åtgärder behöver delar som bara en installation ger: ",
+    ["parts"],
+    "."
+  ],
   "8d0e24a49eef1cd1": "Kontrollera utvecklingsservern och försök igen.",
   "84da4a267b180590": "Bygg webbappen till den här mappen. Fönstret laddas om när index.html dyker upp.",
   "248cca9d2ff58753": "Eget gränssnitt är inte tillgängligt",
@@ -241,5 +250,11 @@
   "b5df3cbb96b1773e": "T3 Code kunde inte bekräfta att alla lokala uppgifter är klara. Försök igen när inget arbete pågår.",
   "bef4973e11f1c7af": "En uppdatering av skrivbordsappen väntar.",
   "142d0e08b299efd0": "Minimera T3 Code så att verktygen kan arbeta klart. Appen startas om efter en minuts inaktivitet. Om du avslutar nu stoppas lokalt arbete.",
-  "f7ec089a1d19775c": "Starta om vid inaktivitet"
+  "f7ec089a1d19775c": "Starta om vid inaktivitet",
+  "43f9fc0cfd7367ad": "Använda den ändrade skrivbordsappen?",
+  "2e6b06132260f8f2": "Det här livebygget ändrar också T3 Codes menyer och vad fönstret kan göra på den här datorn. Använd bara kod du litar på: den kan göra allt som ditt konto kan. Dina agenter fortsätter att köras.",
+  "88021fa6d74d1e43": "Använda det ändrade gränssnittet?",
+  "2d447d2b46045c41": "Använd bara kod du litar på. T3 Code byter när uppladdningar, inspelningar och öppna formulär är klara och separata trådfönster är stängda. Dina agenter fortsätter att köra, och sidor i den inbyggda webbläsaren läses in igen när ingen agent använder dem. Öppna kommandopaletten och välj Anpassat gränssnitt för att gå tillbaka.",
+  "9e97c80823aa338a": "Det ändrade gränssnittet startade inte.",
+  "6479e14d8e31476f": "T3 Code gick tillbaka till det föregående. Dina agenter fortsatte att köra."
 }

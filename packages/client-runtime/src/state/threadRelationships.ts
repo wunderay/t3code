@@ -7,6 +7,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import type { ThreadStructure } from "./models.ts";
+import { threadShellActiveAt, type ThreadFamilySortKey } from "./threadFamilySort.ts";
 
 export type ThreadRelationshipKind = "parent" | "fork" | "subagent" | "transfer";
 
@@ -204,39 +205,28 @@ export function threadRelationshipRowStatus(
   return thread?.activityRunStatus ?? thread?.status ?? null;
 }
 
-function threadCreatedAtMillis(node: ThreadRelationshipNode | undefined): number | null {
-  const createdAt: unknown = node?.thread?.createdAt;
-  if (!DateTime.isDateTime(createdAt)) return null;
-  const millis = DateTime.toEpochMillis(createdAt);
-  return Number.isFinite(millis) ? millis : null;
-}
-
 /**
- * Web pins the parent and distinct merge-back target before newest-created-first ordering.
+ * Web keeps the parent and a distinct merge-back target above the sorted rows.
  * Mobile does not share this exception; do not reuse it as the canonical relationship order.
  */
-export function orderWebThreadLineageRows(input: {
-  readonly graph: ThreadRelationshipGraph;
-  readonly rows: ReadonlyArray<ThreadRelationshipWalkRow>;
+export function webThreadLineageSortKey(input: {
+  readonly row: ThreadRelationshipWalkRow;
+  readonly thread: OrchestrationV2ThreadShell | null;
+  /** As the row shows it. */
+  readonly title: string;
   readonly currentThreadId: ThreadId;
   readonly mergeTargetThreadId: ThreadId | null;
-}): ReadonlyArray<ThreadRelationshipWalkRow> {
-  const pinRank = (row: ThreadRelationshipWalkRow): number => {
-    if (isParentThreadRelationship(row.edge, input.currentThreadId)) return 0;
-    if (row.threadId === input.mergeTargetThreadId) return 1;
-    return 2;
+}): ThreadFamilySortKey {
+  const { row, thread } = input;
+  return {
+    id: row.threadId,
+    title: input.title,
+    createdAt: thread?.createdAt ?? null,
+    activeAt: thread === null ? null : threadShellActiveAt(thread),
+    pinRank: isParentThreadRelationship(row.edge, input.currentThreadId)
+      ? 0
+      : row.threadId === input.mergeTargetThreadId
+        ? 1
+        : undefined,
   };
-
-  return [...input.rows].sort((left, right) => {
-    const rankDelta = pinRank(left) - pinRank(right);
-    if (rankDelta !== 0) return rankDelta;
-    const leftCreatedAt = threadCreatedAtMillis(input.graph.nodes.get(left.threadId));
-    const rightCreatedAt = threadCreatedAtMillis(input.graph.nodes.get(right.threadId));
-    if (leftCreatedAt !== rightCreatedAt) {
-      if (leftCreatedAt === null) return 1;
-      if (rightCreatedAt === null) return -1;
-      return rightCreatedAt - leftCreatedAt;
-    }
-    return left.threadId < right.threadId ? -1 : left.threadId > right.threadId ? 1 : 0;
-  });
 }

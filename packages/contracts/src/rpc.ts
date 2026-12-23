@@ -208,6 +208,7 @@ import {
   ReviewDiffPreviewResult,
 } from "./review.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
+import { LiveBuildAnswerInput, LiveBuildError } from "./liveBuilds.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
   ProviderMcpSignInCompleteInput,
@@ -729,6 +730,8 @@ export const WS_METHODS = {
   serverRemoveThreadIsolation: "server.removeThreadIsolation",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
+  serverAnswerLiveBuild: "server.answerLiveBuild",
+  serverRollbackLiveBuild: "server.rollbackLiveBuild",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
@@ -1437,6 +1440,16 @@ const WsCloudInstallRelayClientRpc = Rpc.make(WS_METHODS.cloudInstallRelayClient
   success: RelayClientInstallProgressEventSchema,
   error: Schema.Union([RelayClientInstallFailedError, EnvironmentAuthorizationError]),
   stream: true,
+});
+
+const WsServerAnswerLiveBuildRpc = Rpc.make(WS_METHODS.serverAnswerLiveBuild, {
+  payload: LiveBuildAnswerInput,
+  error: Schema.Union([LiveBuildError, EnvironmentAuthorizationError]),
+});
+
+const WsServerRollbackLiveBuildRpc = Rpc.make(WS_METHODS.serverRollbackLiveBuild, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([LiveBuildError, EnvironmentAuthorizationError]),
 });
 
 const WsServerReportClientActivityRpc = Rpc.make(WS_METHODS.serverReportClientActivity, {
@@ -2629,6 +2642,8 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
     environmentThemes: Schema.optional(Schema.Boolean),
     usageLimitSources: Schema.optional(Schema.Boolean),
     hostPressure: Schema.optional(Schema.Boolean),
+    /** Send `serverUpdateNoticeUpdated`; older clients reject the event type. */
+    serverUpdateNotice: Schema.optional(Schema.Boolean),
     /** Advertise client handling before the server offers /usage-limits, or older clients send it as a prompt. */
     usageLimitsCommand: Schema.optional(Schema.Boolean),
     /** Omit per-cwd provider snapshots; the client fetches its cwd through `server.refreshProviders`. */
@@ -2664,7 +2679,10 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
 });
 
 const WsSubscribeServerLifecycleRpc = Rpc.make(WS_METHODS.subscribeServerLifecycle, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({
+    /** Older clients cannot read `liveBuild` events, so only those asked for are sent. */
+    liveBuilds: Schema.optional(Schema.Boolean),
+  }),
   success: ServerLifecycleStreamEvent,
   error: EnvironmentAuthorizationError,
   stream: true,
@@ -2951,6 +2969,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetSettingsRpc,
   WsServerBillingPriorityStatusRpc,
   WsServerReclaimDatabaseSpaceRpc,
+  WsServerAnswerLiveBuildRpc,
+  WsServerRollbackLiveBuildRpc,
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,

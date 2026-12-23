@@ -1533,7 +1533,7 @@ export const layer: Layer.Layer<
       const abandonedTurn = abandonedTurns.at(-1)?.turn;
       let providerTurns = projection.providerTurns;
       if (abandonedTurn !== undefined) {
-        const liveSession = yield* providerSessions.get(providerSessionId);
+        const liveSession = yield* providerSessions.get(providerSessionId, projection.thread.id);
         if (Option.isSome(liveSession)) {
           // The run already ended without stopping its provider — a failed start, an
           // ignored Stop, or an interrupt that never confirmed. Recover that exact
@@ -1612,7 +1612,7 @@ export const layer: Layer.Layer<
       const opensFreshSession =
         brokenNativeThread &&
         providerThread.nativeThreadRef !== null &&
-        !(yield* providerSessions.isLive(providerSessionId));
+        !(yield* providerSessions.isLive(providerSessionId, projection.thread.id));
       const sessionResult = yield* Effect.result(
         providerSessions.open({
           threadId: projection.thread.id,
@@ -1626,6 +1626,7 @@ export const layer: Layer.Layer<
           modelSelection: run.modelSelection,
           runtimePolicy: resolvedRuntimePolicy,
           expectedDriver: providerThread.nativeThreadRef?.driver ?? providerThread.driver,
+          startedByProvider: message.createdBy === "agent" && message.creationSource === "provider",
           ...(existingSessionProjection === undefined
             ? {}
             : { resumeFromSession: existingSessionProjection }),
@@ -3591,6 +3592,7 @@ export const layer: Layer.Layer<
         baseline: providerSessions.holdForTurnStart(
           {
             providerSessionId,
+            threadId: projection.thread.id,
             providerThreadId: runningProviderThread.id,
             runOrdinal: runningRun.ordinal,
           },

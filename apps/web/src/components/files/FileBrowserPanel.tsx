@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { projectEntryPath, projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
+import { SkeletonRows } from "../LoadingGhosts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -730,7 +731,9 @@ export default function FileBrowserPanel({
           <T>More matches available. Refine your search.</T>
         </div>
       ) : null}
-      {(!ready || pathSearch.isPending) && (
+      {!ready && entries.length === 0 && !error ? (
+        <SkeletonRows label={gt`Loading files…`} rows={8} icon rowClassName="px-3 py-0.5" />
+      ) : !ready || pathSearch.isPending ? (
         <div
           role="status"
           className={
@@ -741,7 +744,7 @@ export default function FileBrowserPanel({
         >
           <T>Loading files…</T>
         </div>
-      )}
+      ) : null}
       {hasNoSearchMatches ? (
         ready && !isPending && !pathSearch.isPending && !error && !pathSearch.error ? (
           <div role="status" className="px-3 py-4 text-xs text-muted-foreground">

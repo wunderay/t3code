@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { holdClientSwapWhile } from "../../lib/clientSwap";
 import {
   getThemeDefinition,
   type ThemeAppearance,
@@ -31,6 +32,7 @@ export const useThemeEditorStore = create<ThemeEditorStore>((set) => ({
   openThemeEditor: (session) => set({ session: { ...session, id: ++nextSessionId } }),
   closeThemeEditor: () => set({ session: null }),
 }));
+holdClientSwapWhile(() => useThemeEditorStore.getState().session !== null);
 
 export function toggleThemeEditorForTheme(input: {
   theme: ThemePreference;

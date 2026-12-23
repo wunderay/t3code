@@ -11,12 +11,14 @@ import { View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../../i18n/messages.ts";
 import type { DetailRoutes } from "../../../routes.ts";
+import { formatQueryError } from "../../../state/forge.ts";
 import { appAtomRegistry } from "../../../state/registry.ts";
 import { vcsEnvironment } from "../../../state/vcs.ts";
 import { Button } from "../../../ui/Button.tsx";
 import { GroupedSection } from "../../../ui/Grouped.tsx";
 import { NavigationBar } from "../../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../../ui/ScrollPage.tsx";
+import { SkeletonRows } from "../../../ui/Skeleton.tsx";
 import { useTheme } from "../../../ui/theme.ts";
 import { dismissKeyboard } from "../../../ui/uikit.ts";
 import { ChoiceRow, FieldRow } from "../../settings/controls.tsx";
@@ -80,7 +82,8 @@ export function GitBranchesScreen() {
           ),
     [cursors, cwd, threadRef.environmentId],
   );
-  const pages = useAtomValue(pagesAtom).flatMap((result) => {
+  const results = useAtomValue(pagesAtom);
+  const pages = results.flatMap((result) => {
     const page = AsyncResult.getOrElse(result, () => null) as {
       readonly refs: ReadonlyArray<VcsRef>;
       readonly nextCursor: number | null;
@@ -91,7 +94,8 @@ export function GitBranchesScreen() {
   for (const page of pages) for (const ref of page.refs) if (!ref.isRemote) seen.set(ref.name, ref);
   const branches = [...seen.values()];
   const nextCursor = pages.at(-1)?.nextCursor ?? null;
-  const loading = pages.length === 0;
+  const failed = results.find(AsyncResult.isFailure);
+  const loading = results.length > 0 && pages.length === 0 && failed === undefined;
 
   const currentBranch = resolveCheckoutBranch(
     git.status,
@@ -164,12 +168,18 @@ export function GitBranchesScreen() {
         <GroupedSection
           key="existing"
           title={m(msg("Existing branches"))}
-          {...(loading
-            ? { footer: m(msg("Loading branches...")) }
-            : branches.length === 0
-              ? { footer: m(msg("No local branches found.")) }
-              : {})}
+          {...(!loading && branches.length === 0
+            ? {
+                footer:
+                  failed === undefined
+                    ? m(msg("No local branches found."))
+                    : formatQueryError(failed.cause, m),
+              }
+            : {})}
         >
+          {loading ? (
+            <SkeletonRows key="loading" label={m(msg("Loading branches..."))} height={72} detail />
+          ) : null}
           {branches.map((branch) => {
             const elsewhere = branch.worktreePath !== null && branch.worktreePath !== cwd;
             return (

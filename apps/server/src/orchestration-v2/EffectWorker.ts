@@ -23,6 +23,7 @@ import {
 } from "../observability/Metrics.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
+import { busy, onDuty } from "../hot/Duty.ts";
 import { DelegateLaunches, type LaunchSlot } from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
@@ -1216,6 +1217,7 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
                         ),
                       );
                   }),
+                  busy,
                   Effect.forkIn(scope),
                 );
                 // After this wait the slot claims other work while the execution keeps its running
@@ -1276,10 +1278,13 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
         );
       });
 
-      return yield* Effect.forEach(EffectOutbox.EFFECT_LANES, runLane, {
-        concurrency: "unbounded",
-        discard: true,
-      });
+      // Off duty nothing more is claimed. What was runs on in `scope`, on the code that claimed it.
+      return yield* onDuty(
+        Effect.forEach(EffectOutbox.EFFECT_LANES, runLane, {
+          concurrency: "unbounded",
+          discard: true,
+        }),
+      );
     }),
   );
 

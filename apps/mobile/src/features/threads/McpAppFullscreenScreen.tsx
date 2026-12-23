@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { AppBar } from "../../components/ui/AppBar";
+import { LoadingLine } from "../../components/ui/Loading";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useThreadShell, useThreadShells } from "../../state/entities";
@@ -161,7 +162,9 @@ function McpAppFullscreen({
         }
       >
         {app === undefined ? (
-          detail.data === undefined ? null : (
+          detail.data === null && detail.error === null ? (
+            <LoadingLine label={gt`Loading…`} className="m-6" />
+          ) : (
             <Text className="m-6 text-sm text-foreground-muted">
               <T>This app cannot be shown.</T>
             </Text>

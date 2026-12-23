@@ -57,6 +57,7 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { AgentElapsed } from "./AgentElapsed";
+import { LoadingThread } from "./LoadingThread";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { closeThreadFindIn } from "./threadFindStore";
@@ -471,8 +472,9 @@ export default function SideThreadPane(props: {
         <p className="p-3 text-xs text-muted-foreground">
           <T>Could not load this thread</T>
         </p>
-      ) : (renderState === "loading" || renderState === "failed") &&
-        thread === null ? null : poppedOut ? (
+      ) : renderState === "loading" && thread === null ? (
+        <LoadingThread environmentId={parentRef.environmentId} />
+      ) : renderState === "failed" && thread === null ? null : poppedOut ? (
         <PoppedOutThreadState threadRef={threadRef} />
       ) : (
         <BackgroundThreadContext value>

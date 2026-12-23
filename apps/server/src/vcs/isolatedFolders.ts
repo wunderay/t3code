@@ -1,23 +1,7 @@
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 
-/**
- * Folders an isolated thread could write. The server's own git calls there, outside the
- * sandbox, must not run what the thread wrote: a nested repository's fsmonitor (reached through
- * submodule status) or a submodule fetch. Applied only while thread isolation is on, checked
- * at each call, so with it off git runs exactly as without it.
- */
-const folders = new Set<string>();
-let active: Effect.Effect<boolean> = Effect.succeed(false);
-
-export const addIsolatedFolder = (folder: string) => {
-  folders.add(folder.replace(/\/+$/, ""));
-};
-
-/** Thread isolation tells whether it is on, and loads the folders it recorded when it is. */
-export const setIsolationActive = (check: Effect.Effect<boolean>) => {
-  active = check;
-};
+import { keptByModules } from "../hot/Generation.ts";
 
 /** What thread isolation does for a new worktree; nothing where it has nothing to prepare. */
 interface FolderPreparation {
@@ -34,10 +18,30 @@ const NO_PREPARATION: FolderPreparation = {
   hold: () => Effect.succeed(true),
   leave: () => Effect.void,
 };
-let preparation = NO_PREPARATION;
+
+/**
+ * Folders an isolated thread could write. The server's own git calls there, outside the
+ * sandbox, must not run what the thread wrote: a nested repository's fsmonitor (reached through
+ * submodule status) or a submodule fetch. Applied only while thread isolation is on, checked
+ * at each call, so with it off git runs exactly as without it.
+ */
+const isolated = keptByModules("isolated folders", 1, () => ({
+  folders: new Set<string>(),
+  active: Effect.succeed(false) as Effect.Effect<boolean>,
+  preparation: NO_PREPARATION,
+}));
+
+export const addIsolatedFolder = (folder: string) => {
+  isolated.folders.add(folder.replace(/\/+$/, ""));
+};
+
+/** Thread isolation tells whether it is on, and loads the folders it recorded when it is. */
+export const setIsolationActive = (check: Effect.Effect<boolean>) => {
+  isolated.active = check;
+};
 
 export const setFolderPreparation = (next: FolderPreparation = NO_PREPARATION) => {
-  preparation = next;
+  isolated.preparation = next;
 };
 
 /**
@@ -45,24 +49,24 @@ export const setFolderPreparation = (next: FolderPreparation = NO_PREPARATION) =
  * Windows a grant writes the access of every file there is, and a file made later has it already.
  */
 export const preparesIsolatedFolder = (thread: string) =>
-  Effect.suspend(() => preparation.wanted(thread));
+  Effect.suspend(() => isolated.preparation.wanted(thread));
 
 export const prepareIsolatedFolder = (folder: string, thread: string) =>
-  Effect.suspend(() => preparation.prepare(folder, thread));
+  Effect.suspend(() => isolated.preparation.prepare(folder, thread));
 
 /** Whether a sandbox may be running that could write a new worktree's part of the .git. */
-export const holdsNewWorktrees = Effect.suspend(() => preparation.holds);
+export const holdsNewWorktrees = Effect.suspend(() => isolated.preparation.holds);
 
 /**
  * Keeps running sandboxes out of a new worktree's part of the repository's .git, whoever the
  * worktree is for. False when one had already changed where git looks from there.
  */
 export const holdNewWorktree = (worktree: string) =>
-  Effect.suspend(() => preparation.hold(worktree));
+  Effect.suspend(() => isolated.preparation.hold(worktree));
 
 /** Ends what idle sandboxes hold in a worktree, for as long as the scope that removes it. */
 export const leaveIsolatedFolder = (worktree: string) =>
-  Effect.suspend(() => preparation.leave(worktree));
+  Effect.suspend(() => isolated.preparation.leave(worktree));
 
 /**
  * Git runs nothing a nested repository the thread made supplies, and no hook: a hook the thread
@@ -89,7 +93,7 @@ export const isolatedGitConfig = (
 ): Effect.Effect<ReadonlyArray<readonly [string, string]>> =>
   cwd === undefined
     ? Effect.succeed([])
-    : Effect.map(active, (on) => {
+    : Effect.map(isolated.active, (on) => {
         const at = cwd.replace(/\/+$/, "");
-        return on && [...folders].some((folder) => related(at, folder)) ? HARDENED : [];
+        return on && [...isolated.folders].some((folder) => related(at, folder)) ? HARDENED : [];
       });

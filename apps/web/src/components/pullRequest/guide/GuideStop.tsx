@@ -20,6 +20,7 @@ import { getDiffLineStat } from "~/lib/diffRendering";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
+import { SkeletonRows } from "../../LoadingGhosts";
 import { DiffWorkerPoolProvider } from "../../DiffWorkerPoolProvider";
 import { Alert, AlertDescription, AlertTitle } from "../../ui/alert";
 import { Button } from "../../ui/button";
@@ -235,11 +236,16 @@ export function GuideStop({
                               commenting={commenting}
                               loadDiffFiles={loadDiffFiles}
                             />
+                          ) : diffLoading ? (
+                            <SkeletonRows
+                              label={gt`Loading the diff...`}
+                              rows={4}
+                              rowClassName="px-3"
+                              className="py-2"
+                            />
                           ) : (
                             <p className="px-3 py-2 text-xs text-muted-foreground">
-                              {diffLoading
-                                ? gt`Loading the diff...`
-                                : gt`This file is not in the loaded diff.`}
+                              {gt`This file is not in the loaded diff.`}
                             </p>
                           )}
                         </CollapsiblePanel>

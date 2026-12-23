@@ -27,6 +27,19 @@ Open **View → Use Custom Frontend…** in the desktop app. On Windows and Linu
 
 Use a checkout compatible with your desktop app and servers. The URL option requires T3 Code’s Vite plugin. For other build tools, use a build folder.
 
+## Apply a finished build while agents work
+
+An agent can hand its build to the running app. From the checkout’s root, with the version from **About T3 Code**:
+
+```sh
+(cd apps/web && vp build)
+node scripts/install-client-patch.ts <version> apps/web/dist
+```
+
+T3 Code asks once for each build, and again if its files change. If you choose **Trust and Use**, it reloads the window as soon as that loses nothing: it waits for typing, uploads, recordings, open forms, separate thread windows and agents working in the built-in browser. Drafts, what you picked for the next message, the open thread and scroll positions come back, and agents keep running. Pages in the built-in browser load again, so close the tab if a long turn holds a build back. A build that doesn’t draw the app within about 30 seconds is taken back.
+
+To go back, open the command palette and choose **Custom frontend → Restore bundled frontend**, or run the script with `bundled` in place of the folder. A build belongs to one app version, so an update returns to the bundled frontend. This doesn’t run while a custom frontend is selected.
+
 ## Run your own fork
 
 Check **About T3 Code** for your installed version. If there’s a matching release tag, start your branch from that tag. The installed app supplies the desktop bridge and local server, so a newer frontend can expect features they don’t have yet. When the app updates, [bring your fork up to date](#keep-your-fork-up-to-date).

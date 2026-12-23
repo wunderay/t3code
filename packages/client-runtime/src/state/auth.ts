@@ -159,6 +159,7 @@ export function createAuthEnvironmentAtoms<R, E>(
     }),
     accessChanges: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:auth-access-changes",
+      endsLoading: true,
       subscribe: (_input: null) =>
         subscribe(WS_METHODS.subscribeAuthAccess, {}).pipe(
           Stream.mapAccum(() => EMPTY_AUTH_ACCESS_SNAPSHOT, projectAuthAccessSnapshot),

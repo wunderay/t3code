@@ -23,6 +23,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
@@ -102,9 +103,7 @@ export function ThreadAutomationsSheet({ route }: StaticScreenProps<AutomationsT
           {tasks.error !== null && tasks.data === null ? (
             <Text className="pt-6 text-center text-sm text-danger-foreground">{tasks.error}</Text>
           ) : tasks.data === null ? (
-            <Text className="pt-6 text-center text-sm text-foreground-muted">
-              <T>Loading tasks…</T>
-            </Text>
+            <SkeletonRows label={gt`Loading tasks…`} mark detail className="min-h-16 px-0" />
           ) : bound.length === 0 ? (
             <Text className="pt-6 text-center text-sm text-foreground-muted">
               <T>No automations run in this thread.</T>

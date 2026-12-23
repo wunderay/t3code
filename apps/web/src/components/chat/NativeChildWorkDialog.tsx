@@ -9,6 +9,7 @@ import { T, useGT } from "gt-react";
 import { ListTreeIcon } from "lucide-react";
 import { useState } from "react";
 
+import { SkeletonRows } from "../LoadingGhosts";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { Button } from "../ui/button";
@@ -66,6 +67,7 @@ function NativeChildWorkContent(props: {
       input: { threadId: props.threadId },
     }),
   );
+  const gt = useGT();
   const children = query.data?.children;
   return (
     <>
@@ -73,9 +75,7 @@ function NativeChildWorkContent(props: {
         {query.error !== null ? (
           <p className="text-sm text-destructive-foreground">{query.error}</p>
         ) : children === undefined ? (
-          <p className="text-sm text-muted-foreground">
-            <T>Loading…</T>
-          </p>
+          <SkeletonRows label={gt`Loading…`} detail rowClassName="py-1" />
         ) : children.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             <T>The provider has no record of which subagents this call started.</T>

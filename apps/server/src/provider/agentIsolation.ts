@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { ThreadIsolation } from "./threadIsolation.ts";
+import * as Generation from "../hot/Generation.ts";
 
 /** Thread isolation for providers whose packages start their own agent process. */
 export const layer = Layer.effect(
@@ -79,4 +80,4 @@ export const layer = Layer.effect(
       }),
     };
   }),
-);
+).pipe(Generation.hostLayer("agent-isolation", 1));

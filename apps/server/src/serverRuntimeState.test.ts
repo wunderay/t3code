@@ -3,12 +3,17 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
+import * as Scope from "effect/Scope";
+import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { asLiveBuildOf } from "../testkit/LiveBuildHost.ts";
 import { renderBootServicePlist, renderBootServiceUnit } from "./cloud/bootService.ts";
 import { ServiceLauncherHostProcess } from "./cloud/serviceLauncherClient.ts";
 import {
@@ -162,6 +167,14 @@ describe("server ownership", () => {
     port: 3773,
   });
 
+  // An SSH launch and the desktop app replace a server that records an older version than theirs.
+  it.effect("a live build records the installed version", () =>
+    Effect.gen(function* () {
+      const { serverVersion } = yield* makeState.pipe(asLiveBuildOf("0.1.1613"));
+      assert.equal(serverVersion, "0.1.1613");
+    }),
+  );
+
   it.effect("lets only one of two racing starts own a state directory", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -179,6 +192,30 @@ describe("server ownership", () => {
       const refused = attempts.find((result) => result._tag === "Failure");
       assert.equal(refused?.failure._tag, "ServerAlreadyRunningError");
     }).pipe(Effect.provide(layerOwnership)),
+  );
+
+  it.effect("a server that starts waits for a command's lock, not for another server's", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-owner-command-" });
+      const statePath = path.join(root, "server-runtime.json");
+      const command = yield* Scope.make();
+      yield* ServerOwnership.holdServerOwnershipLock(statePath).pipe(Scope.provide(command));
+      const starting = yield* Effect.forkChild(
+        ServerOwnership.acquireStartingServerOwnership(statePath),
+      );
+      // Together with real file work, which the server that starts does between its tries.
+      const pass = Effect.andThen(TestClock.adjust("100 millis"), fs.exists(statePath));
+      yield* Effect.repeat(pass, { times: 9 });
+      assert.isUndefined(starting.pollUnsafe());
+      yield* Scope.close(command, Exit.void);
+      const server = yield* Effect.raceFirst(Fiber.join(starting), Effect.forever(pass));
+
+      yield* server.publish(yield* makeState);
+      const second = ServerOwnership.acquireStartingServerOwnership(statePath);
+      assert.equal((yield* Effect.flip(second))._tag, "ServerAlreadyRunningError");
+    }).pipe(Effect.scoped, Effect.provide(layerOwnership)),
   );
 
   it.effect("reports a server running on the other state directory of a base directory", () =>

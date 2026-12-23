@@ -48,9 +48,11 @@ import {
   useProjects,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
+  useShellsAnswer,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
+import { KNOWN, LOADING, PARTIAL, UNDISCOVERED } from "../state/shell";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -321,6 +323,54 @@ it("offers a way back when the environment filter hides every thread", async () 
   await screen.getByRole("button", { name: "Show all environments" }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
   expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
+});
+
+it("claims an empty list only once every machine has answered, or none was found", async () => {
+  using stack = new DisposableStack();
+  const answer = vi.mocked(useShellsAnswer);
+  stack.defer(() => answer.mockRestore());
+  stack.use(fakeTimers());
+  const sidebar = () => (
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>
+  );
+  answer.mockReturnValue(LOADING);
+  await using screen = await render(sidebar());
+  const rows = screen.getByRole("status", { name: "Loading threads" });
+  const empty = screen.getByText("No projects yet");
+  // A machine still connecting keeps the rows, however long it takes.
+  await act(() => vi.advanceTimersByTime(60_000));
+  await expect.element(rows).toBeInTheDocument();
+  await expect.element(empty).not.toBeInTheDocument();
+  // One machine has no projects, another still connects: adding one need not wait for it.
+  answer.mockReturnValue(PARTIAL);
+  await screen.rerender(sidebar());
+  await expect.element(screen.getByRole("button", { name: "Add project" })).toBeInTheDocument();
+  await expect.element(rows).not.toBeInTheDocument();
+  await expect.element(empty).not.toBeInTheDocument();
+  answer.mockReturnValue(KNOWN);
+  await screen.rerender(sidebar());
+  await expect.element(empty).toBeInTheDocument();
+  await expect.element(rows).not.toBeInTheDocument();
+});
+
+it("stops waiting for threads when no machine is ever found", async () => {
+  using stack = new DisposableStack();
+  const answer = vi.mocked(useShellsAnswer).mockReturnValue(UNDISCOVERED);
+  stack.defer(() => answer.mockRestore());
+  stack.use(fakeTimers());
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const rows = screen.getByRole("status", { name: "Loading threads" });
+  await expect.element(rows).toBeInTheDocument();
+  await act(() => vi.advanceTimersByTime(5_000));
+  await expect.element(screen.getByText("No threads found")).toBeInTheDocument();
+  await expect.element(screen.getByText("No projects yet")).not.toBeInTheDocument();
+  await expect.element(rows).not.toBeInTheDocument();
 });
 
 // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them

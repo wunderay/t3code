@@ -11,6 +11,7 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 - Hover to preview what will update; click while running to view per-machine progress or retry failures.
 - Confirmation dialogs show which machines are skipped (offline or manual-only) and how many active threads will pause/resume.
 - Choose **Later** on the desktop restart countdown to restart when ready.
+- While T3 Code cannot be used because of an update, a full screen says so, also on devices that did not start it. **Hide** returns to the app. If an update you are waiting on does not finish, the screen says so. As long as another machine is connected the app stays usable, and the sidebar and settings show the update instead.
 
 ## Switch between Stable and Nightly
 
@@ -47,7 +48,7 @@ Turn on **Automatically update provider CLIs** in **Settings → Providers → A
 ## Mobile updates
 
 - Update connected environments and providers from **Settings → Environments** on mobile.
-- Update the mobile app via the App Store or Google Play (background over-the-air updates apply on next app switch and preserve drafts/queued messages).
+- Update the mobile app via the App Store or Google Play (background over-the-air updates apply on next app switch and preserve drafts/queued messages). One that you install yourself shows the update screen until the app restarts.
 
 ## Troubleshooting
 

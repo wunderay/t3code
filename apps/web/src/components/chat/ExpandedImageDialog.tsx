@@ -1,6 +1,7 @@
 import { memo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { useGT } from "gt-react";
+import { useHoldClientSwap } from "~/hooks/useHoldClientSwap";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -144,6 +145,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     dirty: false,
     saving: false,
   });
+  useHoldClientSwap(editStatus.dirty);
   // A saved edit replaces the draft's bytes; show them here without reopening the preview.
   const [editedImages, setEditedImages] = useState<Readonly<Record<number, EditedImage>>>({});
   const editButtonRef = useRef<HTMLButtonElement>(null);

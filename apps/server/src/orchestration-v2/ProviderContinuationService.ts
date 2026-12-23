@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { busy, onDuty } from "../hot/Duty.ts";
 import type * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import { delegatedCompletionText, isUndeliveredMailboxSteer } from "./NotificationMailbox.ts";
@@ -120,6 +121,7 @@ export const layer = Layer.effectDiscard(
                 cause,
               }),
             ),
+            busy,
             Effect.forkScoped,
           );
       },
@@ -190,6 +192,7 @@ export const layer = Layer.effectDiscard(
               Effect.andThen(clearDelayedRetry),
               Effect.andThen(requests.offer(readyRequest)),
               Effect.ensuring(clearDelayedRetry),
+              busy,
               Effect.forkScoped,
             );
             return;
@@ -324,8 +327,9 @@ export const layer = Layer.effectDiscard(
       requests.takeTracked ??
       Effect.map(requests.take, (request) => ({ request, release: () => {} }));
 
-    yield* takeNext.pipe(
-      Effect.flatMap(({ request, release }) =>
+    const handleNext = Effect.uninterruptibleMask((restore) =>
+      // Once taken, a request is this generation's: nothing else holds it.
+      Effect.flatMap(restore(takeNext), ({ request, release }) =>
         dispatchContinuation(request).pipe(
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
@@ -354,6 +358,7 @@ export const layer = Layer.effectDiscard(
                       cause: retryCause,
                     }).pipe(Effect.andThen(requests.offer(request))),
                   ),
+                  busy,
                   Effect.forkScoped,
                 );
               } else if (request.clearIfCurrent !== undefined) {
@@ -364,12 +369,11 @@ export const layer = Layer.effectDiscard(
           // A dispatch can wait on its parent's lock, so only its own thread's later requests queue behind it.
           (handled) =>
             continuations
-              .run(request.threadId, handled)
+              .run(request.threadId, busy(handled))
               .pipe(Effect.ensuring(Effect.sync(release))),
         ),
       ),
-      Effect.forever,
-      Effect.forkScoped,
     );
+    yield* handleNext.pipe(Effect.forever, onDuty, Effect.forkScoped);
   }),
 );

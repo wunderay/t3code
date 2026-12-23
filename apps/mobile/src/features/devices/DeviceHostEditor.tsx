@@ -60,7 +60,8 @@ export function DeviceHostEditor({
   });
   const [token, setToken] = useState<string | null>(null);
   const [account, setAccount] = useState<DeviceEasAccount | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [action, setAction] = useState<"save" | "remove" | "check" | null>(null);
+  const busy = action !== null;
   const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const testHost = useAtomCommand(deviceEnvironment.testHost, { reportFailure: false });
   const checkExpo = useAtomCommand(deviceEnvironment.easAccount, { reportFailure: false });
@@ -73,15 +74,15 @@ export function DeviceHostEditor({
         host.gatewayUrl);
   const draft = deviceHostDraft(host, moved ? (token ?? "") : token, settings);
   const save = async (item: DeviceHostConfig, remove: boolean) => {
-    setBusy(true);
+    setAction(remove ? "remove" : "save");
     const result = await update({
       environmentId,
       input: { patch: hostPatch(settings, item, remove) },
-    }).finally(() => setBusy(false));
+    }).finally(() => setAction(null));
     if (previewSucceeded(result)) onClose();
   };
   const check = async () => {
-    setBusy(true);
+    setAction("check");
     const hostId = existing && !moved && token === null ? existing.id : undefined;
     if (host.kind === "eas") {
       const result = await checkExpo({
@@ -105,7 +106,7 @@ export function DeviceHostEditor({
             .join("\n"),
         );
     }
-    setBusy(false);
+    setAction(null);
   };
   const numeric = (label: string, value: number | undefined, change: (next: number) => void) => (
     <PreviewField
@@ -267,13 +268,14 @@ export function DeviceHostEditor({
         </View>
         <ListActionRow
           label={host.kind === "eas" ? gt`Check account` : gt`Test connection`}
-          loading={busy}
+          loading={action === "check"}
           disabled={busy || (host.kind === "ssh" && !draft)}
           onPress={() => void check()}
         />
       </ListSection>
       <Button
         label={gt`Save host`}
+        loading={action === "save"}
         tone="primary"
         fullWidth
         disabled={busy || draft === null}
@@ -282,6 +284,7 @@ export function DeviceHostEditor({
       {existing ? (
         <Button
           label={gt`Remove`}
+          loading={action === "remove"}
           tone="danger"
           fullWidth
           disabled={busy}

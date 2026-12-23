@@ -6,6 +6,8 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
+import { kept } from "../hot/Generation.ts";
+
 export interface UnstartedSettleScript {
   readonly threadId: ThreadId;
   readonly settledAt: DateTime.Utc;
@@ -42,7 +44,7 @@ export class PendingSettleScripts extends Context.Service<
   }
 >()("t3/orchestration-v2/PendingSettleScripts") {}
 
-const make = Effect.gen(function* () {
+const load = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   // Loaded while the server builds, so storage cleanup sees these before its first sweep.
   const rows = yield* sql<{ readonly threadId: string; readonly settledAt: string }>`
@@ -65,6 +67,12 @@ const make = Effect.gen(function* () {
     unstarted.map((script) => [script.threadId, DateTime.formatIso(script.settledAt)]),
   );
   const counts = new Map<ThreadId, number>();
+  return { unstarted, queued, counts };
+});
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const { unstarted, queued, counts } = yield* kept("pending settle scripts", 1, load);
   return PendingSettleScripts.of({
     has: (threadId) => counts.has(threadId) || queued.has(threadId),
     isQueued: (threadId, settledAt) => queued.get(threadId) === DateTime.formatIso(settledAt),

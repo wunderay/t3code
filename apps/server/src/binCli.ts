@@ -30,6 +30,7 @@ import type { projectCommand } from "./cli/project.ts";
 import type { serveCommand, startCommand } from "./cli/serverCommand.ts";
 import { sharedServerCommandFlags } from "./cli/serverFlags.ts";
 import type { serviceCommand } from "./cli/service.ts";
+import type { liveCommand, liveTrialCommand } from "./cli/live.ts";
 import type { servicePreflightCommand } from "./cli/servicePreflight.ts";
 import type { speechWorkerCommand } from "./cli/speechWorker.ts";
 import type { sshHelperCommand } from "./cli/sshHelper.ts";
@@ -146,6 +147,8 @@ type LoadedCliSubcommand =
   | typeof sshHelperCommand
   | typeof servicePreflightCommand
   | typeof themeCommand
+  | typeof liveCommand
+  | typeof liveTrialCommand
   | typeof traceCommand
   | typeof doctorCommand
   | typeof policyCommand
@@ -304,6 +307,16 @@ function makeSubcommandEntries(
       name: "__service-preflight",
       unlisted: true,
       load: () => import("./cli/servicePreflight.ts").then((m) => m.servicePreflightCommand),
+    },
+    {
+      name: "__live-trial",
+      unlisted: true,
+      load: () => import("./cli/live.ts").then((m) => m.liveTrialCommand),
+    },
+    {
+      name: "live",
+      description: "Change T3 Code while it runs, without stopping your agents.",
+      load: () => import("./cli/live.ts").then((m) => m.liveCommand),
     },
     {
       name: "theme",

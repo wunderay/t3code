@@ -11,10 +11,12 @@ import type {
   DesktopSnapShotEvent,
 } from "@t3tools/contracts";
 import { exposeClerkBridge } from "@clerk/electron/preload";
+import { CLIENT_SWAP_EVENT } from "@t3tools/shared/clientSwap";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
+import { sendAllowed } from "./window/allowClient.ts";
 
 declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
 
@@ -113,8 +115,13 @@ let cachedLocalEnvironmentEnabled: boolean | undefined;
 contextBridge.exposeInMainWorld("desktopBridge", {
   connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
-  restoreBundledFrontend: () => ipcRenderer.invoke(IpcChannels.RESTORE_BUNDLED_FRONTEND_CHANNEL),
+  restoreBundledFrontend: () => {
+    // The page saves its scroll positions; see apps/web/src/lib/clientSwap.ts.
+    window.dispatchEvent(new Event(CLIENT_SWAP_EVENT, { cancelable: true }));
+    return ipcRenderer.invoke(IpcChannels.RESTORE_BUNDLED_FRONTEND_CHANNEL);
+  },
   chooseCustomFrontend: () => ipcRenderer.invoke(IpcChannels.CHOOSE_CUSTOM_FRONTEND_CHANNEL),
+  allowClient: sendAllowed(ipcRenderer),
   onRepairActivity: (listener) => {
     const receive = (_event: unknown, message: string) => listener(message);
     ipcRenderer.on("t3:repair-activity", receive);

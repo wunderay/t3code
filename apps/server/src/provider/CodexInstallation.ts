@@ -29,6 +29,8 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as NodeCrypto from "node:crypto";
 import * as ServerConfig from "../config.ts";
+import { busy } from "../hot/Duty.ts";
+import { isRunning, keptInstallation } from "./keptInstallation.ts";
 import {
   isLauncherExecutable,
   localBinaryFingerprint,
@@ -186,8 +188,6 @@ export interface CodexInstallationOptions {
     expectedVersion: string,
   ) => Effect.Effect<void, CodexInstallationError, Scope.Scope>;
 }
-const isRunning = (state: ProviderInstallState) =>
-  ["downloading", "extracting", "verifying"].includes(state.phase);
 export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function* (
   options: CodexInstallationOptions,
 ) {
@@ -212,10 +212,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
   const activePath = path.join(managedDirectory, "active.json");
   const localProbePath = path.join(options.baseDir, "caches", "codex-local-probe.json");
   const executableName = platform === "win32" ? "codex.exe" : "codex";
-  const gate = yield* Semaphore.make(1);
   const updateCheckGate = yield* Semaphore.make(1);
-  const leases = new Map<string, number>();
-  let running: { readonly operationId: string; readonly fiber: Fiber.Fiber<void> } | undefined;
   let upstream: CodexReleaseAsset | null = null;
   let upstreamCheckedAt: number | null = null;
 
@@ -232,7 +229,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
     };
   };
 
-  const state = yield* SubscriptionRef.make<ProviderInstallState>({
+  const { state, gate, leases, active } = yield* keptInstallation("codex", {
     driver: DRIVER,
     operationId: null,
     phase: "idle",
@@ -874,12 +871,12 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
           Effect.ignoreCause,
           Effect.ensuring(
             Effect.sync(() => {
-              if (running?.operationId === operationId) running = undefined;
+              if (active.running?.operationId === operationId) active.running = undefined;
             }),
           ),
         );
-        const fiber = yield* Effect.forkIn(Effect.interruptible(work), serviceScope);
-        running = { operationId, fiber };
+        const fiber = yield* Effect.forkIn(busy(Effect.interruptible(work)), serviceScope);
+        active.running = { operationId, fiber };
         return next;
       }).pipe(Effect.uninterruptible),
     )
@@ -895,8 +892,8 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
             "This installation is no longer current. Refresh its status before cancelling.",
           );
         }
-        if (running?.operationId === operationId && isRunning(current)) {
-          yield* Fiber.interrupt(running.fiber);
+        if (active.running?.operationId === operationId && isRunning(current)) {
+          yield* Fiber.interrupt(active.running.fiber);
         }
         return yield* SubscriptionRef.get(state);
       }),
@@ -955,6 +952,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
   );
 
   yield* Effect.gen(function* () {
+    if (isRunning(yield* SubscriptionRef.get(state))) return;
     // Shared-home installs do not refresh parent mtimes; remove only staging directories far older than the 45-minute download cap.
     let canRemove = false;
     if (yield* fs.exists(managedDirectory)) {

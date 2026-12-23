@@ -13,6 +13,7 @@ import { useEnvironments } from "../../state/environments";
 import { coordinatorEnvironment, rememberCoordinatorLabels } from "../../state/coordinator";
 import { useEnvironmentQuery } from "../../state/query";
 
+import { isConnectionError } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import {
@@ -72,18 +73,19 @@ function InitialCoordinatorCandidate({
   readonly environmentId: EnvironmentId;
   readonly onResolved: (environmentId: EnvironmentId, threadId: string | null) => void;
 }) {
-  const { data, error, isPending } = useEnvironmentQuery(
+  const { data, failure, isPending } = useEnvironmentQuery(
     coordinatorEnvironment.snapshot({ environmentId, input: {} }),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports asynchronous environment subscription results to startup navigation
   useEffect(() => {
-    if (!data && isPending && !error) return;
+    // A machine that cannot be reached yet may still answer.
+    if (!data && (failure === null ? isPending : isConnectionError(failure))) return;
     if (data) rememberCoordinatorLabels(environmentId, data.configuration.labels);
     onResolved(
       environmentId,
       data?.configuration.enabled ? (data.configuration.coordinatorThreadId ?? null) : null,
     );
-  }, [data, error, isPending, environmentId, onResolved]);
+  }, [data, failure, isPending, environmentId, onResolved]);
   return null;
 }
 

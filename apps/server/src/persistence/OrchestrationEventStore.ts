@@ -31,13 +31,18 @@ import * as SchemaAST from "effect/SchemaAST";
 import * as Stream from "effect/Stream";
 
 import { replayAndBufferProjectedLiveEvents } from "../orchestration-v2/LiveStreamBudget.ts";
-import { makeShellChangeLog, type ShellChanges } from "../orchestration-v2/ShellChangeLog.ts";
+import {
+  makeShellChangeLog,
+  makeShellChangeState,
+  type ShellChanges,
+} from "../orchestration-v2/ShellChangeLog.ts";
 
 import {
   toPersistenceDecodeError,
   toPersistenceSqlError,
   type OrchestrationEventStoreError,
 } from "./Errors.ts";
+import { kept } from "../hot/Generation.ts";
 
 /** Projection metadata rows: events at or below the pruned-through sequence may be gone. */
 export const EVENT_LOG_PRUNED_THROUGH = "event-log-pruned-through";
@@ -414,8 +419,15 @@ function toPersistenceSqlOrDecodeError(sqlOperation: string, decodeOperation: st
 
 const makeEventStore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const committedEvents = yield* PubSub.unbounded<ApplicationStoredEvent>();
-  const shellChanges = makeShellChangeLog();
+  const { committedEvents, shellChangeState } = yield* kept(
+    "committed events",
+    1,
+    Effect.map(PubSub.unbounded<ApplicationStoredEvent>(), (committedEvents) => ({
+      committedEvents,
+      shellChangeState: makeShellChangeState(),
+    })),
+  );
+  const shellChanges = makeShellChangeLog(undefined, shellChangeState);
   const promptHints = new Map<string, number>();
   const hasPromptReference = sql`orchestration_events.event_type IN ('subagent.updated', 'turn-item.updated')
       AND json_type(orchestration_events.payload_json, '$.promptSequence') = 'integer'`;

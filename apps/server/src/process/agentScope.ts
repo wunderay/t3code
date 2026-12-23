@@ -22,6 +22,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
 import { type WindowsKillJob, windowsKillJob } from "./windowsJob.ts";
+import * as Generation from "../hot/Generation.ts";
 
 const AGENT_SLICE = "app-t3code-agents.slice";
 // Owns every agent slice and competes with the server's unit or scope under app.slice.
@@ -590,4 +591,5 @@ export const make = Effect.gen(function* () {
 export const layer = Layer.effect(AgentScope, make).pipe(
   Layer.provide(ProcessRunner.layer),
   Layer.provideMerge(ProviderProcesses.layer),
+  Generation.hostLayer("agent-scope", 1),
 );

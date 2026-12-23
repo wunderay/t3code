@@ -61,11 +61,11 @@ describe("parseAppLink", () => {
     });
     expect(parseAppLink("t3nitro://settings/navigation")).toEqual({
       kind: "settings",
-      screen: { name: "NavigationTabs" },
+      screen: { name: "HomeToolbar" },
     });
     expect(parseAppLink("t3code://settings/navigation-tabs")).toEqual({
       kind: "settings",
-      screen: { name: "NavigationTabs" },
+      screen: { name: "HomeToolbar" },
     });
     expect(parseAppLink("t3code://settings/organization")).toEqual({
       kind: "settings",

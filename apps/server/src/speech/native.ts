@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodeSea from "node:sea";
 import type { SpeechStreamText } from "@t3tools/contracts";
 import { createSpeechAudio } from "./audio.ts";
+import { installedUrl } from "../hot/installedApp.ts";
 import { rawAsset } from "../rawAsset.ts";
 
 const entry =
@@ -38,13 +39,13 @@ export async function runNativeSpeechWorker(mode: "discover" | "model", moduleUr
     "moduleUrl",
     `return (async () => {${loaderEntry}${mode === "discover" ? discoveryEntry : entry}})();`,
   ) as (baseUrl: string, moduleUrl?: string) => Promise<void>;
-  await run(import.meta.url, moduleUrl);
+  await run(installedUrl(), moduleUrl);
 }
 
 function speechWorkerArgs(mode: "discover" | "model", moduleUrl?: string) {
   if (NodeSea.isSea()) return ["__speech-worker", mode, ...(moduleUrl ? [moduleUrl] : [])];
   // Normal Node and Electron hosts can evaluate the same entry without a sibling artifact.
-  const loader = `const baseUrl = ${JSON.stringify(import.meta.url)};
+  const loader = `const baseUrl = ${JSON.stringify(installedUrl())};
     const moduleUrl = process.argv[1];${loaderEntry}`;
   return [
     "--input-type=module",

@@ -1,5 +1,6 @@
 import { msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
+import { holdClientSwapWhile } from "~/lib/clientSwap";
 import { hasPendingKeys } from "./pendingKeys";
 import { toastManager } from "../ui/toast";
 import { invalidatePendingSubmit } from "./preparingComposerImages";
@@ -67,6 +68,10 @@ class PendingDraftWork {
     return this.skillTextReads.has(draftKey);
   }
 
+  get active(): boolean {
+    return this.counts.size > 0;
+  }
+
   has(draftKey: string): boolean {
     return (this.counts.get(draftKey) ?? 0) > 0;
   }
@@ -74,6 +79,7 @@ class PendingDraftWork {
 
 // Keep claims across composer remounts.
 export const pendingDraftWork = new PendingDraftWork();
+holdClientSwapWhile(() => pendingDraftWork.active);
 
 export function notifyIfDraftWorkPending(draftKey: string, resolve: MessageResolver): boolean {
   if (hasPendingKeys(draftKey)) {

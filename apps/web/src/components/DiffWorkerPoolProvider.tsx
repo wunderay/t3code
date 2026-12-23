@@ -4,6 +4,7 @@ import DiffsWorker from "@pierre/diffs/worker/worker.js?worker";
 import * as Schema from "effect/Schema";
 import { T } from "gt-react";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Spinner } from "./ui/spinner";
 import { getRenderedAppearance, subscribeRenderedAppearance } from "../hooks/useTheme";
 import { resolveDiffThemeName } from "../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
@@ -101,8 +102,9 @@ function DiffWorkerReady({ children }: { children?: ReactNode }) {
   ) : (
     <div
       role="status"
-      className="flex min-h-0 flex-1 items-center justify-center p-4 text-xs text-muted-foreground"
+      className="flex min-h-0 flex-1 items-center justify-center gap-2 p-4 text-xs text-muted-foreground"
     >
+      <Spinner size="sm" aria-hidden />
       <T>Loading code...</T>
     </div>
   );

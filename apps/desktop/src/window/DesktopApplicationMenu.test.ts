@@ -3,8 +3,10 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
 
 import type { DesktopUpdateCheckResult, DesktopUpdateState } from "@t3tools/contracts";
 import * as Electron from "electron";
@@ -27,6 +29,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import { createInitialDesktopUpdateState } from "../updates/updateMachine.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
+import { applyLanguage } from "../i18n/messages.ts";
 
 const environmentInput = {
   dirname: "/repo/apps/desktop/dist-electron",
@@ -137,6 +140,38 @@ const layerElectronMenu = (
     ),
   ).pipe(Layer.provide(Layer.succeed(HostProcess.Platform, platform)));
 
+const layerMenuServices = (
+  selectedAction: Deferred.Deferred<string>,
+  applicationMenuTemplate: Deferred.Deferred<readonly Electron.MenuItemConstructorOptions[]>,
+  environment: Partial<DesktopEnvironment.MakeDesktopEnvironmentInput>,
+  services: MenuServices,
+) =>
+  layerElectronMenu(
+    applicationMenuTemplate,
+    environment.platform ?? environmentInput.platform,
+  ).pipe(
+    Layer.provideMerge(DesktopCustomFrontend.layer),
+    Layer.provideMerge(layerDesktopWindow(selectedAction)),
+    Layer.provideMerge(DesktopAppSettings.layerTest()),
+    Layer.provideMerge(ElectronShell.layer),
+    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(
+      ElectronWindow.layer.pipe(
+        Layer.provide(
+          Layer.succeed(HostProcess.Platform, environment.platform ?? environmentInput.platform),
+        ),
+      ),
+    ),
+    Layer.provideMerge(layerDesktopUpdates(services)),
+    Layer.provideMerge(layerElectronDialog(services)),
+    Layer.provideMerge(layerElectronApp),
+    Layer.provideMerge(
+      DesktopEnvironment.layer({ ...environmentInput, ...environment }).pipe(
+        Layer.provide(Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({}))),
+      ),
+    ),
+  );
+
 const configureMenu = (
   selectedAction: Deferred.Deferred<string>,
   applicationMenuTemplate: Deferred.Deferred<readonly Electron.MenuItemConstructorOptions[]>,
@@ -150,33 +185,7 @@ const configureMenu = (
     Effect.provide(
       DesktopApplicationMenu.layer.pipe(
         Layer.provideMerge(
-          layerElectronMenu(
-            applicationMenuTemplate,
-            environment.platform ?? environmentInput.platform,
-          ),
-        ),
-        Layer.provideMerge(DesktopCustomFrontend.layer),
-        Layer.provideMerge(layerDesktopWindow(selectedAction)),
-        Layer.provideMerge(DesktopAppSettings.layerTest()),
-        Layer.provideMerge(ElectronShell.layer),
-        Layer.provideMerge(NodeServices.layer),
-        Layer.provideMerge(
-          ElectronWindow.layer.pipe(
-            Layer.provide(
-              Layer.succeed(
-                HostProcess.Platform,
-                environment.platform ?? environmentInput.platform,
-              ),
-            ),
-          ),
-        ),
-        Layer.provideMerge(layerDesktopUpdates(services)),
-        Layer.provideMerge(layerElectronDialog(services)),
-        Layer.provideMerge(layerElectronApp),
-        Layer.provideMerge(
-          DesktopEnvironment.layer({ ...environmentInput, ...environment }).pipe(
-            Layer.provide(Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({}))),
-          ),
+          layerMenuServices(selectedAction, applicationMenuTemplate, environment, services),
         ),
       ),
     ),
@@ -433,5 +442,51 @@ describe("DesktopApplicationMenu", () => {
       });
       assert.include(`${dialog.title ?? ""} ${dialog.message} ${dialog.detail ?? ""}`, "0.1.7");
     }),
+  );
+
+  it.effect("shows the menu made last, and the one before once that is gone", () =>
+    Effect.gen(function* () {
+      const shown: string[] = [];
+      const make = Effect.fnUntraced(function* (name: string) {
+        const scope = yield* Scope.make();
+        const menu = yield* DesktopApplicationMenu.make.pipe(
+          Effect.provideService(ElectronMenu.ElectronMenu, {
+            ...(yield* ElectronMenu.ElectronMenu),
+            setApplicationMenu: () => Effect.sync(() => void shown.push(name)),
+          }),
+          Scope.provide(scope),
+        );
+        yield* menu.configure;
+        return Scope.close(scope, Exit.void);
+      });
+      const drawn = Effect.fnUntraced(function* (change: Effect.Effect<unknown>) {
+        shown.length = 0;
+        yield* change;
+        // The menus draw in the background, after a language has loaded.
+        yield* Effect.promise(() => vi.waitFor(() => assert.isNotEmpty(shown)));
+        return [...shown];
+      });
+      const speak = (language: string) =>
+        applyLanguage(language).pipe(Effect.provide(layerElectronApp));
+
+      const closeInstalled = yield* make("installed");
+      const closeLive = yield* make("live");
+      assert.deepEqual(shown, ["installed", "live"]);
+      assert.deepEqual(yield* drawn(speak("de")), ["live"]);
+      assert.deepEqual(yield* drawn(closeLive), ["installed"]);
+      yield* speak("en");
+      assert.deepEqual(yield* drawn(speak("fr")), ["installed"]);
+      yield* closeInstalled;
+      yield* speak("en");
+    }).pipe(
+      Effect.provide(
+        layerMenuServices(
+          Deferred.makeUnsafe<string>(),
+          Deferred.makeUnsafe<readonly Electron.MenuItemConstructorOptions[]>(),
+          {},
+          {},
+        ),
+      ),
+    ),
   );
 });

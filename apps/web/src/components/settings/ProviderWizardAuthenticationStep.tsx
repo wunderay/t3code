@@ -6,6 +6,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { WizardFooter, WizardPanel } from "../ui/wizard";
+import { Spinner } from "../ui/spinner";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { ProviderSetupSection } from "./ProviderSetupSection";
 import { SettingsGroup } from "./SettingsGroup";
@@ -82,7 +83,8 @@ export function ProviderWizardAuthenticationStep({
               }
               control={
                 isDiscovering ? (
-                  <Button disabled size="sm" variant="outline">
+                  <Button disabled aria-busy="true" size="sm" variant="outline">
+                    <Spinner aria-hidden />
                     <T>Sign in</T>
                   </Button>
                 ) : provider?.setup?.documentationUrl ? (

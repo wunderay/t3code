@@ -451,7 +451,6 @@ export function NewTaskFlowProvider(
     environmentId: selectedProject?.environmentId ?? null,
     cwd: selectedProject?.workspaceRoot || null,
   });
-  const branchesLoading = branchState.isPending && branchState.data === null;
   const allBranchRefs = branchState.refs;
   const availableBranches = pipe(
     allBranchRefs,
@@ -1034,7 +1033,7 @@ export function NewTaskFlowProvider(
     prompt,
     attachments,
     submitting,
-    branchesLoading,
+    branchesLoading: branchState.isLoading,
     availableBranches,
     currentCheckoutBranchName,
     runtimeMode,

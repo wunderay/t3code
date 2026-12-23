@@ -141,6 +141,17 @@ export function resolveThemeAppearance(stored: Preferences | null): MobileThemeA
   return Appearance.getColorScheme() === "dark" ? "dark" : "light";
 }
 
+/** An opaque colour of the theme on screen, as the #RRGGBB that native code reads. */
+export function currentThemeColor(name: "--color-screen" | "--color-foreground"): string {
+  const stored = storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom));
+  const variables = resolveThemeVariablesByAppearance(
+    resolveMobileThemeIds(stored ?? {}),
+    appAtomRegistry.get(systemColorPalettesAtom),
+  )[resolveThemeAppearance(stored)];
+  // Material You colours end in an alpha byte, which Android expects first.
+  return variables[name].slice(0, 7);
+}
+
 function runtimeStateFor(stored: Preferences | null): MobileThemeRuntimeState {
   return {
     baseFontSize: resolveAppearancePreferences(stored).baseFontSize,

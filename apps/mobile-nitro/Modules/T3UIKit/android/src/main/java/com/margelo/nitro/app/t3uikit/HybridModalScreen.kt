@@ -17,6 +17,8 @@ import androidx.core.view.doOnNextLayout
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -49,6 +51,9 @@ private constructor(
   private var onDismiss: Callback<() -> Unit>? = null
   private var dialogFragment: DialogFragment? = null
   private var wantsPresented = false
+  private val presentOnStart = LifecycleEventObserver { _, event ->
+    if (event == Lifecycle.Event.ON_START) presentIfNeeded()
+  }
 
   override fun setOnDismiss(listener: Callback<() -> Unit>?) {
     onDismiss = listener
@@ -80,10 +85,15 @@ private constructor(
   }
 
   private fun presentIfNeeded() {
-    if (!wantsPresented || dialogFragment != null) return
     val activity = runCatching { AndroidHost.activity }.getOrNull() ?: return
+    activity.lifecycle.removeObserver(presentOnStart)
+    if (!wantsPresented || dialogFragment != null) return
     val manager = activity.supportFragmentManager
-    if (manager.isStateSaved) return
+    // Fragments can't change once the Activity has saved its state, so this waits for its next start.
+    if (manager.isStateSaved) {
+      activity.lifecycle.addObserver(presentOnStart)
+      return
+    }
     val fragment: DialogFragment =
       if (presentation == "fullScreenModal") {
         FullScreenModalFragment().apply { owner = this@HybridModalScreen }

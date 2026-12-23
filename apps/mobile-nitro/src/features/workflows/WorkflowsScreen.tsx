@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
+import { isConnectionError } from "@t3tools/client-runtime/state/runtime";
 import {
   defaultWorkflowListTab,
+  emptyWorkflowList,
   groupWorkflowRuns,
   listedWorkflowRuns,
   workflowQuestionKinds,
@@ -13,6 +15,7 @@ import {
   type WorkflowRunNode,
 } from "@t3tools/client-runtime/workflows";
 import type { EnvironmentId, WorkflowRunsSnapshot } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { msg, type Msg } from "gt-i18n";
@@ -24,7 +27,7 @@ import { useMessages } from "../../i18n/messages.ts";
 import { useSelectedSplitDetail } from "../../navigation/rootNavigation.ts";
 import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { forgeEnvironmentsAtom } from "../../state/forge.ts";
+import { awaitsForgeEnvironmentAtom, forgeEnvironmentsAtom } from "../../state/forge.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
@@ -32,6 +35,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { useForgeListTitle } from "../forge/forgeList.tsx";
 import { ListMessage } from "../forge/ForgeUI.tsx";
@@ -274,6 +278,7 @@ export function WorkflowsScreen(props?: { readonly standalone?: boolean }) {
   const m = useMessages();
   const forgeTitle = useForgeListTitle("workflows");
   const environments = useAtomValue(forgeEnvironmentsAtom);
+  const awaited = useAtomValue(awaitsForgeEnvironmentAtom(null));
   const [tab, setTab] = useState<WorkflowListTab | null>(null);
   const live = useAtomValue(
     serverEnvironment.workflowsLiveAcross(
@@ -293,7 +298,7 @@ export function WorkflowsScreen(props?: { readonly standalone?: boolean }) {
     />
   );
 
-  if (environments.length === 0) {
+  if (environments.length === 0 && !awaited) {
     return (
       <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
         {navBar}
@@ -311,13 +316,17 @@ export function WorkflowsScreen(props?: { readonly standalone?: boolean }) {
     return {
       environment,
       snapshot: result === undefined ? null : Option.getOrNull(AsyncResult.value(result)),
-      error: result?._tag === "Failure" ? workflowQueryError(result.cause, m) : null,
+      error:
+        result?._tag === "Failure" && !isConnectionError(Cause.squash(result.cause))
+          ? workflowQueryError(result.cause, m)
+          : null,
     };
   });
   const withRuns = sections.flatMap(({ environment, snapshot }) =>
     snapshot !== null && snapshot.runs.length > 0 ? [{ environment, snapshot }] : [],
   );
-  const settled = sections.every(({ snapshot, error }) => snapshot !== null || error !== null);
+  const loading = environments.length === 0 || live.some(({ result }) => result._tag === "Initial");
+  const empty = withRuns.length > 0 || loading ? null : emptyWorkflowList(sections);
   const opening =
     TAB_ORDER.find((candidate) =>
       withRuns.some(
@@ -341,13 +350,23 @@ export function WorkflowsScreen(props?: { readonly standalone?: boolean }) {
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       {navBar}
-      {withRuns.length === 0 && settled ? (
+      {empty === "none" ? (
         <ListMessage
           icon="point.3.connected.trianglepath.dotted"
           title={m(msg("No workflow runs yet"))}
           detail={m(
             msg(
               "A workflow ties agents, code, schedules and questions to you into one run that survives restarts. Write one on your computer, under Workflows, then Definitions.",
+            ),
+          )}
+        />
+      ) : empty === "unavailable" ? (
+        <ListMessage
+          icon="wifi.slash"
+          title={m(msg("Environment unavailable"))}
+          detail={m(
+            msg(
+              "The saved environment is offline. Check the URL or start the environment, then retry.",
             ),
           )}
         />
@@ -426,6 +445,15 @@ export function WorkflowsScreen(props?: { readonly standalone?: boolean }) {
                 />
               ))}
             </>
+          ) : loading ? (
+            <SkeletonRows
+              key="loading"
+              label={m(msg("Loading…"))}
+              rows={4}
+              height={96}
+              detail
+              paddingHorizontal={20}
+            />
           ) : null}
         </ScrollPage>
       )}

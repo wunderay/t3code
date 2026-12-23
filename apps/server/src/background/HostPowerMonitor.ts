@@ -9,6 +9,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
+import * as Generation from "../hot/Generation.ts";
 
 export class HostPowerMonitor extends Context.Service<
   HostPowerMonitor,
@@ -110,4 +111,4 @@ export const layer = Layer.effect(
     );
     return monitor;
   }),
-);
+).pipe(Generation.hostLayer("host-power-monitor", 1));

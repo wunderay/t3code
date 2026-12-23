@@ -605,3 +605,26 @@ describe("applyServerConfigProjection usageLimitSourcesUpdated", () => {
     expect(Option.getOrThrow(resnapped).config).toBe(clearedConfig);
   });
 });
+
+it("holds a server's update notice until it is withdrawn or another server answers", () => {
+  const snapshot = {
+    version: 1,
+    type: "snapshot",
+    config: {
+      environment: { capabilities: {} },
+      providers: [],
+      settings: DEFAULT_SERVER_SETTINGS,
+    } as unknown as ServerConfig,
+  } as const;
+  const notice = (targetVersion: string | null) =>
+    ({ version: 1, type: "serverUpdateNoticeUpdated", payload: { targetVersion } }) as const;
+  const initial = applyServerConfigProjection(Option.none(), snapshot);
+  expect(Option.isNone(applyServerConfigProjection(Option.none(), notice("0.0.31")))).toBe(true);
+
+  const told = applyServerConfigProjection(initial, notice("0.0.31"));
+  expect(Option.getOrThrow(told).config.serverUpdateNotice).toBe("0.0.31");
+  for (const event of [notice(null), snapshot]) {
+    const { config } = Option.getOrThrow(applyServerConfigProjection(told, event));
+    expect(Object.hasOwn(config, "serverUpdateNotice")).toBe(false);
+  }
+});

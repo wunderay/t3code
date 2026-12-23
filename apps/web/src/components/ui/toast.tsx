@@ -632,7 +632,9 @@ function ToastProvider({ children, position = "top-right", ...props }: ToastProv
   useEffect(
     () =>
       window.desktopBridge?.onRepairActivity?.((description) => {
-        toastManager.add({ type: "info", title: gt`Repair agent`, description });
+        if (description) {
+          toastManager.add({ type: "info", title: gt`Repair agent`, description });
+        }
       }),
     [gt],
   );

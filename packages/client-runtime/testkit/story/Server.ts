@@ -892,9 +892,8 @@ export const Server = {
 
   expectUpdateState(host: HostRef, expected: Record<string, unknown>): StoryStep {
     return expectStep(`${host.environmentId} update state`, (state) => {
-      expect(booted(state).registry.get(serverUpdateStateAtom(host.environmentId))).toMatchObject(
-        expected,
-      );
+      const { atoms, registry } = booted(state);
+      expect(registry.get(atoms.updateStateAtom(host.environmentId))).toMatchObject(expected);
     });
   },
 

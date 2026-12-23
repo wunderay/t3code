@@ -14,12 +14,14 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient } from "effect/http";
 
 import {
@@ -28,11 +30,12 @@ import {
   crossesReleaseTrack,
 } from "@t3tools/shared/cliRelease";
 
-import packageJson from "../../package.json" with { type: "json" };
 import { resolveMirrorVersion, resolveNewestVersion } from "../cli/update.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
+import * as Duty from "../hot/Duty.ts";
+import { installedVersion, kept } from "../hot/Generation.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
@@ -78,6 +81,8 @@ export class ServerSelfUpdate extends Context.Service<
       requestId: string,
       onHandoffAccepted?: () => Effect.Effect<void>,
     ) => Effect.Effect<never, ServerSelfUpdateError>;
+    /** The version about to replace this process, then null if that fails. Silent without one. */
+    readonly notice: Stream.Stream<string | null>;
   }
 >()("t3/cloud/selfUpdate/ServerSelfUpdate") {}
 
@@ -95,7 +100,8 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const executablePath = yield* HostProcess.ExecutablePath;
-  const { entryPath } = pinnedRuntimePaths(path, input.baseDir, packageJson.version, platform);
+  const version = yield* installedVersion;
+  const { entryPath } = pinnedRuntimePaths(path, input.baseDir, version, platform);
   // The executable path is resolved, so it names the real path of a symlinked T3 home.
   const realEntryPath = yield* fs.realPath(entryPath).pipe(Effect.orElseSucceed(() => entryPath));
   if (!input.managed && executablePath !== entryPath && executablePath !== realEntryPath) {
@@ -117,10 +123,8 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
       ];
   const removed = yield* prunePinnedRuntimes({
     baseDir: input.baseDir,
-    keep: input.staged === undefined ? [packageJson.version] : [packageJson.version, input.staged],
-    ...(input.managed && input.staged === undefined
-      ? { preserveUpdateFor: packageJson.version }
-      : {}),
+    keep: input.staged === undefined ? [version] : [version, input.staged],
+    ...(input.managed && input.staged === undefined ? { preserveUpdateFor: version } : {}),
     references,
   });
   if (removed.length > 0) {
@@ -164,7 +168,14 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const releaseBaseUrl =
     mirror?.feedUrl ??
     Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option));
-  const installing = yield* Ref.make(false);
+  // A live build must neither start a second update nor forget to tell clients about this one.
+  const { installing, notice } = yield* kept(
+    "server update",
+    1,
+    Effect.all({ installing: Ref.make(false), notice: SubscriptionRef.make<string | null>(null) }),
+  );
+  const scope = yield* Effect.scope;
+  const serverVersion = yield* installedVersion;
 
   yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: launcher.managed }).pipe(
     Effect.forkScoped,
@@ -179,7 +190,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   const crossesTrackUnsafely = (input: ServerSelfUpdateInput) =>
     trackSwitchBlockReason({
-      serverVersion: packageJson.version,
+      serverVersion,
       targetVersion: input.targetVersion,
       targetDatabaseMigration: input.targetDatabaseMigration,
       databaseMigration: () => databaseMigrationHead(serverConfig.dbPath),
@@ -295,6 +306,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
               path.join(serverConfig.baseDir, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE),
             ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore({ log: true })),
           ),
+          Effect.tap(() => SubscriptionRef.set(notice, targetVersion)),
           Effect.tap(() => onHandoffAccepted()),
         ),
       );
@@ -306,9 +318,17 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       });
       return { targetVersion, method: "boot-service" as const, updateId };
     }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
-  });
+  }, Duty.busy);
 
-  const channel = cliReleaseChannelOf(packageJson.version);
+  if (desktopAppUpdate.available) {
+    yield* desktopAppUpdate.installing.pipe(
+      Stream.dropWhile((targetVersion) => targetVersion === null),
+      Stream.runForEach((targetVersion) => SubscriptionRef.set(notice, targetVersion)),
+      Effect.forkScoped,
+    );
+  }
+
+  const channel = cliReleaseChannelOf(serverVersion);
   if (
     capability === "boot-service" &&
     launcher.protocol !== undefined &&
@@ -327,7 +347,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       if (
         !isExactServiceVersion(targetVersion) ||
         targetVersion === refused ||
-        compareExactServiceVersions(targetVersion, staged ?? packageJson.version) <= 0
+        compareExactServiceVersions(targetVersion, staged ?? serverVersion) <= 0
       )
         return;
       yield* update({ targetVersion, stageOnly: true }).pipe(
@@ -357,10 +377,24 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   return ServerSelfUpdate.of({
     update,
-    commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
-      function (requestId, onHandoffAccepted) {
-        return desktopAppUpdate.commit(requestId, onHandoffAccepted);
-      },
+    commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(function (
+      requestId,
+      onHandoffAccepted = () => Effect.void,
+    ) {
+      return desktopAppUpdate
+        .commit(requestId, (targetVersion) =>
+          SubscriptionRef.set(notice, targetVersion).pipe(Effect.andThen(onHandoffAccepted())),
+        )
+        .pipe(
+          Effect.tapError(() => SubscriptionRef.set(notice, null)),
+          Duty.busy,
+          // The install goes on without the client that asked, and only its end clears the notice.
+          Effect.forkIn(scope),
+          Effect.flatMap(Fiber.join),
+        );
+    }),
+    notice: SubscriptionRef.changes(notice).pipe(
+      Stream.dropWhile((targetVersion) => targetVersion === null),
     ),
   });
 });

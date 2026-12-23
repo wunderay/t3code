@@ -3,25 +3,32 @@ import {
   createEnvironmentShellAtoms,
   createEnvironmentSnapshotAtom,
   createShellEnvironmentAtoms,
+  createShellLoadStepAtom,
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
+  FAILED,
+  LOADING,
 } from "@t3tools/client-runtime/state/shell";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 
 export const shellEnvironment = createShellEnvironmentAtoms(connectionAtomRuntime);
-export const environmentShell = createEnvironmentShellAtoms(connectionAtomRuntime);
+const shells = createEnvironmentShellAtoms(connectionAtomRuntime);
+export const environmentShell = {
+  ...shells,
+  loadStepAtom: createShellLoadStepAtom(environmentCatalog.stateAtom, shells.stateValueAtom),
+};
 export const environmentSnapshotAtom = createEnvironmentSnapshotAtom(environmentShell.stateAtom);
 
 const EMPTY_ENVIRONMENT_SHELL_STATE_ATOM = Atom.make<EnvironmentShellState>(EMPTY_SHELL_STATE);
+const NO_LOAD_STEP_ATOM = Atom.make(LOADING);
 
 const shellStatus = (state: EnvironmentShellState) => state.status;
-const shellHasError = (state: EnvironmentShellState) => Option.isSome(state.error);
+const hasFailed = (step: number) => step === FAILED;
 // The empty placeholder stands until the environment has read its cached shell.
 const shellCacheRead = (state: EnvironmentShellState) => state !== EMPTY_SHELL_STATE;
 // Only a live shell has current rows: cached rows, and rows kept through a disconnect, can predate a removal.
@@ -66,7 +73,10 @@ export function useEnvironmentShellReadiness(environmentId: EnvironmentId | null
       : environmentShell.stateValueAtom(environmentId);
   return {
     status: useAtomValue(atom, shellStatus),
-    hasError: useAtomValue(atom, shellHasError),
+    hasError: useAtomValue(
+      environmentId === null ? NO_LOAD_STEP_ATOM : environmentShell.loadStepAtom(environmentId),
+      hasFailed,
+    ),
     cacheRead: useAtomValue(atom, shellCacheRead),
     synced: useAtomValue(atom, shellSynced),
   };

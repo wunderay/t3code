@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 
 import { withoutParentSpan } from "../serverActivation.ts";
 import { estimateSerializedBytes } from "./LiveStreamBudget.ts";
+import { kept } from "../hot/Generation.ts";
 
 const MAX_EVENTS = 64;
 const MAX_BYTES = 1024 * 1024;
@@ -164,14 +165,24 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
   const backlog = yield* Semaphore.make(MAX_QUEUED);
   const streams = new Set<StreamState>();
   const pending = new Set<Job>();
+  // A thread's last turn can still write through one generation while the next commands it.
+  const { pendingOfAll, waitingWrites } = yield* kept(
+    "provider commit batches",
+    1,
+    Effect.sync(() => ({
+      pendingOfAll: new Set<Set<Job>>(),
+      // The snapshots each unfinished `barrier` write waits on.
+      waitingWrites: new Map<ReadonlySet<Job>, "command" | "background">(),
+    })),
+  );
+  pendingOfAll.add(pending);
   let closed = false;
   let servings = 0;
-  // The snapshots each unfinished `barrier` write waits on.
-  const waitingWrites = new Map<ReadonlySet<Job>, "command" | "background">();
   const shutdown = Effect.gen(function* () {
     closed = true;
     yield* Queue.shutdown(wake);
     for (const job of pending) yield* job.cancel;
+    pendingOfAll.delete(pending);
     yield* backlog.releaseAll;
   });
   yield* Effect.addFinalizer(() => shutdown);
@@ -425,12 +436,11 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
     priority: "command" | "background" = "background",
   ) {
     if (closed) return yield* Effect.interrupt;
-    if (!enabled || pending.size === 0 || (yield* CurrentWorker) === (yield* Effect.fiberId))
-      return yield* effect;
+    if ((yield* CurrentWorker) === (yield* Effect.fiberId)) return yield* effect;
+    const queued = Array.from(pendingOfAll).flatMap((jobs) => Array.from(jobs));
+    if (queued.length === 0) return yield* effect;
     const jobs: ReadonlySet<Job> = new Set(
-      Array.from(pending).filter(
-        (job) => threadIds === undefined || threadIds.includes(job.threadId),
-      ),
+      queued.filter((job) => threadIds === undefined || threadIds.includes(job.threadId)),
     );
     return yield* Effect.uninterruptibleMask((restore) => {
       waitingWrites.set(jobs, priority);

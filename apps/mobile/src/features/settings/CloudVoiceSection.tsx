@@ -324,7 +324,7 @@ export function CloudVoiceSheet({ environment, active, onClose }: Props & { onCl
                       ? gt`Could not load models · Retry`
                       : gt`Loading transcription models…`
                   }
-                  disabled={!AsyncResult.isFailure(models)}
+                  loading={!AsyncResult.isFailure(models)}
                   onPress={reloadModels}
                 />
               </ListSection>

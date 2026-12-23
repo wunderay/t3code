@@ -62,6 +62,7 @@ interface HarnessOptions {
   readonly mode?: "web" | "desktop";
   readonly controlFd?: number | undefined;
   readonly reports?: (requestId: string) => readonly DesktopUpdateStatusReport[];
+  readonly latest?: DesktopUpdateStatusReport;
   readonly keepOpen?: boolean;
 }
 
@@ -98,7 +99,7 @@ const makeHarness = Effect.fn("test.make_desktop_app_update_harness")(function* 
           requestDesktopUpdate: (requestId) =>
             Deferred.succeed(requestIdDeferred, requestId).pipe(Effect.asVoid),
           desktopUpdates: Effect.succeed({
-            latest: Option.none<DesktopUpdateStatusReport>(),
+            latest: Option.fromNullishOr(options.latest),
             changes,
           }),
         }),
@@ -140,6 +141,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("desktop app upda
   it.effect("replays a retained commit failure for the preparation token", () =>
     Effect.gen(function* () {
       const { service } = yield* makeHarness({
+        latest: report(
+          "other-run",
+          makeState({ status: "downloaded", downloadedVersion: "1.2.4" }),
+        ),
         reports: (requestId) => [
           report(requestId, makeState({ status: "downloaded", downloadedVersion: "1.2.4" }), {
             outcome: "ready-to-install",
@@ -157,10 +162,30 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("desktop app upda
         ],
       });
       const prepared = yield* service.run(() => Effect.void);
+      const accepted: Array<string | null> = [];
 
       expect(
-        (yield* service.commit(prepared.desktopUpdateToken ?? "missing").pipe(Effect.flip)).reason,
+        (yield* service
+          .commit(prepared.desktopUpdateToken ?? "missing", (targetVersion) =>
+            Effect.sync(() => void accepted.push(targetVersion)),
+          )
+          .pipe(Effect.flip)).reason,
       ).toBe("installer refused");
+      expect(accepted).toEqual(["1.2.4"]);
+    }),
+  );
+
+  it.effect("reports what the desktop is installing, whoever started it", () =>
+    Effect.gen(function* () {
+      const { service } = yield* makeHarness({
+        reports: () => [
+          report("other-run", makeState({ status: "downloaded", downloadedVersion: "1.2.4" })),
+          report("other-run", makeState({ status: "downloaded", installing: "1.2.4" })),
+          report("other-run", makeState({ status: "downloaded", errorContext: "install" })),
+        ],
+      });
+      yield* service.run(() => Effect.void).pipe(Effect.ignore);
+      expect(yield* Stream.runCollect(service.installing)).toEqual([null, "1.2.4", null]);
     }),
   );
 

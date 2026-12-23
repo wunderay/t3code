@@ -225,12 +225,19 @@ export function reduceDesktopUpdateStateOnDownloadLost(
   };
 }
 
+export function reduceDesktopUpdateStateOnInstallEnd({
+  installing: _installing,
+  ...state
+}: DesktopUpdateState): DesktopUpdateState {
+  return state;
+}
+
 export function reduceDesktopUpdateStateOnInstallFailure(
   state: DesktopUpdateState,
   message: string,
 ): DesktopUpdateState {
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutTrackMismatch(reduceDesktopUpdateStateOnInstallEnd(state)),
     status: "downloaded",
     message,
     errorContext: "install",

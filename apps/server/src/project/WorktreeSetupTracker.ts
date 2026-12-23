@@ -27,6 +27,8 @@ import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { kept } from "../hot/Generation.ts";
+
 export class WorkspaceRetryStopped extends Context.Reference<Effect.Effect<boolean>>(
   "t3/project/WorktreeSetupTracker/WorkspaceRetryStopped",
   { defaultValue: () => Effect.succeed(false) },
@@ -112,20 +114,38 @@ interface TrackedSetup {
 }
 
 export const make = Effect.gen(function* () {
-  const setups = yield* Ref.make(new Map<ThreadId, TrackedSetup>());
-  const workspaceHolds = new Map<
-    ThreadId,
-    { count: number; readonly released: Deferred.Deferred<void> }
-  >();
-  const workspaceRetries = new Map<ThreadId, Set<Deferred.Deferred<void>>>();
-  const workspaceFailures = new Map<ThreadId, string>();
-  const changes = yield* PubSub.unbounded<{
-    readonly threadId: ThreadId;
-    readonly snapshot: WorktreeSetupSnapshot | null;
-  }>();
-  const retentionFibers = new Map<ThreadId, Fiber.Fiber<void, never>>();
-  // Keep sequences increasing across setups so existing subscribers accept the next setup's first snapshot.
-  const lastSequenceByThread = new Map<ThreadId, number>();
+  const {
+    setups,
+    workspaceHolds,
+    workspaceRetries,
+    workspaceFailures,
+    changes,
+    retentionFibers,
+    lastSequenceByThread,
+  } = yield* kept(
+    "worktree setups",
+    1,
+    Effect.all({
+      setups: Ref.make(new Map<ThreadId, TrackedSetup>()),
+      changes: PubSub.unbounded<{
+        readonly threadId: ThreadId;
+        readonly snapshot: WorktreeSetupSnapshot | null;
+      }>(),
+    }).pipe(
+      Effect.map((state) => ({
+        ...state,
+        workspaceHolds: new Map<
+          ThreadId,
+          { count: number; readonly released: Deferred.Deferred<void> }
+        >(),
+        workspaceRetries: new Map<ThreadId, Set<Deferred.Deferred<void>>>(),
+        workspaceFailures: new Map<ThreadId, string>(),
+        retentionFibers: new Map<ThreadId, Fiber.Fiber<void, never>>(),
+        // Keep sequences increasing across setups so existing subscribers accept the next setup's first snapshot.
+        lastSequenceByThread: new Map<ThreadId, number>(),
+      })),
+    ),
+  );
 
   const publish = (threadId: ThreadId, snapshot: WorktreeSetupSnapshot | null) =>
     PubSub.publish(changes, { threadId, snapshot }).pipe(Effect.asVoid);

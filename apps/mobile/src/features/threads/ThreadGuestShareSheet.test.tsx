@@ -14,6 +14,10 @@ const { Slot, sharing, created } = vi.hoisted(() => ({
   sharing: { messages: [] as Array<{ status: "pending" | "dismissed" }> },
 }));
 
+vi.mock("../../components/ui/Loading", () => ({
+  LoadingLine: () => null,
+  SkeletonRows: () => null,
+}));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   ScrollView: Slot,
@@ -41,8 +45,8 @@ vi.mock("../../state/threads", () => ({
   environmentThreadDetails: {
     threadAtom: () => ({ value: "thread" }),
     statusAtom: () => ({ value: "ready" }),
-    errorAtom: () => ({ value: null }),
   },
+  threadLoadErrorAtom: () => ({ value: null }),
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => created.command }));
 vi.mock("./ThreadGuestShareBar", () => ({

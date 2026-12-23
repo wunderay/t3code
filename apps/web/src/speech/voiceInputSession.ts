@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { toastManager } from "../components/ui/toast";
+import { holdClientSwapWhile } from "../lib/clientSwap";
 import { chooseRecordingMicrophone } from "./browserMicrophones";
 import {
   createAppleSpeechVoiceInputPlatform,
@@ -453,6 +454,9 @@ export class VoiceInputSession {
 }
 
 const sessions = new Map<VoiceInputSession, number>();
+holdClientSwapWhile(() =>
+  [...sessions.keys()].some((session) => voiceInputBlocksSubmission(session.state)),
+);
 const registryListeners = new Set<() => void>();
 
 export function hasActiveVoiceInput(ownerKey: string): boolean {

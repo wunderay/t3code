@@ -5,6 +5,8 @@ import type * as Fiber from "effect/Fiber";
 import type * as Scope from "effect/Scope";
 import * as Tracer from "effect/Tracer";
 
+import { onDuty } from "./hot/Duty.ts";
+
 export class ServerActivation extends Context.Reference<Effect.Effect<void> | undefined>(
   "t3/serverActivation",
   { defaultValue: () => undefined },
@@ -36,6 +38,8 @@ export const forkParkedFiber = Effect.fnUntraced(function* <A, E, R>(
   return fiber;
 });
 
+/** Runs only while this server generation is on duty. */
 export const forkParked = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
-): Effect.Effect<void, never, Scope.Scope | R> => forkParkedFiber(effect).pipe(Effect.asVoid);
+): Effect.Effect<void, never, Scope.Scope | R> =>
+  forkParkedFiber(onDuty(effect)).pipe(Effect.asVoid);

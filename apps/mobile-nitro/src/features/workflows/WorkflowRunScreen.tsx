@@ -34,6 +34,7 @@ import { Button } from "../../ui/Button.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
+import { SkeletonRows } from "../../ui/Skeleton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { showAlert } from "../../ui/uikit.ts";
 import {
@@ -357,9 +358,19 @@ function RunBody(props: { readonly environmentId: EnvironmentId; readonly node: 
       </View>
       {feed === null ? (
         <>
-          <Text key="loading" fontSize={14} color={theme.muted} layout={{ paddingLeft: 4 }}>
-            {detailError ?? m(msg("Loading the run's steps…"))}
-          </Text>
+          {detailError === null ? (
+            <SkeletonRows
+              key="loading"
+              label={m(msg("Loading the run's steps…"))}
+              mark
+              detail
+              paddingHorizontal={4}
+            />
+          ) : (
+            <Text key="error" fontSize={14} color={theme.muted} layout={{ paddingLeft: 4 }}>
+              {detailError}
+            </Text>
+          )}
           {/* What waits on a person comes with the run, not its steps, so it stays answerable. */}
           {run.status === "paused" ? pause : null}
           {node.questions.map((asked) => question(asked))}

@@ -360,7 +360,8 @@ export function BranchToolbarBranchSelector({
   const hasNextPage =
     branchRefState.data?.nextCursor !== null && branchRefState.data?.nextCursor !== undefined;
   const isFetchingNextPage = branchRefState.isFetchingNextPage;
-  const isInitialBranchesLoadPending = branchRefState.isPending && branchRefState.data === null;
+  const isInitialBranchesLoadPending =
+    branchRefState.isLoadingFirstPage && branchRefState.data === null;
   const currentGitBranch = resolveCheckoutBranch(
     branchStatusQuery.data,
     refs.find((refName) => refName.current)?.name ?? activeThreadBranch,
@@ -727,7 +728,7 @@ export function BranchToolbarBranchSelector({
       if (pickerBranch === null || pickerBranch === branch) return;
       pickerCheckouts.delete(checkoutKey);
     }
-    if (!shouldLoadBranches || isInitialBranchesLoadPending) return;
+    if (!shouldLoadBranches || branchRefState.data === null) return;
     if (branchByName.get(branch)?.current !== true) refreshStaleRefs();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reloads refs from the server once per branch live status reports that they do not list as checked out
@@ -930,6 +931,7 @@ export function BranchToolbarBranchSelector({
       isFetchingNextPage={isFetchingNextPage}
       onLoadNext={branchRefState.loadNext}
       statusText={branchStatusText}
+      error={branchRefState.error}
       isLoadingRefs={branchRefState.isLoadingFirstPage}
       notice={
         refs.some((refName) => isWorktreeChangeBlockedForRef(refName))

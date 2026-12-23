@@ -238,7 +238,11 @@ const make = Effect.gen(function* () {
       const providerSessionId = projection.providerThreads.find(
         (candidate) => candidate.id === input.providerThreadId,
       )?.providerSessionId;
-      if (providerSessionId == null || !(yield* providerSessions.isLive(providerSessionId))) return;
+      if (
+        providerSessionId == null ||
+        !(yield* providerSessions.isLive(providerSessionId, input.threadId))
+      )
+        return;
       // Background tasks, live requests and other threads' work outlive a turn; closing the
       // process would kill them, so any of those, or a failed check, keeps the session.
       const unfinished = Effect.gen(function* () {
@@ -267,6 +271,7 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.orElseSucceed(() => true));
       const released = yield* providerSessions.releaseUnlessBusy({
         providerSessionId,
+        threadId: input.threadId,
         ownProviderThreadIds: [],
         throughRunOrdinal: 0,
         keepIf: unfinished,
@@ -304,7 +309,7 @@ const make = Effect.gen(function* () {
     );
     if (providerThread?.providerSessionId == null) return yield* stopped(input.server);
     const runtime = Option.getOrUndefined(
-      yield* providerSessions.get(providerThread.providerSessionId),
+      yield* providerSessions.get(providerThread.providerSessionId, input.threadId),
     );
     if (runtime === undefined) return yield* stopped(input.server);
     if (runtime.mcpSignIn === undefined) {

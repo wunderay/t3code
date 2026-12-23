@@ -33,16 +33,23 @@ export interface ShellChanges {
   readonly changes: ReadonlyArray<ShellChange>;
 }
 
+export const makeShellChangeState = () => ({
+  /** Ordered by each key's last change, oldest first. */
+  changes: new Map<string, ShellChange>(),
+  head: undefined as number | undefined,
+  coveredAfter: Number.POSITIVE_INFINITY,
+});
+
 /**
  * The last change of the most recently changed projects and threads. It answers a cursor only
  * when it holds every change after it: commits publish here in sequence order and AUTOINCREMENT
  * leaves no gaps, so a gap, a repeat or an eviction moves its lower bound past that point.
  */
-export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
-  // Ordered by each key's last change, oldest first.
-  const changes = new Map<string, ShellChange>();
-  let head: number | undefined;
-  let coveredAfter = Number.POSITIVE_INFINITY;
+export function makeShellChangeLog(
+  maxChanges = MAX_CHANGED_AGGREGATES,
+  state = makeShellChangeState(),
+) {
+  const { changes } = state;
 
   const recordThread = (
     stored: Extract<ApplicationStoredEvent, { readonly event: unknown }>,
@@ -70,13 +77,13 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
     /** Records committed events in the order they were published. */
     record(events: ReadonlyArray<ApplicationStoredEvent>): void {
       for (const stored of events) {
-        if (head === undefined) {
-          coveredAfter = stored.sequence - 1;
-        } else if (stored.sequence !== head + 1) {
-          coveredAfter = Math.max(coveredAfter, stored.sequence - 1, head);
-          if (stored.sequence <= head) continue;
+        if (state.head === undefined) {
+          state.coveredAfter = stored.sequence - 1;
+        } else if (stored.sequence !== state.head + 1) {
+          state.coveredAfter = Math.max(state.coveredAfter, stored.sequence - 1, state.head);
+          if (stored.sequence <= state.head) continue;
         }
-        head = stored.sequence;
+        state.head = stored.sequence;
         const key =
           "aggregateKind" in stored
             ? `project:${stored.aggregateId}`
@@ -100,14 +107,15 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
         if (changes.size > maxChanges) {
           const [oldestKey, oldest] = changes.entries().next().value!;
           changes.delete(oldestKey);
-          coveredAfter = Math.max(coveredAfter, oldest.sequence);
+          state.coveredAfter = Math.max(state.coveredAfter, oldest.sequence);
         }
       }
     },
 
     /** The changes after a cursor, or undefined when the log cannot vouch for every one. */
     changesAfter(afterSequence: number): ShellChanges | undefined {
-      if (head === undefined || afterSequence < coveredAfter || afterSequence > head) {
+      const { head } = state;
+      if (head === undefined || afterSequence < state.coveredAfter || afterSequence > head) {
         return undefined;
       }
       const after: Array<ShellChange> = [];

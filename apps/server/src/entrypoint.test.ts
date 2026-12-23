@@ -122,4 +122,19 @@ describe("t3 CLI", () => {
       NodeFS.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("loads nothing else before the CLI", () => {
+    const url = (name: string) => new URL(name, import.meta.url).href;
+    const probe = `import { registerHooks } from "node:module";
+      const loaded = [];
+      registerHooks({ load(url, context, next) { if (url.startsWith("file:")) loaded.push(url); return next(url, context); } });
+      await import(${JSON.stringify(url("./bin.ts"))});
+      process.stdout.write(JSON.stringify(loaded));`;
+    const output = NodeChildProcess.execFileSync(
+      process.execPath,
+      ["--input-type=module", "-e", probe],
+      { encoding: "utf8" },
+    );
+    expect(JSON.parse(output)).toEqual([url("./bin.ts"), url("./entrypoint.ts")]);
+  });
 });

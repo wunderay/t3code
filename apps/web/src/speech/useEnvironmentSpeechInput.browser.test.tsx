@@ -15,6 +15,7 @@ import {
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 
+import { askToSwap } from "../../test/clientSwap";
 import { act, render, stubGlobal } from "../../test/render";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
@@ -741,6 +742,7 @@ it("does not re-render the recording editor for microphone levels", async () => 
   expect(mocks.voice.state.phase).toBe("recording");
   const renders = mocks.renders;
   expect(mocks.onLevel).toBeDefined();
+  expect(askToSwap()).toBe(false);
   await act(() => {
     for (let tick = 0; tick < 5; tick++) mocks.onLevel?.(tick / 5);
   });

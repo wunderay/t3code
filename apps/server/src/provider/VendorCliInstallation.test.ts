@@ -7,15 +7,19 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { VendorCliInstallDriver } from "@t3tools/shared/vendorCliInstall";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as Duty from "../hot/Duty.ts";
+import * as Generation from "../hot/Generation.ts";
 import * as VendorCliInstallation from "./VendorCliInstallation.ts";
 
 const testLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
@@ -111,6 +115,32 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
       assert.strictEqual(done.phase, "failed");
       // Every subscriber sees this message, so it names the CLI and the exit code only.
       assert.strictEqual(done.message, "The Codex installer failed (exit code 3).");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("goes on when a live build takes over, which shows it", () =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const script = `echo $$ > "$T3_TEST_HOME/ready"\ncat "$T3_TEST_HOME/go"\nexit 3\n`;
+      const start = makeHarness(script).pipe(
+        Effect.provideService(Generation.Host, Generation.makeHost(Layer.makeMemoMapUnsafe())),
+      );
+      const duty = Duty.make(true);
+      const scope = yield* Scope.make();
+      const old = yield* start.pipe(Scope.provide(scope), Effect.provideService(Duty.Duty, duty));
+      const fifos = ["ready", "go"].map((name) => `${old.home}/${name}`);
+      yield* spawner.exitCode(ChildProcess.make("mkfifo", fifos));
+      const started = yield* old.service
+        .start({ driver: "codex", env: old.env })
+        .pipe(Effect.provideService(Duty.Duty, duty));
+      yield* old.fs.readFileString(fifos[0]!);
+      const next = yield* start;
+      assert.isFalse(duty.activity.isIdle());
+      assert.deepEqual(yield* next.service.state("codex"), yield* old.service.state("codex"));
+      yield* old.fs.writeFileString(fifos[1]!, "");
+      assert.strictEqual((yield* next.finished("codex", started.operationId)).phase, "failed");
+      yield* Scope.close(scope, Exit.void);
+      assert.isTrue(duty.activity.isIdle());
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

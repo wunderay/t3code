@@ -1,9 +1,9 @@
+import type { ToolbarName } from "@t3tools/client-runtime/toolbars";
 import { useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import type { ToolbarName } from "../../persistence/mobile-preferences";
 
 /** Opens the bar's menu: its buttons that are off the bar, then the way to customise it. */
 export function useToolbarMenu(name: ToolbarName) {

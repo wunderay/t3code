@@ -71,6 +71,13 @@ reconnected ready state to distinguish commit from rollback. Desktop updates use
 (prepare token while connected, commit after receiving it) because installing stops the bundled
 backend.
 
+Other clients cannot see any of that, so an accepted handoff is announced on the config stream
+(`serverUpdateNotice`, opt-in, live only, silent without an update). The
+[update screen](../../packages/client-runtime/src/state/updateScreen.ts) shows only between such a
+handoff and the server's return: without one, a lost connection is a crash or a lost network. A
+desktop install that starts at its own window has no delay between the notice and the server's
+stop, so the notice can be lost and those clients see an ordinary reconnect.
+
 ## Recovering interrupted threads
 
 - On startup, retire effects tied to the lost process before admitting new work.

@@ -10,6 +10,7 @@ import { supportsEnvChdir } from "@t3tools/shared/envTrampoline";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { rawAsset } from "../rawAsset.ts";
+import { hostLayer, keptByModules } from "../hot/Generation.ts";
 
 // Windows runs CreateProcess synchronously on the calling thread, and antivirus or a busy disk can
 // hold it for seconds; Linux's spawn waits for chdir and the PATH search, which a hung mount
@@ -65,7 +66,11 @@ type FromWorker =
 // Windows makes a child's stdio pipes inheritable for the length of its CreateProcess, so a child
 // another worker launches meanwhile inherits them and holds the first child's output open. Every
 // pool's workers take this lock around spawn(); it holds the owning worker's threadId.
-const windowsSpawnLock = new Int32Array(new SharedArrayBuffer(4));
+const windowsSpawnLock = keptByModules(
+  "windows spawn lock",
+  1,
+  () => new Int32Array(new SharedArrayBuffer(4)),
+);
 
 const workerSource = rawAsset("process/spawn.raw.cjs");
 
@@ -474,7 +479,7 @@ export const layer = Layer.unwrap(
     );
     return NodeChildProcessSpawner.layerWithSpawn(pool.spawn);
   }),
-);
+).pipe(hostLayer("spawn-workers", 1));
 
 /** Workers on Windows, and on Linux where `NonBlockingSpawner` has no GNU `env -C` to use. */
 export const layerServer = Layer.unwrap(

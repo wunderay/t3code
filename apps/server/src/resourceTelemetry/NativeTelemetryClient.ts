@@ -38,6 +38,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as ResourceMonitorBinary from "./ResourceMonitorBinary.ts";
 import * as ServerConfig from "../config.ts";
 import { subscribeBeforeSnapshotWithoutMutex } from "../utils/subscribeBeforeSnapshot.ts";
+import * as Generation from "../hot/Generation.ts";
 
 const SAMPLE_INTERVAL_MS = 1_000;
 // The sidecar treats 0 as "sample only on request".
@@ -1361,7 +1362,9 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
   });
 });
 
-export const layer = Layer.effect(NativeTelemetryClient, make());
+export const layer = Layer.effect(NativeTelemetryClient, make()).pipe(
+  Generation.hostLayer("native-telemetry-client", 1),
+);
 
 export const layerTest = (
   overrides: Partial<NativeTelemetryClient["Service"]> = {},

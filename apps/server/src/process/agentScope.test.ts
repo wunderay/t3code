@@ -7,16 +7,23 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import { flow } from "effect/Function";
 import * as Layer from "effect/Layer";
+import type * as Path from "effect/Path";
+import type * as Scope from "effect/Scope";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../config.ts";
+import * as Generation from "../hot/Generation.ts";
 import { makeCodexAppServerSpawnCommand } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import { make, ownedAgentSlice } from "./agentScope.ts";
+import { layer, make, ownedAgentSlice } from "./agentScope.ts";
 
 const GiB = 1024 ** 3;
 
@@ -30,6 +37,10 @@ interface FakeUnit {
 const withFakeSystemd = <A, E>(
   body: (input: {
     readonly scope: Effect.Success<typeof make>;
+    /** Builds the layer as one more server generation of `host`. */
+    readonly buildFor: (
+      host: ReturnType<typeof Generation.makeHost> | undefined,
+    ) => Effect.Effect<Effect.Success<typeof make>>;
     readonly units: Map<string, FakeUnit>;
     readonly calls: ReadonlyArray<ReadonlyArray<string>>;
     readonly failingVerbs: Set<string>;
@@ -93,7 +104,7 @@ const withFakeSystemd = <A, E>(
     if (leftovers) {
       units.set(ownedAgentSlice(stateDir), { activeState: "active", result: "success" });
     }
-    const scope = yield* make.pipe(
+    const provideFakes = flow(
       Effect.provideService(ProviderProcesses.ProviderProcesses, { hasOtherLiveOwner: liveOwner }),
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
       Effect.provideService(HostProcess.Platform, "linux"),
@@ -114,7 +125,52 @@ const withFakeSystemd = <A, E>(
           fileSystem.writeFileString(path.replace("/sys/fs/cgroup", cgroupRoot), data, options),
       }),
     );
-    return yield* body({ scope, units, calls, failingVerbs, stateDir, cgroupRoot, memory }).pipe(
+    const scope = yield* provideFakes(make);
+    const context = yield* Effect.context<
+      Path.Path | Scope.Scope | ServerConfig.ServerConfig | FileSystem.FileSystem
+    >();
+    // The layer brings its own runner, so its fake sits one step lower.
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.map(
+        runner.run({
+          command: "fake",
+          args: ChildProcess.isStandardCommand(command) ? command.args.map(String) : [],
+        }),
+        ({ code, stdout }) =>
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(900_000_030),
+            exitCode: Effect.succeed(code!),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: code! }),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.encodeText(Stream.make(stdout)),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+      ).pipe(Effect.orDie),
+    );
+    const buildFor = (host: ReturnType<typeof Generation.makeHost> | undefined) =>
+      Layer.build(layer).pipe(
+        Effect.map((built) => Context.get(built, AgentScope)),
+        provideFakes,
+        Effect.provideService(Generation.Host, host),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideContext(context),
+      );
+    return yield* body({
+      scope,
+      buildFor,
+      units,
+      calls,
+      failingVerbs,
+      stateDir,
+      cgroupRoot,
+      memory,
+    }).pipe(
       Effect.ensuring(Effect.sync(() => NodeFS.rmSync(bin, { recursive: true, force: true }))),
     );
   }).pipe(
@@ -323,6 +379,21 @@ describe("AgentScope service", () => {
           expect(stopsOf(calls)).toHaveLength(1);
         }),
       { leftovers: true },
+    ),
+  );
+
+  it.effect("a second server generation never stops the first one's agents", () =>
+    withFakeSystemd(({ buildFor, calls, stateDir, units }) =>
+      Effect.gen(function* () {
+        const host = Generation.makeHost(Layer.makeMemoMapUnsafe());
+        const first = yield* buildFor(host);
+        units.set(ownedAgentSlice(stateDir), { activeState: "active", result: "success" });
+        assert.strictEqual(yield* buildFor(host), first);
+        expect(stopsOf(calls)).toEqual([]);
+        // What sharing it prevents.
+        yield* buildFor(undefined);
+        expect(stopsOf(calls)).toEqual([["--user", "stop", ownedAgentSlice(stateDir)]]);
+      }),
     ),
   );
 

@@ -8,12 +8,12 @@ import type { ServerInstallation } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 
-import packageJson from "../../package.json" with { type: "json" };
 import {
   findPosixLauncher,
   readPosixLauncherTarget,
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
+import { installedVersion } from "../hot/Generation.ts";
 
 const PINNED_RUNTIME_ENTRY = /^(.*)\/runtime\/versions\/[^/]+\/t3$/;
 const MAX_SYMLINK_HOPS = 40;
@@ -95,7 +95,7 @@ export const resolveEntryPath = Effect.gen(function* () {
     if (
       Option.isSome(manifest) &&
       manifest.value.name === "t3" &&
-      manifest.value.version === packageJson.version
+      manifest.value.version === (yield* installedVersion)
     ) {
       return npmLauncher;
     }
@@ -174,8 +174,8 @@ function formatCliCommand(input: {
 }
 
 export const resolveCliCommand = (subcommand: string) =>
-  Effect.map(resolveEntryPath, (entryPath) =>
-    formatCliCommand({ subcommand, entryPath, version: packageJson.version }),
+  Effect.map(Effect.all([resolveEntryPath, installedVersion]), ([entryPath, version]) =>
+    formatCliCommand({ subcommand, entryPath, version }),
   );
 
 const shellWord = (value: string) =>

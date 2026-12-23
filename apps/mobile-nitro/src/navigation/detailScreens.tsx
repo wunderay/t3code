@@ -57,6 +57,7 @@ import { WorkflowRunScreen } from "../features/workflows/WorkflowRunScreen.tsx";
 import { WorkflowStepScreen } from "../features/workflows/WorkflowStepScreen.tsx";
 import type { MessageResolver } from "../i18n/messages.ts";
 import type { DetailRoutes } from "../routes.ts";
+import { ThreadToolbarScreen } from "../features/settings/ToolbarScreens.tsx";
 import { sideSafe } from "../ui/sideSafe.tsx";
 
 const SideSafePullRequestDiff = sideSafe(PullRequestDiffScreen);
@@ -342,6 +343,11 @@ export function detailScreens(m: MessageResolver) {
         name="ThreadArrangement"
         component={ThreadArrangementSheet}
         options={{ title: m(msg("Arrange threads")) }}
+      />
+      <DetailStack.Screen
+        name="ThreadToolbar"
+        component={ThreadToolbarScreen}
+        options={{ title: m(msg("Thread toolbar")) }}
       />
       <DetailStack.Screen
         name="LinkedThread"

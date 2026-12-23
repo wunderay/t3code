@@ -3,23 +3,30 @@ import { expect, it } from "@effect/vitest";
 import {
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   type ManagedPolicyDocument,
+  ServerSelfUpdateError,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { asLiveBuildOf } from "../../testkit/LiveBuildHost.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
+import * as Generation from "../hot/Generation.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
@@ -161,6 +168,7 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
       options.desktopAppUpdate ?? {
         available: false,
         run: () => Effect.die("unexpected desktop app update run"),
+        installing: Stream.empty,
       },
     ),
     Effect.provideService(
@@ -256,6 +264,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
           available: true,
           run: () => Effect.die("unexpected desktop app update run"),
           commit: () => Effect.never,
+          installing: Stream.empty,
         },
       });
       for (const harness of [service, desktop]) {
@@ -316,6 +325,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
             );
           },
           commit: () => Effect.never,
+          installing: Stream.empty,
         },
       });
       const result = yield* selfUpdate.update({ targetVersion: "1.1.0" }, (stage) =>
@@ -358,6 +368,102 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
       expect(order).toEqual(["download", "extract", "preflight", "preflight", "accept"]);
     }),
+  );
+
+  it.effect(
+    "tells clients about an update once the launcher accepted it, never while staging",
+    () =>
+      Effect.gen(function* () {
+        const accepted = yield* Deferred.make<string>();
+        const { selfUpdate } = yield* makeHarness({
+          requestUpdate: () => Deferred.await(accepted),
+        });
+        const notices: Array<string | null> = [];
+        yield* selfUpdate.notice.pipe(
+          Stream.runForEach((notice) => Effect.sync(() => void notices.push(notice))),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* selfUpdate.update({ targetVersion: "1.1.0", stageOnly: true });
+        const update = yield* selfUpdate
+          .update({ targetVersion: "1.1.0" })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Effect.yieldNow;
+        expect(notices).toEqual([]);
+        yield* Deferred.succeed(accepted, "launcher-id");
+        yield* Fiber.join(update);
+        yield* Effect.yieldNow;
+        expect(notices).toEqual(["1.1.0"]);
+        // A client that connects during the handoff hears it too.
+        expect(Option.getOrNull(yield* Stream.runHead(selfUpdate.notice))).toBe("1.1.0");
+      }),
+  );
+
+  it.effect("a live build keeps the installed version's update track", () =>
+    Effect.gen(function* () {
+      const { selfUpdate } = yield* makeHarness({ mode: "desktop" }).pipe(
+        asLiveBuildOf("0.1.1613-nightly.20261201.1"),
+      );
+      const refusal = yield* Effect.flip(
+        selfUpdate.update({ targetVersion: "0.1.1614-nightly.20261202.1", channel: "nightly" }),
+      );
+      expect(refusal.reason).toContain("managed by the T3 Code desktop app");
+    }),
+  );
+
+  it.effect("an update goes on when a live build takes over, and clients still hear of it", () =>
+    Effect.gen(function* () {
+      const host = Generation.makeHost(Layer.makeMemoMapUnsafe());
+      const start = makeHarness().pipe(Effect.provideService(Generation.Host, host));
+      const first = yield* Scope.make();
+      const before = yield* start.pipe(Scope.provide(first));
+      yield* before.selfUpdate.update({ targetVersion: "1.1.0" });
+      const { selfUpdate } = yield* start;
+      yield* Scope.close(first, Exit.void);
+      expect(Option.getOrNull(yield* Stream.runHead(selfUpdate.notice))).toBe("1.1.0");
+      const second = yield* Effect.flip(selfUpdate.update({ targetVersion: "1.1.0" }));
+      expect(second.reason).toBe("A server update is already in progress.");
+    }),
+  );
+
+  it.effect.each(["waits", "is gone"] as const)(
+    "tells clients about a desktop update, and that it was given up, when who started it %s",
+    (starter) =>
+      Effect.gen(function* () {
+        const reports = yield* Queue.unbounded<string | null>();
+        const refused = yield* Deferred.make<never, ServerSelfUpdateError>();
+        const { selfUpdate } = yield* makeHarness({
+          mode: "desktop",
+          desktopAppUpdate: {
+            available: true,
+            run: () => Effect.die("unexpected desktop app update run"),
+            commit: (_requestId, onHandoffAccepted) =>
+              (onHandoffAccepted?.("1.2.0") ?? Effect.void).pipe(
+                Effect.andThen(Deferred.await(refused)),
+              ),
+            installing: Stream.fromQueue(reports),
+          },
+        });
+        const notices = yield* Queue.unbounded<string | null>();
+        yield* selfUpdate.notice.pipe(
+          Stream.runForEach((notice) => Queue.offer(notices, notice)),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const commit = yield* selfUpdate
+          .commitDesktopUpdate("token")
+          .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+        expect(yield* Queue.take(notices)).toBe("1.2.0");
+        if (starter === "is gone") yield* Fiber.interrupt(commit);
+        yield* Deferred.fail(refused, new ServerSelfUpdateError({ reason: "installer refused" }));
+        if (starter === "waits") {
+          expect((yield* Fiber.join(commit)).reason).toBe("installer refused");
+        }
+        // Started at the desktop app's own window.
+        yield* Queue.offerAll(reports, [null, "1.3.0"]);
+        const next = Stream.fromQueue(notices).pipe(Stream.takeUntil((it) => it === "1.3.0"));
+        expect(yield* Stream.runCollect(next)).toEqual([null, "1.3.0"]);
+        yield* Queue.offer(reports, null);
+        expect(yield* Queue.take(notices)).toBeNull();
+      }),
   );
 
   it.effect(
@@ -481,9 +587,11 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
     readonly symlinkedHome?: boolean;
     readonly servicePlistStarts?: string;
     readonly servicePlistThroughLink?: boolean;
+    readonly installed?: string;
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const installed = input.installed ?? packageJson.version;
     const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-prune-on-start-" });
     const realHome = path.join(tempDir, "home");
     const baseDir = input.symlinkedHome ? path.join(tempDir, "linked-home") : realHome;
@@ -519,7 +627,7 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
     // Like `process.execPath`, the running runtime is reported by its real path.
     const executablePath =
       input.executable === "own runtime"
-        ? yield* fs.realPath(path.join(versionsDir, packageJson.version, "t3"))
+        ? yield* fs.realPath(path.join(versionsDir, installed, "t3"))
         : "/usr/local/bin/node";
     const removed = yield* ServerSelfUpdate.pruneRuntimes({
       baseDir,
@@ -530,6 +638,7 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
       Effect.provideService(HostProcess.Environment, {}),
       Effect.provideService(HostProcess.HomeDirectory, userHome),
       Effect.provideService(ProcessRunner.ProcessRunner, otherProcesses),
+      asLiveBuildOf(installed),
     );
     return { removed, remaining: (yield* fs.readDirectory(versionsDir)).toSorted() };
   });
@@ -540,6 +649,16 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
       const { removed, remaining } = yield* pruneOnStart({ executable: "own runtime" });
       expect(removed).toEqual([staleVersion]);
       expect(remaining).toEqual([packageJson.version]);
+    }),
+  );
+
+  it.effect("a live build keeps the installed runtime, not one of its own version", () =>
+    Effect.gen(function* () {
+      const { remaining } = yield* pruneOnStart({
+        executable: "own runtime",
+        installed: staleVersion,
+      });
+      expect(remaining).toEqual([staleVersion]);
     }),
   );
 

@@ -4,6 +4,7 @@ import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   createEnvironmentShellAtoms,
   createEnvironmentSnapshotAtom,
+  createShellLoadStepAtom,
 } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -20,7 +21,11 @@ export const environmentPresentations = createEnvironmentPresentationAtoms({
   serverConfigValueAtom: serverEnvironment.configValueAtom,
 });
 
-export const environmentShell = createEnvironmentShellAtoms(connectionAtomRuntime);
+const shells = createEnvironmentShellAtoms(connectionAtomRuntime);
+export const environmentShell = {
+  ...shells,
+  loadStepAtom: createShellLoadStepAtom(environmentCatalog.stateAtom, shells.stateValueAtom),
+};
 export const environmentSnapshotAtom = createEnvironmentSnapshotAtom(environmentShell.stateAtom);
 
 /** Changes the address of a paired environment; its server sets its name. */

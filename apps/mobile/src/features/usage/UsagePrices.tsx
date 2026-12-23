@@ -287,8 +287,8 @@ export function UsagePrices({
               />
               <ControlPill
                 variant="primary"
+                loading={pending}
                 disabled={
-                  pending ||
                   !!error ||
                   !model ||
                   !remaining.some((t) => !t.unavailable) ||

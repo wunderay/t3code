@@ -7457,6 +7457,19 @@
       }
     ]
   ],
+  "62bfb59454ef4be1": "Não foi possível responder sobre a compilação",
+  "eb00449263936d9d": ["Executar uma nova compilação do T3 Code em ", ["environment"], "?"],
+  "8eac6e4c502eb57e": [
+    "É a compilação ",
+    ["hash"],
+    " de ",
+    ["folder"],
+    " e pode fazer tudo o que sua conta pode. Os agentes continuam trabalhando."
+  ],
+  "893f1b9432662b16": "Permitir",
+  "1ae0b93d7114b03a": ["A nova compilação do T3 Code em ", ["environment"]],
+  "700d206c3848642c": "O T3 Code foi alterado",
+  "99e98c1b7e986063": "Esta página será recarregada quando nada do que você digitou ou iniciou aqui for se perder.",
   "2a4f4579de5fe8cc": [
     "Este ambiente é gerenciado por ",
     {
@@ -8524,6 +8537,11 @@
   "f438fadd0a448d3c": ["Ocultar terminal (", ["shortcut"], ")"],
   "e78f574e0e98f656": "Ocultar terminal",
   "9b1326a11cfe3308": "Ainda não há sessões de terminal nesta thread.",
+  "d927fecf115f9755": ["Etapa ", ["current"], " de ", ["total"]],
+  "73117d4b8973d75f": "O T3 Code está sendo atualizado",
+  "b7f73a461c3fff64": "O T3 Code fecha e abre novamente sozinho.",
+  "cd2f180f5b06f3aa": "Os agentes continuam depois.",
+  "4f231fa43279e499": "Isso está demorando mais que o normal. Se nada acontecer, feche o T3 Code e abra-o novamente.",
   "f49a87f1d9610d58": "Executado quando uma thread em worktree começa e quando a pasta dela é restaurada",
   "98afc858aabb8604": "Executado quando o worktree de uma thread é removido",
   "7e8476e7306acabe": "Permitir que este projeto execute seus comandos de worktree?",
@@ -10908,6 +10926,7 @@
   "2f99392641dd648d": "Abrir o fork neste chat",
   "d953677bb0d9bf59": "Abrir a thread principal neste chat",
   "9700c9049eca60f7": "Threads relacionadas",
+  "4cd343414fdf5bba": "Ordenar threads",
   "a0670e2dc3d3c7af": ["Abrir em ", ["label"]],
   "658f0fb266dfb29d": "Não foi possível abrir a thread principal",
   "7e2cba596d81ca14": "A thread principal foi excluída",
@@ -12497,6 +12516,7 @@
   "da538f16f19de0d3": "Carregando…",
   "4a60f865b23293c1": ["Pesquisar arquivos de ", ["projectName"]],
   "2a318dcf1e4415f9": [["error"], " Clique para tentar novamente."],
+  "647d0f1fcd176e83": "Carregando arquivos…",
   "2610f6db57c5e312": ["Arquivos de ", ["projectName"]],
   "bb60a3700a8053c6": "Há mais resultados. Refine sua pesquisa.",
   "ffe1f2305d0a274d": "Carregando arquivos…",
@@ -13301,6 +13321,10 @@
   ],
   "c58ba8b3cb30b7ea": "Importar projetos e suas threads",
   "acb2dde56f6e0bf1": "Ocultar",
+  "8cecc5804d8e07a0": [["machine"], " está reiniciando. O T3 Code se reconecta sozinho."],
+  "615df65aaa3188b3": "Isso pode demorar um pouco com muito histórico de conversas.",
+  "d1d9319495db677c": "A atualização não foi concluída",
+  "ced837b914af7e98": "Voltar ao T3 Code",
   "cd12ee95288b3b73": [
     [
       "count",
@@ -14509,6 +14533,9 @@
   "97c62fbe95afd1cf": "Mostrar a atividade mais recente primeiro",
   "d17f0d32825215a6": "Mais recentes primeiro",
   "fec209115d4b4c5c": "Mais antigos primeiro",
+  "183e20a7427af916": "Ativas recentemente",
+  "33a67ef7346d21fb": "Nome",
+  "8baeefd9d43770d7": "Árvore genealógica",
   "23858658171de9af": [
     [
       "term",
@@ -17870,6 +17897,30 @@
   "130e51beb6cf5aad": "Vincular um ambiente",
   "122c3e355699e69d": "Os agentes daqui poderão então iniciar threads lá, enviar mensagens e aguardá-las. Ele aparece em Clientes autorizados em Compartilhamento e acesso daquele ambiente, onde pode ser revogado.",
   "dc9a0b68d101e904": "Já vinculado. Vincular novamente renova o vínculo com o acesso escolhido.",
+  "d0ae3590e76c92ef": "Os menus e as ações do aplicativo para desktop ainda são os instalados",
+  "8a7dfac204589089": "Algumas alterações exigem uma instalação",
+  "9adecbb64e931f55": "O aplicativo para desktop mantém a versão instalada destes itens até você instalar sua compilação e reiniciar. Todo o resto já está em execução.",
+  "590e0d03df67e0f5": "Não foi possível reverter.",
+  "6ed06d87120d4d08": "Uma nova compilação aguarda sua permissão.",
+  "3586e0bfb7dc0a85": "Testando uma nova compilação separada do seu trabalho.",
+  "851f51f2eebb049f": "Fazendo a troca. Os agentes continuam trabalhando.",
+  "bb47bdef55f85abc": ["Compilação ao vivo em ", ["environment"]],
+  "6b991f9b424157bb": "A versão instalada está em execução",
+  "424be00ff920d0c3": ["A compilação ", ["hash"], " está em execução"],
+  "2276bb6b93dde074": ["De ", ["folder"], ". Substituiu a versão instalada."],
+  "8e86841bd48e1190": [
+    "De ",
+    ["folder"],
+    ". Substituiu a compilação ",
+    ["hash"],
+    " de ",
+    ["before"],
+    "."
+  ],
+  "6bb464666d35beac": "Reverter",
+  "a544eae0c61ac974": "Threads ainda no código anterior",
+  "09ec08195fe0bd61": "Cada uma passa para o código em execução na próxima mensagem, quando o agente terminar.",
+  "8b54e70ad264598a": "O trabalho iniciado no código anterior ainda está terminando",
   "9920fdb274a59504": "Preferir",
   "ca272a649715dd4d": "Normal",
   "796905c02c52d80b": "Com menos frequência",
@@ -18001,10 +18052,10 @@
   "5446e5374cd0f737": "Pesquisar licenças de código aberto",
   "e9eacd84866775f5": "Pesquisar licenças",
   "625344d95c2375c8": "Avisos de terceiros",
+  "c2eb589d3b4f2076": "Carregando avisos de código aberto…",
   "63e2c8e62b42ac1e": "Pesquisar licenças",
   "c25215fb0fe7b236": "Os avisos de código aberto não estão disponíveis",
   "dfabc4c20ab78d41": "Nenhuma licença corresponde a essa pesquisa.",
-  "a6f0345697704afa": "Carregando avisos de código aberto…",
   "b52370a0dcac31a2": "Repetir a pré-visualização da animação do painel",
   "1ecf552066a9867c": ["Enviar ", ["signal"]],
   "7048eb1a797cac72": [
@@ -18113,6 +18164,7 @@
   "4e75e24839ff0af8": ["Remover ", ["name"], " do projeto"],
   "a2aa9ead8070e476": "Falha ao remover a pasta",
   "ef0e6fc93fbefb08": ["Adicionar ", ["name"], " ao projeto"],
+  "04f2e951064db98f": "Carregando pastas…",
   "6d08f0285e2bbf34": "Adicionar pasta",
   "b7820a37d8ff1918": "Os repositórios dentro desta pasta fazem parte do projeto assim que estão lá. Adicione uma pasta para trazer um de outro lugar.",
   "111a44209dc6e701": "Remover",
@@ -18120,7 +18172,6 @@
   "2c5c798252f91fdc": "Adicionar",
   "7e4d1ce9725c2327": "Rastreie um repositório ou uma pasta em qualquer lugar da máquina deste projeto.",
   "477d4252dc7c3df4": "Caminho da pasta",
-  "d00aa47a947923ee": "Carregando pastas…",
   "a4203e75586b0b84": [
     "Mais ",
     {
@@ -18885,6 +18936,7 @@
   "1c4e8f979f5fe1f0": "Aguardando",
   "9eef6c4b1c023fee": ["Ativar ", ["title"]],
   "8e922e5211799412": ["Ações de ", ["title"]],
+  "96177ae2af11c8a2": "Carregando entrega…",
   "8b56e0605e19e3dc": "Execução agendada",
   "f0d49fad92e40d2e": "Prompt enviado ao agente",
   "bb1b44f68d7576b1": "Execução agendada para quando a janela fechar; nenhuma execução iniciada ainda.",
@@ -18894,6 +18946,7 @@
   "c4a5007af7ea4eb1": "Consulta",
   "87735bb456317f47": "Corpo (truncado)",
   "d713a16db5371d65": "Corpo",
+  "8ef0fae8e374c375": "Carregando entregas…",
   "87a8aa2d2ec7fee1": [
     [
       "count",
@@ -19009,9 +19062,7 @@
     }
   ],
   "9bb9879a90bfb76d": "Requisições recentes à URL do webhook desta tarefa.",
-  "53f3f42caf314bb9": "Carregando entrega…",
   "f906d0b2fa139ae0": "Assinatura verificada",
-  "5cc9980a293fe634": "Carregando entregas…",
   "a2caf8e617dec086": "Nenhuma requisição ainda.",
   "97528ac911519be9": "A URL aparece depois que você salvar.",
   "6402ef271989506f": "Trocar",
@@ -19205,6 +19256,7 @@
   "a03f1edc7c67a30c": "A confirmação da atualização falhou.",
   "d37284be709c98cf": "Não foi possível instalar a atualização",
   "922783a6b2755f58": "A instalação falhou.",
+  "b0e1fc3b311da39c": [["machine"], " ainda está na versão ", ["version"], "."],
   "3ef224a6d1edb064": "Não foi possível verificar atualizações",
   "3bd99f4244a51051": "A verificação de atualizações falhou.",
   "a2574f8f3909bcee": "Baixar",
@@ -22555,7 +22607,6 @@
   "84c900d1ae72adc6": "Salvar",
   "5912d817be03247a": "O arquivo mudou no disco enquanto você editava. Salvar substitui essa alteração.",
   "0b1e6f5608826387": "Carregar o arquivo e descartar minhas alterações",
-  "f47b4c06aeb77c1c": "Carregando os arquivos de workflow…",
   "c7e4523200298174": [
     "Cada arquivo em",
     " ",
@@ -22591,6 +22642,9 @@
   "543a3951db444a35": "Todos os tipos",
   "a38e1ea592180dcf": "Ordem",
   "ac0aa5d12ede894b": "Carregando execuções de workflow",
+  "cffdc2b20cace254": "Carregando os arquivos de workflow…",
+  "2f5a7fc2b59e90be": "Carregando a execução…",
+  "78b5caa9d9ab4698": "Carregando etapas…",
   "cbffef669b8d6c8f": "Ainda não foi executado.",
   "3c5913885f50099a": "Nenhuma execução corresponde ao filtro.",
   "faddd2cd3785f761": "Nada aguarda você.",
@@ -22674,7 +22728,6 @@
       "c": "Leia o guia"
     }
   ],
-  "4af0894e3bf41cce": "Carregando a execução…",
   "5d8d278ff828102d": "Todos os workflows",
   "3b0f1659172107e4": "Todos os tipos",
   "33f61ceb98a7f91d": "Mais antigos primeiro",
@@ -22845,7 +22898,6 @@
     }
   ],
   "8bffb377e2a6a7de": "sua versão não está mais registrada",
-  "f92d9132f7b85d1a": "Carregando etapas…",
   "6ebc59f64c761a49": "Nada ainda.",
   "e3ae04e712a854da": [
     {
@@ -22955,7 +23007,6 @@
   ],
   "5b89593fcd070edf": "pode estar travada",
   "16f1a3f1b6ae2035": "Esta thread não existe mais.",
-  "4963c6955bddfb92": "Carregando a thread…",
   "11dd359b78813cb2": "Trilha de navegação de workflows",
   "6dee991a67aeabcf": "Ambiente",
   "1cc2901cea59419c": "Como mostrar workflows",
@@ -22967,8 +23018,6 @@
   "16f7df687349b399": "Definições",
   "bf25ea7a59cfa33d": "Precisam de você",
   "ff20ebd6cbe36638": "Todas as execuções",
-  "f0a212aadfe1257b": "Carregando o editor…",
-  "2400254d362de84d": "Carregando execuções de workflow…",
   "20f194e003885e95": [
     "Ative-os para este servidor em",
     " ",
@@ -23453,6 +23502,7 @@
   "172bd168010e1783": "Nenhum modelo de voz corresponde.",
   "15cf1e5f6faf65ee": "Nenhuma voz corresponde.",
   "466fedece1f482ae": "Modelo",
+  "34cee2928e7ad757": "Carregando modelos de transcrição…",
   "b04d07a7e53f477b": "O modelo do OpenRouter que transcreve seu ditado.",
   "e7099a2abf7a2773": "tts texto para fala ler em voz alta voz reprodução Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["Monitorando os pull requests ", ["references"]],
@@ -25135,6 +25185,7 @@
   "7c513e3df48b4e4a": "Modelo (o padrão se vazio)",
   "635238e8c2712f88": "O que a sessão na nuvem deve fazer?",
   "7bf80b0f25115d02": "Tarefa",
+  "0a04564b811f98a4": "Carregando sessões na nuvem…",
   "6b3b1ab9f76552b7": "Abrir no navegador",
   "7b1c9779dce9f6f2": "Copiar o comando que a traz para esta máquina",
   "153dca26049e2574": "Concluída",
@@ -25145,7 +25196,6 @@
   "02bcaccc3a2c3e6c": "A sessão roda nas máquinas do provedor a partir da branch enviada do projeto e usa sua cota do provedor. Para trabalhar na nuvem a partir de uma conversa, ative Executar no Claude Code cloud ou Executar no Codex cloud para uma instância em Configurações.",
   "bba1e3a22505b87f": "Iniciando…",
   "7a4e5e17bc86fd03": "Iniciar",
-  "83053f53d962b625": "Carregando sessões na nuvem…",
   "b0b9a66ac1e358d5": "Nenhuma sessão na nuvem ainda.",
   "813b80a5f5f5b855": "Esquecer",
   "273dd0a74077f8a0": "Ollama",

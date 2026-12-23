@@ -56,6 +56,7 @@ import type { TimelineRow } from "../chat/timelineRowContext";
 import { GuestHtmlRender } from "./GuestHtmlRender";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Spinner } from "../ui/spinner";
 import {
   applyGuestStreamEvent,
   formatGuestExpiry,
@@ -238,7 +239,7 @@ export function GuestPage() {
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
       {access === "checking" ? (
-        <Notice title={gt`Connecting...`} />
+        <Notice busy title={gt`Connecting...`} />
       ) : access === "name" && credential !== null ? (
         <NameForm
           credential={credential}
@@ -361,7 +362,7 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
     );
   }
   if (stream.view !== null) {
-    if (stream.projection === null) return <Notice title={gt`Connecting...`} />;
+    if (stream.projection === null) return <Notice busy title={gt`Connecting...`} />;
     return (
       <GuestThread
         view={stream.view}
@@ -371,7 +372,7 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
       />
     );
   }
-  if (!rejected) return <Notice title={gt`Connecting...`} />;
+  if (!rejected) return <Notice busy title={gt`Connecting...`} />;
   return (
     <Notice
       title={gt`This link has ended or is not valid`}
@@ -380,9 +381,21 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
   );
 }
 
-function Notice({ title, detail }: { readonly title: string; readonly detail?: string }) {
+function Notice({
+  title,
+  detail,
+  busy = false,
+}: {
+  readonly title: string;
+  readonly detail?: string;
+  readonly busy?: boolean;
+}) {
   return (
-    <div className="m-auto flex max-w-sm flex-col gap-1 p-6 text-center">
+    <div
+      className="m-auto flex max-w-sm flex-col gap-1 p-6 text-center"
+      role={busy ? "status" : undefined}
+    >
+      {busy ? <Spinner size="lg" tone="muted" aria-hidden className="mx-auto mb-2" /> : null}
       <p className="text-sm font-medium">{title}</p>
       {detail ? <p className="text-xs text-muted-foreground">{detail}</p> : null}
     </div>

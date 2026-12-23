@@ -32,7 +32,9 @@ import { Link } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
 import { T, Var, msg, part, plural, select, useGT, useMessages } from "gt-react";
 import { Fragment, useState } from "react";
+import { SkeletonRows } from "../LoadingGhosts";
 import { useNativeFolderPicker } from "../../hooks/useNativeFolderPicker";
+import { keepMapAcrossClientSwap } from "../../lib/clientSwap";
 import { randomUUID } from "../../lib/utils";
 import { coordinatorEnvironment } from "../../state/coordinator";
 import { serverEnvironment } from "../../state/server";
@@ -466,6 +468,7 @@ const guidanceDrafts = new Map<
   string,
   { prompt: string; memory: string; notes: string | undefined }
 >();
+keepMapAcrossClientSwap("coordinator-guidance", guidanceDrafts);
 
 function PermissionPreview({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const allowed = useAtomValue(coordinatorEnvironment.command.permissionAtom(environmentId));
@@ -1073,12 +1076,18 @@ export function CoordinatorForm({ environmentId }: { readonly environmentId: Env
   if (data === null) {
     return (
       <SettingsSection id="coordinator" title={DEFAULT_COORDINATOR_LABELS.coordinatorSingular}>
-        <p role="status">
-          {error ??
-            (isPending
-              ? gt`Loading ${{ name: coordinatorInText(DEFAULT_COORDINATOR_LABELS) }}…`
-              : gt`${{ name: coordinatorInText(DEFAULT_COORDINATOR_LABELS, true) }} is unavailable.`)}
-        </p>
+        {error === null && isPending ? (
+          <SkeletonRows
+            label={gt`Loading ${{ name: coordinatorInText(DEFAULT_COORDINATOR_LABELS) }}…`}
+            rows={5}
+            detail
+          />
+        ) : (
+          <p role="status">
+            {error ??
+              gt`${{ name: coordinatorInText(DEFAULT_COORDINATOR_LABELS, true) }} is unavailable.`}
+          </p>
+        )}
       </SettingsSection>
     );
   }

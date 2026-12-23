@@ -141,11 +141,12 @@ export function ThreadGuestPendingMessage(props: {
     "resolve guest message",
   );
   // One request at a time: a second tap while the first is in flight would double-send.
-  const [busy, setBusy] = useState(false);
+  const [resolving, setResolving] = useState<"send" | "dismiss" | null>(null);
+  const busy = resolving !== null;
 
   const resolve = async (decision: "send" | "dismiss") => {
     if (busy) return;
-    setBusy(true);
+    setResolving(decision);
     const result = await resolveGuestMessage({
       environmentId: threadRef.environmentId,
       input: {
@@ -155,7 +156,7 @@ export function ThreadGuestPendingMessage(props: {
         creationSource: "mobile",
       },
     });
-    setBusy(false);
+    setResolving(null);
     alertOnFailure(
       decision === "send" ? gt`Could not send guest message` : gt`Could not dismiss guest message`,
       result,
@@ -180,6 +181,7 @@ export function ThreadGuestPendingMessage(props: {
             label={gt`Dismiss`}
             tone="secondary"
             accessibilityLabel={gt`Dismiss message from ${{ guestName }}`}
+            loading={resolving === "dismiss"}
             disabled={busy}
             onPress={() => void resolve("dismiss")}
           />
@@ -187,6 +189,7 @@ export function ThreadGuestPendingMessage(props: {
             label={gt({ context: "verb, button" })`Send`}
             tone="primary"
             accessibilityLabel={gt`Send message from ${{ guestName }}`}
+            loading={resolving === "send"}
             disabled={busy}
             onPress={() => void resolve("send")}
           />

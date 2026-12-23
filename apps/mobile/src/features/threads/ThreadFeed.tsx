@@ -257,6 +257,7 @@ import { CopyTextButton } from "./CopyTextButton";
 import { Menu } from "../../components/ui/Menu";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { useBarInset, useContentTopInset } from "../../components/ui/useBarInset";
+import { MessagesSkeleton } from "../../components/ui/Loading";
 import { copyPromptLink } from "../prompt-links/prompt-link-actions";
 import {
   parseReviewCommentMessageSegments,
@@ -317,7 +318,7 @@ import {
   type historyWindowPages,
   type HistoryWindowStep,
 } from "@t3tools/client-runtime/state/threads";
-import type { ThreadContentPresentation } from "./threadContentPresentation";
+import type { ThreadContentPresentation } from "@t3tools/client-runtime/state/thread-content-presentation";
 import { useEndlessHistory } from "./useEndlessHistory";
 import {
   resolveThreadFeedReflowAnchor,
@@ -2166,8 +2167,8 @@ function RunFoldButton({
         >
           {(["40%", "60%", "33%"] as const).map((width) => (
             <View key={width} className="flex-row items-center gap-2">
-              <View className="size-3 rounded bg-subtle-strong" />
-              <View className="h-2.5 rounded-full bg-subtle-strong" style={{ width }} />
+              <View className="size-3 rounded bg-skeleton" />
+              <View className="h-2.5 rounded-full bg-skeleton" style={{ width }} />
             </View>
           ))}
         </View>
@@ -5674,19 +5675,31 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         {presentedFeed.length === 0 &&
         !props.worktreeSetup &&
         props.activeWorkStartedAt === null &&
-        props.contentPresentation.kind === "ready" ? (
-          <View
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { left: contentLeftInset, right: contentRightInset }]}
-          >
-            <ThreadFeedPlaceholder
-              title={gt`No conversation yet`}
-              detail={gt`Ask the agent to inspect the repo, run a command, or continue the active thread.`}
-              topInset={topContentInset}
-              bottomInset={bottomContentInset}
-              horizontalPadding={horizontalPadding}
+        props.contentPresentation.kind !== "unavailable" ? (
+          props.contentPresentation.kind === "loading" ? (
+            <MessagesSkeleton
+              label={gt`Loading messages…`}
+              left={contentLeftInset + contentHorizontalPadding}
+              right={contentRightInset + contentHorizontalPadding}
+              bottom={bottomContentInset + 18}
             />
-          </View>
+          ) : (
+            <View
+              pointerEvents="none"
+              style={[
+                StyleSheet.absoluteFill,
+                { left: contentLeftInset, right: contentRightInset },
+              ]}
+            >
+              <ThreadFeedPlaceholder
+                title={gt`No conversation yet`}
+                detail={gt`Ask the agent to inspect the repo, run a command, or continue the active thread.`}
+                topInset={topContentInset}
+                bottomInset={bottomContentInset}
+                horizontalPadding={horizontalPadding}
+              />
+            </View>
+          )
         ) : null}
         <VideoPreviewModal
           source={expandedVideo}

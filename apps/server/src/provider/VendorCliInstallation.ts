@@ -27,6 +27,9 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { busy } from "../hot/Duty.ts";
+import { kept } from "../hot/Generation.ts";
+
 export class VendorCliInstallationError extends Schema.TaggedError<VendorCliInstallationError>()(
   "VendorCliInstallationError",
   {
@@ -142,7 +145,6 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   const home = yield* HostProcess.HomeDirectory;
   const serviceScope = yield* Effect.scope;
   const scriptCommand = options.scriptCommand ?? defaultScriptCommand;
-  const gate = yield* Semaphore.make(1);
 
   const idle = (driver: VendorCliInstallDriver): ProviderInstallState => ({
     driver: ProviderDriverKind.make(driver),
@@ -155,18 +157,31 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     canRemove: false,
     message: null,
   });
-  const states = {
-    claudeAgent: yield* SubscriptionRef.make(idle("claudeAgent")),
-    codex: yield* SubscriptionRef.make(idle("codex")),
-    antigravity: yield* SubscriptionRef.make(idle("antigravity")),
-  } satisfies Record<VendorCliInstallDriver, SubscriptionRef.SubscriptionRef<ProviderInstallState>>;
-  // The one install running per driver. While it runs, its operation is the driver's state.
-  const running = new Map<
-    VendorCliInstallDriver,
-    { operationId: string; env: NodeJS.ProcessEnv; fiber: Fiber.Fiber<void> }
-  >();
-  // Watches the fallback after an operation that had one, so a later change to it supersedes the result.
-  const followers = new Map<VendorCliInstallDriver, Fiber.Fiber<void>>();
+  /** Shared by all server generations: one that was replaced finishes its installs. */
+  const { states, gate, running, followers } = yield* kept(
+    "vendor cli installations",
+    1,
+    Effect.all({
+      states: Effect.all({
+        claudeAgent: SubscriptionRef.make(idle("claudeAgent")),
+        codex: SubscriptionRef.make(idle("codex")),
+        antigravity: SubscriptionRef.make(idle("antigravity")),
+      } satisfies Record<VendorCliInstallDriver, unknown>),
+      gate: Semaphore.make(1),
+    }).pipe(
+      Effect.map((shared) => ({
+        ...shared,
+        // The one install running per driver. While it runs, its operation is the driver's state.
+        running: new Map<
+          VendorCliInstallDriver,
+          { operationId: string; env: NodeJS.ProcessEnv; fiber: Fiber.Fiber<void> }
+        >(),
+        // Watches the fallback after an operation that had one, so a later change to it supersedes
+        // the result.
+        followers: new Map<VendorCliInstallDriver, Fiber.Fiber<void>>(),
+      })),
+    ),
+  );
 
   const failure = (
     driver: VendorCliInstallDriver,
@@ -374,9 +389,12 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           yield* fallback.changes.pipe(
             Stream.filter((value) => FALLBACK_SHOWN_FIELDS.some((key) => value[key] !== seen[key])),
             Stream.runHead,
-          );
-          yield* SubscriptionRef.update(state, (value) =>
-            value.operationId === operationId ? idle(driver) : value,
+            // Also when this server generation closes, as nobody follows it from then on.
+            Effect.ensuring(
+              SubscriptionRef.update(state, (value) =>
+                value.operationId === operationId ? idle(driver) : value,
+              ),
+            ),
           );
         });
 
@@ -449,6 +467,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
                 if (running.get(driver)?.operationId === operationId) running.delete(driver);
               }),
             ),
+            busy,
           ),
           serviceScope,
           { uninterruptible: true },

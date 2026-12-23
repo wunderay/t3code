@@ -30,6 +30,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { kept } from "../hot/Generation.ts";
+import { busy } from "../hot/Duty.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import type { ProjectConflictError } from "./ProjectService.ts";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
@@ -99,14 +101,24 @@ interface TrackedClone {
 /** @public */
 export const make = Effect.gen(function* () {
   const repositories = yield* SourceControlRepositoryService.SourceControlRepositoryService;
-  const clones = yield* Ref.make(new Map<ProjectId, TrackedClone>());
-  const changes = yield* PubSub.unbounded<ReadonlyArray<ProjectCloneSnapshot>>();
-  const retentionFibers = new Map<ProjectId, Fiber.Fiber<unknown, never>>();
-  let sequence = 0;
+  // `actionLock` serializes actions on the shared entry and directory so retries cannot race clones.
+  const { clones, changes, retentionFibers, actionLock, last } = yield* kept(
+    "project clones",
+    1,
+    Effect.all({
+      clones: Ref.make(new Map<ProjectId, TrackedClone>()),
+      changes: PubSub.unbounded<ReadonlyArray<ProjectCloneSnapshot>>(),
+      actionLock: Semaphore.make(1),
+    }).pipe(
+      Effect.map((state) => ({
+        ...state,
+        retentionFibers: new Map<ProjectId, Fiber.Fiber<unknown, never>>(),
+        last: { sequence: 0 },
+      })),
+    ),
+  );
   const cloneScope = yield* Scope.make("parallel");
   yield* Effect.addFinalizer(() => Scope.close(cloneScope, Exit.void));
-  // Serialize actions on the shared entry and directory so retries cannot race clones.
-  const actionLock = yield* Semaphore.make(1);
   const locked = <A, E, R>(effect: Effect.Effect<A, E, R>) => actionLock.withPermits(1)(effect);
 
   const list = Ref.get(clones).pipe(
@@ -122,7 +134,7 @@ export const make = Effect.gen(function* () {
       const existing = current.get(projectId);
       if (!existing) return [null, current] as const;
       const nextTracked = mutate(existing);
-      const nextSnapshot = { ...nextTracked.snapshot, sequence: ++sequence };
+      const nextSnapshot = { ...nextTracked.snapshot, sequence: ++last.sequence };
       const next = new Map(current);
       next.set(projectId, { ...nextTracked, snapshot: nextSnapshot });
       return [nextSnapshot, next] as const;
@@ -270,7 +282,7 @@ export const make = Effect.gen(function* () {
     const current = yield* Ref.get(clones);
     const tracked = current.get(projectId);
     if (!tracked) return;
-    const fiber = yield* runClone(projectId, tracked).pipe(Effect.forkIn(cloneScope));
+    const fiber = yield* runClone(projectId, tracked).pipe(busy, Effect.forkIn(cloneScope));
     yield* Ref.update(clones, (map) => {
       const existing = map.get(projectId);
       if (!existing) return map;
@@ -307,7 +319,7 @@ export const make = Effect.gen(function* () {
         error: null,
         startedAt,
         endedAt: null,
-        sequence: ++sequence,
+        sequence: ++last.sequence,
       };
       const claim = yield* Ref.modify(clones, (current) => {
         const overlapping = Array.from(current.values()).filter(

@@ -8,6 +8,7 @@ import {
   EnvironmentRequestInvalidError,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type EnvironmentId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react-native";
@@ -15,6 +16,7 @@ import { useState } from "react";
 import { Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import {
@@ -64,7 +66,7 @@ export function ThreadTranscriptImportScreen({ route }: StaticScreenProps<Transc
     reportFailure: false,
   });
   const [query, setQuery] = useState("");
-  const [pending, setPending] = useState(false);
+  const [importing, setImporting] = useState<ThreadId | null>(null);
   const connectedLabels = new Map(
     environments
       .filter((environment) => environment.connection.phase === "connected")
@@ -125,8 +127,8 @@ export function ThreadTranscriptImportScreen({ route }: StaticScreenProps<Transc
   };
   // A load may finish after the draft was discarded or the composer moved off it.
   const importThread = (thread: Candidate) => {
-    if (pending) return;
-    setPending(true);
+    if (importing !== null) return;
+    setImporting(thread.id);
     const operation = startComposerDraftOperation(draftKey);
     void attachTranscript(thread, operation.signal)
       .then((attached) => {
@@ -135,7 +137,7 @@ export function ThreadTranscriptImportScreen({ route }: StaticScreenProps<Transc
       .catch((error: unknown) => fail(errorDisplayMessage(error, m) ?? gt`Try again.`))
       .finally(() => {
         operation.finish();
-        setPending(false);
+        setImporting(null);
       });
   };
 
@@ -153,7 +155,7 @@ export function ThreadTranscriptImportScreen({ route }: StaticScreenProps<Transc
           renderScrollComponent={NativeScrollView}
           data={candidates}
           keyExtractor={(thread) => scopedThreadKey(thread.environmentId, thread.id)}
-          extraData={pending}
+          extraData={importing}
           estimatedItemSize={64}
           recycleItems
           className="flex-1"
@@ -170,7 +172,8 @@ export function ThreadTranscriptImportScreen({ route }: StaticScreenProps<Transc
                 title={item.title || gt`Untitled thread`}
                 {...(label ? { subtitle: label } : {})}
                 selected={false}
-                disabled={pending}
+                disabled={importing !== null}
+                leading={importing === item.id ? <AppActivityIndicator size="small" /> : undefined}
                 isFirst={index === 0}
                 isLast={index === candidates.length - 1}
                 onPress={() => importThread(item)}

@@ -8,7 +8,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeEvents from "node:events";
+import { vi } from "vite-plus/test";
 
+import { desktopClient } from "../window/liveClient.ts";
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
 
 const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(DesktopBrowserEvent));
@@ -703,6 +705,29 @@ describe("DesktopBrowserHost", () => {
       expect(yield* Queue.take(replies)).toBe(1);
       yield* TestClock.adjust("1 minute");
       expect(debuggee.focusEmulation).toEqual([true, false]);
+    }),
+  );
+
+  it.effect("puts a client swap off while a turn works in a page, not after", () =>
+    Effect.gen(function* () {
+      using holdWhile = vi.spyOn(desktopClient, "holdWhile");
+      const host = yield* makeDrawnHost;
+      const held = holdWhile.mock.calls[0]![0];
+      const debuggee = makeDebuggee();
+      host.attach(key, debuggee.tab);
+      const turn = (active: boolean) =>
+        host.handleCommandLine(encodeJson({ type: "turn", threadId: key.threadId, active }));
+      yield* turn(true);
+      expect(held()).toBe(false);
+      yield* command(host, 1, "Page.navigate");
+      yield* settle;
+      debuggee.release();
+      yield* settle;
+      // The page stays the agent's between its steps.
+      yield* TestClock.adjust("5 minutes");
+      expect(held()).toBe(true);
+      yield* turn(false);
+      expect(held()).toBe(false);
     }),
   );
 

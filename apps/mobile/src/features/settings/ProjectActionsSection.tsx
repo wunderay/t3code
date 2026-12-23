@@ -25,6 +25,7 @@ import { View } from "react-native";
 import { Button } from "../../components/ui/Button";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { AppText as Text } from "../../components/ui/AppText";
+import { LoadingLine } from "../../components/ui/Loading";
 import { useEnvironmentScope } from "../../state/session";
 import { useProjects } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
@@ -316,7 +317,7 @@ export function ProjectActionsSection({
             </View>
             {importing ? (
               file.isPending ? (
-                <Text>{gt`Loading…`}</Text>
+                <LoadingLine label={gt`Loading…`} />
               ) : available.length ? (
                 available.map((item) => (
                   <Button

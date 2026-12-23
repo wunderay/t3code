@@ -24,9 +24,11 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import type * as Scope from "effect/Scope";
+import { onDuty } from "../hot/Duty.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import type { EffectOutboxError } from "./EffectOutbox.ts";
+import { kept } from "../hot/Generation.ts";
 
 // A provider accepts a turn before it sends the first retry. Count recent launches
 // beyond that receipt, but never hold a permit for the lifetime of a waiting parent.
@@ -395,9 +397,17 @@ const make = Effect.gen(function* () {
   const providers = Option.getOrUndefined(
     yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
   );
-  const accounts = new Map<string, Account>();
+  const shared = yield* kept(
+    "delegate launches",
+    1,
+    Effect.map(Queue.sliding<void>(1), (wake) => ({
+      accounts: new Map<string, Account>(),
+      wake,
+      sequence: 0,
+    })),
+  );
+  const { accounts, wake } = shared;
   const knownAccounts = new WeakMap<ProviderInstance, string>();
-  const wake = yield* Queue.sliding<void>(1);
   const signal = Queue.offer(wake, undefined).pipe(Effect.asVoid);
   const accountKey = Effect.fn("DelegateLaunches.accountKey")(function* (
     id: ProviderInstanceId,
@@ -639,10 +649,10 @@ const make = Effect.gen(function* () {
           yield* signal;
         }),
       ),
+      onDuty,
       Effect.forkScoped,
     );
 
-  let sequence = 0;
   const dispatch = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     let deadline = Infinity;
@@ -721,7 +731,7 @@ const make = Effect.gen(function* () {
       if (occupied >= job.slot.capacity || local >= job.slot.capacity) continue;
       pending.delete(job);
       if (job.grantOrder === undefined) {
-        job.grantOrder = ++sequence;
+        job.grantOrder = ++shared.sequence;
         // Move siblings behind the other parents. Keep that turn when accounts merge.
         for (const sibling of pending) {
           if (sibling.parent === job.parent) sibling.parentTurn = job.grantOrder;
@@ -742,7 +752,7 @@ const make = Effect.gen(function* () {
         Effect.timeoutOption(Math.min(86_400_000, Math.max(1, deadline - now))),
       );
   });
-  yield* dispatch.pipe(Effect.forever, Effect.forkScoped);
+  yield* dispatch.pipe(Effect.forever, onDuty, Effect.forkScoped);
 
   return DelegateLaunches.of({
     quotaBlocks: Effect.gen(function* () {
@@ -779,8 +789,8 @@ const make = Effect.gen(function* () {
             if (provider) updateLogin(account, provider);
             const queued: Job = {
               parent,
-              arrival: ++sequence,
-              parentTurn: sequence,
+              arrival: ++shared.sequence,
+              parentTurn: shared.sequence,
               instanceId,
               model,
               account,

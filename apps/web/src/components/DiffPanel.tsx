@@ -128,6 +128,7 @@ import {
 } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { Spinner } from "./ui/spinner";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
 import { serverEnvironment } from "../state/server";
@@ -1528,6 +1529,7 @@ export default function DiffPanel({
                     </DropdownMenuItem>
                   ) : branchCommits === null ? (
                     <DropdownMenuItem disabled>
+                      <Spinner aria-hidden />
                       <T>Loading commits...</T>
                     </DropdownMenuItem>
                   ) : branchCommits.commits.length === 0 ? (

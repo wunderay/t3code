@@ -34,6 +34,7 @@ import * as AssetSigner from "./AssetSigner.ts";
 import * as ServerConfig from "../config.ts";
 import { inferImageExtension } from "../imageMime.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+import { keptByModules } from "../hot/Generation.ts";
 
 export const ATTACHMENT_UPLOAD_ROUTE_PREFIX = "/api/attachments/upload";
 
@@ -162,8 +163,14 @@ export const FreeDiskBytes = Context.Reference<(directory: string) => Effect.Eff
 );
 
 /** Disk room held for the large uploads in progress, by attachments directory. */
-const largeUploadClaimedBytes = new Map<string, number>();
-const largeUploadCumulativeClaimedBytes = new Map<string, number>();
+const { largeUploadClaimedBytes, largeUploadCumulativeClaimedBytes } = keptByModules(
+  "large upload claims",
+  1,
+  () => ({
+    largeUploadClaimedBytes: new Map<string, number>(),
+    largeUploadCumulativeClaimedBytes: new Map<string, number>(),
+  }),
+);
 
 /**
  * Holds disk room for a large upload until the scope closes, or gives false when there is none.

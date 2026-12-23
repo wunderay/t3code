@@ -1,5 +1,7 @@
+import { isConnectionError } from "@t3tools/client-runtime/state/runtime";
 import {
   defaultWorkflowListTab,
+  emptyWorkflowList,
   groupWorkflowRuns,
   listedWorkflowRuns,
   workflowChip,
@@ -14,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/workflows";
 import type { EnvironmentId, WorkflowRunsSnapshot } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { StackActions, useNavigation } from "@react-navigation/native";
@@ -29,6 +32,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { AddEnvironmentEmptyState } from "../connection/AddEnvironmentEmptyState";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { SkeletonRows } from "../../components/ui/Loading";
 import { cn } from "../../lib/cn";
 import { useEnvironments } from "../../state/environments";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
@@ -241,13 +245,17 @@ export function WorkflowsScreen() {
     return {
       environment,
       snapshot: result === undefined ? null : Option.getOrNull(AsyncResult.value(result)),
-      error: result?._tag === "Failure" ? formatEnvironmentQueryError(result.cause, m) : null,
+      error:
+        result?._tag === "Failure" && !isConnectionError(Cause.squash(result.cause))
+          ? formatEnvironmentQueryError(result.cause, m)
+          : null,
     };
   });
   const withRuns = sections.flatMap(({ environment, snapshot }) =>
     snapshot !== null && snapshot.runs.length > 0 ? [{ environment, snapshot }] : [],
   );
-  const settled = sections.every(({ snapshot, error }) => snapshot !== null || error !== null);
+  const loading = !isReady || live.some(({ result }) => result._tag === "Initial");
+  const empty = emptyWorkflowList(sections);
   // Open on the most pressing list any environment has.
   const opening =
     TAB_ORDER.find((candidate) =>
@@ -315,7 +323,15 @@ export function WorkflowsScreen() {
       {isReady && environments.length === 0 ? (
         <AddEnvironmentEmptyState detail={gt`Connect an environment to see its workflow runs.`} />
       ) : withRuns.length === 0 ? (
-        settled ? (
+        loading ? (
+          <SkeletonRows label={gt`Loading…`} detail rows={4} className="min-h-24 px-5" />
+        ) : empty === "unavailable" ? (
+          <EmptyState
+            variant="plain"
+            title={gt`Environment unavailable`}
+            detail={gt`The saved environment is offline. Check the URL or start the environment, then retry.`}
+          />
+        ) : empty === "none" ? (
           <EmptyState
             variant="plain"
             title={gt`No workflow runs yet`}

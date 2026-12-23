@@ -1,3 +1,4 @@
+import { busy } from "../hot/Duty.ts";
 import type { ResolvedTarget } from "../pullRequest/pullRequestTarget.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
@@ -1254,6 +1255,7 @@ const make = Effect.gen(function* () {
               ),
             ),
           ),
+          busy,
           Effect.forkIn(preparationScope),
         );
       } else {
@@ -1630,6 +1632,7 @@ const make = Effect.gen(function* () {
       ),
       Effect.ignoreCause,
       Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(reservation))),
+      busy,
       Effect.forkIn(preparationScope),
     );
   });
