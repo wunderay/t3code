@@ -14,6 +14,12 @@ describe("dialog initial focus", () => {
       confirmed: false,
     },
     { label: "opt-in", options: { initialFocus: "confirm" }, focused: "Confirm", confirmed: true },
+    {
+      label: "a named action",
+      options: { initialFocus: "confirm", confirmLabel: "Delete anyway" },
+      focused: "Delete anyway",
+      confirmed: true,
+    },
   ] as const)(
     "focuses $focused for a $label confirmation",
     async ({ options, focused, confirmed }) => {

@@ -121,11 +121,13 @@ function RetentionControl({
   value,
   onChange,
   minimum = 1,
+  suggested = 8,
 }: {
   label: string;
   value: number | null;
   onChange: (value: number | null, onFailed: () => void) => void;
   minimum?: number;
+  suggested?: number;
 }) {
   const gt = useGT();
   const [draft, setDraft] = useState(value);
@@ -294,7 +296,7 @@ function RetentionControl({
         onMouseDown={(event) => event.preventDefault()}
         onCheckedChange={(enabled) => {
           if (enabled) {
-            setDraft(8);
+            setDraft(suggested);
             setEnabling("draft");
           } else switchOff();
         }}
@@ -470,6 +472,7 @@ function CleanupSection() {
     const enabled = (rules: WorktreeCleanupRules) =>
       rules.worktreeAfterDays !== null ||
       rules.worktreeSettledAfterDays !== null ||
+      rules.worktreeDiscardAfterDays !== null ||
       rules.worktreeOnMerge ||
       rules.worktreeOnDelete ||
       rules.worktreeUnchanged;
@@ -748,7 +751,7 @@ export function WorktreeCleanupSection() {
               title={gt`Delete worktrees with deleted threads`}
               status={ruleStatus("worktreeOnDelete")}
               managedPaths={lockablePath("worktreeOnDelete")}
-              description={gt`Remove unused worktrees when active or archived threads are deleted. Worktrees with local changes are kept.`}
+              description={gt`Remove unused worktrees when active or archived threads are deleted. The delete confirmation says what happens to local changes.`}
               serverScoped={!isProjectScope}
               control={
                 <Switch
@@ -776,7 +779,7 @@ export function WorktreeCleanupSection() {
               title={gt`Delete inactive worktrees`}
               status={ruleStatus("worktreeAfterDays")}
               managedPaths={lockablePath("worktreeAfterDays")}
-              description={gt`Remove worktrees after their threads have been inactive for this many days. Branches and thread history are kept.`}
+              description={gt`Remove worktrees after their threads have been inactive for this many days. Also deletes local branches whose commits are all on the remote. Thread history is kept.`}
               serverScoped={!isProjectScope}
               control={
                 <RetentionControl
@@ -809,7 +812,7 @@ export function WorktreeCleanupSection() {
                     ]
                       .filter(Boolean)
                       .join(". ")}
-                    description={gt`Remove worktrees this many days after their thread settles. Set 0 days to remove them at the next cleanup. Branches and thread history are kept.`}
+                    description={gt`Remove worktrees this many days after their thread is settled or archived. Set 0 days to remove them at the next cleanup. Also deletes local branches whose commits are all on the remote. Thread history is kept.`}
                     serverScoped={!isProjectScope}
                     control={
                       <RetentionControl
@@ -818,6 +821,30 @@ export function WorktreeCleanupSection() {
                         minimum={0}
                         onChange={(worktreeSettledAfterDays, onFailed) =>
                           updateWorktree({ worktreeSettledAfterDays }, { onFailed })
+                        }
+                      />
+                    }
+                  />
+                )}
+              {connectedEnvironments.length > 0 &&
+                connectedEnvironments.every(
+                  (environment) =>
+                    environment.serverConfig?.environment.capabilities.settledWorktreeDiscard ===
+                    true,
+                ) && (
+                  <SettingsRow
+                    title={gt`Delete everything of settled threads`}
+                    managedPaths={lockablePath("worktreeDiscardAfterDays")}
+                    status={ruleStatus("worktreeDiscardAfterDays")}
+                    description={gt`Delete the worktree or scratch folder and the local branch this many days after their thread is settled or archived. This deletes unpushed commits, uncommitted files and local keys for good. Unpushed local branches of settled threads that were cleaned up earlier are deleted too. Thread history is kept.`}
+                    serverScoped={!isProjectScope}
+                    control={
+                      <RetentionControl
+                        label={gt`Delete everything of settled threads`}
+                        value={settings.worktreeDiscardAfterDays}
+                        suggested={2}
+                        onChange={(worktreeDiscardAfterDays, onFailed) =>
+                          updateWorktree({ worktreeDiscardAfterDays }, { onFailed })
                         }
                       />
                     }
@@ -850,7 +877,7 @@ export function WorktreeCleanupSection() {
                       ? gt`Includes ignored files, except node_modules.`
                       : settings.worktreeKeepWhen === "tracked-changes"
                         ? gt`Deletes untracked and ignored files, including .env.`
-                        : gt`Keeps edits and untracked files. Deletes ignored files, including .env.`
+                        : gt`Keeps edits, untracked files, and local settings or keys that differ from the project's. Deletes other ignored files.`
                   }
                   serverScoped={!isProjectScope}
                   control={

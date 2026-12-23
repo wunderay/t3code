@@ -203,7 +203,7 @@ export function ThreadIsolationEditor({ environmentId, threadId, draftId }: Thre
       contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
     >
       <Text className="text-sm text-foreground-muted">
-        {gt`Changes apply at this thread's next message. Unchanged options follow Settings.`}
+        {gt`Network access and hosts apply right away, and so do added folders on Windows. Other changes apply at this thread's next message. Unchanged options follow Settings.`}
         {recent
           ? " " +
             gt`No sandbox applies only to this thread. Other choices carry over to new threads on this machine.`
@@ -263,15 +263,6 @@ export function ThreadIsolationEditor({ environmentId, threadId, draftId }: Thre
             ))}
             {resetButton("network")}
           </SettingsSection>
-          <IsolationGroups
-            config={config}
-            chosen={rules.groups}
-            disabled={
-              disabled || isManagedSettingPath(config.managedPolicy, "threadIsolationPolicy.groups")
-            }
-            onChange={(groups) => void save({ ...value, groups })}
-            reset={resetButton("groups")}
-          />
           <IsolationAccessFields
             policy={policy}
             override={value}
@@ -280,6 +271,15 @@ export function ThreadIsolationEditor({ environmentId, threadId, draftId }: Thre
             }
             onChange={(patch) => void save({ ...value, ...patch })}
             reset={reset}
+          />
+          <IsolationGroups
+            config={config}
+            chosen={rules.groups}
+            disabled={
+              disabled || isManagedSettingPath(config.managedPolicy, "threadIsolationPolicy.groups")
+            }
+            onChange={(groups) => void save({ ...value, groups })}
+            reset={resetButton("groups")}
           />
           <SettingsSection
             title={gt`Sandbox runtime`}

@@ -197,6 +197,7 @@ describe("scoped settings writes", () => {
           rules: {
             worktreeAfterDays: 12,
             worktreeSettledAfterDays: null,
+            worktreeDiscardAfterDays: null,
             worktreeOnDelete: true,
             worktreeOnMerge: true,
             worktreeUnchanged: false,
@@ -222,6 +223,7 @@ describe("scoped settings writes", () => {
       {
         worktreeAfterDays: 12,
         worktreeSettledAfterDays: null,
+        worktreeDiscardAfterDays: null,
         worktreeOnDelete: false,
         worktreeOnMerge: true,
         worktreeUnchanged: false,
@@ -230,6 +232,7 @@ describe("scoped settings writes", () => {
       {
         worktreeAfterDays: null,
         worktreeSettledAfterDays: null,
+        worktreeDiscardAfterDays: null,
         worktreeOnDelete: false,
         worktreeOnMerge: false,
         worktreeUnchanged: false,
@@ -384,6 +387,7 @@ describe("scoped settings writes", () => {
               rules: {
                 worktreeAfterDays: 8,
                 worktreeSettledAfterDays: null,
+                worktreeDiscardAfterDays: null,
                 worktreeOnDelete: false,
                 worktreeOnMerge: true,
                 worktreeUnchanged: false,
@@ -415,6 +419,7 @@ describe("scoped settings writes", () => {
             rules: {
               worktreeAfterDays: 8,
               worktreeSettledAfterDays: null,
+              worktreeDiscardAfterDays: null,
               worktreeOnDelete: true,
               worktreeOnMerge: true,
               worktreeUnchanged: false,
@@ -429,7 +434,8 @@ describe("scoped settings writes", () => {
             mode: "custom",
             rules: {
               worktreeAfterDays: 30,
-              worktreeSettledAfterDays: null,
+              worktreeSettledAfterDays: 1,
+              worktreeDiscardAfterDays: null,
               worktreeOnDelete: true,
               worktreeOnMerge: false,
               worktreeUnchanged: false,

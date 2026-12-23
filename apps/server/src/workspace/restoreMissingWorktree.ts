@@ -237,13 +237,8 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
     // Recovery can follow an external checkout, before the status cache expires.
     yield* gitWorkflow.invalidateLocalStatus(cwd);
     const { refName: currentBranch } = yield* gitWorkflow.localStatus({ cwd });
-    if (currentBranch !== null) {
-      const refName = `refs/heads/${currentBranch}`;
-      if (yield* gitWorkflow.hasCommit({ cwd, refName })) {
-        return { refName, baseRefName: refName };
-      }
-    }
     const remoteHead = `refs/remotes/${remoteName}/HEAD`;
+    let remoteBase = null;
     if (remoteName !== null && (yield* gitWorkflow.hasCommit({ cwd, refName: remoteHead }))) {
       const { commitSha } = yield* gitWorkflow.resolveRemoteTrackingCommit({
         cwd,
@@ -251,8 +246,30 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
         fallbackRemoteName: remoteName,
       });
       // Start from the commit so the thread branch does not track the default branch.
-      return { refName: commitSha, baseRefName: remoteHead };
+      remoteBase = { refName: commitSha, baseRefName: remoteHead };
     }
+    if (currentBranch !== null) {
+      const refName = `refs/heads/${currentBranch}`;
+      if (yield* gitWorkflow.hasCommit({ cwd, refName })) {
+        // The thread's work may have been merged and its branch deleted, which a project that
+        // has not pulled lacks. One with commits of its own keeps them: only it has those, while
+        // merging the remote's branch brings the thread's work back.
+        const behind =
+          remoteBase !== null &&
+          (yield* gitWorkflow.isAncestor({
+            cwd,
+            ancestor: refName,
+            descendant: remoteBase.refName,
+          })) &&
+          !(yield* gitWorkflow.isAncestor({
+            cwd,
+            ancestor: remoteBase.refName,
+            descendant: refName,
+          }));
+        return behind ? remoteBase : { refName, baseRefName: refName };
+      }
+    }
+    if (remoteBase !== null) return remoteBase;
     if (yield* gitWorkflow.hasCommit({ cwd, refName: "HEAD" })) {
       return { refName: "HEAD", baseRefName: undefined };
     }
@@ -288,7 +305,13 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
       .resolvePrimaryRemoteName(cwd)
       .pipe(Effect.orElseSucceed(() => null));
     // Push keeps the tracking ref current, so recovery reads it without fetching.
-    const pushedRef = yield* gitWorkflow.resolvePublishedBranchRef(cwd, branch);
+    let pushedRef = yield* gitWorkflow.resolvePublishedBranchRef(cwd, branch);
+    if (pushedRef === null && remoteName !== null) {
+      // Storage cleanup deletes both refs of a pushed branch. A failed fetch must not pass for a
+      // branch the remote does not have: the thread would restart without its work.
+      yield* gitWorkflow.fetchRemote({ cwd, remoteName, refName: branch });
+      pushedRef = yield* gitWorkflow.resolvePublishedBranchRef(cwd, branch);
+    }
     if (pushedRef !== null) {
       yield* gitWorkflow.createWorktree(
         { cwd, refName: pushedRef, newRefName: branch, path: worktreePath },

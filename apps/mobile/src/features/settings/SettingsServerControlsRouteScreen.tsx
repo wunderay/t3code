@@ -964,7 +964,20 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     write={write}
                   />
                 ) : null}
-                {!projectSelected ? <StorageCleanupSection targets={selectedTargets} /> : null}
+                {!projectSelected ? (
+                  <StorageCleanupSection
+                    targets={selectedTargets}
+                    settings={displayTargets.map((t) => t.settings)}
+                    disabled={disabled}
+                    managed={managed(
+                      "worktreeCleanup",
+                      "storageCleanup.worktreeOnDelete",
+                      "storageCleanup.worktreeSettledAfterDays",
+                      "storageCleanup.worktreeDiscardAfterDays",
+                    )}
+                    write={write}
+                  />
+                ) : null}
                 {!projectSelected ? (
                   <SettingsSection
                     title={gt`Diagnostics`}

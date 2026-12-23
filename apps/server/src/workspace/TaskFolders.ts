@@ -37,7 +37,6 @@ import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -58,7 +57,7 @@ import {
   removeEmptyDirectory,
   type RemoveEmptyDirectoryError,
 } from "../vcs/removeEmptyDirectory.ts";
-import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
+import { resolveWorktreesDirectory, worktreeFolderName } from "../worktreesDirectory.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 import * as LayoutCommandApprovals from "./LayoutCommandApprovals.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
@@ -229,6 +228,7 @@ export class TaskFolders extends Context.Service<
     }) => Effect.Effect<TaskFolder, TaskFolderError>;
     /** The task folder that is, or contains, `target`. */
     readonly find: (target: string) => Effect.Effect<TaskFolder | null, TaskFolderError>;
+    readonly list: Effect.Effect<ReadonlyArray<TaskFolder>, TaskFolderError>;
     /**
      * Removes nested checkouts before their parents. Teardown inspection must leave files in
      * place for the layout command. `forget` shrinks the record to what was kept. Otherwise
@@ -1026,22 +1026,15 @@ const make = Effect.gen(function* () {
           "The worktree location must be an absolute folder on this machine, not a drive root. Change it in Settings → Worktrees.",
       });
     }
-    const hash = yield* digest.digest(
-      Digest.sha256,
-      new TextEncoder().encode(`${taskPlan.projectId}\0${taskPlan.anchor}\0${branch}`),
-    );
-    // UTF-8 bytes bound UTF-16 length too, leaving room for files on Windows.
-    let prefix = "";
-    for (const character of branch.replace(/\//g, "-")) {
-      if (Buffer.byteLength(prefix + character) > 23) break;
-      prefix += character;
-    }
+    const allocateFailed = fail("create", "Could not create the worktree folder");
     const base = path.join(
       parent,
-      path.basename(taskPlan.anchor) || "workspace",
-      `${prefix}-${Hex.encode(hash).slice(0, 16)}`,
+      ...(yield* worktreeFolderName(digest, {
+        project: path.basename(taskPlan.anchor),
+        branch,
+        identity: `${taskPlan.projectId}\0${taskPlan.anchor}\0${branch}`,
+      })),
     );
-    const allocateFailed = fail("create", "Could not create the worktree folder");
     yield* fileSystem
       .makeDirectory(path.dirname(base), { recursive: true })
       .pipe(Effect.mapError(allocateFailed));
@@ -1229,7 +1222,7 @@ const make = Effect.gen(function* () {
         ),
         Effect.orElseSucceed(() => false),
       );
-      if (!projectGone && input.force && input.inspect === undefined) {
+      if (!projectGone && input.force) {
         // Forced: what is left are files the thread wrote beside the links.
         projectGone = yield* fileSystem.remove(projectPath, { recursive: true, force: true }).pipe(
           Effect.as(true),
@@ -1241,7 +1234,7 @@ const make = Effect.gen(function* () {
     }
     if (kept.length === 0) {
       let rootGone = yield* removeLinks(taskFolder.root).pipe(Effect.orElseSucceed(() => false));
-      if (!rootGone && input.force && input.inspect === undefined) {
+      if (!rootGone && input.force) {
         rootGone = yield* fileSystem.remove(taskFolder.root, { recursive: true, force: true }).pipe(
           Effect.as(true),
           Effect.orElseSucceed(() => false),
@@ -2192,6 +2185,7 @@ const make = Effect.gen(function* () {
     createForProjectFolder,
     addRepository,
     find: store.findContaining,
+    list: store.list,
     remove,
     removeWorktree,
     worktreeThreadIds,

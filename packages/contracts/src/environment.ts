@@ -130,6 +130,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   secretSourceCheck: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   settledWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
+  settledWorktreeDiscard: Schema.optionalKey(Schema.Boolean),
+  /** Honors `discardWorktree` on `thread.delete`; older servers keep a worktree with local changes. */
+  deletedWorktreeDiscard: Schema.optionalKey(Schema.Boolean),
   worktreesDirectory: Schema.optionalKey(Schema.Boolean),
   /** Sent by macOS servers, which honor the fastWorktreeCheckout setting. */
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),

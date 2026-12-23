@@ -3191,10 +3191,17 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         type: "thread.delete",
         commandId: CommandId.make("runtime-delete-nested-delete"),
         threadId: parentId,
+        discardWorktree: true,
       });
+      // The purge of the deleted thread's content must leave what storage cleanup reads.
+      yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
 
-      assert.isNotNull((yield* orchestrator.getThreadProjection(childId)).thread.deletedAt);
-      assert.isNotNull((yield* orchestrator.getThreadProjection(grandchildId)).thread.deletedAt);
+      assert.isTrue((yield* orchestrator.getThreadProjection(parentId)).thread.discardWorktree);
+      for (const id of [childId, grandchildId]) {
+        const { thread } = yield* orchestrator.getThreadProjection(id);
+        assert.isNotNull(thread.deletedAt);
+        assert.isUndefined(thread.discardWorktree);
+      }
       assert.isNull((yield* orchestrator.getThreadProjection(otherId)).thread.deletedAt);
     }),
   );

@@ -91,7 +91,14 @@ vi.mock("../../state/session", () => ({
         .filter((environmentId) => !mocks.readOnly.has(environmentId)),
     ),
 }));
-vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: {} } }));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: {
+    updateSettings: {},
+    storageCleanupReport: () => null,
+    runStorageCleanup: { permissionAtom: () => null },
+  },
+}));
+vi.mock("../../state/query", () => ({ useEnvironmentQuery: () => ({ data: null }) }));
 vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => mocks.updateSettings,
@@ -202,6 +209,7 @@ vi.mock("./settings-environment-filter", () => ({
 
 import {
   SettingsCoordinatorRouteScreen,
+  SettingsEnvironmentMaintenanceRouteScreen,
   SettingsThreadsRouteScreen,
   SettingsWorktreesRouteScreen,
 } from "./SettingsServerControlsRouteScreen";
@@ -218,7 +226,13 @@ function environment(environmentId: string, label: string) {
         sidebarAutoSettleOnMerge: false,
       },
       environment: {
-        capabilities: { projectSettingsOverrides: true, threadAutoSettlement: true },
+        capabilities: {
+          projectSettingsOverrides: true,
+          threadAutoSettlement: true,
+          storageCleanupRun: true,
+          settledWorktreeCleanup: true,
+          settledWorktreeDiscard: true,
+        },
       },
     },
   };
@@ -272,6 +286,25 @@ describe("SettingsServerControlsRouteScreen", () => {
     expect(container.textContent).toContain(
       "The Conductor's settings apply to the whole environment",
     );
+  });
+
+  it("switches the cleanup of ended threads", async () => {
+    act(() => root.render(<SettingsEnvironmentMaintenanceRouteScreen />));
+    for (const [label, on, storageCleanup] of [
+      ["Delete worktrees with deleted threads", true, { worktreeOnDelete: false }],
+      ["Delete settled worktrees", true, { worktreeSettledAfterDays: null }],
+      ["Delete everything of settled threads", false, { worktreeDiscardAfterDays: 2 }],
+    ] as const) {
+      const row = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (button) => button.textContent === label,
+      )!;
+      expect(row.getAttribute("aria-checked")).toBe(String(on));
+      await act(async () => row.click());
+      expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+        environmentId: "local",
+        input: { patch: { storageCleanup } },
+      });
+    }
   });
 
   it("sends a draft saved during a pending write once that write settles", async () => {

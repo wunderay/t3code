@@ -322,6 +322,8 @@ export interface GitFetchRemoteTrackingBranchInput {
   cwd: string;
   remoteName: string;
   remoteBranch: string;
+  /** Nobody asked for this fetch, so it fails where it would ask for a password. */
+  background?: boolean;
 }
 
 export interface GitFetchRemoteInput {

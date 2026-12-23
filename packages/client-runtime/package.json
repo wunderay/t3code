@@ -357,6 +357,10 @@
       "types": "./src/textPaste.ts",
       "default": "./src/textPaste.ts"
     },
+    "./worktree-deletion": {
+      "types": "./src/worktreeDeletion.ts",
+      "default": "./src/worktreeDeletion.ts"
+    },
     "./webhook-address": {
       "types": "./src/webhookAddress.ts",
       "default": "./src/webhookAddress.ts"

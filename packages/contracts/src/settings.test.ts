@@ -42,18 +42,31 @@ const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
 describe("storage cleanup settings", () => {
-  it("keeps cleanup disabled for existing installations", () => {
+  it("cleans up after settled and deleted threads unless told otherwise", () => {
     expect(decodeServerSettings({}).worktreeCleanup).toBeNull();
     expect(decodeServerSettings({}).storageCleanup).toEqual({
       worktreeAfterDays: null,
-      worktreeSettledAfterDays: null,
+      worktreeSettledAfterDays: 1,
+      worktreeDiscardAfterDays: null,
       worktreeOnMerge: false,
-      worktreeOnDelete: false,
+      worktreeOnDelete: true,
       worktreeUnchanged: false,
       worktreeKeepWhen: "uncommitted-changes",
       browserArtifactsAfterDays: null,
       logsAfterDays: null,
     });
+  });
+
+  it("deletes everything of a settled thread only after at least a day", () => {
+    const patch = (worktreeDiscardAfterDays: number) =>
+      decodeServerSettingsPatch({ storageCleanup: { worktreeDiscardAfterDays } });
+    expect(patch(1).storageCleanup).toEqual({ worktreeDiscardAfterDays: 1 });
+    expect(() => patch(0)).toThrow();
+  });
+
+  it("keeps a choice to leave worktrees alone", () => {
+    const storageCleanup = { worktreeSettledAfterDays: null, worktreeOnDelete: false };
+    expect(decodeServerSettings({ storageCleanup }).storageCleanup).toMatchObject(storageCleanup);
   });
 
   it("decodes older custom rules with the default local-file policy", () => {

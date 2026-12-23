@@ -3,6 +3,7 @@ import { expect, it } from "vite-plus/test";
 import {
   androidIsolationGroup,
   emptyIsolationGroup,
+  newIsolationGroupName,
   toggleIsolationGroup,
 } from "./threadIsolation.ts";
 
@@ -10,6 +11,12 @@ it("switches a group on and off, dropping groups deleted since", () => {
   const groups = { a: emptyIsolationGroup("A"), b: emptyIsolationGroup("B") };
   expect(toggleIsolationGroup(["gone", "a"], "b", groups)).toEqual(["a", "b"]);
   expect(toggleIsolationGroup(["gone", "a", "b"], "a", groups)).toEqual(["b"]);
+});
+
+it("numbers a new group while another has its name", () => {
+  const groups = { a: emptyIsolationGroup("New group"), b: emptyIsolationGroup("New group 2") };
+  expect(newIsolationGroupName("New group", {})).toBe("New group");
+  expect(newIsolationGroupName("New group", groups)).toBe("New group 3");
 });
 
 it("starts the Android group from the machine's SDK and a Gradle home of its own", () => {

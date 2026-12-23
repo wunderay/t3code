@@ -138,6 +138,7 @@
         "worktreeKeepWhen": "uncommitted-changes",
         "worktreeAfterDays": 7,
         "worktreeSettledAfterDays": 3,
+        "worktreeDiscardAfterDays": 5,
         "worktreeOnMerge": false,
         "worktreeOnDelete": false,
         "worktreeUnchanged": false,

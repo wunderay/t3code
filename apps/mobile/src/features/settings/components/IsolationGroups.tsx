@@ -3,6 +3,7 @@ import {
   emptyIsolationGroup,
   GROUP_COPY,
   GROUP_FIELDS,
+  newIsolationGroupName,
   toggleIsolationGroup,
 } from "@t3tools/client-runtime/threadIsolation";
 import {
@@ -111,7 +112,9 @@ export function IsolationGroups(props: {
           icon="plus"
           label={gt`New group`}
           disabled={locked}
-          onPress={() => put(uuidv4(), emptyIsolationGroup(gt`New group`))}
+          onPress={() =>
+            put(uuidv4(), emptyIsolationGroup(newIsolationGroupName(gt`New group`, groups)))
+          }
         />
       ) : null}
       {write && home !== undefined ? (
@@ -121,7 +124,14 @@ export function IsolationGroups(props: {
           description={m(GROUP_COPY.androidHint)}
           disabled={locked}
           onPress={() =>
-            put(uuidv4(), androidIsolationGroup(android, config.environment.platform.os, home))
+            put(
+              uuidv4(),
+              androidIsolationGroup(
+                newIsolationGroupName(android, groups),
+                config.environment.platform.os,
+                home,
+              ),
+            )
           }
         />
       ) : null}

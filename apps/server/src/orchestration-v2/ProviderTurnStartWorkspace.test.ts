@@ -195,6 +195,21 @@ it.effect(
           upstream: "refs/remotes/origin/feature/restore",
           base: "",
         },
+        // Storage cleanup deletes both refs of a pushed branch.
+        "pushed-cleaned": {
+          tip: threadTip,
+          file: "thread.txt",
+          upstream: "refs/remotes/origin/feature/restore",
+          base: "",
+        },
+        // The remote merged the branch and deleted it, and the project has not pulled.
+        merged: { tip: threadTip, file: "thread.txt", upstream: null, base: "main" },
+        "merged-beside-own-commits": {
+          tip: projectTip,
+          file: "project.txt",
+          upstream: null,
+          base: "project-current",
+        },
         "pushed-detached": {
           tip: threadTip,
           file: "thread.txt",
@@ -237,7 +252,19 @@ it.effect(
           yield* git(workspaceRoot, ["push", "origin", `+${threadTip}:refs/heads/feature/restore`]);
           yield* git(workspaceRoot, ["fetch", "origin"]);
         }
+        if (scenario === "merged") {
+          yield* git(workspaceRoot, ["switch", "main"]);
+          yield* git(workspaceRoot, ["push", "origin", `${threadTip}:refs/heads/main`]);
+          yield* git(workspaceRoot, ["push", "origin", "--delete", "feature/restore"]);
+          // The push told this project what the remote has; only a fetch may.
+          yield* git(workspaceRoot, ["update-ref", "refs/remotes/origin/main", baseTip]);
+        }
+        if (scenario === "merged-beside-own-commits") {
+          yield* git(workspaceRoot, ["switch", "project-current"]);
+        }
         if (scenario === "pushed-detached") {
+          yield* git(workspaceRoot, ["push", "origin", `+${baseTip}:refs/heads/main`]);
+          yield* git(workspaceRoot, ["push", "origin", `${threadTip}:refs/heads/feature/restore`]);
           yield* git(workspaceRoot, ["switch", "--detach"]);
           assert.equal(yield* git(workspaceRoot, ["branch", "--show-current"]), "");
         }
@@ -264,6 +291,15 @@ it.effect(
         if (scenario !== "retained" && scenario !== "leftover") {
           yield* git(workspaceRoot, ["worktree", "prune"]);
           yield* git(workspaceRoot, ["branch", "-D", "feature/restore"]);
+        }
+        if (scenario === "pushed-cleaned") {
+          const trackingRef = "refs/remotes/origin/feature/restore";
+          yield* git(workspaceRoot, ["update-ref", "-d", trackingRef]);
+          yield* fileSystem.rename(originRoot, `${originRoot}.away`);
+          assert.equal((yield* Effect.flip(restore.restore(thread)))._tag, "WorktreeRecreateError");
+          assert.isFalse(yield* fileSystem.exists(worktreePath));
+          assert.equal(yield* git(workspaceRoot, ["branch", "--list", "feature/restore"]), "");
+          yield* fileSystem.rename(`${originRoot}.away`, originRoot);
         }
         yield* restore.restore(thread);
         assert.equal(

@@ -15,6 +15,7 @@ import { withThreadDismissal } from "./thread-dismissal";
 import * as Dialog from "../../components/ui/Dialog";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThreadSnapshots";
+import { worktreeDeletion } from "@t3tools/client-runtime/worktree-deletion";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentServerConfigsAtom } from "../../state/server";
@@ -163,6 +164,7 @@ function useThreadActionExecutor(
     onStarted?: () => void,
     restoreUnsettledAt?: string | null,
     onSucceeded?: (value: unknown) => void,
+    discardWorktree?: boolean,
   ) => {
     const triage = action === "settle" || action === "unsettle";
     if (!checkThreadOperationPermission(m, thread, actionFailureTitle(m, action), triage))
@@ -224,7 +226,7 @@ function useThreadActionExecutor(
                       : deleteMutation
               )({
                 environmentId: thread.environmentId,
-                input: { threadId: thread.id },
+                input: { threadId: thread.id, ...(discardWorktree ? { discardWorktree } : {}) },
               }),
         (result) => result._tag === "Success",
       );
@@ -253,21 +255,34 @@ function useThreadActionExecutor(
 // Hookless use* functions skip compilation, leaving their returned handlers unstable.
 function confirmThreadDeletion(
   m: M,
-  executeAction: (action: ThreadListAction, thread: EnvironmentThreadShell) => Promise<boolean>,
+  executeAction: ReturnType<typeof useThreadActionExecutor>,
   thread: EnvironmentThreadShell,
 ) {
   if (!checkThreadOperationPermission(m, thread, actionFailureTitle(m, "delete"))) return;
   const title = m(msg("Delete thread?"));
-  const message = m(
-    msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
-  );
+  const worktree = worktreeDeletion([thread], appAtomRegistry.get(environmentServerConfigsAtom), m);
+  const message = [
+    m(
+      msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
+    ),
+    worktree.notice,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   Dialog.confirm({
     title,
     message,
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
     onConfirm: () => {
-      void executeAction("delete", thread).then((deleted) => {
+      void executeAction(
+        "delete",
+        thread,
+        undefined,
+        undefined,
+        undefined,
+        worktree.discards(thread),
+      ).then((deleted) => {
         if (deleted && thread.worktreePath) void offerWorktreeRemoval(thread, thread.worktreePath);
       });
     },
@@ -1643,6 +1658,11 @@ export function useThreadListActions(): {
     }
     bulkDeleteInFlight.current = true;
     let confirmRunning = false;
+    const worktrees = worktreeDeletion(
+      targets,
+      appAtomRegistry.get(environmentServerConfigsAtom),
+      m,
+    );
     const count = targets.length;
     const only = count === 1 ? targets[0]! : null;
     Dialog.confirm({
@@ -1658,7 +1678,7 @@ export function useThreadListActions(): {
                 },
               )}`,
             ),
-      message:
+      message: [
         only !== null
           ? m(
               msg`“${{ title: only.title }}” will be permanently deleted, including its terminal history.`,
@@ -1672,6 +1692,10 @@ export function useThreadListActions(): {
                 },
               )}`,
             ),
+        worktrees.notice,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
       onCancel: () => {
@@ -1702,7 +1726,7 @@ export function useThreadListActions(): {
                 const key = scopedThreadKey(thread.environmentId, thread.id);
                 const result = await deleteMutation({
                   environmentId: thread.environmentId,
-                  input: { threadId: thread.id },
+                  input: { threadId: thread.id, discardWorktree: worktrees.discards(thread) },
                 });
                 if (result._tag === "Failure") {
                   failures.push(causeErrorText(result.cause, m(ACTION_FAILURES.delete), m));

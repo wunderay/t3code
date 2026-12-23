@@ -18931,6 +18931,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ...command,
               commandId: CommandId.make(`${command.commandId}:cascade:${threadId}`),
               threadId,
+              // The user was told about the deleted thread's worktree, not about any other.
+              discardWorktree: undefined,
             }),
           )),
         ];

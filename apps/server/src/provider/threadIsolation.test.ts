@@ -690,6 +690,7 @@ const isolation = (options: {
   readonly environment?: Readonly<Record<string, string>>;
   /** More stored settings: an isolation policy, threads' own choices. */
   readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
+  readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
   /** On Windows: whether srt-win is set up, and how its setup ends when asked. */
   readonly srtWin?: {
     ready: boolean;
@@ -1053,10 +1054,10 @@ const isolation = (options: {
           : value;
       },
     });
-    const storedSettings = ServerSettings.layerTest({
-      ...options.settings,
-      threadIsolation: options.enabled,
-    });
+    const storedSettings = ServerSettings.layerTest(
+      { ...options.settings, threadIsolation: options.enabled },
+      options.managedPolicy,
+    );
     const context = yield* Layer.build(
       Layer.merge(
         layer.pipe(
@@ -1221,22 +1222,21 @@ it.effect("starts srt once per server, its sandboxes using the server's own prox
 );
 
 /** A raw exchange with the isolation proxy: what it answers before closing, or to `until`. */
-const exchange = (at: number | string, request: string | Buffer, until?: string) =>
-  Effect.promise(
-    () =>
-      new Promise<string>((resolve) => {
-        let answer = "";
-        const socket = (
-          typeof at === "number" ? NodeNet.connect(at, "127.0.0.1") : NodeNet.connect(at)
-        ).on("connect", () => socket.write(request));
-        socket.on("data", (chunk) => {
-          answer += chunk.toString("latin1");
-          if (until !== undefined && answer.includes(until)) socket.destroy();
-        });
-        socket.on("close", () => resolve(answer));
-        socket.on("error", () => socket.destroy());
-      }),
-  );
+const exchanged = (at: number | string, request: string | Buffer, until?: string) =>
+  new Promise<string>((resolve) => {
+    let answer = "";
+    const socket = (
+      typeof at === "number" ? NodeNet.connect(at, "127.0.0.1") : NodeNet.connect(at)
+    ).on("connect", () => socket.write(request));
+    socket.on("data", (chunk) => {
+      answer += chunk.toString("latin1");
+      if (until !== undefined && answer.includes(until)) socket.destroy();
+    });
+    socket.on("close", () => resolve(answer));
+    socket.on("error", () => socket.destroy());
+  });
+const exchange = (...request: Parameters<typeof exchanged>) =>
+  Effect.promise(() => exchanged(...request));
 const basic = (user: string) => `Basic ${Buffer.from(`${user}:`).toString("base64")}`;
 
 it.effect("lets a thread reach only /mcp of this server, and tunnel only to its own hosts", () =>
@@ -2556,6 +2556,28 @@ it.effect("launches a thread on Windows exactly as T3 Code's per-provider switch
   ),
 );
 
+it.effect("starts a thread on the Windows bridge again once its hosts are edited", () =>
+  live(
+    Effect.gen(function* () {
+      const { service, wrap, settings, stateDir, fs, path } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+      });
+      yield* preparedWindows(fs, path, stateDir);
+      yield* wrap();
+      assert.isFalse(yield* service.outgrown!("thread-1"));
+      yield* settings.updateSettings({ threadIsolationPolicy: { hosts: ["example.com:443"] } });
+      assert.isTrue(yield* service.outgrown!("thread-1"));
+      assert.isFalse(yield* service.outgrown!("thread-2"));
+      yield* service.release("session-1");
+      assert.isFalse(yield* service.outgrown!("thread-1"));
+      // The bridge cannot apply them, which only a start says.
+      assert.include((yield* Effect.flip(wrap())).message, "allowed hosts");
+    }),
+  ),
+);
+
 it.effect("refuses threads on Windows until srt is set up, and says how", () =>
   live(
     Effect.gen(function* () {
@@ -2800,11 +2822,13 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       const extra = path.join(home, "extra-share");
       yield* fs.makeDirectory(extra, { recursive: true });
       yield* harness.settings.updateSettings({
-        threadIsolationPolicy: { readableFolders: [extra] },
+        threadIsolationOverrides: byThread({ "thread-1": { readableFolders: [extra] } }),
       });
+      // Given to the session that runs, which its next one takes over.
+      yield* settles(() => recorded.grants.some((grant) => grant.read.includes(extra)));
       yield* service.release("session-5");
       yield* wrap({ command: shim, key: "session-5b" });
-      assert.include(recorded.grants.at(-1)!.read, extra);
+      assert.notInclude(recorded.grants.at(-1)!.read, extra);
       yield* service.release("session-5b");
       // Made beside the old one, then moved in: another file ID, whatever the file system reuses.
       yield* fs.makeDirectory(`${extra}-new`);
@@ -2820,7 +2844,9 @@ it.effect("runs Claude and Codex on Windows under srt-win, with no shell between
       yield* service.release("session-5c");
       // Dropped by the settings, it is taken back from the idle thread, whose next session still
       // has the rest.
-      yield* harness.settings.updateSettings({ threadIsolationPolicy: { readableFolders: [] } });
+      yield* harness.settings.updateSettings({
+        threadIsolationOverrides: byThread({ "thread-1": { readableFolders: [] } }),
+      });
       yield* settles(() => takenBack().includes(extra));
       yield* wrap({ command: shim, key: "session-5d" });
       assert.strictEqual(recorded.holders.length, 3);
@@ -3334,6 +3360,360 @@ it.effect("denies a folder on Windows by its own entry, never through srt-win's 
   ),
 );
 
+it.effect("gives a running Windows sandbox the folders its thread's choices gain", () =>
+  live(
+    Effect.gen(function* () {
+      const { shared } = yield* ownerFolders;
+      const { start, recorded, service, settings, stateDir, fs, path } = yield* windowsClaude({
+        streamsSettings: true,
+      });
+      yield* fs.makeDirectory(path.join(shared, ".git", "hooks"), { recursive: true });
+      yield* start("first", "thread-1");
+      const before = recorded.grants.length;
+      const own = (choices: ThreadIsolationOverride) =>
+        settings.updateSettings({ threadIsolationOverrides: byThread({ "thread-1": choices }) });
+      yield* own({ writableFolders: [shared] });
+      yield* settles(() => recorded.grants.length > before);
+      // One grant of only what is new; nothing starts again.
+      const added = recorded.grants.slice(before);
+      assert.lengthOf(added, 1);
+      assert.include(added[0]!.write, shared);
+      assert.isTrue(added[0]!.write.every((folder) => folder.startsWith(shared)));
+      // What git runs there is denied first: the agent works on while the grant is made.
+      const hooks = path.join(shared, ".git", "hooks");
+      const given = recorded.commands.findIndex(
+        (line) => recorded.grantedBy.get(line)?.includes(shared) === true,
+      );
+      assert.isTrue(
+        recorded.commands
+          .slice(0, given)
+          .some((line) => line[1] === hooks && line.includes("/deny")),
+      );
+      // The variables a start hands over in a file are not written out for it once more.
+      const files = yield* fs.readDirectory(stateDir, { recursive: true });
+      assert.lengthOf(
+        files.filter((file) => /^launch-.*\.json$/.test(path.basename(file))),
+        1,
+      );
+      assert.lengthOf(recorded.holders, 1);
+      // The next session has them already.
+      yield* service.release("first");
+      yield* start("second", "thread-1");
+      assert.lengthOf(
+        recorded.grants.filter((grant) => grant.write.includes(shared)),
+        1,
+      );
+    }),
+  ),
+);
+
+it.effect("knows which running Windows sandbox has a folder its choices lost", () =>
+  live(
+    Effect.gen(function* () {
+      const { shared } = yield* ownerFolders;
+      const grantErrors: Array<string> = [];
+      const { start, recorded, service, settings, home, fs, path } = yield* windowsClaude({
+        streamsSettings: true,
+        srtWin: { ready: true, grantErrors },
+      });
+      const [other, third] = ["other", "third"].map((name) => path.join(home, name)) as [
+        string,
+        string,
+      ];
+      for (const folder of [other, third]) yield* fs.makeDirectory(folder);
+      const own = (writableFolders: ReadonlyArray<string>, more: ThreadIsolationOverride = {}) =>
+        settings.updateSettings({
+          threadIsolationOverrides: byThread({ "thread-1": { ...more, writableFolders } }),
+        });
+      const grantsOf = (folder: string) =>
+        recorded.grants.filter((grant) => grant.write.includes(folder)).length;
+      yield* start("first", "thread-1");
+      yield* start("beside", "thread-2");
+      // A grant that failed gave nothing, and the next edit tries it again.
+      grantErrors[recorded.grants.length] = "cut short";
+      yield* own([shared]);
+      yield* settles(() => grantsOf(shared) === 1);
+      yield* own([shared], { hosts: ["example.com:443"] });
+      yield* settles(() => grantsOf(shared) === 2);
+      yield* own([shared, other]);
+      yield* settles(() => grantsOf(other) === 1);
+      assert.isFalse(yield* service.outgrown!("thread-1"));
+      yield* own([other]);
+      assert.isTrue(yield* service.outgrown!("thread-1"));
+      assert.isFalse(yield* service.outgrown!("thread-2"));
+      // What it may still write is not granted anew for a folder it is to read or for another.
+      yield* own([third], { readableFolders: [other] });
+      yield* settles(() => grantsOf(third) === 1);
+      assert.isFalse(recorded.grants.some((grant) => grant.read.includes(other)));
+      yield* own([other]);
+      // Its end takes it back, and the thread's next session has only what is named.
+      yield* service.release("first");
+      yield* start("second", "thread-1");
+      assert.isFalse(yield* service.outgrown!("thread-1"));
+      yield* settles(() =>
+        recorded.commands.some((line) => line[1] === shared && line[2] === "/remove:g"),
+      );
+      assert.strictEqual(grantsOf(shared), 2);
+    }),
+  ),
+);
+
+it.effect("gives a running Windows sandbox no folder its start's denials do not cover", () =>
+  live(
+    Effect.gen(function* () {
+      const { shared } = yield* ownerFolders;
+      const { start, claude, command, recorded, settings, service, home, fs, path } =
+        yield* windowsClaude({ streamsSettings: true });
+      const [kept, later, last] = ["kept", "later", "last"].map((name) => path.join(home, name));
+      for (const folder of [kept!, later!, last!]) yield* fs.makeDirectory(folder);
+      yield* settings.updateSettings({ threadIsolationPolicy: { keptFolders: [kept!] } });
+      yield* start("first", "thread-1");
+      const granted = (folder: string) =>
+        recorded.grants.some((grant) => [...grant.write, ...grant.read].includes(folder));
+      const keeps = () =>
+        recorded.commands.filter((line) => line[1] === kept && line[2] === "/grant").length;
+      const before = keeps();
+      // Access kept until now is not given back by the edit that ends it.
+      yield* settings.updateSettings({
+        threadIsolationPolicy: { keptFolders: [], writableFolders: [later!] },
+      });
+      yield* settles(() => granted(later!));
+      assert.strictEqual(keeps(), before);
+      assert.isFalse(granted(kept!));
+      yield* settings.updateSettings({
+        threadIsolationPolicy: { deniedPaths: [shared], writableFolders: [later!, last!] },
+      });
+      // Another thread's whole start: time enough for the edit to have reached the first.
+      yield* claude({ command, key: "other", thread: "thread-2" });
+      yield* service.release("first");
+      const holders = holderCommands(recorded).filter(({ folders }) => folders.includes(last!));
+      assert.deepEqual(
+        holders.map(({ pid }) => pid),
+        [String(recorded.holders[1]!.pid)],
+      );
+    }),
+  ),
+);
+
+it.effect("ends a Windows session only once a folder its choices gained is given", () =>
+  live(
+    Effect.gen(function* () {
+      const { shared } = yield* ownerFolders;
+      let started = () => {};
+      let answer = () => {};
+      const giving = new Promise<void>((resolve) => (started = resolve));
+      const { start, recorded, service, settings } = yield* windowsClaude({
+        streamsSettings: true,
+        waits: {
+          text: JSON.stringify(shared),
+          started: () => started(),
+          answer: new Promise<void>((resolve) => (answer = resolve)),
+        },
+      });
+      yield* start("first", "thread-1");
+      yield* settings.updateSettings({
+        threadIsolationOverrides: byThread({ "thread-1": { writableFolders: [shared] } }),
+      });
+      yield* Effect.promise(() => giving);
+      let ended = false;
+      const release = yield* service.release("first").pipe(
+        Effect.tap(() => Effect.sync(() => (ended = true))),
+        Effect.forkChild,
+      );
+      // Another thread's start as far as its own grant: time enough for a release that waits for
+      // nothing.
+      const other = yield* start("other", "thread-2").pipe(Effect.forkChild);
+      yield* settles(() => recorded.holders.length === 2);
+      assert.isFalse(ended);
+      answer();
+      yield* Fiber.join(release);
+      yield* Fiber.join(other);
+      // The holder kept for the thread's next session has the folder, so it is not given again.
+      yield* start("second", "thread-1");
+      assert.lengthOf(
+        recorded.grants.filter((grant) => grant.write.includes(shared)),
+        1,
+      );
+    }),
+  ),
+);
+
+/** Thread 1 runs and gains `shared` while thread 2's start is in its grant, until `finish`. */
+const queuedBehindAnother = (
+  shared: string,
+  settings: Parameters<typeof ServerSettings.layerTest>[0] = {},
+) =>
+  Effect.gen(function* () {
+    const other = yield* Effect.flatMap(FileSystem.FileSystem, (fs) =>
+      Effect.flatMap(fs.makeTempDirectoryScoped(), fs.realPath),
+    );
+    let started = () => {};
+    let answer = () => {};
+    const giving = new Promise<void>((resolve) => (started = resolve));
+    const harness = yield* windowsClaude({
+      streamsSettings: true,
+      settings,
+      waits: {
+        text: JSON.stringify(other),
+        started: () => started(),
+        answer: new Promise<void>((resolve) => (answer = resolve)),
+      },
+    });
+    yield* harness.start("first", "thread-1");
+    const second = yield* harness.start("second", "thread-2", other).pipe(Effect.forkChild);
+    yield* Effect.promise(() => giving);
+    const spec = NodeFS.readdirSync(harness.stateDir, { recursive: true, encoding: "utf8" }).find(
+      (file) => /launch-.*\.json$/.test(file),
+    )!;
+    const [, id, port] = /http:\/\/([^:@]+):x@127\.0\.0\.1:(\d+)/.exec(
+      NodeFS.readFileSync(harness.path.join(harness.stateDir, spec), "utf8"),
+    )!;
+    const proxy = `127.0.0.1:${port}`;
+    const request = `CONNECT ${proxy} HTTP/1.1\r\nHost: ${proxy}\r\nProxy-Authorization: ${basic(id!)}\r\n\r\n`;
+    // The hosts of an edit apply just before its folders ask for their turn: once those of a
+    // second apply too, the first has asked.
+    for (const [hosts, answer] of [
+      [[proxy], /^HTTP\/1\.1 200/],
+      [[], /^HTTP\/1\.1 403/],
+    ] as const) {
+      yield* harness.settings.updateSettings({
+        threadIsolationOverrides: byThread({ "thread-1": { writableFolders: [shared], hosts } }),
+      });
+      yield* Effect.promise(() =>
+        expect
+          .poll(() => exchanged(Number(port), request, "\r\n\r\n"), { timeout: 5_000, interval: 5 })
+          .toMatch(answer),
+      );
+    }
+    return {
+      ...harness,
+      /** Ends thread 2's grant; a start after it takes its turn behind thread 1's. */
+      finish: Effect.sync(() => answer()).pipe(
+        Effect.andThen(Fiber.join(second)),
+        Effect.andThen(harness.start("third", "thread-3", other)),
+      ),
+      given: () => harness.recorded.grants.filter((grant) => grant.write.includes(shared)).length,
+    };
+  });
+
+it.effect("ends a Windows session while its new folder waits for another thread's grant", () =>
+  live(
+    Effect.gen(function* () {
+      const { shared } = yield* ownerFolders;
+      const { service, finish, given, denials, fs, path } = yield* queuedBehindAnother(shared);
+      const hooks = path.join(shared, ".git", "hooks");
+      yield* fs.makeDirectory(hooks, { recursive: true });
+      yield* service.release("first");
+      yield* finish;
+      assert.strictEqual(given(), 0);
+      assert.deepEqual(denials(hooks), []);
+    }),
+  ),
+);
+
+it.effect("denies on Windows git's hooks made in a new folder while it waited to be given", () =>
+  live(
+    Effect.gen(function* () {
+      const { shared } = yield* ownerFolders;
+      const { finish, given, recorded, fs, path } = yield* queuedBehindAnother(shared);
+      const hooks = path.join(shared, ".git", "hooks");
+      yield* fs.makeDirectory(hooks, { recursive: true });
+      yield* finish;
+      assert.strictEqual(given(), 1);
+      const at = recorded.commands.findIndex(
+        (line) => recorded.grantedBy.get(line)?.includes(shared) === true,
+      );
+      const denied = recorded.commands.findIndex(
+        (line) => line[1] === hooks && line.includes("/deny"),
+      );
+      assert.isTrue(denied >= 0 && denied < at);
+    }),
+  ),
+);
+
+it.effect.each(["made", "made again"])(
+  "gives a running Windows sandbox no folder with a blocked path %s since its start",
+  (how) =>
+    live(
+      Effect.gen(function* () {
+        const { shared } = yield* ownerFolders;
+        const fs = yield* FileSystem.FileSystem;
+        const secret = `${shared}/secret`;
+        if (how === "made again") yield* fs.makeDirectory(secret);
+        const { start, service, finish, given, recorded } = yield* queuedBehindAnother(shared, {
+          threadIsolationPolicy: { deniedPaths: [secret] },
+        });
+        // Beside the old one, for another file ID.
+        yield* fs.makeDirectory(`${secret}-new`);
+        if (how === "made again") yield* fs.rename(secret, `${secret}-old`);
+        yield* fs.rename(`${secret}-new`, secret);
+        yield* finish;
+        assert.strictEqual(given(), 0);
+        // The thread's next start denies the path and gives the folder.
+        yield* service.release("first");
+        yield* start("again", "thread-1");
+        assert.strictEqual(given(), 1);
+        assert.include(paths(lastWrap(recorded).denyWrite), secret);
+      }),
+    ),
+);
+
+it.effect("gives a Windows sandbox a folder its thread gained while it was starting", () =>
+  live(
+    Effect.gen(function* () {
+      const { shared } = yield* ownerFolders;
+      const { start, recorded, settings } = yield* windowsClaude();
+      yield* start("first", "thread-1").pipe(
+        // Told once the start has read the settings.
+        Effect.provideService(AgentStartup, () =>
+          settings
+            .updateSettings({ threadIsolationPolicy: { writableFolders: [shared] } })
+            .pipe(Effect.orDie, Effect.asVoid),
+        ),
+      );
+      yield* settles(() => recorded.grants.some((grant) => grant.write.includes(shared)));
+      assert.lengthOf(recorded.holders, 1);
+    }),
+  ),
+);
+
+it.effect("takes back on Windows a folder its choices lost while it was being given", () =>
+  live(
+    Effect.gen(function* () {
+      const { shared } = yield* ownerFolders;
+      let started = () => {};
+      let answer = () => {};
+      const giving = new Promise<void>((resolve) => (started = resolve));
+      const { start, recorded, service, settings } = yield* windowsClaude({
+        streamsSettings: true,
+        waits: {
+          text: JSON.stringify(shared),
+          started: () => started(),
+          answer: new Promise<void>((resolve) => (answer = resolve)),
+        },
+      });
+      const own = (writableFolders: ReadonlyArray<string>) =>
+        settings.updateSettings({
+          threadIsolationOverrides: byThread({ "thread-1": { writableFolders } }),
+        });
+      yield* start("first", "thread-1");
+      yield* own([shared]);
+      yield* Effect.promise(() => giving);
+      const release = yield* service.release("first").pipe(Effect.forkChild);
+      yield* own([]);
+      // Another thread's start as far as its own grant: time enough for the edit to arrive.
+      const other = yield* start("other", "thread-2").pipe(Effect.forkChild);
+      yield* settles(() => recorded.holders.length === 2);
+      answer();
+      yield* Fiber.join(release);
+      yield* Fiber.join(other);
+      yield* settles(() =>
+        recorded.commands.some((line) => line[1] === shared && line[2] === "/remove:g"),
+      );
+    }),
+  ),
+);
+
 it.effect("keeps protected folders on Windows where every user may delete what lies beside", () =>
   live(
     Effect.gen(function* () {
@@ -3834,6 +4214,7 @@ it.effect("takes back on Windows a folder the settings dropped while its thread 
       assert.isFalse(taken(folder));
       // The provider may start its command again under the same session, now without the folder.
       yield* start("first", "thread-1");
+      assert.isTrue(yield* service.outgrown!("thread-1"));
       yield* service.release("first");
       yield* settles(() => taken(folder));
     }),
@@ -4289,6 +4670,48 @@ const twoWorktrees = (options: Partial<Parameters<typeof isolation>[0]> = {}) =>
     const common = path.join(home, "main", ".git");
     return { ...harness, other, second, common, own: path.join(common, "worktrees", "project") };
   });
+
+it.effect("keeps on Windows a running thread's watch while another's worktree is removed", () =>
+  live(
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem;
+      const system = yield* files.makeTempDirectoryScoped();
+      const said = `${yield* files.makeTempDirectoryScoped()}/denied`;
+      yield* files.writeFileString(
+        `${system}\\System32\\icacls.exe`,
+        `#!/bin/sh\necho "$1" >> "${said}"\n`,
+        { mode: 0o755 },
+      );
+      let started = () => {};
+      let answer = () => {};
+      const handing = new Promise<void>((resolve) => (started = resolve));
+      const { start, service, second, common, fs, path } = yield* twoWorktrees({
+        environment: { SystemRoot: system },
+        waits: {
+          text: "hand-back",
+          started: () => started(),
+          answer: new Promise<void>((resolve) => (answer = resolve)),
+        },
+      });
+      yield* start("works", "thread-1");
+      yield* start("ends", "thread-2", second);
+      const release = yield* service.release("ends").pipe(Effect.forkChild);
+      yield* Effect.promise(() => handing);
+      yield* Effect.scoped(leaveIsolatedFolder(second));
+      answer();
+      yield* Fiber.join(release);
+      // The end of a run without a thread lets go of what nobody uses.
+      yield* start("run", undefined);
+      yield* service.release("run");
+      const info = path.join(common, "info");
+      yield* fs.rename(info, `${info}-old`);
+      yield* fs.makeDirectory(info);
+      yield* settles(
+        () => NodeFS.existsSync(said) && NodeFS.readFileSync(said, "utf8").includes(info),
+      );
+    }),
+  ),
+);
 
 it.effect("grants a folder again on Windows each time a relaunch changes its kind of access", () =>
   live(
@@ -5257,6 +5680,158 @@ it.effect.each(["srt", "docker"] as const)(
     ),
 );
 
+it.effect.each([{ hosts: [] }, { network: "provider" as const }])(
+  "gives a sandbox the network access and hosts edited while it was starting: %j",
+  (edited) =>
+    live(
+      Effect.gen(function* () {
+        const { claude, bin, recorded, proxyPort, proxyIdOf, settings } = yield* isolation({
+          enabled: true,
+          tools: [],
+          settings: { threadIsolationPolicy: { hosts: ["127.0.0.1:9"] } },
+        });
+        yield* claude({ env: { PATH: bin } }).pipe(
+          // Told once the start has read the settings.
+          Effect.provideService(AgentStartup, () =>
+            settings
+              .updateSettings({ threadIsolationPolicy: edited })
+              .pipe(Effect.orDie, Effect.asVoid),
+          ),
+        );
+        const id = proxyIdOf(recorded.wraps.at(-1)!.command);
+        const request = `CONNECT 127.0.0.1:9 HTTP/1.1\r\nHost: 127.0.0.1:9\r\nProxy-Authorization: ${basic(id)}\r\n\r\n`;
+        assert.match(yield* exchange(proxyPort(), request, "\r\n\r\n"), /^HTTP\/1\.1 403/);
+      }),
+    ),
+);
+
+it.effect(
+  "ends a plain request in progress to a host taken off, also where isolation is required",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const server = NodeNet.createServer((socket) => {
+          socket.on("error", () => undefined);
+          socket.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n");
+        });
+        yield* Effect.promise(
+          () => new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve)),
+        );
+        yield* Effect.addFinalizer(() => Effect.sync(() => server.close()));
+        const at = `127.0.0.1:${(server.address() as NodeNet.AddressInfo).port}`;
+        // Isolation the organisation requires: the thread's own "off" does not count.
+        const { claude, bin, recorded, proxyPort, proxyIdOf, settings } = yield* isolation({
+          enabled: true,
+          tools: [],
+          streamsSettings: true,
+          managedPolicy: { organization: "Example", lockedSettings: ["threadIsolation"] },
+          settings: {
+            threadIsolationOverrides: byThread({ "thread-1": { disabled: true, hosts: [at] } }),
+          },
+        });
+        yield* claude({ env: { PATH: bin }, key: "session-1", thread: "thread-1" });
+        const id = proxyIdOf(recorded.wraps.at(-1)!.command);
+        let heard = "";
+        let ended = false;
+        const open = NodeNet.connect(proxyPort(), "127.0.0.1");
+        open.on("data", (chunk) => (heard += chunk.toString("latin1")));
+        open.on("error", () => undefined).on("close", () => (ended = true));
+        open.write(
+          `GET http://${at}/ HTTP/1.1\r\nHost: ${at}\r\nProxy-Authorization: ${basic(id)}\r\n\r\n`,
+        );
+        yield* settles(() => heard.includes("hello"));
+        yield* settings.updateSettings({
+          threadIsolationOverrides: byThread({ "thread-1": { disabled: true, hosts: [] } }),
+        });
+        yield* settles(() => ended);
+      }),
+    ),
+);
+
+it.effect("applies an edited list of hosts to the sandbox that runs, its open tunnels too", () =>
+  live(
+    Effect.gen(function* () {
+      // Holds each connection open, as a provider's stream is.
+      const server = NodeNet.createServer((socket) => {
+        socket.on("error", () => undefined);
+        socket.write("hello");
+      });
+      yield* Effect.promise(
+        () => new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve)),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => server.close()));
+      const at = `127.0.0.1:${(server.address() as NodeNet.AddressInfo).port}`;
+      const { claude, bin, recorded, proxyPort, proxyIdOf, settings } = yield* isolation({
+        enabled: true,
+        tools: [],
+        streamsSettings: true,
+      });
+      yield* claude({ env: { PATH: bin }, key: "session-1", thread: "thread-1" });
+      const id = proxyIdOf(recorded.wraps.at(-1)!.command);
+      const request = `CONNECT ${at} HTTP/1.1\r\nHost: ${at}\r\nProxy-Authorization: ${basic(id)}\r\n\r\n`;
+      const own = (hosts: ReadonlyArray<string>, more: ThreadIsolationOverride = {}) =>
+        settings.updateSettings({
+          threadIsolationOverrides: byThread({ "thread-1": { ...more, hosts } }),
+        });
+      const answers = (pattern: RegExp) =>
+        Effect.promise(() =>
+          expect
+            .poll(() => exchanged(proxyPort(), request, "\r\n\r\n"), {
+              timeout: 5_000,
+              interval: 5,
+            })
+            .toMatch(pattern),
+        );
+      yield* answers(/^HTTP\/1\.1 403/);
+      yield* own([at]);
+      yield* answers(/^HTTP\/1\.1 200/);
+      const open = NodeNet.connect(proxyPort(), "127.0.0.1");
+      let heard = "";
+      let ended = false;
+      open.on("data", (chunk) => (heard += chunk.toString("latin1")));
+      open.on("error", () => undefined).on("close", () => (ended = true));
+      open.write(request);
+      yield* settles(() => heard.includes("hello"));
+      // An edit that leaves the host in keeps the tunnel, one that takes it off ends it.
+      yield* own([at, "example.com:443"]);
+      yield* answers(/^HTTP\/1\.1 200/);
+      assert.isFalse(ended);
+      yield* own([]);
+      yield* settles(() => ended);
+      yield* answers(/^HTTP\/1\.1 403/);
+      // The network access choice counts at once too, both ways.
+      yield* own([at]);
+      yield* answers(/^HTTP\/1\.1 200/);
+      yield* own([at], { network: "provider" });
+      yield* answers(/^HTTP\/1\.1 403/);
+      yield* own([at], { network: "listed" });
+      yield* answers(/^HTTP\/1\.1 200/);
+      yield* own([]);
+      yield* answers(/^HTTP\/1\.1 403/);
+      // A group the thread takes, and an edit of that group, count as its own hosts do.
+      const group = (hosts: ReadonlyArray<string>) =>
+        settings.updateSettings({
+          threadIsolationGroups: {
+            mobile: {
+              name: "Mobile",
+              hosts,
+              sharedPorts: [],
+              readableFolders: [],
+              writableFolders: [],
+              environment: [],
+            },
+          },
+        });
+      yield* settings.updateSettings({ threadIsolationPolicy: { groups: ["mobile"] } });
+      yield* group([at]);
+      yield* answers(/^HTTP\/1\.1 200/);
+      yield* group([]);
+      yield* answers(/^HTTP\/1\.1 403/);
+      assert.strictEqual(proxyIdOf(recorded.wraps.at(-1)!.command), id);
+    }),
+  ),
+);
+
 it.effect.each(["srt", "docker"] as const)(
   "lets every %s thread reach a shared port of this machine at its own, whatever its network",
   (backend) =>
@@ -5355,6 +5930,29 @@ it.effect("refuses a shared port that is not a port number, or this server's own
       assert.include((yield* Effect.flip(claude())).message, "cannot be shared");
     }),
   ),
+);
+
+it.effect(
+  "starts a thread without its group's shared ports where an administrator locked them",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const { claude } = yield* isolation({
+          enabled: true,
+          tools: [],
+          managedPolicy: {
+            organization: "Example",
+            lockedSettings: ["threadIsolationPolicy.sharedPorts"],
+          },
+          settings: {
+            threadIsolationPolicy: { groups: ["a"] },
+            threadIsolationGroups: { a: group({ sharedPorts: ["99999"] }) },
+          },
+        });
+        // Not even checked, as they would be unlocked.
+        assert.isDefined(yield* claude());
+      }),
+    ),
 );
 
 it.effect("shares no port on macOS, whose sandbox reaches only its proxy", () =>

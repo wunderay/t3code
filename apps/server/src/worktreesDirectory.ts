@@ -1,5 +1,7 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
@@ -27,6 +29,29 @@ export function isFilesystemRoot(directory: string, path: Path.Path): boolean {
   return path.dirname(directory) === directory;
 }
 
+// UTF-8 bytes bound UTF-16 length too, leaving room for files on Windows, which also drops a
+// folder name's trailing dots and spaces.
+function cutFolderName(text: string, bytes: number): string {
+  let kept = "";
+  for (const character of text) {
+    if (Buffer.byteLength(kept + character) > bytes) break;
+    kept += character;
+  }
+  return kept.replace(/[. ]+$/, "");
+}
+
+/** Every new worktree's `project/branch-hash` folder. The hash tells apart what the cut hides. */
+export const worktreeFolderName = Effect.fnUntraced(function* (
+  digest: Digest.Digest["Service"],
+  input: { readonly project: string; readonly branch: string; readonly identity: string },
+) {
+  const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(input.identity));
+  return [
+    cutFolderName(input.project, 24) || "workspace",
+    `${cutFolderName(input.branch.replace(/\//g, "-"), 12)}-${Hex.encode(hash).slice(0, 8)}`,
+  ] as const;
+});
+
 export function managedWorktreesDirectories(
   settings: {
     readonly worktreesDirectory: string;
@@ -44,14 +69,8 @@ export function managedWorktreesDirectories(
   return [...directories];
 }
 
-// Client paths/branches are untrusted; recreate only real paths matching managed-folder/repo/branch.
-export const makeIsManagedWorktreePath = Effect.gen(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const serverConfig = yield* ServerConfig.ServerConfig;
-  const serverSettings = yield* ServerSettings.ServerSettingsService;
-
-  // Match Git's symlink-following location: nearest real ancestor plus missing path components.
+// Match Git's symlink-following location: nearest real ancestor plus missing path components.
+export const makeRealLocation = (fileSystem: FileSystem.FileSystem, path: Path.Path) => {
   const realLocation = (target: string): Effect.Effect<string> =>
     fileSystem.realPath(target).pipe(
       Effect.catch(() => {
@@ -61,6 +80,17 @@ export const makeIsManagedWorktreePath = Effect.gen(function* () {
           : Effect.map(realLocation(parent), (real) => path.join(real, path.basename(target)));
       }),
     );
+  return realLocation;
+};
+
+// Client paths/branches are untrusted; recreate only real paths matching managed-folder/repo/branch.
+export const makeIsManagedWorktreePath = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const serverConfig = yield* ServerConfig.ServerConfig;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+
+  const realLocation = makeRealLocation(fileSystem, path);
 
   return Effect.fn("worktreesDirectory.isManagedWorktreePath")(function* (worktreePath: string) {
     // git resolves a relative path against the project, not the server cwd.

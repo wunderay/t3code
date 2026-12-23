@@ -93,6 +93,7 @@ vi.mock("../state/threadHandoff", () => ({
   openThreadHandoffDialog: () => {},
   readCanMoveThreads: () => false,
 }));
+vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand: () => async () => {
@@ -162,7 +163,7 @@ vi.mock("./useThreadActions", () => ({
         "pinThread",
         "confirmAndUnpinThread",
         "archiveThread",
-        "deleteThread",
+        "confirmAndDeleteThread",
       ].map((action) => [
         action,
         async () => {
@@ -209,6 +210,14 @@ describe("thread menu permissions", () => {
     choice.resolve(action);
     await state.completed.promise;
     expect(state.effects).toEqual([]);
+  });
+
+  it("deletes through the confirmation that says what becomes of the worktree", async () => {
+    state.granted.add("secondary");
+    state.show.mockResolvedValue("delete");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.effects).toEqual(["confirmAndDeleteThread"]);
   });
 });
 

@@ -7,6 +7,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -23,7 +24,7 @@ import * as ServerConfig from "../../config.ts";
 import type * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../../serverSettings.ts";
-import { resolveWorktreesDirectory } from "../../worktreesDirectory.ts";
+import { resolveWorktreesDirectory, worktreeFolderName } from "../../worktreesDirectory.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import * as HandoffScratch from "./HandoffScratch.ts";
 
@@ -64,6 +65,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
   const git = yield* HandoffGit.HandoffGit;
+  const digest = yield* Digest.Digest;
   const uploadOwners = yield* PendingUploadOwners.PendingUploadOwners;
 
   const pendingUpload = Effect.fn("HandoffImport.pendingUpload")(function* (
@@ -191,11 +193,15 @@ const make = Effect.gen(function* () {
             "This environment's worktree location is not usable. Fix it in Settings → Storage.",
         });
       }
-      // Thread worktree paths are stored trimmed, so the folder must not end in whitespace the branch
-      // keeps. A branch like "\u00a0.\u00a0" trims to ".", which would name the parent itself.
-      const trimmed = (input.bundle.branch ?? "").replace(/\//g, "-").trim();
-      const name = trimmed === "" || trimmed === "." ? `handoff-${input.handoffId}` : trimmed;
-      const preferred = path.join(parent, path.basename(input.repoRoot), name);
+      const branch = input.bundle.branch ?? `handoff-${input.handoffId}`;
+      const preferred = path.join(
+        parent,
+        ...(yield* worktreeFolderName(digest, {
+          project: path.basename(input.repoRoot),
+          branch,
+          identity: `${input.repoRoot}\0${branch}`,
+        }).pipe(Effect.orDie)),
+      );
       // An earlier move of the same branch may still have its checkout there.
       const worktreePath = (yield* fileSystem
         .exists(preferred)

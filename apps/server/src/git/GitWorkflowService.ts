@@ -44,6 +44,11 @@ export class GitWorkflowService extends Context.Service<
   GitWorkflowService,
   {
     readonly repositoryRoot: (cwd: string) => Effect.Effect<string | null, GitManagerServiceError>;
+    readonly isAncestor: (input: {
+      readonly cwd: string;
+      readonly ancestor: string;
+      readonly descendant: string;
+    }) => Effect.Effect<boolean, GitCommandError>;
     readonly hasCommit: (input: {
       readonly cwd: string;
       readonly refName: string;
@@ -362,6 +367,19 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             operation: "GitWorkflowService.hasCommit",
             cwd: input.cwd,
             args: ["rev-parse", "--verify", `${input.refName}^{commit}`],
+            allowNonZeroExit: true,
+          }),
+        ),
+        Effect.map((result) => result.exitCode === 0),
+      );
+    }),
+    isAncestor: Effect.fn("GitWorkflowService.isAncestor")(function (input) {
+      return ensureGitCommand("GitWorkflowService.isAncestor", input.cwd).pipe(
+        Effect.andThen(
+          git.execute({
+            operation: "GitWorkflowService.isAncestor",
+            cwd: input.cwd,
+            args: ["merge-base", "--is-ancestor", input.ancestor, input.descendant],
             allowNonZeroExit: true,
           }),
         ),

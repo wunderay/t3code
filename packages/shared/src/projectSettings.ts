@@ -297,12 +297,18 @@ export function resolveWorktreeCleanup(
   projectId: ProjectId | null,
 ): WorktreeCleanupRules {
   const policy = resolveProjectSettings(settings, projectId).settings.worktreeCleanup;
-  if (policy?.mode === "custom") return policy.rules;
+  // A live build reads the settings of the server it replaced, which may be older than this rule.
+  if (policy?.mode === "custom")
+    return {
+      ...policy.rules,
+      worktreeDiscardAfterDays: policy.rules.worktreeDiscardAfterDays ?? null,
+    };
   if (policy?.mode === "off")
     return {
       worktreeKeepWhen: settings.storageCleanup.worktreeKeepWhen,
       worktreeAfterDays: null,
       worktreeSettledAfterDays: null,
+      worktreeDiscardAfterDays: null,
       worktreeOnMerge: false,
       worktreeOnDelete: false,
       worktreeUnchanged: false,
@@ -311,6 +317,7 @@ export function resolveWorktreeCleanup(
     worktreeKeepWhen,
     worktreeAfterDays,
     worktreeSettledAfterDays,
+    worktreeDiscardAfterDays,
     worktreeOnMerge,
     worktreeOnDelete,
     worktreeUnchanged,
@@ -319,6 +326,7 @@ export function resolveWorktreeCleanup(
     worktreeKeepWhen,
     worktreeAfterDays,
     worktreeSettledAfterDays,
+    worktreeDiscardAfterDays: worktreeDiscardAfterDays ?? null,
     worktreeOnMerge,
     worktreeOnDelete,
     worktreeUnchanged,

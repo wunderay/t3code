@@ -144,6 +144,7 @@ it.live("lays a plain wrapper out as links around its repositories' worktrees", 
       const root = taskFolder.root;
 
       assert.equal(branch, "feature");
+      assert.match(path.basename(root), /^feature-[0-9a-f]{8}$/);
       assert.deepEqual(
         { ...taskFolder, repositories: taskFolder.repositories.toSorted(byName) },
         {
@@ -1521,11 +1522,13 @@ it.live("keeps a repository git will not remove and removes the rest", () =>
         [api],
       );
 
+      yield* fileSystem.writeFileString(path.join(root, "notes.md"), "beside the links\n");
       const second = yield* taskFolders.remove({
         root,
         force: true,
         forget: true,
         projectCommands: "permitted",
+        inspect: () => Effect.succeed({ keep: null, force: true }),
       });
 
       assert.deepEqual(second.kept, []);

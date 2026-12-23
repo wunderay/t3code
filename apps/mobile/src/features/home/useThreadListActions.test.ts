@@ -7,7 +7,9 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  type ServerSettings,
   type ThreadTitleRegenerationOutcome,
+  DEFAULT_SERVER_SETTINGS,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -30,9 +32,17 @@ const state = vi.hoisted(() => ({
   requests: [] as {
     action: string;
     environmentId: string;
-    input: { threadId: string; orderKey?: string; snoozedUntil?: string; reason?: string };
+    input: {
+      threadId: string;
+      orderKey?: string;
+      snoozedUntil?: string;
+      reason?: string;
+      discardWorktree?: boolean;
+    };
   }[],
-  dialogs: [] as { onConfirm: () => void; onCancel?: () => void }[],
+  dialogs: [] as { message?: string; onConfirm: () => void; onCancel?: () => void }[],
+  settings: undefined as ServerSettings | undefined,
+  deletedWorktreeDiscard: false,
   alerts: [] as {
     title: string;
     buttons?: { text: string; onPress?: () => void }[];
@@ -67,7 +77,7 @@ vi.mock("expo-haptics", () => ({
 vi.mock("../../components/ui/Dialog", () => ({
   alert: (title: string, _message: string, buttons?: { text: string; onPress?: () => void }[]) =>
     state.alerts.push({ title, buttons }),
-  confirm: (dialog: { onConfirm: () => void; onCancel?: () => void }) => state.dialogs.push(dialog),
+  confirm: (dialog: (typeof state.dialogs)[number]) => state.dialogs.push(dialog),
 }));
 vi.mock("../archive/useArchivedThreadSnapshots", () => ({
   refreshArchivedThreadsForEnvironment: (environmentId: string) => {
@@ -108,8 +118,10 @@ vi.mock("../../state/atom-registry", async () => {
                     [...state.scopes.keys()].map((environmentId) => [
                       environmentId,
                       {
+                        settings: state.settings,
                         environment: {
                           capabilities: {
+                            deletedWorktreeDiscard: state.deletedWorktreeDiscard,
                             threadSettlement: true,
                             threadSnooze: true,
                             threadPinning: true,
@@ -276,6 +288,47 @@ describe("thread list operation permissions", () => {
     );
 
     expect(state.requests).toEqual([]);
+  });
+
+  it("lets the server discard worktrees only after a confirmation that says so", async () => {
+    const thread = makeThread({ branch: "feature", worktreePath: "/worktrees/feature" });
+    const other = { ...thread, id: ThreadId.make("other"), worktreePath: null };
+    const confirmed = async (settings: ServerSettings | undefined, discards: boolean) => {
+      state.settings = settings;
+      state.deletedWorktreeDiscard = discards;
+      state.dialogs = [];
+      state.requests = [];
+      const actions = useThreadListActions();
+      const deleted = new Promise<void>((resolve) => (state.onArchivedRefresh = resolve));
+      actions.confirmDeleteThread(thread);
+      state.dialogs[0]!.onConfirm();
+      await deleted;
+      await new Promise<unknown>((settled) => {
+        actions.confirmDeleteThreads([thread, other], undefined, settled);
+        state.dialogs[1]!.onConfirm();
+      });
+      return {
+        messages: state.dialogs.map(({ message }) => message),
+        discards: state.requests.map(({ input }) => input.discardWorktree === true),
+      };
+    };
+    expect(await confirmed(DEFAULT_SERVER_SETTINGS, true)).toEqual({
+      messages: [
+        expect.stringContaining("its worktree with everything in it"),
+        expect.stringContaining("their worktrees with everything in them"),
+      ],
+      discards: [true, true, false],
+    });
+    expect(await confirmed(DEFAULT_SERVER_SETTINGS, false)).toEqual({
+      messages: [
+        expect.stringContaining("unless it has local changes"),
+        expect.stringContaining("except those with local changes"),
+      ],
+      discards: [false, false, false],
+    });
+    const silent = await confirmed(undefined, true);
+    for (const message of silent.messages) expect(message).not.toContain("worktree");
+    expect(silent.discards).toEqual([false, false, false]);
   });
 
   it("rechecks permission after a retained delete confirmation, then clears the draft", async () => {

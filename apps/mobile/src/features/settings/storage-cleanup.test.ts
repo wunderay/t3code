@@ -7,22 +7,35 @@ const rules = {
   worktreeKeepWhen: "uncommitted-changes",
   worktreeAfterDays: null,
   worktreeSettledAfterDays: null,
+  worktreeDiscardAfterDays: null,
   worktreeOnMerge: false,
   worktreeOnDelete: false,
   worktreeUnchanged: false,
 } as const;
 
+const allOff = {
+  ...DEFAULT_SERVER_SETTINGS,
+  storageCleanup: { ...DEFAULT_SERVER_SETTINGS.storageCleanup, ...rules },
+};
+
 describe("hasStorageCleanupRules", () => {
   it("finds a rule on the machine or in one project's own worktree rules", () => {
-    expect(hasStorageCleanupRules(DEFAULT_SERVER_SETTINGS)).toBe(false);
+    expect(hasStorageCleanupRules(DEFAULT_SERVER_SETTINGS)).toBe(true);
+    expect(hasStorageCleanupRules(allOff)).toBe(false);
     expect(
       hasStorageCleanupRules({
-        ...DEFAULT_SERVER_SETTINGS,
-        storageCleanup: { ...DEFAULT_SERVER_SETTINGS.storageCleanup, logsAfterDays: 30 },
+        ...allOff,
+        storageCleanup: { ...allOff.storageCleanup, logsAfterDays: 30 },
+      }),
+    ).toBe(true);
+    expect(
+      hasStorageCleanupRules({
+        ...allOff,
+        storageCleanup: { ...allOff.storageCleanup, worktreeDiscardAfterDays: 2 },
       }),
     ).toBe(true);
     const project = (worktreeOnMerge: boolean) => ({
-      ...DEFAULT_SERVER_SETTINGS,
+      ...allOff,
       projectSettingsOverrides: {
         "/repo": {
           worktreeCleanup: { mode: "custom" as const, rules: { ...rules, worktreeOnMerge } },

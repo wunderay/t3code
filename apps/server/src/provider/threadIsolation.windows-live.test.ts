@@ -6,10 +6,12 @@ import * as NodePath from "node:path";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
+import type { ThreadId, ThreadIsolationOverride } from "@t3tools/contracts";
+import { assert, describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
@@ -104,6 +106,39 @@ for (const round of [1, 2]) {
 process.stdout.write("COMMITTED main index " + written + "\n");
 `;
 
+/**
+ * Writes a file again and again until it may, or for as long as it was told, saying both ends and
+ * what kept it from planting a hook beside the file.
+ */
+const WRITE = String.raw`
+const fs = require("node:fs");
+const path = require("node:path");
+const [file, begun, seconds] = process.argv.slice(2);
+const tried = (to) => { try { fs.writeFileSync(to, "x"); return "ok"; } catch (error) { return "denied:" + error.code; } };
+const first = tried(file);
+fs.writeFileSync(begun, "");
+const until = Date.now() + Number(seconds) * 1000;
+const again = () => {
+  const now = tried(file);
+  if (now !== "ok" && Date.now() < until) return setTimeout(again, 100);
+  const hook = tried(path.join(path.dirname(file), ".git", "hooks", "planted"));
+  process.stdout.write("WRITES first " + first + ", last " + now + ", hook " + hook + "\n");
+};
+again();
+`;
+
+/** Makes a folder beside itself, then says what kept it from moving .git and planting a hook. */
+const MOVE = String.raw`
+const fs = require("node:fs");
+const path = require("node:path");
+const tried = (act) => { try { act(); return "ok"; } catch (error) { return "denied:" + error.code; } };
+const git = path.join(__dirname, ".git");
+const made = tried(() => fs.mkdirSync(path.join(__dirname, process.argv[2])));
+const hook = tried(() => fs.writeFileSync(path.join(git, "hooks", "planted"), ""));
+const moved = tried(() => fs.renameSync(git, git + "-moved"));
+process.stdout.write("MOVES made " + made + ", git " + moved + ", hook " + hook + "\n");
+`;
+
 const hostEnv: NodeJS.ProcessEnv = { ...process.env };
 const say = (text: string) => Effect.log(`[srt-win live] ${text}`);
 
@@ -193,12 +228,25 @@ const windowsHost = (provider: "claude" | "codex") =>
       Effect.provideService(HostProcess.Environment, hostEnv),
     );
     const isolation = yield* Effect.service(ThreadIsolation).pipe(Effect.provide(context));
+    const settings = yield* Effect.service(ServerSettings.ServerSettingsService).pipe(
+      Effect.provide(context),
+    );
     // Node runs a script by the path it is given there: its real path reads folders above it.
     const start =
       provider === "claude"
         ? { command: process.execPath, args: [...NODE_KEEPS_PATHS, probe, ...ARGS] }
         : { command: shim, args: ARGS };
-    return { isolation, root, home, cwd, ownerConfigFile, keyVariable, folderVariable, start };
+    return {
+      isolation,
+      settings,
+      root,
+      home,
+      cwd,
+      ownerConfigFile,
+      keyVariable,
+      folderVariable,
+      start,
+    };
   });
 
 const icacls = (folder: string) =>
@@ -475,7 +523,9 @@ describe.skipIf(!live)(
         const { isolation, home, keyVariable } = yield* windowsHost("claude");
         const outer = NodePath.join(home, "outer");
         const inner = NodePath.join(outer, "inner");
+        const script = NodePath.join(inner, "move.cjs");
         NodeFS.mkdirSync(inner, { recursive: true });
+        NodeFS.writeFileSync(script, MOVE);
         NodeChildProcess.execFileSync("git", ["init", "-q"], { cwd: inner });
         const sandbox = (key: string, folder: string) =>
           Effect.gen(function* () {
@@ -490,31 +540,71 @@ describe.skipIf(!live)(
             });
             const args = launch!.args;
             const exec = args.slice(args.indexOf("relay") + 1, args.indexOf("--"));
-            return (command: string) =>
-              runToEnd(
-                exec[0]!,
-                [...exec.slice(1), "--", "C:\\Windows\\System32\\cmd.exe", "/d", "/c", command],
-                folder,
-              );
+            return (made: string) =>
+              Effect.gen(function* () {
+                const program = [process.execPath, ...NODE_KEEPS_PATHS, script, made];
+                const ran = yield* runToEnd(exec[0]!, [...exec.slice(1), "--", ...program], folder);
+                yield* say(`${made}: ${ran.stdout.trim()} ${ran.stderr.trim()}`);
+                assert.match(ran.stdout, /MOVES made ok, git denied:E\w+, hook denied:E\w+/);
+              });
           });
-        const held = Effect.fnUntraced(function* (
-          run: Effect.Success<ReturnType<typeof sandbox>>,
-          repository: string,
-          made: string,
-        ) {
-          yield* run(`mkdir ${made}`);
-          assert.isTrue(NodeFS.existsSync(NodePath.join(inner, NodePath.basename(made))));
-          yield* run(`ren ${repository} moved`);
-          assert.isTrue(NodeFS.existsSync(NodePath.join(inner, ".git", "HEAD")));
-          yield* run(`mkdir ${repository}\\hooks\\planted`);
-          assert.isFalse(NodeFS.existsSync(NodePath.join(inner, ".git", "hooks", "planted")));
-        });
         const inside = yield* sandbox("inner", inner);
-        yield* held(inside, ".git", "before");
+        yield* inside("before");
         const around = yield* sandbox("outer", outer);
-        yield* held(inside, ".git", "after");
-        yield* held(around, "inner\\.git", "inner\\around");
+        yield* inside("after");
+        yield* around("around");
         for (const key of ["inner", "outer"]) yield* isolation.release(key);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
+    it.live("gives a running sandbox a folder its thread gains, and takes it back once lost", () =>
+      Effect.gen(function* () {
+        const { isolation, settings, root, cwd, keyVariable } = yield* windowsHost("claude");
+        const extra = NodePath.join(root, "extra");
+        const script = NodePath.join(cwd, "write.cjs");
+        NodeFS.mkdirSync(extra);
+        NodeChildProcess.execFileSync("git", ["init", "-q"], { cwd: extra });
+        NodeFS.writeFileSync(script, WRITE);
+        const begun = (key: string) => NodePath.join(cwd, `${key}.begun`);
+        const session = (key: string, seconds: number) =>
+          Effect.gen(function* () {
+            const launch = yield* isolation.wrap({
+              provider: "claude",
+              command: process.execPath,
+              args: [
+                ...NODE_KEEPS_PATHS,
+                script,
+                NodePath.join(extra, `${key}.txt`),
+                begun(key),
+                String(seconds),
+              ],
+              cwd,
+              env: { PATH: hostEnv.PATH ?? "", [keyVariable]: SECRET_VALUE },
+              key,
+              thread: `thread-${key}`,
+            });
+            return (yield* runToEnd(launch!.command, launch!.args, cwd, launch!.env)).stdout;
+          });
+        const settles = (done: () => boolean) =>
+          Effect.promise(() => expect.poll(done, { timeout: 60_000, interval: 50 }).toBe(true));
+        const folders = (writableFolders: ReadonlyArray<string>) =>
+          settings.updateSettings({
+            threadIsolationOverrides: { ["thread-edited" as ThreadId]: { writableFolders } },
+          } as { threadIsolationOverrides: Record<ThreadId, ThreadIsolationOverride> });
+        const running = yield* session("edited", 60).pipe(Effect.forkChild);
+        yield* settles(() => NodeFS.existsSync(begun("edited")));
+        yield* folders([extra]);
+        const [gained, wrote] = yield* Effect.timed(Fiber.join(running));
+        yield* say(
+          `edit: a running sandbox wrote in its new folder after ${Duration.format(gained)}`,
+        );
+        assert.match(wrote, /WRITES first denied:\w+, last ok, hook denied:E(PERM|ACCES)/);
+        yield* folders([]);
+        assert.isTrue(yield* isolation.outgrown!("thread-edited"));
+        yield* isolation.release("edited");
+        yield* settles(() => !/srt-sandbox:(?!\(DENY\))/i.test(icacls(extra)));
+        assert.match(yield* session("after", 0), /WRITES first denied:\w+, last denied:/);
+        yield* isolation.release("after");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
 

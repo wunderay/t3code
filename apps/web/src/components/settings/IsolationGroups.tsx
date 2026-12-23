@@ -10,6 +10,7 @@ import {
   emptyIsolationGroup,
   GROUP_COPY,
   GROUP_FIELDS,
+  newIsolationGroupName,
   toggleIsolationGroup,
 } from "@t3tools/client-runtime/threadIsolation";
 import { useGT, useMessages } from "gt-react";
@@ -102,7 +103,7 @@ export function IsolationGroups({
             size="xs"
             variant="outline"
             disabled={locked}
-            onClick={() => add(emptyIsolationGroup(gt`New group`))}
+            onClick={() => add(emptyIsolationGroup(newIsolationGroupName(gt`New group`, groups)))}
           >
             <PlusIcon aria-hidden />
             {gt`New group`}
@@ -113,7 +114,13 @@ export function IsolationGroups({
               variant="outline"
               disabled={locked}
               onClick={() =>
-                add(androidIsolationGroup(android, config.environment.platform.os, home))
+                add(
+                  androidIsolationGroup(
+                    newIsolationGroupName(android, groups),
+                    config.environment.platform.os,
+                    home,
+                  ),
+                )
               }
             >
               <PlusIcon aria-hidden />

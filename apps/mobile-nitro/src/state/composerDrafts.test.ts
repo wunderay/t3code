@@ -194,10 +194,12 @@ const runId = RunId.make("queued");
 const detail = Atom.make({ projection: { runs: [{ id: runId, status: "queued" }] } }).pipe(
   Atom.keepAlive,
 );
+// Loaded here, not in a test: on a slow machine it takes longer than a test may.
+const { beginQueuedRunEdit, composerDraftKey, installMovedThreadDrafts } =
+  await import("./threadRun.ts");
 
 it("keeps a queued message's existing mention when the run starts during the edit", async () => {
   const { appAtomRegistry } = await import("./registry.ts");
-  const { beginQueuedRunEdit, composerDraftKey } = await import("./threadRun.ts");
   const record = threadContextRecord({ ...ref, threadId: ThreadId.make("other") }, "Release");
   const text = `Read ${formatComposerContextReference(record)}`;
   const target = { ...ref, threadId: ThreadId.make("queued-thread") };
@@ -226,7 +228,6 @@ const shell = Atom.make<{ handoff: (typeof ref & { state: "departed" }) | null }
 
 it("moves the unsent review note with the draft to the other machine", async () => {
   const { appAtomRegistry } = await import("./registry.ts");
-  const { installMovedThreadDrafts } = await import("./threadRun.ts");
   const {
     addReviewComment,
     pendingReviewCommentsAtom,

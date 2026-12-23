@@ -16,6 +16,7 @@ import {
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
 } from "@t3tools/client-runtime/state/threads";
+import { worktreeDeletion } from "@t3tools/client-runtime/worktree-deletion";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
 import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import {
@@ -37,6 +38,7 @@ import { m as mNow, type MessageResolver, useMessages } from "../../i18n/message
 import { environmentPresentations, environmentShell } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { readEnvironmentScope } from "../../state/server.ts";
+import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { type SwipeActionSpec, SwipeActions } from "../../ui/SwipeActions.tsx";
@@ -154,12 +156,13 @@ function archivedGroups(input: {
 async function runThreadAction(
   action: "unarchive" | "delete",
   thread: EnvironmentThreadShell,
+  discardWorktree = false,
 ): Promise<boolean> {
   if (!readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope)) return false;
   const command = action === "unarchive" ? threadEnvironment.unarchive : threadEnvironment.delete;
   const result = await runAtomCommand(appAtomRegistry, command, {
     environmentId: thread.environmentId,
-    input: { threadId: thread.id },
+    input: { threadId: thread.id, ...(discardWorktree ? { discardWorktree } : {}) },
   });
   if (result._tag === "Success") {
     appAtomRegistry.refresh(archivedSnapshotAtom(thread.environmentId));
@@ -182,15 +185,25 @@ async function runThreadAction(
 }
 
 async function confirmDelete(thread: EnvironmentThreadShell): Promise<boolean> {
+  const worktree = worktreeDeletion(
+    [thread],
+    appAtomRegistry.get(environmentServerConfigsAtom),
+    mNow,
+  );
   const confirmed = await confirmAlert({
     title: mNow(msg("Delete thread?")),
-    message: mNow(
-      msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
-    ),
+    message: [
+      mNow(
+        msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
+      ),
+      worktree.notice,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
     confirmTitle: mNow(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
   });
-  return confirmed && (await runThreadAction("delete", thread));
+  return confirmed && (await runThreadAction("delete", thread, worktree.discards(thread)));
 }
 
 async function openThreadActions(thread: EnvironmentThreadShell): Promise<void> {

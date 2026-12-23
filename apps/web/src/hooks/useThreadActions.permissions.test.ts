@@ -5,6 +5,8 @@ import {
   ProjectId,
   ThreadId,
   type ScopedThreadRef,
+  type ServerSettings,
+  DEFAULT_SERVER_SETTINGS,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -21,7 +23,16 @@ import {
 } from "../threadDetailsExpandedStore";
 
 const state = vi.hoisted(() => ({
-  serverConfig: { shellThreadFamilies: false },
+  serverConfig: {
+    shellThreadFamilies: false,
+    settings: undefined as ServerSettings | undefined,
+    environment: { capabilities: { deletedWorktreeDiscard: false } },
+  },
+  confirmThreadDelete: true,
+  /** What the status of a worktree says; null when it cannot be read. */
+  localChanges: false as boolean | null,
+  /** What removing a worktree without force fails with. */
+  removalFailure: null as object | null,
   familyLookupFails: false,
   scopes: new Map<string, Set<string>>(),
   threads: [] as {
@@ -54,7 +65,7 @@ const state = vi.hoisted(() => ({
   worktreeThreadIds: [] as ThreadId[],
   requests: [] as { action: string; environmentId: string; input: { threadId?: string } }[],
   localEffects: [] as string[],
-  confirm: vi.fn<(message: string) => Promise<boolean>>(),
+  confirm: vi.fn<(message: string, options?: object) => Promise<boolean>>(),
   toasts: [] as string[],
   afterRequest: undefined as ((action: string) => void) | undefined,
   onArchivedSnapshotRead: undefined as (() => void) | undefined,
@@ -89,7 +100,7 @@ vi.mock("../state/session", () => ({
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand:
     (action: string) =>
-    async (request: { environmentId: string; input: { threadId?: string } }) => {
+    async (request: { environmentId: string; input: { threadId?: string; force?: boolean } }) => {
       state.requests.push({ action, ...request });
       const scope =
         action === "removeWorktree" ? AuthSourceControlWriteScope : AuthOrchestrationOperateScope;
@@ -97,6 +108,12 @@ vi.mock("../state/use-atom-command", () => ({
         return AsyncResult.failure(Cause.fail(new Error("Server denied the request")));
       }
       state.afterRequest?.(action);
+      if (action === "refreshLocalStatus")
+        return state.localChanges === null
+          ? AsyncResult.failure(Cause.fail(new Error("Status failed")))
+          : AsyncResult.success({ hasWorkingTreeChanges: state.localChanges });
+      if (action === "removeWorktree" && state.removalFailure && !request.input.force)
+        return AsyncResult.failure(Cause.fail(state.removalFailure));
       return AsyncResult.success(undefined);
     },
 }));
@@ -159,7 +176,11 @@ vi.mock("../state/threads", () => ({
   ),
 }));
 vi.mock("../state/vcs", () => ({
-  vcsEnvironment: { removeWorktree: "removeWorktree", refreshStatus: "refreshStatus" },
+  vcsEnvironment: {
+    removeWorktree: "removeWorktree",
+    refreshStatus: "refreshStatus",
+    refreshLocalStatusForPicker: "refreshLocalStatus",
+  },
 }));
 vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
@@ -236,7 +257,7 @@ vi.mock("./useSettings", () => ({
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({
       sidebarThreadSortOrder: "createdAt",
-      confirmThreadDelete: true,
+      confirmThreadDelete: state.confirmThreadDelete,
       confirmThreadUnpin: true,
     }),
 }));
@@ -338,6 +359,11 @@ function archivedShell(
 
 beforeEach(() => {
   state.serverConfig.shellThreadFamilies = false;
+  state.serverConfig.settings = undefined;
+  state.serverConfig.environment.capabilities.deletedWorktreeDiscard = false;
+  state.confirmThreadDelete = true;
+  state.localChanges = false;
+  state.removalFailure = null;
   state.familyLookupFails = false;
   state.familyThreads = [];
   state.worktreeThreadIds = [];
@@ -514,7 +540,102 @@ describe("thread action permissions", () => {
       "delete",
       ...(expected === "removed" ? ["removeWorktree", "refreshStatus"] : []),
     ]);
+    // Only the server can see work the confirmation did not mention, so it must be able to refuse.
+    for (const { action, input } of state.requests)
+      if (action === "removeWorktree") expect(input).toMatchObject({ force: false });
   }
+
+  const deletions = () =>
+    state.requests.flatMap(({ action, input }) => (action === "delete" ? [input] : []));
+
+  it.each(["live", "archived"] as const)(
+    "lets the server discard the worktree only after saying so, for a thread that is %s",
+    async (source) => {
+      seedWorktreeThread();
+      if (source === "archived") {
+        state.threads = [];
+        state.archivedThreads = [archivedShell(target.threadId, "/worktrees/thread")];
+      }
+      state.serverConfig.settings = DEFAULT_SERVER_SETTINGS;
+      const confirmed = async (discards: boolean) => {
+        state.serverConfig.environment.capabilities.deletedWorktreeDiscard = discards;
+        state.confirm.mockClear();
+        state.requests = [];
+        await useThreadActions().confirmAndDeleteThread(target);
+        expect(state.confirm).toHaveBeenCalledTimes(1);
+        return state.confirm.mock.calls[0]![0];
+      };
+      expect(await confirmed(true)).toContain("its worktree with everything in it");
+      expect(deletions()).toEqual([{ threadId: target.threadId, discardWorktree: true }]);
+      expect(await confirmed(false)).toContain("unless it has local changes");
+      expect(deletions()).toEqual([{ threadId: target.threadId, discardWorktree: false }]);
+    },
+  );
+
+  it.each([
+    { name: "local changes", localChanges: true, asks: true },
+    { name: "no local changes", localChanges: false, asks: false },
+    { name: "a status that cannot be read", localChanges: null, asks: false },
+    { name: "local changes another thread keeps", localChanges: true, shared: true, asks: false },
+    { name: "local changes on an older server", localChanges: true, old: true, asks: false },
+  ])(
+    "without the confirmation setting, asks for a worktree with $name: $asks",
+    async ({ localChanges, asks, shared, old }) => {
+      seedWorktreeThread([
+        { id: ThreadId.make("child"), relationship: "subagent" },
+        ...(shared ? [{ id: ThreadId.make("fork"), relationship: "fork" as const }] : []),
+      ]);
+      state.serverConfig.settings = DEFAULT_SERVER_SETTINGS;
+      state.serverConfig.environment.capabilities.deletedWorktreeDiscard = old !== true;
+      state.confirmThreadDelete = false;
+      state.localChanges = localChanges;
+      state.confirm.mockResolvedValueOnce(false);
+      await useThreadActions().confirmAndDeleteThread(target);
+      expect(state.confirm).toHaveBeenCalledTimes(asks ? 1 : 0);
+      expect(deletions()).toEqual(
+        asks ? [] : [{ threadId: target.threadId, discardWorktree: false }],
+      );
+      if (!asks) return;
+      await useThreadActions().confirmAndDeleteThread(target);
+      expect(state.confirm).toHaveBeenLastCalledWith(
+        expect.stringContaining("its worktree with everything in it"),
+        { variant: "destructive" },
+      );
+      expect(deletions()).toEqual([{ threadId: target.threadId, discardWorktree: true }]);
+    },
+  );
+
+  it.each([
+    { name: "when told to", answer: true, forced: [false, true] },
+    { name: "not when declined", answer: false, forced: [false] },
+    { name: "not once another thread took it", answer: true, taken: true, forced: [false] },
+  ])("forces a refused worktree away $name", async ({ answer, taken, forced }) => {
+    seedWorktreeThread();
+    state.removalFailure = { _tag: "GitCommandError", detail: "untracked files: notes.txt" };
+    state.confirm.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+      if (taken) state.threads.push({ ...state.threads[0]!, id: ThreadId.make("late") });
+      return answer;
+    });
+    await useThreadActions().deleteThread(target);
+    expect(state.confirm).toHaveBeenLastCalledWith(
+      expect.stringContaining("untracked files: notes.txt"),
+      { variant: "destructive", confirmLabel: "Delete anyway" },
+    );
+    expect(
+      state.requests.flatMap(({ action, input }) =>
+        action === "removeWorktree" ? [(input as { force?: boolean }).force] : [],
+      ),
+    ).toEqual(forced);
+    expect(state.toasts).toEqual([]);
+  });
+
+  it("does not offer force when the removal failed for another reason", async () => {
+    seedWorktreeThread();
+    state.removalFailure = new Error("Connection lost");
+    await useThreadActions().deleteThread(target);
+    expect(state.confirm).toHaveBeenCalledOnce();
+    expect(state.toasts).toEqual(["Failed to delete worktree"]);
+  });
 
   it("offers to delete the worktree that only its side chats and subagents share", async () => {
     const sideChatId = ThreadId.make("side-chat");

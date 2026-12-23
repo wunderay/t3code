@@ -158,6 +158,15 @@ export function ThreadIsolationSection(props: {
               />
             ))}
           </SettingsSection>
+          <IsolationAccessFields
+            policy={policy}
+            disabled={(key) =>
+              !canWrite ||
+              pending ||
+              isManagedSettingPath(serverConfig.managedPolicy, "threadIsolationPolicy." + key)
+            }
+            onChange={(threadIsolationPolicy) => void write({ threadIsolationPolicy })}
+          />
           <IsolationGroups
             config={serverConfig}
             chosen={policy.groups}
@@ -168,15 +177,6 @@ export function ThreadIsolationSection(props: {
             }
             onChange={(groups) => void write({ threadIsolationPolicy: { groups } })}
             write={(patch) => void write(patch)}
-          />
-          <IsolationAccessFields
-            policy={policy}
-            disabled={(key) =>
-              !canWrite ||
-              pending ||
-              isManagedSettingPath(serverConfig.managedPolicy, "threadIsolationPolicy." + key)
-            }
-            onChange={(threadIsolationPolicy) => void write({ threadIsolationPolicy })}
           />
           <SettingsSection
             title={gt`Sandbox runtime`}

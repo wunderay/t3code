@@ -11,6 +11,7 @@ import type { MessageResolver } from "../../i18n/messages";
 const worktreeRuleOn = (rules: WorktreeCleanupRules) =>
   rules.worktreeAfterDays !== null ||
   rules.worktreeSettledAfterDays !== null ||
+  rules.worktreeDiscardAfterDays !== null ||
   rules.worktreeOnMerge ||
   rules.worktreeOnDelete ||
   rules.worktreeUnchanged;

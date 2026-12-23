@@ -214,6 +214,11 @@ const variablesOf = (entries: ReadonlyArray<string>, env: NodeJS.ProcessEnv) =>
     }),
   );
 
+const policyFolders = (policy: ThreadIsolationPolicy) => [
+  ...policy.writableFolders.map((folder) => `write:${folder}`),
+  ...policy.readableFolders.map((folder) => `read:${folder}`),
+];
+
 /** The dimensions of a policy that differ from thread isolation's defaults. */
 function changedDimensions(policy: ThreadIsolationPolicy): ReadonlyArray<string> {
   return [
@@ -257,14 +262,16 @@ const launcherProblem = (name: string) =>
 /** Why a policy cannot be applied as written, if it cannot. */
 type PolicyField = Exclude<keyof ThreadIsolationPolicy, "deniedPaths">;
 
+/** Whether an allowed host is written as `host:port`. */
+export const isHostEntry = (entry: string) =>
+  /^[A-Za-z0-9.-]+:\d{1,5}$|^\[[0-9A-Fa-f:]+\]:\d{1,5}$/.test(entry);
+
 /** Why a policy cannot be applied as written, if it cannot, and which of its fields says so. */
 function policyProblem(
   policy: ThreadIsolationPolicy,
   setHere: ReadonlySet<string>,
 ): { readonly field: PolicyField; readonly detail: string } | undefined {
-  const host = policy.hosts.find(
-    (entry) => !/^[A-Za-z0-9.-]+:\d{1,5}$|^\[[0-9A-Fa-f:]+\]:\d{1,5}$/.test(entry),
-  );
+  const host = policy.hosts.find((entry) => !isHostEntry(entry));
   if (host !== undefined) {
     return { field: "hosts", detail: `the allowed host "${host}" is not written as host:port` };
   }
@@ -1555,15 +1562,23 @@ const startProxy = (
 ) =>
   Effect.acquireRelease(
     Effect.callback<
-      { readonly servers: ReadonlyArray<NodeHttp.Server>; readonly port: number },
+      {
+        readonly servers: ReadonlyArray<NodeHttp.Server>;
+        readonly port: number;
+        /** Ends the open connections a launch may no longer have, after its hosts changed. */
+        readonly recheck: () => void;
+      },
       ThreadIsolationError
     >((resume) => {
+      const open = new Map<NodeNet.Socket | NodeHttp.ServerResponse, () => boolean>();
+      const recheck = () => {
+        for (const [client, refused] of open) if (refused()) client.destroy();
+      };
       const allowed = (request: NodeHttp.IncomingMessage) =>
         allowedFor(proxyUser(request.headers["proxy-authorization"])) ?? [];
       // Plain HTTP is this server's MCP endpoint, or a host the launch lists: a model served on
       // this machine speaks it, and a client sends it to a proxy whole, with no tunnel.
-      const onRequest = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => {
-        const url = URL.parse(request.url ?? "");
+      const plainTarget = (url: URL | null, request: NodeHttp.IncomingMessage) => {
         const reachable = allowed(request);
         const shared = sharedFor(proxyUser(request.headers["proxy-authorization"])) ?? [];
         const target =
@@ -1573,15 +1588,17 @@ const startProxy = (
                 ...(reachable === "any" ? [] : reachable),
                 ...(mcp === undefined ? [] : [mcp]),
               ]);
-        if (
-          url === null ||
-          url.protocol !== "http:" ||
-          !(
-            (mcp !== undefined && allowsTarget(target, [mcp]) && isMcpPath(url.pathname)) ||
+        return url?.protocol === "http:" &&
+          ((mcp !== undefined && allowsTarget(target, [mcp]) && isMcpPath(url.pathname)) ||
             (allowsTarget(target, shared) && !isThisServer(target, mcp)) ||
-            (reachable !== "any" && allowsTarget(target, reachable) && !isThisServer(target, mcp))
-          )
-        ) {
+            (reachable !== "any" && allowsTarget(target, reachable) && !isThisServer(target, mcp)))
+          ? target
+          : undefined;
+      };
+      const onRequest = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => {
+        const url = URL.parse(request.url ?? "");
+        const target = plainTarget(url, request);
+        if (url === null || target === undefined) {
           response.writeHead(403).end();
           return;
         }
@@ -1596,6 +1613,11 @@ const startProxy = (
           },
         );
         upstream.on("error", () => response.destroy());
+        open.set(response, () => plainTarget(url, request) === undefined);
+        response.on("close", () => {
+          open.delete(response);
+          if (!response.writableFinished) upstream.destroy();
+        });
         request.pipe(upstream);
       };
       const onConnect = (
@@ -1612,13 +1634,16 @@ const startProxy = (
           return;
         }
         const reachable = allowed(request);
-        const shared = sharedFor(proxyUser(request.headers["proxy-authorization"])) ?? [];
+        const sharedNow = () => sharedFor(proxyUser(request.headers["proxy-authorization"])) ?? [];
+        const shared = sharedNow();
         const target = namedTarget(request.url ?? "", reachable === "any" ? [] : reachable);
         const split = splitTarget(target);
         if (split === undefined || refusesTunnel(target, reachable, mcp, shared)) {
           client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
           return;
         }
+        open.set(client, () => refusesTunnel(target, allowed(request), mcp, sharedNow()));
+        client.on("close", () => open.delete(client));
         const { host, port } = split;
         const elsewhere = reachable === "any" && !allowsTarget(target, shared);
         (parent?.open(host, port) ?? connectDirectly(host, port, elsewhere)).then(
@@ -1657,6 +1682,7 @@ const startProxy = (
           resume(
             Effect.succeed({
               servers,
+              recheck,
               port: typeof address === "object" && address !== null ? address.port : 0,
             }),
           );
@@ -2061,6 +2087,12 @@ export interface ThreadIsolationShape {
     readonly session: string;
   }) => Effect.Effect<void, ThreadIsolationError>;
   /**
+   * Whether this thread's next turn is to start its session again: its sandbox was given folders
+   * the settings no longer name, taken back once the session ends, or takes no edited hosts.
+   * Absent on a server started before sandboxes took edits, which a live build keeps using.
+   */
+  readonly outgrown?: ((thread: string) => Effect.Effect<boolean>) | undefined;
+  /**
    * Whether this thread's provider process would start sandboxed now: exactly when `check`
    * leaves the thread to `wrap`. Absent means no.
    */
@@ -2441,7 +2473,13 @@ const make = Effect.gen(function* () {
   });
 
   const proxyLock = yield* Semaphore.make(1);
-  let proxy: { readonly socket: string | undefined; readonly port: number } | undefined;
+  let proxy:
+    | {
+        readonly socket: string | undefined;
+        readonly port: number;
+        readonly recheck: () => void;
+      }
+    | undefined;
   // A Unix socket path holds at most 107 bytes; a long state folder gets one in /tmp instead.
   const proxySocketPath = Effect.gen(function* () {
     const preferred = path.join(serverFolder, "proxy.sock");
@@ -2468,7 +2506,7 @@ const make = Effect.gen(function* () {
       if (proxy !== undefined) return proxy;
       // Docker, the socket's only user, does not run on Windows; srt-win reaches only its ports.
       const socket = platform === "win32" ? undefined : yield* proxySocketPath;
-      const { port } = yield* startProxy(
+      const { port, recheck } = yield* startProxy(
         socket,
         platform === "win32" ? SRT_WIN_PROXY_PORTS : [0],
         (id) => proxyHosts.get(id),
@@ -2476,7 +2514,7 @@ const make = Effect.gen(function* () {
         mcp,
         yield* loadParentProxy,
       ).pipe(Effect.provideService(Scope.Scope, layerScope));
-      proxy = { socket, port };
+      proxy = { socket, port, recheck };
       return proxy;
     }),
   );
@@ -3278,8 +3316,21 @@ const make = Effect.gen(function* () {
     /** On Windows: the empty .git files this key needs in folders without git. */
     placeholders?: Set<string>;
     thread?: string | undefined;
+    /** By proxy user name: the hosts a launch may reach under a policy, for one edited live. */
+    hostsUnder?: Map<string, (policy: ThreadIsolationPolicy) => ReadonlyArray<string> | "any">;
+    /** On Windows: the folders its latest launch was given, and how it is given more. */
+    folders?: {
+      given: ReadonlySet<string>;
+      /** Held from when a grant of its own begins, which the release of the launch waits for. */
+      readonly lock: Semaphore.Semaphore;
+      readonly give: (
+        policy: ThreadIsolationPolicy,
+      ) => Effect.Effect<unknown, ThreadIsolationError | NotIsolated>;
+    };
   }
   const launches = new Map<string, Launched>();
+  /** By key: the threads the Windows bridge runs, whose sandbox takes no edit. */
+  const bridged = new Map<string, string>();
 
   /**
    * One sign-in copy per provider account, given to every live isolated session without its
@@ -4507,12 +4558,21 @@ const make = Effect.gen(function* () {
       );
     }
     if (holder !== undefined) {
-      // While the sandbox account still has its folders: it alone can open what it kept private.
-      yield* handBackNow(launched).pipe(
+      // A folder still being given counts among its own, with the guards that came with it.
+      yield* (launched.folders?.lock.withPermits(1)(Effect.void) ?? Effect.void).pipe(
+        // While the sandbox account still has its folders: it alone can open what it kept private.
+        Effect.andThen(handBackNow(launched)),
         Effect.ensuring(
           Effect.sync(() => {
             const now = lingering.get(holder.pid);
-            if (now !== undefined) lingering.set(holder.pid, { ...now, busy: false });
+            if (now === undefined) return;
+            lingering.set(holder.pid, {
+              ...now,
+              guards: launched.guards,
+              placeholders: launched.placeholders,
+              uses: stillNamed(launched.uses ?? now.uses, now.lost),
+              busy: false,
+            });
           }),
         ),
       );
@@ -4530,7 +4590,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    // Closing a session never waits for another thread's grant, which can take minutes.
+    // This never waits for another thread's grant, which can take minutes.
     if (holder !== undefined || launched.placeholders !== undefined) {
       const settled = yield* grantLock.withPermitsIfAvailable(1)(settle);
       if (settled._tag === "None")
@@ -4580,6 +4640,104 @@ const make = Effect.gen(function* () {
         marks.set(key, { thread, reason });
       }
     });
+  const isolationRequired = isThreadIsolationRequired(settings.managedPolicy);
+  /** A thread's policy with the group folders this machine has, the writable ones made. */
+  const policyHere = Effect.fn("ThreadIsolation.policyHere")(function* (
+    stored: Parameters<typeof effectivePolicy>[0],
+    threads: ReadonlyArray<string>,
+  ) {
+    const { groups } = effectivePolicy(stored, threads);
+    const writable = groups.flatMap((group) => group.writableFolders);
+    yield* Effect.forEach(writable.filter(path.isAbsolute), makeFolderIfMissing);
+    const named = [...writable, ...groups.flatMap((group) => group.readableFolders)];
+    const here = yield* existing(named);
+    const missing = new Set(named.filter((folder) => !here.includes(folder)));
+    return effectivePolicy(stored, threads, missing, settings.managedPolicy).policy;
+  });
+
+  /**
+   * Applies an edited policy to the sandboxes that run: network access and hosts
+   * everywhere, both ways, and on Windows the folders added. The rest, a folder taken off
+   * included, waits for the next turn, which starts the session again (ProviderSessionManager's restartsForIsolation).
+   */
+  const policyNow = Effect.fn("ThreadIsolation.policyNow")(function* (launched: Launched) {
+    const now = Option.getOrUndefined(yield* settings.getSettings.pipe(Effect.option));
+    const threads = threadsOf(launched.thread);
+    if (!now?.threadIsolation) return undefined;
+    if (effectivePolicy(now, threads).own?.disabled && !isolationRequired) return undefined;
+    return yield* policyHere(now, threads);
+  });
+  const outgrown = Effect.fn("ThreadIsolation.outgrown")(function* (thread: string) {
+    // It started with the defaults alone, so the next start is to say what it cannot apply.
+    if ([...bridged.values()].includes(thread)) {
+      const now = Option.getOrUndefined(yield* settings.getSettings.pipe(Effect.option));
+      const { policy } = effectivePolicy(now, threadsOf(thread));
+      if (changedDimensions(policy).length > 0) return true;
+    }
+    for (const launched of launches.values()) {
+      if (launched.thread !== thread || launched.folders === undefined) continue;
+      const { holder, lost } = launched;
+      // Its account has them until the session ends, whatever its last start was given.
+      if (
+        lost !== undefined &&
+        [...(holder?.rows ?? [])].some(([folder, { access }]) =>
+          [...(access === "none" ? [] : lost.read), ...(access === "write" ? lost.write : [])].some(
+            (outer) => holdsFolder(outer, folder),
+          ),
+        )
+      )
+        return true;
+      const policy = yield* policyNow(launched);
+      if (policy === undefined) continue;
+      const now = new Set(policyFolders(policy));
+      if ([...launched.folders.given].some((entry) => !now.has(entry))) return true;
+    }
+    return false;
+  });
+  /** Gives a sandbox that runs the folders its settings gained, once no other grant runs. */
+  const giveAdded = (launched: Launched) =>
+    grantLock
+      .withPermits(1)(
+        // Its own lock only now: a release waits for a grant that has begun, not for its turn.
+        Effect.suspend(() => {
+          const { folders } = launched;
+          if (folders === undefined) return Effect.void;
+          return folders.lock.withPermits(1)(
+            Effect.gen(function* () {
+              const latest = yield* policyNow(launched);
+              if (latest === undefined || ![...launches.values()].includes(launched)) return;
+              const wanted = policyFolders(latest);
+              const added = wanted.filter((entry) => !folders.given.has(entry));
+              if (added.length === 0) return;
+              // Counted before the grant is made: taken off meanwhile, it was given all the same.
+              const before = folders.given;
+              folders.given = new Set([...before, ...added]);
+              yield* folders
+                .give(latest)
+                .pipe(Effect.tapError(() => Effect.sync(() => (folders.given = before))));
+            }),
+          );
+        }),
+      )
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Thread isolation could not give a running sandbox its new folders", {
+            detail: error._tag === "NotIsolated" ? error.reason : error.detail,
+          }),
+        ),
+        // Apart from what asks for it: a grant writes the access of every file there is.
+        Effect.forkIn(layerScope),
+      );
+  const applyLive = Effect.gen(function* () {
+    for (const launched of launches.values()) {
+      const policy = yield* policyNow(launched);
+      if (policy === undefined) continue;
+      for (const [id, hosts] of launched.hostsUnder ?? [])
+        if (proxyHosts.has(id)) proxyHosts.set(id, hosts(policy));
+      if (launched.folders !== undefined) yield* giveAdded(launched);
+    }
+    proxy?.recheck();
+  });
   const foldersIn = (stored: Effect.Success<typeof settings.getSettings>) => {
     const policies = [
       [],
@@ -4643,6 +4801,7 @@ const make = Effect.gen(function* () {
             yield* changing(() => marks.clear());
             yield* endLingering(() => true).pipe(Effect.forkIn(layerScope));
           }
+          yield* applyLive;
           // A folder taken off the kept list loses the access now, not at some later start. The
           // list is read once the lock is held: a start may have been granting for minutes.
           yield* keptLock
@@ -4667,6 +4826,7 @@ const make = Effect.gen(function* () {
     const launched = launches.get(stateKey);
     return changing(() => {
       if (launches.get(stateKey) !== launched) return;
+      bridged.delete(key);
       live.delete(key);
       released.add(key);
       marks.delete(key);
@@ -4787,7 +4947,6 @@ const make = Effect.gen(function* () {
           thread: input.thread,
         }).pipe(Effect.andThen(mark(input.key, input.thread, reason)), Effect.as(undefined));
 
-  const isolationRequired = isThreadIsolationRequired(settings.managedPolicy);
   const disabledReason = "sandbox disabled for this thread";
   // Each admitted thread's ancestors, for its launches' wraps, which name only the thread.
   const lineages = new Map<string, ReadonlyArray<string>>();
@@ -4865,12 +5024,7 @@ const make = Effect.gen(function* () {
       yield* mark(input.key, input.thread, disabledReason);
       return;
     }
-    const writable = groups.flatMap((group) => group.writableFolders);
-    yield* Effect.forEach(writable.filter(path.isAbsolute), makeFolderIfMissing);
-    const named = [...writable, ...groups.flatMap((group) => group.readableFolders)];
-    const here = yield* existing(named);
-    const missing = new Set(named.filter((folder) => !here.includes(folder)));
-    const { policy } = effectivePolicy(stored, threads, missing, settings.managedPolicy);
+    const policy = yield* policyHere(stored, threads);
     const place = placeOf(own, groups);
     const detection = chooseBackend(yield* current, platform, policy.backend);
     // Only a Windows srt launch takes a thread's lingering grants over; any other ends them.
@@ -4971,6 +5125,7 @@ const make = Effect.gen(function* () {
         Effect.mapError((error) => new NotIsolated({ reason: error.message })),
         Effect.tapError(() => forget),
       );
+      bridged.set(input.key, input.thread);
       return {
         backend: "windows" as const,
         command: launch.command,
@@ -5217,7 +5372,9 @@ const make = Effect.gen(function* () {
       detection,
       policy,
       env,
-      hosts: reachableHosts(chosen, known.hosts, signIn),
+      chosen,
+      hostsUnder: (now) => reachableHosts(now, known.hosts, signIn),
+      foldersUnder: (now) => ownerFolders(now, place, git.writable),
       deniedPaths: chosen.deniedPaths,
       executable,
       start,
@@ -5357,7 +5514,9 @@ const make = Effect.gen(function* () {
       detection,
       policy,
       env,
-      hosts: reachableHosts(chosen, PROVIDER_HOSTS[input.provider], access.hosts),
+      chosen,
+      hostsUnder: (now) => reachableHosts(now, PROVIDER_HOSTS[input.provider], access.hosts),
+      foldersUnder: (now) => ownerFolders(now, place, git.writable),
       deniedPaths: chosen.deniedPaths,
       executable,
       start,
@@ -5430,9 +5589,14 @@ const make = Effect.gen(function* () {
       readonly privateHome: string;
       readonly launched: Launched;
       readonly proxyId: string;
+      /**
+       * For a sandbox that runs already and gains folders, whose caller holds the grant lock:
+       * asked right before the grant, whether it may still be made.
+       */
+      readonly recheck?: Effect.Effect<void, ThreadIsolationError>;
     },
   ) {
-    const { policy, launched } = input;
+    const { policy, launched, recheck } = input;
     // First, so no launch from here on denies them; what an earlier one denied ends below.
     const ownGitDirs = policy.writable.filter(isWorktreeGitDir);
     if (ownGitDirs.length > 0) {
@@ -5669,9 +5833,12 @@ const make = Effect.gen(function* () {
           guard.unref();
         }
         watch.owners += 1;
+        let owns = true;
         launched.guards.set(entry, {
+          // Once: a worktree's removal closes them while its session still ends.
           close: () => {
-            if ((watch.owners -= 1) === 0) watch.close();
+            if (owns && (watch.owners -= 1) === 0) watch.close();
+            owns = false;
           },
         });
       }
@@ -5753,7 +5920,7 @@ const make = Effect.gen(function* () {
     // Before the kept access is asked for: from here on no other thread's end takes it back.
     const relaunched = launched.uses !== undefined;
     launched.uses = { read: reads, write: writable };
-    yield* keepAccess(windows.account, kept, protectFirst);
+    if (recheck === undefined) yield* keepAccess(windows.account, kept, protectFirst);
     // A denial another thread's launch left on a folder above one of these (a repository's
     // .git/modules, above this submodule's) outranks the kept access: srt-win's own does not lose.
     const outranked = yield* Effect.filter(kept.length === 0 ? [] : writable, (folder) =>
@@ -5826,9 +5993,11 @@ const make = Effect.gen(function* () {
     const holder = launched.holder;
     // What the thread's last session held and this one did not take over is let go before it
     // starts.
-    yield* holdIdlePlaceholders(windows.account);
-    yield* endLingeringOf(thread);
-    yield* grantLock.withPermits(1)(
+    if (recheck === undefined) {
+      yield* holdIdlePlaceholders(windows.account);
+      yield* endLingeringOf(thread);
+    }
+    yield* grantLock.withPermits(recheck === undefined ? 1 : 0)(
       Effect.gen(function* () {
         // What any holder has serves this thread too, the account being one, and in the folders
         // below it that inherit: srt-win would write every file's access once more.
@@ -5881,6 +6050,7 @@ const make = Effect.gen(function* () {
           toGrant.write.some((folder) => !holdsFolder(root, folder))
         )
           yield* protect(toGrant.write);
+        if (recheck !== undefined) yield* recheck;
         const detail = yield* give(holder, toGrant, ids);
         if (detail === undefined) return;
         return yield* fail(
@@ -5937,9 +6107,12 @@ const make = Effect.gen(function* () {
     }
     // Written after the grant, so it inherits the sandbox account's access to the private tmp;
     // the launcher deletes it once read, and the thread's release removes the folder.
-    yield* fs
-      .writeFileString(spec, built.spec, { flag: "wx" })
-      .pipe(Effect.mapError(failWith("Thread isolation could not hand the thread its variables.")));
+    if (recheck === undefined)
+      yield* fs
+        .writeFileString(spec, built.spec, { flag: "wx" })
+        .pipe(
+          Effect.mapError(failWith("Thread isolation could not hand the thread its variables.")),
+        );
     // The relay and srt-win run as the owner, with the server's environment; the thread gets the spec.
     const env = Object.fromEntries(
       Object.entries(hostEnvironment).filter(
@@ -5955,7 +6128,9 @@ const make = Effect.gen(function* () {
     policy: givenPolicy,
     deniedPaths,
     env: givenEnv,
-    hosts,
+    chosen,
+    hostsUnder,
+    foldersUnder,
     executable,
     start,
     args,
@@ -5971,7 +6146,9 @@ const make = Effect.gen(function* () {
     /** The owner's denied paths as written: absolute, or inside the thread's folder. */
     readonly deniedPaths: ReadonlyArray<string>;
     readonly env: Record<string, string>;
-    readonly hosts: ReadonlyArray<string> | "any";
+    readonly chosen: ThreadIsolationPolicy;
+    readonly hostsUnder: (policy: ThreadIsolationPolicy) => ReadonlyArray<string> | "any";
+    readonly foldersUnder: (policy: ThreadIsolationPolicy) => ReturnType<typeof ownerFolders>;
     readonly executable: string;
     /** On Windows: how the program starts, a Node script with Node itself. */
     readonly start: ReadonlyArray<string> | undefined;
@@ -5985,14 +6162,14 @@ const make = Effect.gen(function* () {
   }) {
     // Only what is there: srt would hold an absent path with an empty file of that name. By the
     // file each names, as grants are, so a link or another spelling is the same path.
-    const denied = [
-      ...new Set(
-        yield* Effect.forEach(
-          yield* existing(deniedPaths.map((entry) => path.resolve(givenPolicy.cwd, entry))),
-          realPath,
-        ),
-      ),
-    ];
+    const blockedNow = existing(
+      deniedPaths.map((entry) => path.resolve(givenPolicy.cwd, entry)),
+    ).pipe(
+      Effect.flatMap((found) => Effect.forEach(found, realPath)),
+      Effect.flatMap(folderIds),
+    );
+    const blocked = yield* blockedNow;
+    const denied = [...blocked.keys()];
     const folder = yield* realPath(givenPolicy.workdir ?? givenPolicy.cwd);
     const holding = denied.find((entry) => deniedHolds(entry, folder, platform));
     if (holding !== undefined) {
@@ -6008,6 +6185,11 @@ const make = Effect.gen(function* () {
     }
     const proxyId = unguessable();
     launched.proxyIds.push(proxyId);
+    // Read again once an edit would reach this launch: one made since the start read the
+    // settings starts no session again, so it would be missed.
+    (launched.hostsUnder ??= new Map()).set(proxyId, hostsUnder);
+    proxyHosts.set(proxyId, hostsUnder(chosen));
+    const hosts = hostsUnder((yield* policyNow(launched)) ?? chosen);
     proxyHosts.set(proxyId, hosts);
     // macOS's sandbox reaches no loopback port but its proxy's, and shares the host's: none is shared.
     const ports = [
@@ -6084,15 +6266,71 @@ const make = Effect.gen(function* () {
             const runtime = sandbox;
             // srt-win's grants take seconds, so they are made outside the lock every launch takes.
             if (runtime.windows !== undefined) {
-              return windowsCommand(runtime.manager, runtime.windows, {
-                policy,
-                env,
-                argv: [...(start ?? [executable]), ...args],
-                tmp,
-                privateHome,
-                launched,
-                proxyId,
+              const windows = runtime.windows;
+              const command = (
+                under: IsolationPolicy,
+                recheck?: Effect.Effect<void, ThreadIsolationError>,
+              ) =>
+                windowsCommand(runtime.manager, windows, {
+                  policy: under,
+                  env,
+                  argv: [...(start ?? [executable]), ...args],
+                  tmp,
+                  privateHome,
+                  launched,
+                  proxyId,
+                  ...(recheck === undefined ? {} : { recheck }),
+                });
+              const lock = yield* Semaphore.make(1);
+              // All the sandbox has by now: a folder taken off stays until the session ends.
+              let held = policy;
+              const give = Effect.fn("ThreadIsolation.giveFolders")(function* (
+                now: ThreadIsolationPolicy,
+              ) {
+                // Its denials are the start's: with others chosen or a blocked path made since,
+                // the next turn's start gives all.
+                const recheck = Effect.gen(function* () {
+                  if (
+                    now.deniedPaths.join("\n") !== deniedPaths.join("\n") ||
+                    encodeJson([...(yield* blockedNow)]) !== encodeJson([...blocked])
+                  )
+                    return yield* fail("the blocked paths changed as well");
+                });
+                const more = yield* foldersUnder(now);
+                const unkept = (held.kept ?? []).filter((entry) => !more.writable.includes(entry));
+                const added = withoutDenied(
+                  {
+                    ...held,
+                    // One kept only since is granted like any other until the next start keeps it.
+                    kept: (held.kept ?? []).filter((entry) => more.kept.includes(entry)),
+                    writable: [
+                      ...new Set([
+                        ...held.writable.filter((entry) => !unkept.includes(entry)),
+                        ...more.writable,
+                      ]),
+                    ],
+                    readable: [...new Set([...held.readable, ...more.readable])],
+                    protected: [...new Set([...held.protected, ...more.protected])],
+                  },
+                  platform,
+                );
+                yield* command(added, recheck);
+                held = added;
               });
+              // Only once it has its own folders: until then the start itself grants.
+              return command(policy).pipe(
+                Effect.tap(() =>
+                  Effect.suspend(() => {
+                    launched.folders = {
+                      given: new Set(policyFolders(chosen)),
+                      lock: launched.folders?.lock ?? lock,
+                      give,
+                    };
+                    // For what an edit added since the start read the settings.
+                    return giveAdded(launched);
+                  }),
+                ),
+              );
             }
             const filesystem = srtSettings(
               { ...policy, readable: [...policy.readable, ...runtime.readable] },
@@ -6222,6 +6460,7 @@ const make = Effect.gen(function* () {
     status,
     subscribeChanges: Effect.map(PubSub.subscribe(changes), Stream.fromSubscription),
     check,
+    outgrown,
     isolates,
     wrap,
     validatePreparedWorkspace: (key, cwd) =>

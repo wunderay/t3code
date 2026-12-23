@@ -59,6 +59,7 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import {
   effectivePolicy,
+  isHostEntry,
   ThreadIsolation,
   ThreadIsolationError,
 } from "../provider/threadIsolation.ts";
@@ -3896,7 +3897,12 @@ export const layerWithOptions = (
               Effect.map((settings) => {
                 if (!settings.threadIsolation) return "off";
                 const { policy, own } = effectivePolicy(settings, [threadId, ...lineage]);
-                return JSON.stringify([policy, own?.disabled]);
+                // Hosts change in the sandbox that runs: they start no session again, but for one
+                // written wrongly, which only a start tells the owner, or a sandbox that takes none.
+                const hosts = policy.hosts.filter(
+                  (host) => threadIsolation.outgrown === undefined || !isHostEntry(host),
+                );
+                return JSON.stringify([{ ...policy, hosts }, own?.disabled]);
               }),
               Effect.orElseSucceed(() => undefined),
             ),
@@ -3922,7 +3928,11 @@ export const layerWithOptions = (
         function* (entry: LiveSessionEntry, threadId: ThreadId) {
           if (entry.isolationKey === undefined) return false;
           const now = yield* isolationKey(threadId, yield* ancestorsOf(threadId));
-          if (now === undefined || now === entry.isolationKey) return false;
+          if (now === undefined) return false;
+          if (now === entry.isolationKey) {
+            const { outgrown } = threadIsolation;
+            if (outgrown === undefined || !(yield* outgrown(threadId))) return false;
+          }
           if ([...entry.attachedThreadIds].some((attached) => attached !== threadId)) return false;
           return yield* sessionIsQuiet(entry);
         },

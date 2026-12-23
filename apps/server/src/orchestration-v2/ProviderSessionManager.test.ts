@@ -3156,6 +3156,7 @@ const openUnisolatable = <E>(
     Parameters<typeof layerTest>[0],
     "hasPendingBackgroundWork" | "portDiscoveryLayer" | "startTurn"
   > = {},
+  layerIsolation = layerThreadIsolation,
 ) =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
@@ -3247,7 +3248,7 @@ const openUnisolatable = <E>(
           idleTimeoutMs: 60_000,
           driver: ProviderDriverKind.make(driver),
           ...runtimeOptions,
-        }).pipe(Layer.provideMerge(layerThreadIsolation(settings(threadId)))),
+        }).pipe(Layer.provideMerge(layerIsolation(settings(threadId)))),
       ),
     );
   });
@@ -3342,42 +3343,106 @@ it.effect(
           });
           yield* reopen;
           assert.equal(yield* openCount, 1);
+          // Hosts change in the sandbox that runs.
+          yield* updateSettings({ threadIsolationPolicy: { hosts: ["example.com:443"] } });
+          yield* reopen;
+          assert.equal(yield* openCount, 1);
+          // One written wrongly is for a start to refuse.
+          yield* updateSettings({ threadIsolationPolicy: { hosts: ["example.com"] } });
+          yield* reopen;
+          assert.equal(yield* openCount, 2);
           // A policy edit restarts it before the next turn, once.
           yield* updateSettings({ threadIsolationPolicy: { network: "any" } });
           yield* reopen;
-          assert.equal(yield* openCount, 2);
+          assert.equal(yield* openCount, 3);
           yield* reopen;
-          assert.equal(yield* openCount, 2);
+          assert.equal(yield* openCount, 3);
           // A group nobody names is not this thread's; editing the one it names restarts it.
-          const group = (hosts: ReadonlyArray<string>) =>
+          const group = (environment: ReadonlyArray<string>) =>
             updateSettings({
               threadIsolationGroups: {
                 mobile: {
                   name: "Mobile",
-                  hosts,
+                  hosts: [],
                   sharedPorts: [],
                   readableFolders: [],
                   writableFolders: [],
-                  environment: [],
+                  environment,
                 },
               },
             });
-          yield* group(["a.example:443"]);
-          yield* reopen;
-          assert.equal(yield* openCount, 2);
-          yield* updateSettings({ threadIsolationPolicy: { groups: ["mobile"] } });
+          yield* group(["JAVA_HOME"]);
           yield* reopen;
           assert.equal(yield* openCount, 3);
-          yield* group(["a.example:443", "b.example:443"]);
+          yield* updateSettings({ threadIsolationPolicy: { groups: ["mobile"] } });
           yield* reopen;
           assert.equal(yield* openCount, 4);
+          yield* group(["JAVA_HOME", "ANDROID_HOME"]);
+          yield* reopen;
+          assert.equal(yield* openCount, 5);
           // So does turning isolation off.
           yield* updateSettings({ threadIsolation: false });
           yield* reopen;
-          assert.equal(yield* openCount, 5);
+          assert.equal(yield* openCount, 6);
         }),
       );
     }),
+);
+
+it.effect("ProviderSessionManagerV2 restarts a session whose sandbox has a folder taken off", () =>
+  Effect.gen(function* () {
+    // Given while it ran and taken off again, its settings are those it started under.
+    const outgrown = yield* Ref.make(false);
+    yield* openUnisolatable(
+      "cursor",
+      (threadId) => ({ threadIsolationOverrides: { [threadId]: { disabled: true } } }),
+      ({ openCount, reopen }) =>
+        Effect.gen(function* () {
+          yield* Ref.set(outgrown, true);
+          yield* reopen;
+          assert.equal(yield* openCount, 2);
+          yield* Ref.set(outgrown, false);
+          yield* reopen;
+          assert.equal(yield* openCount, 2);
+        }),
+      {},
+      (settings) =>
+        Layer.effect(
+          ThreadIsolation.ThreadIsolation,
+          Effect.map(ThreadIsolation.ThreadIsolation, (service) => ({
+            ...service,
+            outgrown: () => Ref.get(outgrown),
+          })),
+        ).pipe(Layer.provideMerge(layerThreadIsolation(settings))),
+    );
+  }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 restarts for edited hosts on sandboxes that take no edits",
+  () =>
+    openUnisolatable(
+      "cursor",
+      (threadId) => ({ threadIsolationOverrides: { [threadId]: { disabled: true } } }),
+      ({ openCount, reopen, updateSettings }) =>
+        Effect.gen(function* () {
+          yield* reopen;
+          assert.equal(yield* openCount, 1);
+          yield* updateSettings({ threadIsolationPolicy: { hosts: ["example.com:443"] } });
+          yield* reopen;
+          assert.equal(yield* openCount, 2);
+        }),
+      {},
+      (settings) =>
+        Layer.effect(
+          ThreadIsolation.ThreadIsolation,
+          // A live build on a server started before `outgrown`.
+          Effect.map(ThreadIsolation.ThreadIsolation, (service) => ({
+            ...service,
+            outgrown: undefined,
+          })),
+        ).pipe(Layer.provideMerge(layerThreadIsolation(settings))),
+    ),
 );
 
 it.effect(

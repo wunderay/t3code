@@ -10,6 +10,7 @@ import {
   type ThreadMoveDestination,
 } from "@t3tools/client-runtime/state/thread-order";
 import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { worktreeDeletion } from "@t3tools/client-runtime/worktree-deletion";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
@@ -129,6 +130,7 @@ async function executeAction(
     readonly onStarted?: () => void;
     readonly restoreUnsettledAt?: string | null;
     readonly onSucceeded?: (value: unknown) => void;
+    readonly discardWorktree?: boolean;
   } = {},
 ): Promise<boolean> {
   const title = m(ACTION_FAILURE_TITLES[action]);
@@ -156,7 +158,13 @@ async function executeAction(
     }
     if (action === "unsettle") ThreadUndo.invalidate("settle", key);
     options.onStarted?.();
-    const target = { environmentId: thread.environmentId, input: { threadId: thread.id } };
+    const target = {
+      environmentId: thread.environmentId,
+      input: {
+        threadId: thread.id,
+        ...(options.discardWorktree ? { discardWorktree: true } : {}),
+      },
+    };
     const result =
       action === "unsettle"
         ? await runAtomCommand(appAtomRegistry, threadEnvironment.unsettle, {
@@ -349,15 +357,21 @@ export function archiveThread(thread: Thread) {
 export async function confirmDeleteThread(thread: Thread) {
   const live = liveThread(thread);
   if (!checkPermission(live, m(ACTION_FAILURE_TITLES.delete))) return false;
+  const worktree = worktreeDeletion([live], appAtomRegistry.get(environmentServerConfigsAtom), m);
   const confirmed = await confirm({
     title: m(msg("Delete thread?")),
-    message: m(
-      msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
-    ),
+    message: [
+      m(
+        msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
+      ),
+      worktree.notice,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
   });
-  return confirmed && executeAction("delete", live);
+  return confirmed && executeAction("delete", live, { discardWorktree: worktree.discards(live) });
 }
 
 export async function settleThread(input: Thread) {
@@ -1558,6 +1572,11 @@ export async function confirmDeleteThreads(
   try {
     const count = targets.length;
     const only = count === 1 ? targets[0]! : null;
+    const worktrees = worktreeDeletion(
+      targets,
+      appAtomRegistry.get(environmentServerConfigsAtom),
+      m,
+    );
     const confirmed = await confirm({
       title:
         only !== null
@@ -1571,7 +1590,7 @@ export async function confirmDeleteThreads(
                 },
               )}`,
             ),
-      message:
+      message: [
         only !== null
           ? m(
               msg`“${{ title: only.title }}” will be permanently deleted, including its terminal history.`,
@@ -1585,6 +1604,10 @@ export async function confirmDeleteThreads(
                 },
               )}`,
             ),
+        worktrees.notice,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
     });
@@ -1607,7 +1630,10 @@ export async function confirmDeleteThreads(
         const result = await runAtomCommand(
           appAtomRegistry,
           threadEnvironment.delete,
-          { environmentId: thread.environmentId, input: { threadId: thread.id } },
+          {
+            environmentId: thread.environmentId,
+            input: { threadId: thread.id, discardWorktree: worktrees.discards(thread) },
+          },
           { reportFailure: false },
         );
         if (result._tag === "Failure") {

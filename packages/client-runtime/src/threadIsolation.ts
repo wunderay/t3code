@@ -95,6 +95,17 @@ export const emptyIsolationGroup = (name: string): ThreadIsolationGroup => ({
   environment: [],
 });
 
+/** The name for a group made now, numbered while another has it: two alike cannot be told apart. */
+export function newIsolationGroupName(
+  name: string,
+  groups: Readonly<Record<string, ThreadIsolationGroup>>,
+): string {
+  const taken = new Set(Object.values(groups).map((group) => group.name));
+  let free = name;
+  for (let number = 2; taken.has(free); number += 1) free = `${name} ${number}`;
+  return free;
+}
+
 /** The chosen groups with one switched, without those deleted since. */
 export function toggleIsolationGroup(
   chosen: ReadonlyArray<string>,

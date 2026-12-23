@@ -82,7 +82,7 @@ import {
   prepareIsolatedFolder,
   preparesIsolatedFolder,
 } from "./isolatedFolders.ts";
-import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
+import { resolveWorktreesDirectory, worktreeFolderName } from "../worktreesDirectory.ts";
 import {
   parseRemoteNames,
   parseRemoteNamesInGitOrder,
@@ -250,7 +250,7 @@ const STATUS_UPSTREAM_REFRESH_ENV = Object.freeze({
   SSH_ASKPASS: "",
   SSH_ASKPASS_REQUIRE: "never",
 } satisfies NodeJS.ProcessEnv);
-const upstreamRefreshEnvironment = Effect.map(HostProcess.Environment, (environment) =>
+export const upstreamRefreshEnvironment = Effect.map(HostProcess.Environment, (environment) =>
   environment.T3CODE_GIT_PRESERVE_ASKPASS === "1"
     ? { ...STATUS_UPSTREAM_REFRESH_ENV, GIT_ASKPASS: environment.GIT_ASKPASS ?? "" }
     : STATUS_UPSTREAM_REFRESH_ENV,
@@ -10920,24 +10920,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           detail: `The worktree location "${options?.worktreesDirectory}" must be an absolute folder on this machine, not a drive root. Change it in Settings → Worktrees.`,
         });
       }
-      const identity = `${yield* resolveCommonDir}\0${targetBranch}`;
-      const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(identity));
-      // UTF-8 bytes bound UTF-16 length too, leaving room for files on Windows. The hash tells
-      // apart what the cut names no longer do.
-      const cut = (text: string, bytes: number) => {
-        let kept = "";
-        for (const character of text) {
-          if (Buffer.byteLength(kept + character) > bytes) break;
-          kept += character;
-        }
-        return kept;
-      };
-      const basePath = path.join(
+      return path.join(
         parentDir,
-        cut(projectFolder, 24),
-        `${cut(targetBranch.replace(/\//g, "-"), 12)}-${Hex.encode(hash).slice(0, 8)}`,
+        ...(yield* worktreeFolderName(digest, {
+          project: projectFolder,
+          branch: targetBranch,
+          identity: `${yield* resolveCommonDir}\0${targetBranch}`,
+        })),
       );
-      return basePath;
     });
     const sparseFolder = options?.sparseFolder;
     // Git looks the path up in the ref's tree, so it cannot name anything outside the repository.
@@ -11755,7 +11745,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         "GitVcsDriver.fetchRemoteTrackingBranch",
         input.cwd,
         args,
-        { timeoutMs: FETCH_REMOTE_TIMEOUT_MS, allowNonZeroExit: true },
+        {
+          timeoutMs: FETCH_REMOTE_TIMEOUT_MS,
+          allowNonZeroExit: true,
+          ...(input.background ? { env: yield* upstreamRefreshEnvironment } : {}),
+        },
       );
       if (result.exitCode === 0) return;
       const reason = classifyGitFailure(result.stderr);

@@ -57,10 +57,13 @@ export const isLinkedWorktree = Effect.fn("WorktreeRemoval.isLinkedWorktree")(fu
 
 /**
  * Removing a worktree with `node_modules` in the server process would stall its other file I/O
- * for minutes. A child process removes the folder instead, or leaves it as it was and returns
- * why (see `removeWorktreeContents`).
+ * for minutes. A child process does it instead, or returns why it could not (see
+ * `removeWorktreeContents` and `recoverWorktreeContents`).
  */
-const removeFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (worktreePath: string) {
+export const runContentsWorker = Effect.fn("WorktreeRemoval.runContentsWorker")(function* (
+  command: "__remove-worktree-contents" | "__recover-worktree-contents",
+  folder: string,
+) {
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   // In a bundle import.meta.url is bin.mjs; development and tests use this source module.
@@ -72,11 +75,7 @@ const removeFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (worktr
   const child = yield* spawner.spawn(
     ChildProcess.make(
       yield* HostProcess.ExecutablePath,
-      [
-        ...((yield* HostProcess.IsExecutable) ? [] : [entry]),
-        "__remove-worktree-contents",
-        worktreePath,
-      ],
+      [...((yield* HostProcess.IsExecutable) ? [] : [entry]), command, folder],
       {
         env: { ...(yield* HostProcess.Environment), ELECTRON_RUN_AS_NODE: "1" },
         stdin: "ignore",
@@ -296,16 +295,17 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       timeoutMs: WORKTREE_REMOVE_TIMEOUT_MS,
       env: boundEnv,
     });
-    if (status.stdout !== "" || status.stdoutTruncated)
-      return yield* refuse(
-        `'${worktreePath}' contains modified or untracked files, use --force to delete it`,
-      );
+    if (status.stdout !== "" || status.stdoutTruncated) {
+      const files = status.stdout.split("\n").flatMap((line) => line.slice(3) || []);
+      const named = `${files.slice(0, 3).join(", ")}${files.length > 3 ? ", …" : ""}`;
+      return yield* refuse(`'${worktreePath}' contains modified or untracked files: ${named}`);
+    }
   }
 
   const failedToDelete = (cause: unknown) => refuse(`failed to delete '${worktreePath}'`, cause);
   // Not before the refusals above: the thread's next start would grant all of it again.
   yield* leaveIsolatedFolder(worktreePath);
-  const folderFailure = yield* removeFolder(worktreePath).pipe(
+  const folderFailure = yield* runContentsWorker("__remove-worktree-contents", worktreePath).pipe(
     Effect.mapError(failedToDelete),
     // Synchronous spawn throws (such as E2BIG) arrive as defects.
     Effect.catchDefect((cause) => Effect.fail(failedToDelete(cause))),

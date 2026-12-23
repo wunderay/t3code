@@ -1212,7 +1212,10 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
-  it.effect("branch PR lookup uses the saved name after the local branch is deleted", () =>
+  it.effect.each([
+    { gone: "the local branch is deleted", tracked: true },
+    { gone: "storage cleanup deleted its remote-tracking ref too", tracked: false },
+  ])("branch PR lookup uses the saved name after $gone", ({ tracked }) =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
       yield* initRepo(repoDir);
@@ -1223,6 +1226,12 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       yield* runGit(repoDir, ["push", "-u", "origin", "feature/deleted-local-branch"]);
       yield* runGit(repoDir, ["checkout", "main"]);
       yield* runGit(repoDir, ["branch", "-D", "feature/deleted-local-branch"]);
+      if (!tracked)
+        yield* runGit(repoDir, [
+          "update-ref",
+          "-d",
+          "refs/remotes/origin/feature/deleted-local-branch",
+        ]);
       yield* runGit(repoDir, ["branch", "feature/deleted-local-branch/child"]);
       yield* runGit(repoDir, [
         "branch",

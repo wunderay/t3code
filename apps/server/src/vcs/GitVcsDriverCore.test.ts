@@ -8091,6 +8091,17 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
 
             yield* Effect.result(driver.fetchRemote({ cwd, remoteName: "origin" }));
             assert.deepEqual(yield* readLog, expected);
+            yield* fileSystem.remove(sshLogPath);
+
+            yield* Effect.result(
+              driver.fetchRemoteTrackingBranch({
+                cwd,
+                remoteName: "origin",
+                remoteBranch: initialBranch,
+                background: true,
+              }),
+            );
+            assert.deepEqual(yield* readLog, expected);
           }).pipe(
             Effect.provideService(HostProcess.Environment, {
               ...(yield* HostProcess.Environment),
@@ -9343,7 +9354,9 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
     it.effect("keeps generated worktree folders short without changing long branch names", () =>
       Effect.gen(function* () {
         const pathService = yield* Path.Path;
-        const cwd = yield* makeTmpDir();
+        // Windows drops a trailing space, which the cut would leave here.
+        const cwd = pathService.join(yield* makeTmpDir(), `${"p".repeat(23)} project`);
+        yield* (yield* FileSystem.FileSystem).makeDirectory(cwd);
         const { initialBranch } = yield* initRepoWithCommit(cwd);
         const worktreesDirectory = yield* makeTmpDir("custom-worktrees-");
         const driver = yield* GitVcsDriver.GitVcsDriver;
@@ -9366,6 +9379,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           );
           const folder = pathService.basename(created.worktree.path);
           assert.isAtMost(Buffer.byteLength(folder), 21);
+          assert.equal(
+            pathService.dirname(created.worktree.path),
+            pathService.join(worktreesDirectory, "p".repeat(23)),
+          );
           assert.equal(yield* git(created.worktree.path, ["branch", "--show-current"]), branch);
           assert.include(
             yield* git(cwd, ["-c", "core.quotePath=false", "worktree", "list", "--porcelain"]),

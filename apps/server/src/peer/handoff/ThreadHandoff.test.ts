@@ -620,6 +620,7 @@ it.live.each([
         expect(firstTurn?.text).toContain("Continue where it left off.");
         // ...in a new worktree on the branch, with the commit and the edits.
         const worktree = there.thread.worktreePath!;
+        expect(worktree).toMatch(/[\\/][^\\/]{1,24}[\\/]fix-login-[0-9a-f]{8}$/);
         expect(there.thread.branch).toBe("fix/login");
         expect((yield* git(worktree, ["log", "-1", "--format=%s"])).trim()).toBe("unpushed fix");
         expect(yield* fileSystem.readFileString(path.join(worktree, "app.ts"))).toBe(
