@@ -2,6 +2,8 @@ import {
   CommandId,
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  ProviderInteractionMode,
+  RuntimeMode,
   type ProjectId,
   ScheduledTask,
   ScheduledTaskError,
@@ -58,6 +60,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { kept } from "../hot/Generation.ts";
 import { busy, duringShift, isSuccessor, onDuty } from "../hot/Duty.ts";
+import { DispatchModeLimit, type DispatchModes } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -65,6 +68,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
   OrchestratorDispatchError,
+  OrchestratorThreadAboveModeLimitError,
   OrchestratorThreadMovedError,
 } from "../orchestration-v2/Orchestrator.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
@@ -116,6 +120,7 @@ const directRunCommandIds = (taskId: ScheduledTaskId, startedAt: DateTime.DateTi
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 const isThreadLaunchError = Schema.is(ThreadLaunchService.ThreadLaunchError);
+const isThreadAboveModeLimitError = Schema.is(OrchestratorThreadAboveModeLimitError);
 const isOrchestratorThreadMovedError = Schema.is(OrchestratorThreadMovedError);
 const PROMPT_TOO_LONG = "The filled-in prompt is too long.";
 const GATE_TIMEOUT = "60 seconds";
@@ -237,6 +242,11 @@ const HeadersJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.St
 const MissingFieldsJson = Schema.fromJsonString(Schema.Array(Schema.String));
 const decodeHeadersJson = Schema.decodeUnknownOption(HeadersJson);
 const decodeMissingFieldsJson = Schema.decodeUnknownOption(MissingFieldsJson);
+const ModeLimitJson = Schema.fromJsonString(
+  Schema.Struct({ runtimeMode: RuntimeMode, interactionMode: ProviderInteractionMode }),
+);
+const decodeModeLimitJson = Schema.decodeUnknownEffect(ModeLimitJson);
+const encodeModeLimitJson = Schema.encodeSync(ModeLimitJson);
 const encodeScheduleJson = (schedule: ScheduledTask["schedule"]) => JSON.stringify(schedule);
 const encodeHeadersJson = Schema.encodeSync(HeadersJson);
 const encodeMissingFieldsJson = Schema.encodeSync(MissingFieldsJson);
@@ -282,6 +292,7 @@ interface ScheduledTaskRow {
   readonly gate_script: string | null;
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
+  readonly mode_limit_json: string | null;
 }
 
 interface WebhookDeliverySummaryRow {
@@ -315,8 +326,14 @@ export class ScheduledTaskService extends Context.Service<
       id: ScheduledTaskId,
     ) => Effect.Effect<ScheduledTask | null, ScheduledTaskError>;
     readonly subscribeList: () => Stream.Stream<ScheduledTaskListResult, ScheduledTaskError>;
+    /**
+     * `modeLimit` caps the modes of the thread a bound run is sent to, for a prompt an agent wrote
+     * for a thread other than its own; `"keep"` leaves the stored cap. Omitted, the save is the user's
+     * own and lifts it.
+     */
     readonly upsert: (
       input: ScheduledTaskUpsertInput,
+      modeLimit?: DispatchModes | "keep" | null,
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
     readonly setEnabled: (
       input: ScheduledTaskSetEnabledInput,
@@ -470,6 +487,9 @@ function dispatchErrorMessage(cause: Cause.Cause<unknown>): string {
   // its message only names the command id and step.
   if (isThreadLaunchError(failure) && typeof failure.cause === "string") {
     return failure.cause;
+  }
+  if (isThreadAboveModeLimitError(failure)) {
+    return "The thread now has broader permissions than the agent that scheduled this message. Save the task in Settings to allow it.";
   }
   return errorMessage(failure);
 }
@@ -702,7 +722,8 @@ export const layer = Layer.effect(
         run_count,
         gate_script,
         webhook_token,
-        webhook_secret
+        webhook_secret,
+        mode_limit_json
       FROM scheduled_tasks
       -- Not updated_at: toggles, runs and edits rewrite it, and clients render
       -- this order as-is, so rows would move under the pointer.
@@ -748,7 +769,8 @@ export const layer = Layer.effect(
         run_count,
         gate_script,
         webhook_token,
-        webhook_secret
+        webhook_secret,
+        mode_limit_json
       FROM scheduled_tasks
       WHERE task_id = ${id}
     `.pipe(NodeSqliteClient.readOnly);
@@ -769,6 +791,7 @@ export const layer = Layer.effect(
           yield* decodeRow(row, origin === undefined ? yield* readWebhookOrigin : origin),
         ),
         pendingMessageId: row.pending_outcome_message_id,
+        modeLimitJson: row.mode_limit_json,
       };
     });
 
@@ -828,6 +851,7 @@ export const layer = Layer.effect(
         readonly secret: string | null;
         readonly secretChanged: boolean;
       },
+      modeLimit: DispatchModes | "keep" | null,
     ) =>
       sql<{ task_id: string }>`
         INSERT INTO scheduled_tasks (
@@ -855,7 +879,8 @@ export const layer = Layer.effect(
           run_count,
           gate_script,
           webhook_token,
-          webhook_secret
+          webhook_secret,
+          mode_limit_json
         )
         SELECT
           ${task.id},
@@ -882,7 +907,8 @@ export const layer = Layer.effect(
           ${task.runCount},
           ${task.gateScript ?? null},
           ${webhook.token},
-          ${webhook.secret}
+          ${webhook.secret},
+          ${modeLimit === null || modeLimit === "keep" ? null : encodeModeLimitJson(modeLimit)}
         WHERE ${requireExisting ? 0 : 1} = 1
            OR EXISTS (SELECT 1 FROM scheduled_tasks WHERE task_id = ${task.id})
         ON CONFLICT (task_id)
@@ -906,6 +932,10 @@ export const layer = Layer.effect(
           runtime_mode = excluded.runtime_mode,
           interaction_mode = excluded.interaction_mode,
           gate_script = excluded.gate_script,
+          mode_limit_json = CASE
+            WHEN ${modeLimit === "keep" ? 1 : 0} = 1 THEN scheduled_tasks.mode_limit_json
+            ELSE excluded.mode_limit_json
+          END,
           updated_at = excluded.updated_at,
           -- Keep a next_run_at that a finishing run moved during this save, unless
           -- another edit changed the schedule or enabled state meanwhile.
@@ -1473,6 +1503,14 @@ export const layer = Layer.effect(
           return { task, threadId: null, dispatchFailed: false };
         }
         const { pendingMessageId } = found;
+        const withinModeLimit = <A, E, R>(send: Effect.Effect<A, E, R>) =>
+          found.modeLimitJson === null
+            ? send
+            : Effect.provideServiceEffect(
+                send,
+                DispatchModeLimit,
+                decodeModeLimitJson(found.modeLimitJson),
+              );
         const active = trigger === "scheduled" ? yield* claimThreadEvent(found.task) : found.task;
         if (active === null) return { task: found.task, threadId: null, dispatchFailed: false };
         if (
@@ -1540,23 +1578,23 @@ export const layer = Layer.effect(
             // A steering task sends the waiting copy now instead of adding a second one.
             const steered =
               promotes &&
-              (yield* threadManagement
-                .steerQueuedRun({
+              (yield* withinModeLimit(
+                threadManagement.steerQueuedRun({
                   threadId,
                   commandId: CommandId.make(
                     `scheduled-task-steer-queued:${occurrence.runId}:${startedAtIso}`,
                   ),
                   queuedRunId: occurrence.runId,
-                })
-                .pipe(
-                  Effect.catch((error) =>
-                    Effect.logWarning("Could not steer queued scheduled task", {
-                      taskId: active.id,
-                      queuedRunId: occurrence.runId,
-                      reason: error._tag,
-                    }).pipe(Effect.as(false)),
-                  ),
-                ));
+                }),
+              ).pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("Could not steer queued scheduled task", {
+                    taskId: active.id,
+                    queuedRunId: occurrence.runId,
+                    reason: error._tag,
+                  }).pipe(Effect.as(false)),
+                ),
+              ));
             yield* rescheduleMissedRun(
               active,
               startedAt,
@@ -1720,7 +1758,7 @@ export const layer = Layer.effect(
               : yield* Effect.exit(
                   // The stored selection only seeds fresh threads. A bound run
                   // follows the thread's current provider, so it passes none.
-                  sendBound(boundThreadId, active.projectId, 2).pipe(
+                  withinModeLimit(sendBound(boundThreadId, active.projectId, 2)).pipe(
                     Effect.map((sent) => ({
                       threadId: boundThreadId,
                       queued: sent.delivery === "queued",
@@ -2367,7 +2405,7 @@ export const layer = Layer.effect(
 
     const upsert: ScheduledTaskService["Service"]["upsert"] = Effect.fn(
       "ScheduledTaskService.upsert",
-    )(function* (input) {
+    )(function* (input, modeLimit = null) {
       // A webhook task the policy blocks can still be edited while it is off.
       if (input.enabled && input.schedule.type === "webhook" && webhookPolicyBlock !== undefined) {
         return yield* taskError(
@@ -2411,7 +2449,14 @@ export const layer = Layer.effect(
       const origin = yield* readWebhookOrigin;
       const saved = yield* sql
         .withTransaction(
-          saveTaskInTx(id, { ...input, threadId, workspaceStrategy }, initial, origin, watched),
+          saveTaskInTx(
+            id,
+            { ...input, threadId, workspaceStrategy },
+            initial,
+            origin,
+            watched,
+            modeLimit,
+          ),
         )
         .pipe(
           Effect.mapError((cause) =>
@@ -2430,6 +2475,7 @@ export const layer = Layer.effect(
       initial: ScheduledTask | null,
       origin: WebhookOrigin,
       watched: OrchestrationV2ThreadShell | null,
+      modeLimit: DispatchModes | "keep" | null,
     ) {
       const now = yield* localNow;
       const existingTask = yield* findTask(id, origin);
@@ -2582,6 +2628,7 @@ export const layer = Layer.effect(
         scheduleUnchanged ? existingTask.schedule : null,
         threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
         webhook,
+        modeLimit,
       );
       return (yield* findTask(id, origin)) ?? task;
     });

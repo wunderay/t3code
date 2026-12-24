@@ -218,6 +218,15 @@ it.effect("keeps one queued occurrence of a recurring task while its bound threa
       // Accepted is not delivered: the agent has not read the waiting copy.
       expect(listed?.lastRunQueued).toBe(true);
 
+      // An agent's task does not steer its waiting copy into a thread above the agent's limit.
+      yield* service.upsert(
+        { ...input, sendMode: "auto" },
+        { runtimeMode: "approval-required", interactionMode: "default" },
+      );
+      yield* TestClock.adjust("61 seconds");
+      yield* runPoll();
+      expect(sentNow).toHaveLength(0);
+
       // A steering task sends the waiting copy now instead of skipping or adding a second one.
       yield* service.upsert({ ...input, sendMode: "auto" });
       yield* TestClock.adjust("61 seconds");

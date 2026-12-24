@@ -95,7 +95,11 @@ const withThreads = <A, E, R>(
     }).pipe(Effect.provide(layer));
   });
 
-const save = (schedule: Record<string, unknown>, changes?: Record<string, unknown>) =>
+const save = (
+  schedule: Record<string, unknown>,
+  changes?: Record<string, unknown>,
+  modeLimit?: Parameters<ScheduledTaskService.ScheduledTaskService["Service"]["upsert"]>[1],
+) =>
   Effect.gen(function* () {
     const service = yield* ScheduledTaskService.ScheduledTaskService;
     return yield* service.upsert(
@@ -113,6 +117,7 @@ const save = (schedule: Record<string, unknown>, changes?: Record<string, unknow
         interactionMode: "default",
         ...changes,
       }),
+      modeLimit,
     );
   });
 
@@ -310,4 +315,25 @@ it.effect.each([
       { enabled: expected.enabled, next_run_at: null, handled: expected.handled },
     ]);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("sends nothing to a thread above the saved limit until the user saves the task", () =>
+  withThreads(({ turns, finishTurns }) =>
+    Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const event = { event: "idle", repeat: true };
+      const limit = { runtimeMode: "approval-required", interactionMode: "default" } as const;
+      const { task } = yield* save(event, {}, limit);
+      yield* save(event, { title: "Renamed" }, "keep");
+      const refused = yield* service.runNow({ id: task.id });
+      expect(refused).toMatchObject({ threadId: null, task: { lastRunStatus: "failed" } });
+
+      yield* save(event);
+      expect((yield* service.runNow({ id: task.id })).threadId).toBe(target);
+      yield* finishTurns;
+      yield* worker.drain();
+      expect(yield* turns).toEqual([expect.stringContaining("Follow up")]);
+    }),
+  ).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

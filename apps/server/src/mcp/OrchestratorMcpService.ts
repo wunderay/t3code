@@ -114,6 +114,7 @@ import {
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
+  type DispatchModes,
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import type {
   ProjectionRecordField,
@@ -2786,6 +2787,17 @@ const make = Effect.gen(function* () {
         : Effect.void,
     );
 
+  /**
+   * The user can raise another thread after this save, also one a first run starts, so its runs
+   * recheck the caller's modes.
+   */
+  const limitForOtherThread = (
+    parent: { readonly thread: { readonly id: ThreadId } } | undefined,
+    threadId: ThreadId | null,
+    { runtimeMode, interactionMode }: DispatchModes,
+  ): DispatchModes | null =>
+    threadId !== null && threadId === parent?.thread.id ? null : { runtimeMode, interactionMode };
+
   /** The thread `threadId` binds the task to, under the checks a direct send to it passes. */
   const resolveScheduleThread = Effect.fn("OrchestratorMcpService.resolveScheduleThread")(
     function* (
@@ -2884,7 +2896,7 @@ const make = Effect.gen(function* () {
         if (replayed !== undefined) yield* requireScheduledTaskWithinLimits(replayed, limits);
       }
       const { task } = yield* scheduledTasks
-        .upsert(upsertInput)
+        .upsert(upsertInput, limitForOtherThread(parent, threadId, limits))
         .pipe(
           Effect.mapError((error) =>
             failure("orchestration_error", `Could not schedule task: ${error.message}`),
@@ -2995,7 +3007,14 @@ const make = Effect.gen(function* () {
         };
         yield* refuseCoordinatorSchedule(scope, parent, upsertInput);
         const { task } = yield* scheduledTasks
-          .upsert(upsertInput)
+          .upsert(
+            upsertInput,
+            input.prompt === undefined &&
+              input.threadId === undefined &&
+              input.bindToCurrentThread === undefined
+              ? "keep"
+              : limitForOtherThread(parent, threadId, limits),
+          )
           .pipe(
             Effect.mapError((error) =>
               failure("orchestration_error", `Could not update scheduled task: ${error.message}`),

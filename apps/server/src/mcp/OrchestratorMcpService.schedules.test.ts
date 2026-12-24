@@ -177,3 +177,120 @@ it.effect("an agent cannot schedule a message it could not send itself", () =>
     expect((yield* schedules.list()).tasks).toEqual([]);
   }).pipe(Effect.provide(layerCore)),
 );
+
+it.effect("an agent's message is not sent once its thread is raised above the agent", () =>
+  Effect.gen(function* () {
+    const schedules = yield* Schedules.ScheduledTaskService;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const { id: projectId } = yield* (yield* ProjectService.ProjectService).create({
+      commandId: CommandId.make("create-project"),
+      projectId: ProjectId.make("project"),
+      title: "Threads",
+      workspaceRoot: process.cwd(),
+    });
+    const now = yield* DateTime.now;
+    const runtimeMode = "approval-required" as const;
+    const target = makeThread(ThreadId.make("thread:target"), now, { projectId, runtimeMode });
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("seed:target"),
+          type: "thread.created",
+          threadId: target.id,
+          occurredAt: now,
+          payload: target,
+        },
+      ],
+    });
+    const mcp = yield* Mcp.OrchestratorMcpService.pipe(Effect.provide(Mcp.layer));
+    const supervised = { ...client, client: { ...client.client!, access: runtimeMode } };
+    const { scheduledTaskId } = yield* mcp.scheduleTask(supervised, {
+      prompt: "Review",
+      threadId: target.id,
+      schedule: { type: "interval", everyMs: 3_600_000 },
+    });
+    yield* mcp.updateScheduledTask(supervised, { scheduledTaskId, title: "Renamed" });
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("raise:target"),
+          type: "thread.runtime-mode-updated",
+          threadId: target.id,
+          occurredAt: now,
+          payload: { ...target, runtimeMode: "full-access" },
+        },
+      ],
+    });
+    const refused = yield* schedules.runNow({ id: scheduledTaskId });
+    expect(refused.threadId).toBeNull();
+    expect(refused.task.lastRunError).toContain("broader permissions");
+  }).pipe(Effect.provide(layerCore)),
+);
+
+it.effect("saves the agent's limit with every prompt it writes for a thread but its own", () =>
+  Effect.gen(function* () {
+    const { schedules, id: scheduledTaskId } = yield* fixture;
+    const { id: projectId } = yield* (yield* ProjectService.ProjectService).create({
+      commandId: CommandId.make("create-project"),
+      projectId: ProjectId.make("project"),
+      title: "Threads",
+      workspaceRoot: process.cwd(),
+    });
+    const now = yield* DateTime.now;
+    const runtimeMode = "approval-required" as const;
+    const caller = makeThread(ThreadId.make("thread:caller"), now, { projectId, runtimeMode });
+    const target = makeThread(ThreadId.make("thread:target"), now, { projectId, runtimeMode });
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [caller, target].map((thread) => ({
+        id: EventId.make(`seed:${thread.id}`),
+        type: "thread.created" as const,
+        threadId: thread.id,
+        occurredAt: now,
+        payload: thread,
+      })),
+    });
+    const limits: Array<unknown> = [];
+    const mcp = yield* Mcp.OrchestratorMcpService.pipe(
+      Effect.provide(Mcp.layer),
+      Effect.provideService(
+        Schedules.ScheduledTaskService,
+        Schedules.ScheduledTaskService.of({
+          ...schedules,
+          upsert: (input, modeLimit) => {
+            limits.push(modeLimit);
+            return schedules.upsert(input, modeLimit);
+          },
+        }),
+      ),
+    );
+    const limitOf = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+      call.pipe(Effect.map(() => limits.pop()));
+    const prompt = "Review";
+    const schedule = { type: "interval", everyMs: 3_600_000 } as const;
+    const own: McpInvocationScope = {
+      ...client,
+      thread: {
+        threadId: caller.id,
+        providerSessionId: "session",
+        providerInstanceId: caller.modelSelection.instanceId,
+      },
+      client: undefined,
+    };
+    expect(yield* limitOf(mcp.scheduleTask(own, { prompt, schedule }))).toBeNull();
+    // The thread its first run starts can be raised too.
+    const unbound = { bindToCurrentThread: false, freshSession: true };
+    expect(yield* limitOf(mcp.scheduleTask(own, { prompt, schedule, ...unbound }))).toEqual({
+      runtimeMode,
+      interactionMode: "default",
+    });
+    const update = { scheduledTaskId };
+    const full = { runtimeMode: "full-access", interactionMode: "default" };
+    expect(yield* limitOf(mcp.updateScheduledTask(client, { ...update, prompt }))).toEqual(full);
+    expect(
+      yield* limitOf(mcp.updateScheduledTask(client, { ...update, threadId: target.id })),
+    ).toEqual(full);
+    expect(yield* limitOf(mcp.updateScheduledTask(client, { ...update, title: "New" }))).toBe(
+      "keep",
+    );
+  }).pipe(Effect.provide(layerCore)),
+);
