@@ -109,6 +109,8 @@ const recordParts = (name: string, only = false): Rolldown.Plugin => ({
       const [file] = id.split("?") as [string];
       if (!NodePath.isAbsolute(file)) return;
       const path = file.replaceAll(NodePath.sep, "/");
+      // T3 Code's own, for its version, which only a release sets.
+      if (path.endsWith("/package.json") && !path.includes("/node_modules/")) return;
       const [, folder, dependency] = /^(.*\/node_modules\/((?:@[^/]+\/)?[^/]+))\//.exec(path) ?? [];
       if (folder !== undefined && dependency !== undefined) {
         if (parts.has(dependency)) return;

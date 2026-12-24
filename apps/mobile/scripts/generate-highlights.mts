@@ -13,6 +13,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
+import { readableSyntaxColor } from "@t3tools/shared/readableSyntax";
+
 const WASM2C_VERSION = "1.0.42";
 const THEMES = { light: "pierre-light", dark: "pierre-dark" } as const;
 
@@ -72,7 +74,7 @@ export async function computeHighlightsData() {
     const { fg, styles } = prepareTheme(theme);
     // Mirrors `lineRecordsToTokens`: unstyled tokens take the theme foreground.
     themeStyles[scheme] = styles.map((style, tokenId) => {
-      const color = style?.color ?? fg;
+      const color = readableSyntaxColor(style?.color ?? fg, scheme === "dark");
       if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/iu.test(color)) {
         throw new Error(`${name} token ${tokenId} has a color React Native cannot draw: ${color}`);
       }

@@ -304,6 +304,18 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-accent-foreground: var(--contrast-accent-foreground);
   --color-accent: var(--contrast-accent);
   --color-muted-foreground: var(--contrast-muted-foreground);
+  --fade-floor-foreground: var(--contrast-muted-foreground);
+  --fade-floor-muted-foreground: var(--contrast-faded-foreground);
+  --fade-floor-secondary-label: var(--contrast-faded-foreground);
+  --fade-floor-sidebar-foreground: var(--contrast-sidebar-muted-foreground);
+  --fade-floor-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground);
+  /* Fills keep the saturated status color; as text or an icon it is too light on a light canvas. */
+  --text-color-destructive: var(--destructive-foreground);
+  --text-color-error: var(--error-foreground);
+  --text-color-info: var(--info-foreground);
+  --text-color-primary: var(--primary-text, var(--primary));
+  --text-color-success: var(--success-foreground);
+  --text-color-warning: var(--warning-foreground);
   --color-skeleton: var(--skeleton);
   --color-muted: var(--muted);
   --color-placeholder: var(--contrast-placeholder);
@@ -1252,6 +1264,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* Faded text (`text-muted-foreground/70`) fades toward a floor that still reads, not toward
+   transparent: an already muted color at 70% falls well below 4.5:1. Tailwind emits this after its
+   own `text-*`, so it wins; colors without a floor keep the built-in fade. */
+@utility text-* {
+  color: color-mix(
+    in oklab,
+    --value(--color-*) calc(--modifier(integer) * 1%),
+    --value(--fade-floor-*)
+  );
+}
+
 /* Safe-area inset utilities for surfaces that opt into edge-to-edge rendering.
    Insets resolve to 0 when the browser already constrains the layout viewport
    to the safe area. */
@@ -1308,7 +1331,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --secondary: var(--color-zinc-50);
   --secondary-foreground: var(--color-zinc-800);
   --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
+  --muted-foreground: var(--color-zinc-600);
+  --faded-foreground: color-mix(in oklab, var(--color-zinc-500), var(--color-zinc-600));
   --skeleton: color-mix(in srgb, var(--contrast-muted-foreground) 15%, transparent);
   --placeholder: var(--muted-foreground);
   --secondary-label: var(--muted-foreground);
@@ -1340,7 +1364,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --guest-foreground: var(--color-fuchsia-600);
   --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
   --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
+  --success-foreground: var(--color-emerald-800);
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
@@ -1381,6 +1405,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --secondary-foreground: var(--color-neutral-100);
     --muted: --alpha(var(--color-white) / 3%);
     --muted-foreground: var(--color-neutral-400);
+    --faded-foreground: #8f8f8f;
     /* On a dark screen the same share looks fainter. */
     --skeleton: color-mix(in srgb, var(--contrast-muted-foreground) 25%, transparent);
     --accent: --alpha(var(--color-white) / 4%);
@@ -1423,12 +1448,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --accent: var(--color-zinc-100);
   --accent-foreground: var(--color-zinc-900);
   --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
+  --muted-foreground: var(--color-zinc-600);
   --border: var(--color-zinc-200);
   --input: var(--color-zinc-300);
   --sidebar: var(--color-zinc-50);
   --sidebar-foreground: var(--color-zinc-900);
-  --sidebar-muted-foreground: var(--color-zinc-500);
+  --sidebar-muted-foreground: var(--color-zinc-600);
   --sidebar-control-surface: var(--color-zinc-100);
   --sidebar-row-hover: var(--color-zinc-25);
   --sidebar-row-active: var(--color-white);
@@ -1531,6 +1556,7 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --secondary-foreground: var(--app-theme-secondary-foreground);
   --muted: var(--app-theme-muted);
   --muted-foreground: var(--app-theme-muted-foreground);
+  --faded-foreground: var(--muted-foreground);
   --placeholder: var(--app-theme-placeholder);
   --secondary-label: var(--app-theme-secondary-label);
   --icon-muted: var(--app-theme-icon-muted);
@@ -1572,6 +1598,19 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --terminal-selection-background: var(--app-theme-terminal-selection-background);
 }
 
+/* Status text no theme role covers, solved for the photo. The `:not` outranks the dark defaults. */
+html[data-background-image]:not([data-theme-id=""]) {
+  --primary-text: var(--app-photo-primaryText);
+  --info-foreground: var(--app-photo-infoText);
+  --guest-foreground: var(--app-photo-guestText);
+  --success-foreground: var(--app-photo-successText);
+}
+
+html[data-background-image]:not([data-diff-color-scheme="blue-orange"]) {
+  --diff-addition-foreground: var(--success-foreground);
+  --diff-deletion-foreground: var(--error-foreground);
+}
+
 /* The image theme paints the canvas, chrome, toolbar and sidebar translucent over this layer.
    The opaque base fills letterboxing and shows through faded images. */
 html[data-background-image]::before {
@@ -1580,6 +1619,7 @@ html[data-background-image]::before {
   inset: 0;
   z-index: -1;
   background-image: var(--app-photo-backgroundImage);
+  background-blend-mode: var(--app-photo-backgroundBlendMode);
   background-position: var(--app-photo-backgroundPosition);
   background-repeat: var(--app-photo-backgroundRepeat);
   background-size: var(--app-photo-backgroundSize);
@@ -1780,6 +1820,7 @@ html[data-theme-id] [data-app-sidebar] {
   --accent-foreground: var(--app-theme-accent-surface-foreground);
   --muted: var(--app-theme-muted);
   --muted-foreground: var(--app-theme-muted-foreground);
+  --faded-foreground: var(--muted-foreground);
   --secondary-label: var(--app-theme-secondary-label);
   --border: var(--app-theme-border);
   --input: var(--app-theme-input);
@@ -1871,6 +1912,11 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
   --contrast-muted-foreground: color-mix(
     in oklab,
     color-mix(in oklab, var(--muted-foreground) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+  );
+  --contrast-faded-foreground: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--faded-foreground) var(--appearance-contrast-base), var(--background)),
     var(--appearance-contrast-target) var(--appearance-contrast-boost)
   );
   --contrast-placeholder: color-mix(
@@ -2659,7 +2705,7 @@ code {
 :root {
   --diff-addition: var(--success);
   --diff-deletion: var(--destructive);
-  --diff-addition-foreground: light-dark(var(--color-emerald-700), var(--color-emerald-400));
+  --diff-addition-foreground: light-dark(var(--color-emerald-800), var(--color-emerald-400));
   --diff-deletion-foreground: light-dark(var(--color-red-700), var(--color-red-400));
 }
 

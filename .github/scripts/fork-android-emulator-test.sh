@@ -6,7 +6,7 @@
 #
 #   fork-android-emulator-test.sh APK OUT_DIR
 #
-# OUT_DIR gets logcat.txt, crash.txt and screen.png for the failure artifact.
+# OUT_DIR gets scenario.txt, logcat.txt, crash.txt and screen.png for the failure artifact.
 # T3CODE_FORK_EMULATOR_SETTLE_SECONDS is how long the app must stay up (default 20).
 #
 # Needs: a booted emulator on adb, and ANDROID_HOME with build-tools.
@@ -34,7 +34,13 @@ fail() {
 }
 
 adb wait-for-device
-node scripts/scenarios/android-release.ts "$(adb get-serialno)" "$apk" --screenshots "$out"
+# The log needs a sign-in, an annotation does not: name the step that failed there.
+node scripts/scenarios/android-release.ts "$(adb get-serialno)" "$apk" --screenshots "$out" 2>&1 |
+  tee "$out/scenario.txt" || {
+  reason=$(sed -n 's/.*ERROR ([^)]*): //p' "$out/scenario.txt" | head -n 1)
+  fail "${reason:-the scenario stopped without a reason (scenario.txt)}"
+  exit 1
+}
 
 # The scenario removed its installation. Check another fresh launch for crashes and ANRs.
 # -g grants runtime permissions, so no permission dialog stands in front of the app.

@@ -790,12 +790,14 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           "sdk-darwin-arm64/package.json",
           "sdk-win32-x64/bin/rg.exe",
         ];
-        for (const helper of helpers) {
+        const readme = "sdk-win32-x64/README.md";
+        for (const helper of [...helpers, readme]) {
           const source = path.join(cursorDirectory, helper);
           yield* fs.makeDirectory(path.dirname(source), { recursive: true });
           yield* fs.writeFileString(source, "fixture helper", { mode: 0o755 });
         }
         yield* stageCursorSdkPlatformPackages(nodeModules, destination);
+        assert.isFalse(yield* fs.exists(path.join(destination, readme)));
         for (const helper of helpers) {
           assert.equal(yield* fs.readFileString(path.join(destination, helper)), "fixture helper");
           const packagedPath = `node_modules/@cursor/${helper}`;

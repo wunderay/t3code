@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Tests exercise the real native loopback listener without an OpenAI account.
 import * as NodeHttp from "node:http";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { codexAuthDeliveryUrl, readCodexAuthDelivery } from "@t3tools/shared/codexAuthHandoff";
 import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { receiveCodexAuthCallback, cancelCodexAuthCallback } from "./CodexAuthCallback.ts";
@@ -128,5 +128,20 @@ describe("desktop Codex callback helper", () => {
         }),
       ).toBe(callback(authorizationUrl));
     }
+  });
+  it("lets a live build cancel a sign-in that began before it", async () => {
+    const authorizationUrl = request(await freePort());
+    vi.resetModules();
+    const liveBuild = await import("./CodexAuthCallback.ts");
+    expect(liveBuild.receiveCodexAuthCallback).not.toBe(receiveCodexAuthCallback);
+    await expect(
+      receiveCodexAuthCallback(authorizationUrl, async () => {
+        liveBuild.cancelCodexAuthCallback(authorizationUrl);
+        return fetch(callback(authorizationUrl)).then(
+          () => true,
+          () => true,
+        );
+      }),
+    ).rejects.toThrow("cancelled");
   });
 });

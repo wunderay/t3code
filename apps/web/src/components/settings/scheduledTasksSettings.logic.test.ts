@@ -126,12 +126,16 @@ describe("fixed-time scheduled tasks", () => {
       ...legacyTask,
       threadId: ThreadId.make("thread:bound"),
       threadMode: "continue",
+      schedule: { type: "thread_event", threadId: ThreadId.make("thread:watched"), event: "idle" },
       workspaceStrategy: { type: "existing_worktree", worktreePath: "/repos/checkout" },
     };
     const moved = changeDraftProject(taskToDraft(task), "project:other", task);
-    expect(moved.threadId).toBe("");
+    expect(moved).toMatchObject({ threadId: "", watchedThreadId: "" });
     const restored = changeDraftProject(moved, task.projectId, task);
-    expect(restored.threadId).toBe("thread:bound");
+    expect(restored).toMatchObject({
+      threadId: "thread:bound",
+      watchedThreadId: "thread:watched",
+    });
     expect(restored.existingWorktreePath).toBe("/repos/checkout");
     expect(
       changeDraftProject({ ...moved, threadMode: "new_thread" }, task.projectId, task),

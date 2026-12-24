@@ -26,6 +26,13 @@ import {
   type WebhookDedupeDraft,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import {
+  parseThreadEventDraft,
+  type ThreadEventDraft,
+  threadEventDraft,
+  threadEventLabel,
+  watchedThreadId,
+} from "@t3tools/client-runtime/scheduled-task-thread-event";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { weekdayShortLabel as sharedWeekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -49,7 +56,10 @@ export function scheduleLabel(
   runAt?: string | null,
   resolve: MessageResolver = mSource,
   locale: string = getLocale(),
+  watchedThreadTitle: string | null = null,
 ): string {
+  if (schedule.type === "thread_event")
+    return threadEventLabel(schedule, watchedThreadTitle, resolve);
   if (schedule.type === "webhook") return resolve(msg("On webhook"));
   if (schedule.type === "once") {
     return resolve(
@@ -116,10 +126,10 @@ export function validateScheduledTasksSearch(raw: Record<string, unknown>): {
   };
 }
 
-export type ScheduleMode = "fixed" | "once" | "interval" | "webhook";
+export type ScheduleMode = "fixed" | "once" | "interval" | "webhook" | "thread_event";
 export type WorkspaceMode = "root" | "worktree" | "existing_worktree";
 
-export interface DraftState extends WebhookDedupeDraft {
+export interface DraftState extends WebhookDedupeDraft, ThreadEventDraft {
   readonly editingId: string | null;
   readonly title: string;
   readonly prompt: string;
@@ -184,6 +194,12 @@ export function scheduleDraftErrors(draft: DraftState, resolve: MessageResolver 
   }
   if (draft.scheduleMode === "fixed" && !draft.timeOfDay)
     return invalidRunTime(resolve(msg("Pick a time.")));
+  if (draft.scheduleMode === "thread_event") {
+    const parsed = parseThreadEventDraft(draft, draft.threadId || null, resolve);
+    return "error" in parsed
+      ? [{ title: resolve(msg("Invalid thread trigger")), description: parsed.error }]
+      : [];
+  }
   if (draft.scheduleMode !== "webhook") return [];
   if (parseMaxDeliveryAge(draft.maxDeliveryAgeMinutes) === undefined)
     return [
@@ -237,6 +253,10 @@ export function scheduleFromDraft(
           ? withSavedOffset.toISOString()
           : new Date(draft.runAt).toISOString(),
     };
+  }
+  if (draft.scheduleMode === "thread_event") {
+    const parsed = parseThreadEventDraft(draft, draft.threadId || null, m);
+    return "schedule" in parsed ? parsed.schedule : null;
   }
   if (draft.scheduleMode === "webhook") {
     const maxDeliveryAgeMinutes = parseMaxDeliveryAge(draft.maxDeliveryAgeMinutes);
@@ -335,6 +355,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
         }
       : { signatureEnabled: false, ...WEBHOOK_SIGNATURE_DEFAULTS }),
     signatureSecret: "",
+    ...threadEventDraft(schedule),
     ...webhookDedupeDraft(schedule.type === "webhook" ? schedule.dedupe : undefined),
     maxDeliveryAgeMinutes:
       schedule.type === "webhook" && schedule.maxDeliveryAgeMinutes != null
@@ -361,7 +382,10 @@ export function unbindDraftFromThread(draft: DraftState): DraftState {
 export function changeDraftProject(
   draft: DraftState,
   projectId: string,
-  saved: Pick<ScheduledTask, "projectId" | "threadId" | "workspaceStrategy"> | null = null,
+  saved: Pick<
+    ScheduledTask,
+    "projectId" | "schedule" | "threadId" | "workspaceStrategy"
+  > | null = null,
 ): DraftState {
   if (projectId === draft.projectId) return draft;
   if (saved && projectId === saved.projectId) {
@@ -370,10 +394,17 @@ export function changeDraftProject(
       ...workspaceDraft(saved.workspaceStrategy),
       projectId,
       threadId: saved.threadId ?? "",
+      watchedThreadId: watchedThreadId(saved.schedule) ?? "",
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "", existingWorktreePath: "" };
+  return {
+    ...unbindDraftFromThread(draft),
+    projectId,
+    baseRef: "",
+    existingWorktreePath: "",
+    watchedThreadId: "",
+  };
 }
 
 /**

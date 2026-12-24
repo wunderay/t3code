@@ -1,7 +1,9 @@
 import { AuthTerminalOperateScope, LiveBuildError, type LiveBuildStatus } from "@t3tools/contracts";
 import * as Console from "effect/Console";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Argument, Command, GlobalFlag } from "effect/cli";
@@ -12,6 +14,7 @@ import * as ServerConfig from "../config.ts";
 import { rollbackOffline, TRIAL_PROBLEM } from "../hot/LiveBuilds.ts";
 import { type CliAuthLocationFlags, projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { expandHomePath } from "../os-jank.ts";
+import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import * as RunningServer from "./runningServer.ts";
 
 const isLiveBuildError = Schema.is(LiveBuildError);
@@ -60,6 +63,17 @@ export const follow = Effect.fn("cli.live.follow")(function* <E, R>(
   }
 });
 
+/** `follow` with one sign-in, however long it takes someone to allow the build. */
+const followServer = Effect.gen(function* () {
+  const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
+  const running = yield* readLiveServerRuntimeState(serverRuntimeStatePath);
+  if (Option.isNone(running)) return yield* follow(status);
+  const client = yield* RunningServer.serverClient(running.value.origin, scopes, Duration.days(1));
+  const poll = client.liveBuilds.status({ headers: {} }).pipe(Effect.timeout("30 seconds"));
+  // Without an answer `status` finds the server that runs now, or says that none does.
+  yield* follow(Effect.catch(poll, () => status));
+}).pipe(Effect.scoped);
+
 const withServer = Effect.fn("cli.live")(function* <A, E, R>(
   flags: CliAuthLocationFlags,
   run: Effect.Effect<A, E, R>,
@@ -92,11 +106,16 @@ const applyCommand = Command.make("apply", {
         viaServer: (client) => client.liveBuilds.request({ headers: {}, payload: { folder } }),
         locally: failWith("T3 Code is not running. Start it first."),
       });
-      yield* follow(status);
+      yield* followServer;
     });
     return withServer(flags, apply);
   }),
 );
+
+const reportOffline = ({ next, problem }: Effect.Success<typeof rollbackOffline>) => {
+  const text = `T3 Code will start with ${nameOf(next)}.`;
+  return problem === null ? Console.log(text) : failWith(`${text}\n${problem}`);
+};
 
 const rollbackCommand = Command.make("rollback", projectLocationFlags).pipe(
   Command.withDescription("Go back to the build before, or to the installed version."),
@@ -108,10 +127,8 @@ const rollbackCommand = Command.make("rollback", projectLocationFlags).pipe(
         viaServer: (client) => Effect.as(client.liveBuilds.rollback({ headers: {} }), undefined),
         locally: rollbackOffline,
       }).pipe(
-        Effect.flatMap((next) =>
-          next === undefined
-            ? follow(status)
-            : Console.log(`T3 Code will start with ${nameOf(next)}.`),
+        Effect.flatMap((offline) =>
+          offline === undefined ? followServer : reportOffline(offline),
         ),
       ),
     ),

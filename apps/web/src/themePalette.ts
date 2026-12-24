@@ -834,6 +834,46 @@ export function applyThemeColorPreview(
   setThemePreviewAppearance(appearance);
 }
 
+const MUTED_TEXT_ROLES: ReadonlyArray<ThemeColorRole> = [
+  "textMuted",
+  "mutedForeground",
+  "secondaryLabel",
+  "iconMuted",
+  "placeholder",
+  "sidebarMutedForeground",
+  "errorForeground",
+  "warningForeground",
+];
+const TEXT_SURFACE_ROLES: ReadonlyArray<ThemeColorRole> = [
+  "canvas",
+  "sidebar",
+  "surface",
+  "surfaceRaised",
+  "surfaceOverlay",
+  "secondary",
+  "accentSurface",
+  "sidebarRowSelected",
+  "messageSurface",
+];
+
+/**
+ * A built-in palette with its quiet text readable on every surface the app writes it on; the
+ * palettes solve it for the canvas alone. Themes people make keep the colors they chose.
+ */
+export function withReadableMutedText(colors: ThemeColors): ThemeColors {
+  const surfaces = TEXT_SURFACE_ROLES.map((role) =>
+    themeOklchToRgb(parseThemeColor(colors[role])!.color),
+  );
+  // At luminance 0.179, black and white text have equal contrast.
+  const direction = themeRelativeLuminance(surfaces[0]!) < 0.179 ? "lighter" : "darker";
+  const readable = MUTED_TEXT_ROLES.map((role) => {
+    const { color } = parseThemeColor(colors[role])!;
+    const solved = themeOklchToRgb(solveOklchLightness(color, surfaces, 4.6, direction));
+    return [role, toCanonicalThemeColor(themeRgbToHexColor(solved))!];
+  });
+  return { ...colors, ...Object.fromEntries(readable) };
+}
+
 /** `imageColors` stands in for the theme's colors while a background image is set. */
 export function applyThemePalette(
   theme: ThemePreference,
@@ -851,11 +891,15 @@ export function applyThemePalette(
   setAppliedThemeSyntax(palette?.syntax);
   applyThemeCss(palette?.css);
   applyThemeBackground(palette?.id);
+  const paletteColors =
+    palette &&
+    (getThemeColorsForMode(palette, appearance ?? legacyThemeMode(theme) ?? palette.appearance) ??
+      palette.colors);
   const colors =
     imageColors ??
-    (palette &&
-      (getThemeColorsForMode(palette, appearance ?? legacyThemeMode(theme) ?? palette.appearance) ??
-        palette.colors));
+    (paletteColors && BUILT_IN_THEME_DEFINITIONS.includes(palette!)
+      ? withReadableMutedText(paletteColors)
+      : paletteColors);
 
   if (colors) {
     root.dataset.themeId = palette?.id ?? BACKGROUND_IMAGE_THEME_ID;

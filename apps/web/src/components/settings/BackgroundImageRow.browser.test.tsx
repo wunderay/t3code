@@ -5,6 +5,7 @@ import { render } from "../../../test/render";
 import {
   applyBackgroundImageLayer,
   BACKGROUND_IMAGE_STORAGE_KEY,
+  backgroundImageTheme,
   getBackgroundImage,
   invalidateBackgroundImage,
   saveBackgroundImage,
@@ -54,7 +55,11 @@ it("previews a local picture, saves its framing and discards further edits", asy
     blur: 12,
     mirrored: true,
   });
-  applyBackgroundImageLayer(document.documentElement);
+  const saved = getBackgroundImage()!;
+  applyBackgroundImageLayer(
+    document.documentElement,
+    backgroundImageTheme(saved.palette, "dark", saved.options),
+  );
   const painted = getComputedStyle(document.documentElement, "::before");
   expect(painted.backgroundImage).toContain("blob:");
   expect(painted.opacity).toBe("0.8");
@@ -73,6 +78,6 @@ it("previews a local picture, saves its framing and discards further edits", asy
   expect(localStorage.getItem(BACKGROUND_IMAGE_STORAGE_KEY)).toBe(newer);
   expect(getBackgroundImage()?.options?.blur).toBe(7);
   await click("Remove");
-  applyBackgroundImageLayer(document.documentElement);
+  applyBackgroundImageLayer(document.documentElement, null);
   expect(getBackgroundImage()).toBeNull();
 });

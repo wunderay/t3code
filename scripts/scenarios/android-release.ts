@@ -152,6 +152,7 @@ function nodes(xml: string) {
         x,
         y,
         label: attr("content-desc") || attr("text"),
+        text: attr("text"),
         enabled: attr("enabled") === "true",
         input: attr("class") === "android.widget.EditText",
       },
@@ -262,8 +263,24 @@ export const androidRelease = Effect.fn("android.release")(function* ({
     const target = select(yield* wait(label, select));
     if (!target) return yield* failure(`Missing ${label}`);
     const { x, y } = target;
-    yield* hold ? input("swipe", x, y, x, y, "700") : input("tap", x, y);
+    // The app times a hold in JavaScript, late on a busy phone: 700 ms opened the thread instead.
+    yield* hold ? input("swipe", x, y, x, y, "2000") : input("tap", x, y);
   });
+  // On a busy phone the keyboard can garble what adb types, so read it back and type it again.
+  const type = Effect.fn("android.type")(
+    function* (field: "Address" | "Code", text: string) {
+      const select = (screen: Screen) => screen.filter((n) => n.input)[field === "Code" ? 1 : 0];
+      yield* tap(field, select);
+      yield* input("keyevent", "KEYCODE_MOVE_END");
+      yield* input("keyevent", ...Array.from({ length: 2 * text.length }, () => "KEYCODE_DEL"));
+      yield* input("text", text);
+      yield* wait(`typed ${field}`, (screen) => {
+        const target = select(screen);
+        return target?.text === text ? target : undefined;
+      });
+    },
+    Effect.retry({ times: 2 }),
+  );
   const exercise = Effect.fn("android.exercise")(function* (
     file: string,
     version: "before" | "candidate",
@@ -298,16 +315,15 @@ export const androidRelease = Effect.fn("android.release")(function* ({
         Effect.ensuring(adb("shell", "rm", "-f", remote).pipe(Effect.ignore)),
       );
     }
-    yield* tap("Address", (screen: Screen) => screen.filter((n) => n.input)[0]);
-    yield* input("text", `http://127.0.0.1:${server.port}`);
-    yield* tap("Code", (screen: Screen) => screen.filter((n) => n.input)[1]);
+    yield* type("Address", `http://127.0.0.1:${server.port}`);
     if (version === "candidate") {
+      yield* tap("Code", (screen: Screen) => screen.filter((n) => n.input)[1]);
       yield* input("text", "tskey-");
       yield* wait("device key blocked", (screen) =>
         screen.find((n) => !n.enabled && n.label === "Add environment"),
       );
     }
-    yield* input("text", server.code);
+    yield* type("Code", server.code);
     yield* tap("Add environment", last("Add environment"));
     const startScreen = yield* wait(
       "paired environment",

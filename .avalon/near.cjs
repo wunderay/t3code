@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync, spawnSync } = require("child_process");
 const { IMPORTS, classify, setupFiles } = require("./narrow.cjs");
-const { importsOf } = require("./ours.cjs");
+const { importsOf, SCANNING } = require("./ours.cjs");
 
 const TEST = /\.test\.[cm]?[jt]sx?$/;
 const SOURCE = /\.[cm]?[jt]sx?$/;
@@ -15,10 +15,6 @@ const CONFIG = /(^|\/)vite(st)?\.config\.[cm]?[jt]s$/;
 const SUPPORT = /(^|\/)(fixtures|testkit|testing|testUtils|tests?|__tests__)\//;
 // The i18n step checks these against the source.
 const CATALOG = /\/i18n\/translations\/[^/]+\.json$/;
-// They walk the tree or run tools over it, so no import or name links them to a change. Not the
-// server's, which walk temporary folders: 17 files, seven minutes of tests, whatever had changed.
-const SCANNING =
-  "readdir|globSync|fast-glob|\\.glob\\(|import\\.meta\\.glob|ls-files|opendir|\\bwalk\\w*\\(";
 // With more direct test importers a file is like a barrel: they test other code. BETWEEN is for a
 // file between the change and a test (20 took a third more server time to find 0.8% more). Of the
 // tests that 5,167 official commits (2026-12-08 to 22) had to edit, this runs 99% of the clients'

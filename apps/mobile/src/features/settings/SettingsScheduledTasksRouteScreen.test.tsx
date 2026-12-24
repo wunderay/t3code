@@ -87,20 +87,6 @@ vi.mock("../../components/ui/Button", () => ({
     <button onClick={onPress}>{label}</button>
   ),
 }));
-vi.mock("../../components/ui/SegmentedControl", () => ({
-  SegmentedControl: ({
-    options,
-    onSelect,
-  }: {
-    options: readonly { value: string; label: string }[];
-    onSelect: (value: string) => void;
-  }) =>
-    options.map(({ value, label }) => (
-      <button key={value} onClick={() => onSelect(value)}>
-        {label}
-      </button>
-    )),
-}));
 vi.mock("../../components/ui/ThemedSwitch", () => ({
   ThemedSwitch: ({
     value,
@@ -226,7 +212,7 @@ function button(label: string) {
 describe("scheduled task batched edits", () => {
   it("submits the selected interval when saved before React commits", async () => {
     await act(async () => {
-      button("Interval").click();
+      button("Select Interval").click();
       button("Save changes").click();
     });
     expect(mocks.alert).not.toHaveBeenCalled();

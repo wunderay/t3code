@@ -93,10 +93,19 @@ describe("scheduledTaskDraft", () => {
   });
 
   it("restores the saved thread and checkout when the project changes back", () => {
-    const moved = changeDraftProject(editDraft(task), projectB);
-    expect(moved).toMatchObject({ threadId: null, checkoutPath: "" });
+    const watching = {
+      ...task,
+      schedule: { type: "thread_event", threadId: ThreadId.make("watched"), event: "idle" },
+    } as const;
+    const moved = changeDraftProject(editDraft(watching), projectB);
+    expect(moved).toMatchObject({
+      threadId: null,
+      checkoutPath: "",
+      schedule: { watchedThreadId: "" },
+    });
     expect(changeDraftProject(moved, projectA)).toMatchObject({
       threadId: thread1,
+      schedule: { watchedThreadId: "watched" },
       checkoutPath: "/repo/wt",
     });
     expect(changeDraftProject({ ...moved, threadMode: "new_thread" }, projectA)).toMatchObject({

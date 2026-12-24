@@ -1,13 +1,13 @@
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { LegendList } from "@legendapp/list/react-native";
-import { useNavigation } from "@react-navigation/native";
+import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import { scheduledTaskDestinationRows } from "@t3tools/client-runtime/scheduled-task-destination";
 import {
   scheduledTaskBaseBranches,
   scheduledTaskWorktreeBaseRef,
 } from "@t3tools/client-runtime/scheduled-task-worktree";
-import { trimAsciiWhitespace } from "@t3tools/contracts";
+import { type ThreadId, trimAsciiWhitespace } from "@t3tools/contracts";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
 import * as Haptics from "expo-haptics";
 import { useMemo, useState } from "react";
@@ -175,7 +175,11 @@ export function ScheduledTaskBranchPickerRouteScreen() {
 
 const THREAD_SEARCH_PLACEHOLDER = msg("Search threads, including older ones");
 
-export function ScheduledTaskThreadPickerRouteScreen() {
+/** Picks the thread a task sends to or, with `watched`, the thread whose events start it. */
+export function ScheduledTaskThreadPickerRouteScreen({
+  route,
+}: StaticScreenProps<{ readonly watched: boolean }>) {
+  const { watched } = route.params;
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
@@ -183,7 +187,9 @@ export function ScheduledTaskThreadPickerRouteScreen() {
   const { editor, setEditor } = useScheduledTaskEditor();
   const environmentId = editor?.environmentId ?? null;
   const projectId = editor?.draft.projectId ?? null;
-  const threadId = editor?.draft.threadId ?? null;
+  const threadId = watched
+    ? ((editor?.draft.schedule.watchedThreadId || null) as ThreadId | null)
+    : (editor?.draft.threadId ?? null);
   const currentLabel = useScheduledTaskDestinationLabel(environmentId, threadId);
   const shells = useDestinationThreadShells();
   const [query, setQuery] = useState("");
@@ -217,7 +223,7 @@ export function ScheduledTaskThreadPickerRouteScreen() {
   });
 
   return (
-    <SettingsScreen title={gt`Destination`} search={search}>
+    <SettingsScreen title={watched ? gt`Thread to watch` : gt`Destination`} search={search}>
       <LegendList
         renderScrollComponent={NativeScrollView}
         data={rows}
@@ -254,7 +260,15 @@ export function ScheduledTaskThreadPickerRouteScreen() {
               if (item.id !== threadId) {
                 setEditor((current) =>
                   current
-                    ? { ...current, draft: { ...current.draft, threadId: item.id } }
+                    ? {
+                        ...current,
+                        draft: watched
+                          ? {
+                              ...current.draft,
+                              schedule: { ...current.draft.schedule, watchedThreadId: item.id },
+                            }
+                          : { ...current.draft, threadId: item.id },
+                      }
                     : current,
                 );
               }

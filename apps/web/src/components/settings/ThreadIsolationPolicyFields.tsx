@@ -48,6 +48,8 @@ export function threadNotIsolatedReason(
         ? choice
         : null;
   if (backend === null) {
+    // Both say the same only while the first check runs, which the status says in one sentence.
+    if (srt.unavailable === docker.unavailable) return status.detail;
     // In the server's words, so a thread's recorded reason and this one read the same.
     return choice === "automatic"
       ? // oxlint-disable-next-line t3code/no-untranslated-copy -- the server's own wording, so a recorded reason and this one read alike

@@ -1,5 +1,6 @@
 import { codeToTokens } from "@pierre/highlights";
 import { pierreDark, pierreLight } from "@pierre/highlights/themes";
+import { readableSyntaxColor } from "@t3tools/shared/readableSyntax";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { highlightCode, tokenizeCode } from "./highlights";
 
@@ -10,7 +11,7 @@ vi.mock("react-native-nitro-modules", async () => {
 });
 
 describe("highlightCode", () => {
-  it("produces @pierre/highlights' own tokens and colors", () => {
+  it("produces @pierre/highlights' own tokens in readable colors", () => {
     const code = [
       "/** 🎉 docs\r",
       " */",
@@ -27,7 +28,7 @@ describe("highlightCode", () => {
       const expected = codeToTokens(code, { lang: "tsx", theme }).tokens.map((line) =>
         line.map((token) => ({
           content: token.content,
-          color: token.color ?? null,
+          color: token.color ? readableSyntaxColor(token.color, scheme === "dark") : null,
           fontStyle: token.fontStyle ?? null,
         })),
       );
@@ -45,6 +46,6 @@ it("normalizes only requested lines from full-source records, including CRLF and
       highlightCode(code, "typescript", "dark")[line],
     );
   }
-  expect(source.highlightLine(2, "dark")?.[0]?.color).toBe("#737373");
+  expect(source.highlightLine(2, "dark")?.[0]?.color).toBe(readableSyntaxColor("#737373", true));
   expect(source.highlightLine(100, "dark")).toBeUndefined();
 });

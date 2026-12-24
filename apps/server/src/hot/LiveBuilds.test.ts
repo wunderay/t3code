@@ -28,7 +28,7 @@ const layerHome = Layer.merge(
 ).pipe(Layer.provideMerge(NodeServices.layer));
 
 /** A process on this T3 home, with `log` of what its builds went through. */
-const startProcess = Effect.fn(function* (version = "1.0.0") {
+const startProcess = Effect.fn(function* (version = "1.0.0", url = "file:///app/dist/server.mjs") {
   const log: Array<string> = [];
   const fails: { trial?: string; load?: string; next?: string; window?: string } = {};
   const holds = { next: Promise.resolve() };
@@ -40,7 +40,7 @@ const startProcess = Effect.fn(function* (version = "1.0.0") {
   const host = Generation.makeHost(Layer.makeMemoMapUnsafe(), {
     build: asBuild("installed"),
     version,
-    url: "file:///app/dist/server.mjs",
+    url,
     context: yield* Effect.context(),
     finishing: () => finishing.count,
     oldThreads: () => [ThreadId.make("replying")],
@@ -147,6 +147,25 @@ it.effect("nothing of a build runs before a person allows exactly that build", (
     assert.deepStrictEqual([finishing, oldThreads], [1, ["replying"]]);
     // The one that was replaced while it waited is gone with the next request.
     assert.deepStrictEqual(yield* copies, [newer.hash]);
+  }).pipe(Effect.scoped, Effect.provide(layerHome)),
+);
+
+it.effect("a request does not delete what another one still copies", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { service } = yield* startProcess();
+    const large = yield* makeBuildFolder("large");
+    for (let count = 0; count < 300; count++) {
+      yield* fs.writeFileString(path.join(large, `${count}.mjs`), "");
+    }
+    const small = yield* makeBuildFolder("small");
+    const [, { hash }] = yield* Effect.all([service.request(small), service.request(large)], {
+      concurrency: "unbounded",
+    });
+    assert.strictEqual((yield* service.status).change?.build?.hash, hash);
+    const copy = path.join(yield* LiveBuilds.liveFolder, hash);
+    assert.lengthOf(yield* fs.readDirectory(copy), 301);
   }).pipe(Effect.scoped, Effect.provide(layerHome)),
 );
 
@@ -321,6 +340,23 @@ it.effect("the next start goes on with the build, without a trial or a new windo
   }).pipe(Effect.scoped, Effect.provide(layerHome)),
 );
 
+it.effect("a build uses the app where it is now, which for an AppImage changes at each start", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const app = fs.readFileString(path.join(yield* LiveBuilds.liveFolder, "installed"));
+    const first = yield* startProcess("1.0.0", "file:///tmp/.mount_1/dist/server.mjs");
+    yield* first.apply(yield* makeBuildFolder("one"));
+    assert.strictEqual(yield* app, "file:///tmp/.mount_1/dist/server.mjs");
+    yield* first.stop;
+
+    const second = yield* startProcess("1.0.0", "file:///tmp/.mount_2/dist/server.mjs");
+    yield* second.resume;
+    assert.strictEqual(yield* second.running, "one");
+    assert.strictEqual(yield* app, "file:///tmp/.mount_2/dist/server.mjs");
+  }).pipe(Effect.scoped, Effect.provide(layerHome)),
+);
+
 it.effect("a start leaves out a build that stopped the one before or does not run", () =>
   Effect.gen(function* () {
     const first = yield* startProcess();
@@ -371,11 +407,11 @@ it.effect("rolls back while T3 Code does not run", () =>
     const one = yield* makeBuildFolder("one");
     yield* first.apply(one);
     yield* first.apply(yield* makeBuildFolder("two"));
-    assert.strictEqual((yield* LiveBuilds.rollbackOffline)?.folder, one);
+    assert.strictEqual((yield* LiveBuilds.rollbackOffline).next?.folder, one);
     const second = yield* startProcess();
     yield* second.resume;
     assert.strictEqual(yield* second.running, "one");
-    assert.isNull(yield* LiveBuilds.rollbackOffline);
+    assert.isNull((yield* LiveBuilds.rollbackOffline).next);
   }).pipe(Effect.scoped, Effect.provide(layerHome)),
 );
 

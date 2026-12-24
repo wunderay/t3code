@@ -13,6 +13,7 @@ import {
   type LiveBuildStatus,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import * as Equal from "effect/Equal";
 import { AsyncResult } from "effect/reactivity";
 import { msg, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";
@@ -53,19 +54,24 @@ const useLiveBuild = (environmentId: EnvironmentId) =>
 
 function TabFollowsServer({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const status = useLiveBuild(environmentId);
+  if (status === null) return null;
   // A restarted server hands over to its stored build again, and names none until that is done.
-  if (status === null || status.change?.step === "handover") return null;
-  return <TabClient build={status.running?.hash ?? null} />;
+  const isChanging = status.change?.step === "handover";
+  return <TabClient build={isChanging ? undefined : (status.running?.hash ?? null)} />;
 }
 
-/** The build whose client this page is known to be. Null: the installed one, or not looked yet. */
-export const followed: { build: string | null } = { build: null };
+/**
+ * The build whose client this page is known to be. Null: the installed one, or not looked yet.
+ * Undefined: loaded before or during a change, so it may be of either build.
+ */
+export const followed: { build: string | null | undefined } = { build: null };
 
 export function TabClient({
   build,
   reload = () => window.location.reload(),
 }: {
-  readonly build: string | null;
+  /** Undefined while the server changes over. */
+  readonly build: string | null | undefined;
   readonly reload?: () => void;
 }) {
   const m = useMessages();
@@ -85,6 +91,7 @@ export function TabClient({
   const load = useEffectEvent(reload);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- compares this page with its server once per build it reports
   useEffect(() => {
+    if (build === undefined) followed.build = undefined;
     if (build === followed.build) return;
     let toast: string | undefined;
     const stop = followServedClient({
@@ -133,19 +140,21 @@ export function LiveBuildToast(props: {
   const { label, status, answer, allowClient } = props;
   const m = useMessages();
   const shown = useRef<string | null>(null);
-  const wasChanging = useRef(false);
+  const handled = useRef<LiveBuildStatus | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens and closes an imperative toastManager toast to match the server's change
   useEffect(() => {
     if (status === null) return;
+    const { change, problem } = status;
+    const last = handled.current;
+    if (last !== null && last.problem === problem && Equal.equals(last.change, change)) return;
+    handled.current = status;
     const show = (options: Parameters<typeof stackedThreadToast>[0]) => {
       shown.current = toastManager.add(stackedThreadToast({ timeout: 0, ...options }));
     };
     if (shown.current !== null) toastManager.close(shown.current);
     shown.current = null;
-    const { change, problem } = status;
-    const ended = wasChanging.current && change === null;
-    wasChanging.current = change !== null;
+    const ended = last !== null && last.change !== null && change === null;
 
     if (change?.step === "approval" && change.build !== null) {
       const { hash, clientHash } = change.build;
@@ -160,21 +169,26 @@ export function LiveBuildToast(props: {
         const result = await answer({ hash, approve });
         if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
         show({
+          // While it is still open, it can be answered again from here.
+          ...(handled.current === status && answers),
           type: "error",
           title: m(msg("Could not answer for the build")),
           description:
             thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred.")),
         });
       };
-      show({
-        type: "warning",
-        title: question.title,
-        description: question.description,
+      const answers = {
         actionProps: { children: question.allow, onClick: () => void respond(true) },
         data: {
           hideCopyButton: true,
           secondaryActionProps: { children: question.deny, onClick: () => void respond(false) },
         },
+      };
+      show({
+        ...answers,
+        type: "warning",
+        title: question.title,
+        description: question.description,
       });
     } else if (ended && problem !== null) {
       show({

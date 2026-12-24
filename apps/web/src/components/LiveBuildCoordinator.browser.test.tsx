@@ -21,7 +21,7 @@ import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { serverEnvironment } from "../state/server";
 import { environmentSession } from "../state/session";
 import { followed, LiveBuildCoordinator, LiveBuildToast, TabClient } from "./LiveBuildCoordinator";
-import { ToastProvider } from "./ui/toast";
+import { ToastProvider, toastManager } from "./ui/toast";
 
 const hash = "0123456789abcdef";
 const build = { hash, folder: "/checkout/dist", clientHash: "c1ie" };
@@ -29,16 +29,15 @@ const idle: LiveBuildStatus = { running: null, change: null, problem: null, fini
 const asking: LiveBuildStatus = { ...idle, change: { build, step: "approval", asked: 1 } };
 const question = page.getByText("Run a new build of T3 Code on Laptop?");
 
-async function setup(refusal?: string) {
+async function setup(refusal?: string, sent?: Promise<void>) {
   const answers: Array<unknown> = [];
   const clients: Array<string> = [];
-  const answer: ComponentProps<typeof LiveBuildToast>["answer"] = (input) => {
+  const answer: ComponentProps<typeof LiveBuildToast>["answer"] = async (input) => {
     answers.push(input);
-    return Promise.resolve(
-      refusal === undefined
-        ? AsyncResult.success(undefined)
-        : AsyncResult.failure(Cause.fail(new LiveBuildError({ reason: refusal }))),
-    );
+    await sent;
+    return refusal === undefined
+      ? AsyncResult.success(undefined)
+      : AsyncResult.failure(Cause.fail(new LiveBuildError({ reason: refusal })));
   };
   const ui = (status: LiveBuildStatus) => (
     <ToastProvider>
@@ -126,6 +125,22 @@ it("sends a refusal, and says when an answer did not arrive", async () => {
   expect(server.clients).toEqual([]);
   await expect.element(page.getByText("Could not answer for the build")).toBeVisible();
   await expect.element(page.getByText("That build no longer waits.")).toBeVisible();
+  // The build still waits, so the answer can be given again.
+  await expect.element(question).not.toBeInTheDocument();
+  await server.tell({ ...asking, finishing: 1 });
+  await page.getByRole("button", { name: "Allow" }).click();
+  await expect.poll(() => server.answers.at(-1)).toEqual({ hash, approve: true });
+});
+
+it("does not offer an answer that failed once the build no longer waits", async () => {
+  const sent = Promise.withResolvers<void>();
+  await using server = await setup("The connection was lost.", sent.promise);
+  await server.tell(asking);
+  await page.getByRole("button", { name: "Allow" }).click();
+  await server.tell({ ...idle, running: build });
+  sent.resolve();
+  await expect.element(page.getByText("The connection was lost.")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Allow" })).not.toBeInTheDocument();
 });
 
 it("takes the question back once it was answered elsewhere", async () => {
@@ -143,8 +158,13 @@ it("says why a change it watched did not happen, and nothing about an earlier on
   await server.tell(asking);
   await expect.element(question).toBeVisible();
   expect(page.getByText("An earlier one failed.").elements()).toHaveLength(0);
-  await server.tell({ ...idle, problem });
+  await server.tell({ ...idle, problem, finishing: 1 });
   await expect.element(page.getByText(problem)).toBeVisible();
+  using close = vi.spyOn(toastManager, "close");
+  await server.tell({ ...idle, problem });
+  expect(close).not.toHaveBeenCalled();
+  await server.tell({ ...idle, change: { build, step: "trial" } });
+  await expect.element(page.getByText(problem)).not.toBeInTheDocument();
 });
 
 describe("a browser tab", () => {
@@ -175,6 +195,8 @@ describe("a browser tab", () => {
       work,
       server,
       fetched,
+      /** How often it asked for the page. The app around it sends other requests. */
+      compared: () => fetched.mock.calls.filter(([url]) => url === "/").length,
       reload,
       /** The server says which build it runs. */
       runs: (build: string | null) => screen.rerender(ui(build)),
@@ -240,6 +262,35 @@ describe("a browser tab", () => {
     expect(tab.reload).not.toHaveBeenCalled();
   });
 
+  /** The app, connected to one server that says `status`. */
+  function appOn(status: Partial<LiveBuildStatus>) {
+    const laptop = EnvironmentId.make("Laptop");
+    const registry = AtomRegistry.make({
+      initialValues: [
+        Atom.initialValue(environmentSummaries.identitiesAtom, []),
+        Atom.initialValue(primaryEnvironmentIdAtom, laptop),
+        Atom.initialValue(
+          serverEnvironment.liveBuild(laptop),
+          AsyncResult.success({ ...idle, ...status }),
+        ),
+      ],
+    });
+    return (
+      <RegistryContext value={registry}>
+        <LiveBuildCoordinator />
+      </RegistryContext>
+    );
+  }
+
+  it("compares its client again after a build it was loaded during is taken back", async () => {
+    using _bridge = stubGlobal("desktopBridge", undefined);
+    await using tab = await openTab("installed");
+    await using app = await render(appOn({ change: { build, step: "handover" } }));
+    expect(tab.compared()).toBe(0);
+    await app.rerender(appOn({ problem: "The build stopped answering." }));
+    expect(tab.compared()).toBe(1);
+  });
+
   it.each([
     { name: "follows its server", status: { running: build }, asked: 1 },
     {
@@ -263,23 +314,7 @@ describe("a browser tab", () => {
     using _bridge = stubGlobal("desktopBridge", isDesktop ? {} : undefined);
     await using tab = await openTab("installed");
     followed.build = "before";
-    const laptop = EnvironmentId.make("Laptop");
-    const registry = AtomRegistry.make({
-      initialValues: [
-        Atom.initialValue(environmentSummaries.identitiesAtom, []),
-        Atom.initialValue(primaryEnvironmentIdAtom, laptop),
-        Atom.initialValue(
-          serverEnvironment.liveBuild(laptop),
-          AsyncResult.success({ ...idle, ...status }),
-        ),
-      ],
-    });
-    await using _app = await render(
-      <RegistryContext value={registry}>
-        <LiveBuildCoordinator />
-      </RegistryContext>,
-    );
-    expect(tab.fetched).toHaveBeenCalledTimes(asked);
-    registry.dispose();
+    await using _app = await render(appOn(status));
+    expect(tab.compared()).toBe(asked);
   });
 });

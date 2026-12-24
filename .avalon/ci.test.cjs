@@ -78,7 +78,7 @@ test("ci tar: no tar keeps it: a warning, and PATH's tar", () => {
 });
 
 // Which tests the gate starts: its own functions, with stand-ins for vp and what is ours.
-function starts(call, { near = "", changed = [], ours, files = {} }) {
+function starts(call, { near = "", changed = [], ours, current = true, files = {} }) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ci-near-")));
   const all = {
     near,
@@ -96,24 +96,50 @@ function starts(call, { near = "", changed = [], ours, files = {} }) {
   const own = ["suite_command", "server_tests_near"].map(
     (name) => ci.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, "m"))[0],
   );
-  const script = `${own.join("")}
+  const script = `set -euo pipefail; ${own.join("")}
     vp() { printf '%s\\n' "$@"; }; server_tests() { printf '%s\\n' "$@"; }
     tar_keeping_links() { :; }; affected() { false; }
     ${call}`;
   const env = {
     ...process.env,
-    NEAR: "near",
+    NEAR: ours ? "/dev/null" : "near",
     SCOPE: "changed",
     relevant: "changed",
     SERVER_COORDINATOR: "",
-    OURS: "1",
+    OURS: current ? "1" : "0",
     OURS_TESTS: ours ? "1" : "0",
     all: ours ? "1" : "0",
+    work: ".",
+    EVERYTHING: ci.match(/^EVERYTHING='(.*)'$/m)[1],
   };
   const run = spawnSync("bash", ["-c", script], { cwd: dir, encoding: "utf8", env });
   assert.strictEqual(run.status, 0, run.stderr);
   return run.stdout.trim().replaceAll(`${dir}/`, "").split("\n");
 }
+
+// Its lines from the list of changed files on, and the condition of the step for server tests.
+test("ci tests: with the gate changed all of it runs, server tests near the rest too", () => {
+  const head = ci.match(/^NOT_PACKAGES=[\s\S]*?^affected\(\) .*\n/m)[0];
+  const step = ci.match(/^if (.*); then\n {2}step "Server tests near the change"/m)[1];
+  const plan = (variable, ...changed) => {
+    const list = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ci-plan-")), "changed");
+    fs.writeFileSync(list, changed.join("\n") + "\n");
+    const { AVALON_CHANGED: _, AVALON_ALSO_CHANGED: __, ...env } = process.env;
+    const script = `set -euo pipefail; ${head} has() { :; }
+      server=no; if ${step}; then server=yes; fi; echo "all=$all server=$server"`;
+    if (variable) env[variable] = list;
+    const run = spawnSync("bash", ["-c", script], { encoding: "utf8", env });
+    assert.strictEqual(run.status, 0, run.stderr);
+    return run.stdout.trim();
+  };
+  const server = "apps/server/src/a.ts";
+  assert.strictEqual(plan("AVALON_CHANGED", server), "all=0 server=yes");
+  assert.strictEqual(
+    plan("AVALON_ALSO_CHANGED", ".avalon/ci.test.cjs", server),
+    "all=1 server=yes",
+  );
+  assert.strictEqual(plan(), "all=1 server=no");
+});
 
 test("ci tests: a suite's near ones, all of them when it is whole, none when none is near", () => {
   const suite = (near) => starts("suite_command mobile", { near });
@@ -138,7 +164,7 @@ test("ci tests: the compiler check covers the changed components, or ours, or al
   assert.deepStrictEqual(covered({ ours: [check, "apps/mobile/src/b.tsx"] }), names.slice(2));
 });
 
-test("ci tests: the server's near ones that exist and need no Chromium, on a sync all of ours", () => {
+test("ci tests: the server's near ones that exist and need no Chromium, on a sync all of ours, and with a gate change those near the rest", () => {
   const files = {
     "apps/server/src/a.test.ts": "",
     "apps/server/src/browser.test.ts": 'import "playwright-core";',
@@ -151,6 +177,30 @@ test("ci tests: the server's near ones that exist and need no Chromium, on a syn
     "src/a.test.ts",
   ]);
   const ours = ["apps/server/src/a.test.ts", "apps/server/src/a.ts"];
-  const sync = starts("server_tests_near", { ours, files });
+  const sync = starts("server_tests_near", { ours, files, changed: [".avalon/fork.rev"] });
   assert.deepStrictEqual(sync, ["src/a.test.ts", "src/policy/p.test.ts"]);
+  // Stands in for near.cjs: a.ts has its test near it, and a gate file would name every suite.
+  files[".avalon/near.cjs"] = `
+    const changed = require("fs").readFileSync(0, "utf8").trim();
+    if (changed === "apps/server/src/a.ts") console.log("t3\\tapps/server/src/a.test.ts");
+    else if (changed) console.log("t3\\tall");`;
+  files["apps/server/src/hot/units.test.ts"] = "";
+  const gateFiles = [".avalon/ci.test.cjs", ".github/scripts/ci-changes.cjs"];
+  const gate = (...changed) =>
+    starts("server_tests_near", { ours, files, changed: [...gateFiles, ...changed] });
+  assert.deepStrictEqual(gate("apps/server/src/a.ts"), ["src/a.test.ts", "src/hot/units.test.ts"]);
+  assert.deepStrictEqual(gate(), ["no server test near the change"]);
+  const outdated = (...changed) =>
+    starts("server_tests_near", {
+      ours,
+      current: false,
+      files,
+      changed: [".avalon/fork.rev", ...changed],
+    });
+  const always = ["src/hot/units.test.ts", "src/policy/p.test.ts"];
+  assert.deepStrictEqual(outdated("apps/server/src/a.ts"), ["src/a.test.ts", ...always]);
+  assert.deepStrictEqual(outdated(), always);
+  files[".avalon/near.cjs"] = "process.exit(1);";
+  const broken = starts("server_tests_near || echo failed", { ours, files });
+  assert.deepStrictEqual(broken, ["failed"]);
 });

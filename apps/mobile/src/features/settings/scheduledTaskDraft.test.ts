@@ -158,9 +158,13 @@ describe("scheduled task worktree base", () => {
       ...rootTask,
       threadId: ThreadId.make("thread-bound"),
       threadMode: "continue",
+      schedule: { type: "thread_event", threadId: ThreadId.make("watched"), event: "idle" },
     });
     const moved = changeDraftProject(bound, other);
-    expect(moved.threadId).toBeNull();
-    expect(changeDraftProject(moved, rootTask.projectId).threadId).toBe("thread-bound");
+    expect(moved).toMatchObject({ threadId: null, schedule: { watchedThreadId: "" } });
+    expect(changeDraftProject(moved, rootTask.projectId)).toMatchObject({
+      threadId: "thread-bound",
+      schedule: { watchedThreadId: "watched" },
+    });
   });
 });

@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -117,13 +118,34 @@ const writeRecord = Effect.fnUntraced(function* (record: typeof Record.Type) {
   });
 });
 
-/** `rollback` while no server runs: what the next start runs, null for the installed version. */
+const windowProblem = (cause: string) => `The desktop window did not change. ${cause}`;
+
+/**
+ * `rollback` while no server runs. `next`: what the next start runs, null for the installed
+ * version. The desktop window opens with its client, as the one it had may not draw the app.
+ */
 export const rollbackOffline = Effect.gen(function* () {
   const record = yield* readRecord;
-  if (record === undefined || record.applied.length === 0) return yield* nothingToUndo;
+  if (record === undefined) return yield* nothingToUndo;
   const applied = record.applied.slice(0, -1);
-  yield* writeRecord({ ...record, applied, starting: false });
-  return applied.at(-1) ?? null;
+  const isApplied = record.applied.length > 0;
+  if (isApplied) yield* writeRecord({ ...record, applied, starting: false });
+  const next = applied.at(-1) ?? null;
+  const live = yield* liveFolder;
+  const client = (next && clientOf(live, next.hash)) ?? "bundled";
+  // In this process: the CLI can be a single executable, which cannot run a script.
+  const { isChanged, problem } = yield* Effect.promise(
+    () => import("../../../../scripts/install-client-patch.ts"),
+  ).pipe(
+    Effect.flatMap(({ rollBackWindow }) => rollBackWindow(record.version, live, client)),
+    Effect.map((isChanged) => ({ isChanged, problem: null })),
+    Effect.catchCause((cause) =>
+      Effect.succeed({ isChanged: true, problem: windowProblem(messageOf(cause)) }),
+    ),
+  );
+  // A rollback that stopped halfway, or could not change the window, is finished by the next one.
+  if (!isApplied && !isChanged) return yield* nothingToUndo;
+  return { next, problem };
 });
 
 const nothingToUndo = refuse("The installed version of T3 Code is running, so nothing was undone.");
@@ -194,7 +216,7 @@ export const makeSteps = Effect.gen(function* () {
         return code === 0 ? null : stderr.trim().slice(-1000);
       },
       Effect.catchCause((cause) => Effect.succeed(messageOf(cause))),
-      Effect.map((problem) => problem && `The desktop window did not change. ${problem}`),
+      Effect.map((problem) => problem && windowProblem(problem)),
     ),
   } satisfies Steps;
 });
@@ -208,6 +230,8 @@ export const make = Effect.fn("LiveBuilds.make")(function* (steps: Steps) {
   >();
   const { installed } = (yield* Generation.Host) ?? {};
   const live = yield* liveFolder;
+  // `removeUnused` deletes what another request still copies.
+  const copying = yield* Generation.kept("live build copies", 1, Semaphore.make(1));
   const events = yield* ServerLifecycleEvents.ServerLifecycleEvents;
   const state = yield* Generation.kept(
     "live builds",
@@ -272,7 +296,7 @@ export const make = Effect.fn("LiveBuilds.make")(function* (steps: Steps) {
    * not on duty afterwards. `resumed`: the desktop window has that build's client already.
    */
   const change = (
-    { build, version, next }: Installed,
+    { build, version, url, next }: Installed,
     applied: ReadonlyArray<LiveBuild>,
     {
       trial = Effect.undefined,
@@ -285,6 +309,8 @@ export const make = Effect.fn("LiveBuilds.make")(function* (steps: Steps) {
     const target = applied.at(-1) ?? null;
     const replaced = state.applied.at(-1) ?? null;
     return Effect.gen(function* () {
+      // Not only once: an AppImage is in another folder at each start.
+      yield* writeFileStringAtomically({ filePath: path.join(live, "installed"), contents: url });
       if (resumed) yield* writeRecord({ version, applied, starting: true });
       const problem = yield* trial;
       if (problem !== undefined) return yield* refuse(`The build failed its trial. ${problem}`);
@@ -294,8 +320,8 @@ export const make = Effect.fn("LiveBuilds.make")(function* (steps: Steps) {
       yield* attempt(() => next(nextBuild));
       set({ applied });
       yield* writeRecord({ version, applied, starting: false });
-      const windowProblem = resumed ? null : yield* steps.showInWindow(target, replaced);
-      set({ change: null, problem: windowProblem });
+      const unshown = resumed ? null : yield* steps.showInWindow(target, replaced);
+      set({ change: null, problem: unshown });
     }).pipe(
       Effect.catchCauseIf(
         (cause) => !Cause.hasInterruptsOnly(cause),
@@ -341,9 +367,8 @@ export const make = Effect.fn("LiveBuilds.make")(function* (steps: Steps) {
 
   const request = Effect.fn("LiveBuilds.request")(
     function* (folder: string) {
-      const { url } = yield* needInstalled;
+      yield* needInstalled;
       yield* fs.makeDirectory(live, { recursive: true });
-      yield* fs.writeFileString(path.join(live, "installed"), url);
       const copy = yield* attempt(() => copyBuild(folder, live));
       const { hash } = copy;
       // Another change may have begun meanwhile.
@@ -363,6 +388,7 @@ export const make = Effect.fn("LiveBuilds.make")(function* (steps: Steps) {
       BuildRefusedError: ({ reason }) => refuse(reason),
       PlatformError: ({ message }) => refuse(message),
     }),
+    copying.withPermits(1),
   );
 
   const answer = Effect.fn("LiveBuilds.answer")(function* ({
@@ -407,7 +433,7 @@ export const make = Effect.fn("LiveBuilds.make")(function* (steps: Steps) {
     }
     set({ change: { build: last, step: "handover" } });
     yield* change(installed, record.applied, { resumed: true });
-  });
+  }).pipe(copying.withPermits(1));
 
   return {
     service: LiveBuilds.of({

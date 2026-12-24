@@ -258,8 +258,9 @@ final class KeyboardInsetHostView: UIView {
       minY,
       scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height)
     if anchorsToEnd {
-      // Keep scrolled-up chat history glued to the composer/keyboard, within the scrollable range.
-      scrollView.contentOffset.y = min(max(scrollView.contentOffset.y + delta, minY), maxY)
+      // Keep scrolled-up chat history glued to the keyboard, within the scrollable range. A composer
+      // that grows while the thread works must not move what is being read.
+      scrollView.contentOffset.y = min(max(scrollView.contentOffset.y + indicatorDelta, minY), maxY)
     } else if scrollView.contentOffset.y > maxY {
       // Non-chat lists (forms, issue detail) let UIKit scroll focused inputs into view; only clamp
       // if shrinking the inset leaves the offset past the new end.

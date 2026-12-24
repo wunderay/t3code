@@ -1,8 +1,25 @@
 diff --git a/react-native.js b/react-native.js
-index 785118ab1ac204e831ea6167331a6e8dbc34ed98..6716f967020436c59ed4626c3096e73d1ef217fd 100644
+index 785118ab1ac204e831ea6167331a6e8dbc34ed98..3920a4c52b4e7376ff8312a3d18366a8c67f8d0f 100644
 --- a/react-native.js
 +++ b/react-native.js
-@@ -1344,7 +1344,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
+@@ -1153,7 +1153,7 @@ function interruptMaintainScrollAtEnd(ctx) {
+   var _a3;
+   const { state } = ctx;
+   const maintaining = state.maintainingScrollAtEnd;
+-  state.endFollowInterrupted = true;
++  state.endFollowInterrupted || (state.endFollowInterrupted = true);
+   set$(ctx, "isFollowingEnd", false);
+   if (maintaining === "animated" || maintaining === "instant" || maintaining && ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isScrollToEnd)) {
+     cancelImperativeScroll(state);
+@@ -1172,6 +1172,7 @@ function armAppScrollRearm(ctx) {
+ }
+ function rearmEndFollowIfSettled(ctx) {
+   const { state } = ctx;
++  if (state.endFollowInterrupted === "user") return;
+   if (state.endFollowInterrupted && (!state.visibleContentAnchor || state.visibleContentAnchor.sizeOnly) && !state.isDragging && state.userScrollContentSize === void 0 && !state.scheduledWork.has("appScrollRearm") && !state.scrollingTo && !state.pendingScrollResolve && peek$(ctx, "isWithinMaintainScrollAtEndThreshold")) {
+     state.endFollowInterrupted = false;
+     if (state.props.maintainScrollAtEnd) set$(ctx, "isFollowingEnd", true);
+@@ -1344,7 +1345,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
      return;
    }
    if (contentSize > 0 && queuedInitialLayout) {
@@ -12,7 +29,7 @@ index 785118ab1ac204e831ea6167331a6e8dbc34ed98..6716f967020436c59ed4626c3096e73d
      const isAtEnd = isContentLess || distanceFromEnd <= EDGE_POSITION_EPSILON;
      const deferEndExit = !isAtEnd && state.measuringContainersInLayout && (maintainingScrollAtEnd === "pending-instant" || maintainingScrollAtEnd === "pending-animated") && !state.endFollowInterrupted && peek$(ctx, "isAtEnd");
      if (!deferEndExit) set$(ctx, "isAtEnd", isAtEnd);
-@@ -7486,6 +7487,10 @@ function handleLayout(ctx, layoutParam, setCanRender) {
+@@ -7486,6 +7488,10 @@ function handleLayout(ctx, layoutParam, setCanRender) {
      if (state) {
        const crossAxisPadding = state.props.horizontal ? (state.props.stylePaddingTop || 0) + (state.props.stylePaddingBottom || 0) : (state.props.stylePaddingLeft || 0) + (state.props.stylePaddingRight || 0);
        state.needsOtherAxisSize = otherAxisSize - crossAxisPadding < 10;
@@ -23,7 +40,17 @@ index 785118ab1ac204e831ea6167331a6e8dbc34ed98..6716f967020436c59ed4626c3096e73d
      }
      if (IS_DEV && measuredLength === 0) {
        warnDevOnce(
-@@ -8288,7 +8293,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -7936,7 +7942,8 @@ function settleUserScroll(ctx) {
+     "isWithinMaintainScrollAtEndThreshold",
+     distance - credit <= Math.max(EDGE_POSITION_EPSILON, ((_b = state.props.maintainScrollAtEndThreshold) != null ? _b : 0) * state.scrollLength)
+   );
+-  state.endFollowInterrupted = true;
++  // T3 patch: after a drag away, content shrinking up to the viewport must not resume following.
++  state.endFollowInterrupted = peek$(ctx, "isWithinMaintainScrollAtEndThreshold") ? true : "user";
+   set$(ctx, "isFollowingEnd", false);
+   rearmEndFollowIfSettled(ctx);
+   if (peek$(ctx, "isFollowingEnd") && credit > 0 && distance > EDGE_POSITION_EPSILON) doMaintainScrollAtEnd(ctx);
+@@ -8288,7 +8295,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -36,10 +63,27 @@ index 785118ab1ac204e831ea6167331a6e8dbc34ed98..6716f967020436c59ed4626c3096e73d
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
 diff --git a/react-native.mjs b/react-native.mjs
-index 8aae009e1fcd890150e5f216c488ef8ee1747940..ab32020e23a18cddeb06730786cd6d4ada6bb3cb 100644
+index 8aae009e1fcd890150e5f216c488ef8ee1747940..1cb06b4b6774633b7632df5fac532ffa7568412e 100644
 --- a/react-native.mjs
 +++ b/react-native.mjs
-@@ -1323,7 +1323,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
+@@ -1132,7 +1132,7 @@ function interruptMaintainScrollAtEnd(ctx) {
+   var _a3;
+   const { state } = ctx;
+   const maintaining = state.maintainingScrollAtEnd;
+-  state.endFollowInterrupted = true;
++  state.endFollowInterrupted || (state.endFollowInterrupted = true);
+   set$(ctx, "isFollowingEnd", false);
+   if (maintaining === "animated" || maintaining === "instant" || maintaining && ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isScrollToEnd)) {
+     cancelImperativeScroll(state);
+@@ -1151,6 +1151,7 @@ function armAppScrollRearm(ctx) {
+ }
+ function rearmEndFollowIfSettled(ctx) {
+   const { state } = ctx;
++  if (state.endFollowInterrupted === "user") return;
+   if (state.endFollowInterrupted && (!state.visibleContentAnchor || state.visibleContentAnchor.sizeOnly) && !state.isDragging && state.userScrollContentSize === void 0 && !state.scheduledWork.has("appScrollRearm") && !state.scrollingTo && !state.pendingScrollResolve && peek$(ctx, "isWithinMaintainScrollAtEndThreshold")) {
+     state.endFollowInterrupted = false;
+     if (state.props.maintainScrollAtEnd) set$(ctx, "isFollowingEnd", true);
+@@ -1323,7 +1324,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
      return;
    }
    if (contentSize > 0 && queuedInitialLayout) {
@@ -49,7 +93,7 @@ index 8aae009e1fcd890150e5f216c488ef8ee1747940..ab32020e23a18cddeb06730786cd6d4a
      const isAtEnd = isContentLess || distanceFromEnd <= EDGE_POSITION_EPSILON;
      const deferEndExit = !isAtEnd && state.measuringContainersInLayout && (maintainingScrollAtEnd === "pending-instant" || maintainingScrollAtEnd === "pending-animated") && !state.endFollowInterrupted && peek$(ctx, "isAtEnd");
      if (!deferEndExit) set$(ctx, "isAtEnd", isAtEnd);
-@@ -7465,6 +7466,10 @@ function handleLayout(ctx, layoutParam, setCanRender) {
+@@ -7465,6 +7467,10 @@ function handleLayout(ctx, layoutParam, setCanRender) {
      if (state) {
        const crossAxisPadding = state.props.horizontal ? (state.props.stylePaddingTop || 0) + (state.props.stylePaddingBottom || 0) : (state.props.stylePaddingLeft || 0) + (state.props.stylePaddingRight || 0);
        state.needsOtherAxisSize = otherAxisSize - crossAxisPadding < 10;
@@ -60,7 +104,17 @@ index 8aae009e1fcd890150e5f216c488ef8ee1747940..ab32020e23a18cddeb06730786cd6d4a
      }
      if (IS_DEV && measuredLength === 0) {
        warnDevOnce(
-@@ -8267,7 +8272,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -7915,7 +7921,8 @@ function settleUserScroll(ctx) {
+     "isWithinMaintainScrollAtEndThreshold",
+     distance - credit <= Math.max(EDGE_POSITION_EPSILON, ((_b = state.props.maintainScrollAtEndThreshold) != null ? _b : 0) * state.scrollLength)
+   );
+-  state.endFollowInterrupted = true;
++  // T3 patch: after a drag away, content shrinking up to the viewport must not resume following.
++  state.endFollowInterrupted = peek$(ctx, "isWithinMaintainScrollAtEndThreshold") ? true : "user";
+   set$(ctx, "isFollowingEnd", false);
+   rearmEndFollowIfSettled(ctx);
+   if (peek$(ctx, "isFollowingEnd") && credit > 0 && distance > EDGE_POSITION_EPSILON) doMaintainScrollAtEnd(ctx);
+@@ -8267,7 +8274,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,

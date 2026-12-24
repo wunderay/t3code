@@ -86,8 +86,10 @@ const Trust = Schema.Struct({
   /** The last build that drew the app, and its hash. */
   proven: Schema.optional(Schema.Struct({ build: Schema.String, hash: Schema.String })),
 });
-const encodeTrust = Schema.encodeSync(Schema.fromJsonString(Trust));
+export const encodeTrust = Schema.encodeSync(Schema.fromJsonString(Trust));
 const decodeTrust = Schema.decodeUnknownOption(Schema.fromJsonString(Trust));
+export const readTrust = (json: string | undefined) =>
+  Option.getOrElse(decodeTrust(json), (): typeof Trust.Type => ({ approved: [] }));
 
 export interface LiveClientFolder {
   /** Holds one folder per build, and `current`, which names the one to show. */
@@ -171,9 +173,7 @@ export function liveClient() {
     /** Before the first window: shows the build that ran last, so it does not swap in after launch. */
     async open(next: LiveClientFolder) {
       folder = next;
-      trust = Option.getOrElse(decodeTrust(await next.read(next.root + ".json")), () => ({
-        approved: [],
-      }));
+      trust = readTrust(await next.read(next.root + ".json"));
       const { approved, proven } = trust;
       if (!proven) return;
       if (((await readCurrent()) ?? BUNDLED) === BUNDLED) {

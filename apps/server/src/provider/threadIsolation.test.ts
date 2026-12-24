@@ -1147,6 +1147,12 @@ const unstreamed = (stored: ReturnType<typeof ServerSettings.layerTest>) =>
     })),
   ).pipe(Layer.provide(stored));
 
+/** Lets whatever was forked run as far as it can: that nothing starts has no event to await. */
+const turns = Effect.promise(async () => {
+  // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- zero-delay macrotask boundaries, not a wait for time
+  for (let i = 0; i < 50; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+});
+
 const lastWrap = (recorded: Recorded) => recorded.wraps.at(-1)!.filesystem;
 
 it.effect("does nothing at all while the setting is off: no process, file, folder or import", () =>
@@ -1205,6 +1211,29 @@ it.effect("refuses a thread it cannot sandbox; a run outside a thread starts wit
       assert.isUndefined(yield* wrap({ thread: undefined, key: "title-1" }));
     }),
   ),
+);
+
+it.effect(
+  "refuses what it cannot sandbox though the thread turned isolation off, where it is required",
+  () =>
+    live(
+      Effect.gen(function* () {
+        const { service } = yield* isolation({
+          enabled: true,
+          tools: [],
+          managedPolicy: { organization: "Example", lockedSettings: ["threadIsolation"] },
+          settings: { threadIsolationOverrides: byThread({ "thread-1": { disabled: true } }) },
+        });
+        const check = service.check({
+          driver: codex,
+          thread: "thread-1",
+          key: "codex-0",
+          session: "s",
+          reason: "it runs elsewhere",
+        });
+        assert.include((yield* Effect.flip(check)).message, "it runs elsewhere");
+      }),
+    ),
 );
 
 it.effect("starts srt once per server, its sandboxes using the server's own proxy", () =>
@@ -2221,14 +2250,26 @@ it.effect("recovers interrupted Windows grants from startup without blocking the
       let recovered!: () => void;
       const started = new Promise<void>((resolve) => (recovering = resolve));
       const answer = new Promise<void>((resolve) => (recovered = resolve));
+      let probing!: () => void;
+      let answered!: () => void;
+      const probeStarted = new Promise<void>((resolve) => (probing = resolve));
       const { service } = yield* isolation({
         enabled: true,
         tools: [],
         platform: "win32",
         srtWin: { ready: true },
         recovery: { started: recovering, answer },
+        waits: {
+          text: "wfp verify",
+          started: probing,
+          answer: new Promise<void>((resolve) => (answered = resolve)),
+        },
       });
       yield* warm.pipe(Effect.provideService(ThreadIsolation, service));
+      // Also when the first probe outlasts what clients wait for it.
+      yield* Effect.promise(() => probeStarted);
+      yield* TestClock.adjust("2 seconds");
+      answered();
       try {
         yield* Effect.promise(() => started);
         assert.strictEqual((yield* service.status)?.backend, "srt");
@@ -2253,6 +2294,11 @@ it.effect("shows the last probe's answer while the next one runs, then tells cli
       assert.strictEqual((yield* service.status)?.backend, null);
       const changes = yield* service.subscribeChanges;
       const changed = yield* Stream.runHead(changes).pipe(Effect.forkChild);
+      // A failure stands for a while: clients that reconnect must not each start a probe.
+      assert.strictEqual((yield* service.status)?.backend, null);
+      yield* turns;
+      assert.strictEqual(recorded.initialized.length, 1);
+      yield* TestClock.adjust("6 minutes");
       // The second probe is held: a client's snapshot waiting for it would never be sent.
       assert.strictEqual((yield* service.status)?.backend, null);
       yield* Effect.promise(() => recorded.restarting);
@@ -2263,6 +2309,86 @@ it.effect("shows the last probe's answer while the next one runs, then tells cli
       assert.strictEqual((yield* service.status)?.backend, "srt");
     }),
   ),
+);
+
+it.effect("holds neither clients nor threads with the sandbox off for a slow first probe", () =>
+  live(
+    Effect.gen(function* () {
+      let probing!: () => void;
+      let answered!: () => void;
+      const started = new Promise<void>((resolve) => (probing = resolve));
+      const answer = new Promise<void>((resolve) => (answered = resolve));
+      const { service, recorded } = yield* isolation({
+        enabled: true,
+        tools: [],
+        platform: "win32",
+        srtWin: { ready: true },
+        waits: { text: "wfp verify", started: probing, answer },
+        settings: { threadIsolationOverrides: byThread({ "thread-1": { disabled: true } }) },
+      });
+      const changes = yield* service.subscribeChanges;
+      const changed = yield* Stream.runHead(changes).pipe(Effect.forkChild);
+      const first = yield* service.status.pipe(Effect.forkChild);
+      yield* Effect.promise(() => started);
+      yield* service.check({ driver: codex, thread: "thread-1", key: "codex-0", session: "s" });
+      yield* TestClock.adjust("2 seconds");
+      const status = yield* Fiber.join(first);
+      assert.strictEqual(status?.backend, null);
+      assert.include(status?.detail, "still checking");
+      // A launch stopped meanwhile leaves the probe the others wait for running.
+      const launch = yield* service
+        .check({ driver: codex, thread: "thread-2", key: "codex-1", session: "s-2" })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Fiber.interrupt(launch);
+      answered();
+      // The answer reaches clients by itself, from the one probe.
+      yield* Fiber.join(changed);
+      assert.strictEqual((yield* service.status)?.backend, "srt");
+      assert.strictEqual(recorded.commands.filter((line) => line[1] === "wfp").length, 1);
+    }),
+  ),
+);
+
+it.effect.each(["launch", "setUp", "remove"] as const)(
+  "keeps the probe of an interrupted %s running, and starts no srt beside it",
+  (request) =>
+    live(
+      Effect.gen(function* () {
+        let probing!: () => void;
+        let answered!: () => void;
+        const started = new Promise<void>((resolve) => (probing = resolve));
+        const answer = new Promise<void>((resolve) => (answered = resolve));
+        let probes = 0;
+        const { service, recorded } = yield* isolation({
+          enabled: true,
+          tools: [],
+          platform: "win32",
+          srtWin: {
+            get ready() {
+              probes += 1;
+              return true;
+            },
+            // Set up again right after it is removed, so that probe starts srt too.
+            set ready(_) {},
+          },
+          waits: { text: "wfp verify", started: probing, answer },
+        });
+        const launch = (thread: string) =>
+          service.check({ driver: codex, thread, key: thread, session: thread });
+        const first = yield* Effect.forkChild(
+          request === "launch" ? launch("thread-1") : service[request],
+        );
+        yield* Effect.promise(() => started);
+        const second = yield* Effect.forkChild(launch("thread-2"));
+        yield* Fiber.interrupt(first);
+        yield* turns;
+        assert.deepEqual(recorded.initialized, []);
+        answered();
+        yield* Fiber.join(second);
+        assert.strictEqual(recorded.initialized.length, 1);
+        if (request === "launch") assert.strictEqual(probes, 1);
+      }),
+    ),
 );
 
 it.effect("falls back to Docker when srt cannot start, and the next launch runs no checks", () =>
@@ -3112,6 +3238,8 @@ it.effect("says why srt-win's proxy could not start, where a port is reserved", 
         (port) =>
           Effect.callback<NodeNet.Server>((resume) => {
             const server = NodeNet.createServer();
+            // One another process holds is taken too.
+            server.once("error", () => resume(Effect.succeed(server)));
             server.listen(port, "127.0.0.1", () => resume(Effect.succeed(server)));
           }),
       );

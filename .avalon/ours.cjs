@@ -45,6 +45,10 @@ const existing = (set) => [...set].filter((f) => fs.existsSync(f)).sort();
 
 const TEST = /\.test\.[cm]?[jt]sx?$/;
 const SOURCE = /\.[cm]?[jt]sx?$/;
+// They walk the tree or run tools over it, so no import or name links them to a change. Not the
+// server's, which walk temporary folders: 17 files, seven minutes of tests, whatever had changed.
+const SCANNING =
+  "readdir|globSync|fast-glob|\\.glob\\(|import\\.meta\\.glob|ls-files|opendir|\\bwalk\\w*\\(";
 // A file of ours imported directly by more tests than this is shared by nearly the whole
 // suite, like a barrel (`index.ts`): its importers test the official code, not our change.
 // Direct test importers at 06d91822: 1105 (contracts/src/index.ts), 109, 98, 80, 66, then 44
@@ -116,10 +120,10 @@ function importsOf(file, ws, set) {
   return found;
 }
 
-// The tests of ours under `dir`: ours, the official tests named after a file of ours beside
-// it (`x.test.ts`, `x.logic.test.ts` for `x.ts`) or importing one that is not broad. Null,
-// for the whole suite, when a test's imports cannot be followed. A vite config of ours is
-// broad, like a barrel (the owner, 2026-12-10). `tracked`: the project's files.
+// The tests of ours under `dir`: ours, the official tests named after a file of ours beside it
+// (`x.test.ts`, `x.logic.test.ts` for `x.ts`), importing one that is not broad (a vite config is
+// broad: the owner, 2026-12-10) or SCANNING. Null, for the whole suite, when a test's imports
+// cannot be followed. `tracked`: the project's files.
 function testsOf(set, dir, tracked, ws) {
   const sources = new Set();
   for (const f of set) if (SOURCE.test(f) && !TEST.test(f)) sources.add(f.replace(SOURCE, ""));
@@ -137,17 +141,19 @@ function testsOf(set, dir, tracked, ws) {
     for (const f of found ?? []) if (set.has(f)) importers.set(f, (importers.get(f) ?? 0) + 1);
   const narrow = (f) =>
     importers.get(f) <= BROAD && !/^index\.[cm]?[jt]sx?$/.test(path.basename(f));
+  const scanning = new RegExp(SCANNING);
   const chosen = [];
   for (const f of tests) {
     if (!f.startsWith(`${dir}/`)) continue;
     if (set.has(f) || namedAfterOurs(f)) chosen.push(f);
     else if (imports.get(f) === null) return null;
     else if ([...imports.get(f)].some((g) => set.has(g) && narrow(g))) chosen.push(f);
+    else if (dir !== "apps/server" && scanning.test(fs.readFileSync(f, "utf8"))) chosen.push(f);
   }
   return chosen.sort();
 }
 
-module.exports = { oursSet, existing, testsOf, importsOf };
+module.exports = { oursSet, existing, testsOf, importsOf, SCANNING };
 
 if (require.main === module) {
   const set = oursSet();

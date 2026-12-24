@@ -37,6 +37,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -563,6 +564,9 @@ export type SandboxRuntime = Pick<
  */
 const RECHECK_MILLIS = 5 * 60 * 1000;
 
+/** How long a client's settings wait for the first probe before they are sent without its answer. */
+const FIRST_ANSWER_MILLIS = 2_000;
+
 const TURN_OFF = "or turn off Thread isolation in Settings → Threads";
 
 export class ThreadIsolationError extends Schema.TaggedError<ThreadIsolationError>()(
@@ -715,6 +719,12 @@ export type Detection =
 const OS_NAMES: Readonly<Partial<Record<NodeJS.Platform, string>>> = {
   darwin: "macOS",
   win32: "Windows",
+};
+
+/** What clients are shown until the first probe answers. */
+const STILL_CHECKING: Backends = {
+  srt: { ok: false, reason: "Still being checked" },
+  docker: { ok: false, reason: "Still being checked" },
 };
 
 /** What each backend can do here, from what was found on this machine. */
@@ -2152,7 +2162,7 @@ export const ThreadIsolation = Context.Reference<ThreadIsolationShape>(
 export const warm = Effect.flatMap(ThreadIsolation, (isolation) =>
   forkParked(
     Effect.flatMap(isolation.status, (status) =>
-      status?.backend === "srt" ? (isolation.recoverWindowsGrants ?? Effect.void) : Effect.void,
+      status === undefined ? Effect.void : (isolation.recoverWindowsGrants ?? Effect.void),
     ),
   ),
 );
@@ -2567,9 +2577,10 @@ const make = Effect.gen(function* () {
     return problem;
   });
   /**
-   * srt checks at start, synchronously, that the fence holds: srt-win tries a loopback port
-   * outside it as the sandbox account, which first makes that account's profile (up to 30 s).
-   * Asked here first without blocking, srt's own check is then a quick repeat.
+   * srt checks at start that the fence holds: srt-win tries a loopback port
+   * outside it as the sandbox account, whose sign-in took up to 38 s on one machine. srt checks
+   * only once per process, so a fence lost since is found here. Our patch of srt keeps its own
+   * check from blocking the server.
    */
   const verifyFence = (program: string) =>
     Effect.acquireUseRelease(
@@ -2722,6 +2733,7 @@ const make = Effect.gen(function* () {
 
   // What the last probe found, usable or not: the status shows it instead of probing again.
   let seen: Backends | undefined;
+  let seenAt = 0;
   const detect = Effect.gen(function* () {
     yield* sweep;
     const srtReason =
@@ -2767,13 +2779,22 @@ const make = Effect.gen(function* () {
       dockerTimedOut: info?.timedOut === true,
       socat: (yield* which("socat")) !== null,
     });
-  }).pipe(Effect.tap((backends) => Effect.sync(() => (seen = backends))));
+  }).pipe(
+    Effect.tap((backends) =>
+      Effect.map(Clock.currentTimeMillis, (now) => {
+        seen = backends;
+        seenAt = now;
+      }),
+    ),
+  );
   const usable = (backends: Backends) => backends.srt.ok || backends.docker.ok;
 
   // A launch never waits for a probe it already has an answer to: a stale answer is used while
   // one shared refresh runs in the background; only a first answer, or none, is awaited.
   let known: { readonly backends: Backends; readonly until: number } | undefined;
   const detectLock = yield* Semaphore.make(1);
+  // A client was shown STILL_CHECKING, so the first answer is news to it.
+  let owed = false;
   const refresh = detectLock.withPermits(1)(
     Effect.gen(function* () {
       const last = seen;
@@ -2781,41 +2802,37 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       known = usable(backends) ? { backends, until: now + RECHECK_MILLIS } : undefined;
       // Clients hear of an answer that changed, such as srt-win removed meanwhile.
-      if (last !== undefined && encodeJson(backends) !== encodeJson(last)) {
+      if (owed || (last !== undefined && encodeJson(backends) !== encodeJson(last))) {
+        owed = false;
         yield* PubSub.publish(changes, undefined);
       }
       return backends;
     }),
   );
-  let refreshing = false;
+  // A request cut off leaves its probe running: srt cannot be interrupted while it starts, and a
+  // freed lock would let the next launch start it a second time.
+  const refreshNow = Effect.flatMap(Effect.forkIn(refresh, layerScope), Fiber.join);
+  let refreshing: Fiber.Fiber<Backends> | undefined;
+  const refreshInBackground = Effect.suspend(() =>
+    refreshing !== undefined
+      ? Effect.succeed(refreshing)
+      : Effect.tap(Effect.forkIn(refresh, layerScope), (fiber) =>
+          Effect.sync(() => {
+            refreshing = fiber;
+            fiber.addObserver(() => (refreshing = undefined));
+          }),
+        ),
+  );
   let prepared = false;
   const current = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     if (known !== undefined) {
-      if (now >= known.until && !refreshing) {
-        refreshing = true;
-        yield* refresh.pipe(
-          Effect.ensuring(Effect.sync(() => (refreshing = false))),
-          Effect.forkIn(layerScope),
-        );
-      }
+      if (now >= known.until) yield* refreshInBackground;
       return known.backends;
     }
-    return yield* detectLock
-      .withPermits(1)(
-        Effect.suspend(() => (known === undefined ? detect : Effect.succeed(known.backends))),
-      )
-      .pipe(
-        Effect.tap((backends) =>
-          Effect.flatMap(Clock.currentTimeMillis, (at) =>
-            Effect.sync(() => {
-              if (known === undefined && usable(backends)) {
-                known = { backends, until: at + RECHECK_MILLIS };
-              }
-            }),
-          ),
-        ),
-      );
+    // Shared with every launch and client that asks meanwhile, and a stopped launch leaves it
+    // running: srt cannot be interrupted while it starts, nor started twice at once.
+    return yield* Fiber.join(yield* refreshInBackground);
   });
   // A backend that failed a launch is looked at again before the next one.
   const forget = Effect.sync(() => {
@@ -4854,17 +4871,26 @@ const make = Effect.gen(function* () {
   };
 
   // With no usable backend every launch probes again, but a client's snapshot and each settings
-  // change must not wait for that (a probe took 0.7 s where srt could not start): they show what
-  // the last probe found while one probe runs, and clients hear of it if the answer changed.
-  const shown = Effect.suspend(() => {
-    const last = seen;
-    if (known !== undefined || last === undefined) return current;
-    if (refreshing) return Effect.succeed(last);
-    refreshing = true;
-    return refresh.pipe(
-      Effect.ensuring(Effect.sync(() => (refreshing = false))),
-      Effect.forkIn(layerScope),
-      Effect.as(last),
+  // change must not: a probe can take a minute, and clients that gave up waiting and reconnected
+  // started the next one. They show what the last probe found, one runs in the background when
+  // that is old, and clients hear of an answer that changed.
+  const shown = Effect.gen(function* () {
+    if (known !== undefined) return yield* current;
+    const now = yield* Clock.currentTimeMillis;
+    if (seen !== undefined && !usable(seen) && now < seenAt + RECHECK_MILLIS) return seen;
+    const probe = yield* refreshInBackground;
+    if (seen !== undefined) return seen;
+    if (owed) return STILL_CHECKING;
+    return yield* Fiber.join(probe).pipe(
+      Effect.timeoutOrElse({
+        duration: FIRST_ANSWER_MILLIS,
+        orElse: () =>
+          Effect.sync(() => {
+            if (seen !== undefined) return seen;
+            owed = true;
+            return STILL_CHECKING;
+          }),
+      }),
     );
   });
 
@@ -4888,8 +4914,12 @@ const make = Effect.gen(function* () {
       onNone: () => "automatic" as const,
       onSome: (value) => value.threadIsolationPolicy.backend,
     });
+    const backends = yield* shown;
     return {
-      ...statusOf(yield* shown, platform, choice),
+      ...statusOf(backends, platform, choice),
+      ...(backends === STILL_CHECKING
+        ? { detail: "T3 Code is still checking whether the sandbox can run here" }
+        : {}),
       supportsOptOut: true,
       supportsGroups: true,
       ...(marks.size === 0 ? {} : { threads: markedThreads() }),
@@ -4897,6 +4927,8 @@ const make = Effect.gen(function* () {
   });
 
   const recoverWindowsGrants = Effect.gen(function* () {
+    // From server start the first probe may still be running.
+    if (refreshing !== undefined) yield* Fiber.await(refreshing);
     const windows = sandbox?.windows;
     if (windows === undefined) return;
     // The native grant still runs recovery under its own lock if this attempt fails
@@ -4968,8 +5000,10 @@ const make = Effect.gen(function* () {
     }
     const stored = yield* settings.getSettings.pipe(Effect.option);
     if (stored._tag === "Some" && !stored.value.threadIsolation) return;
-    // Has the backends found before a launch.
-    const backends = yield* current;
+    const { policy, own } = effectivePolicy(Option.getOrUndefined(stored), threadsOf(thread));
+    const disabled = own?.disabled && !isolationRequired;
+    // Has the backends found before a launch, which a thread with the sandbox off never needs.
+    const backends = disabled ? undefined : yield* current;
     // A provider process T3 Code always starts itself is decided where it is launched, in wrap.
     if (
       known === undefined &&
@@ -4978,8 +5012,7 @@ const make = Effect.gen(function* () {
     ) {
       return;
     }
-    const { policy, own } = effectivePolicy(Option.getOrUndefined(stored), threadsOf(thread));
-    if (own?.disabled && !isolationRequired) {
+    if (backends === undefined) {
       if (!released.has(key)) live.add(key);
       yield* mark(key, thread, disabledReason);
       return;
@@ -6415,7 +6448,7 @@ const make = Effect.gen(function* () {
     if (result.cancelled) return "cancelled" as const;
     // srt-win did not start before it was set up, so the probe starts it afresh.
     yield* forget;
-    yield* refresh;
+    yield* refreshNow;
     yield* PubSub.publish(changes, undefined);
     return "done" as const;
   }).pipe(Effect.withSpan("ThreadIsolation.setUp"));
@@ -6449,7 +6482,7 @@ const make = Effect.gen(function* () {
       }),
     );
     yield* forget;
-    yield* refresh;
+    yield* refreshNow;
     yield* PubSub.publish(changes, undefined);
     return "done" as const;
   }).pipe(Effect.withSpan("ThreadIsolation.remove"));

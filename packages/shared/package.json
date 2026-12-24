@@ -90,6 +90,10 @@
       "types": "./src/themeCss.ts",
       "import": "./src/themeCss.ts"
     },
+    "./readableSyntax": {
+      "types": "./src/readableSyntax.ts",
+      "import": "./src/readableSyntax.ts"
+    },
     "./mobileTheme": {
       "types": "./src/mobileTheme.ts",
       "import": "./src/mobileTheme.ts"

@@ -12,7 +12,10 @@ export class CodexAuthCallbackError extends Schema.TaggedError<CodexAuthCallback
   }
 }
 
-const listeners = new Map<string, AbortController>();
+/** For all copies of this module: a live build can cancel a sign-in that began before it. */
+const listeners: Map<string, AbortController> = ((globalThis as Record<symbol, any>)[
+  Symbol.for("@t3tools/shared/codexAuthCallback/listeners")
+] ??= new Map());
 
 export function cancelCodexAuthCallback(authorizationUrl: string) {
   const { state } = codexAuthorizationRequest(authorizationUrl);

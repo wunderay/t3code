@@ -7,7 +7,7 @@ import {
   applyBackgroundImageLayer,
   backgroundImageChangedElsewhere,
   BACKGROUND_IMAGE_STORAGE_KEY,
-  backgroundImageColors,
+  backgroundImageTheme,
   getBackgroundImage,
   subscribeToBackgroundImage,
   withoutAlpha,
@@ -340,15 +340,16 @@ function applyTheme(
   if (suppressTransitions) {
     document.documentElement.classList.add("no-transitions");
   }
+  const imageTheme =
+    backgroundImage &&
+    backgroundImageTheme(backgroundImage.palette, resolvedTheme, backgroundImage.options);
   // The stored theme is left as it is, so removing the image brings it straight back.
   applyThemePalette(
     resolveThemeHalf(theme, themeHalves, resolvedTheme),
     resolvedTheme,
-    backgroundImage
-      ? backgroundImageColors(backgroundImage.palette, resolvedTheme, backgroundImage.options)
-      : undefined,
+    imageTheme?.colors,
   );
-  applyBackgroundImageLayer(document.documentElement);
+  applyBackgroundImageLayer(document.documentElement, imageTheme);
   document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
   lastAppliedTheme = snapshot;
   lastAppliedBackgroundImage = backgroundImage;

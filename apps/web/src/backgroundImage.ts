@@ -86,6 +86,7 @@ export function backgroundLayer(
   options: BackgroundOptions,
   ratio: number | undefined,
   previewWidth?: number,
+  limit?: BackgroundLimit | null,
 ) {
   const { layout, zoom, x, y, mirrored, brightness, contrast, saturation, blur, opacity } = options;
   const preview = previewWidth !== undefined;
@@ -99,16 +100,26 @@ export function backgroundLayer(
         : ratio
           ? `${layout === "cover" ? "max" : "min"}(${zoom}${width}, ${zoom * ratio}${height}) auto`
           : layout;
+  // A gradient has no aspect ratio for `auto` to follow, so the limit spells out the photo's height.
+  const limitSize =
+    layout === "tile" && ratio
+      ? `${zoom / 4}% ${zoom / (4 * ratio)}${width}`
+      : size.replace(
+          /auto$/,
+          `${layout === "cover" ? "max" : "min"}(${zoom / (ratio ?? 1)}${width}, ${zoom}${height})`,
+        );
   const tint =
     options.tintColor +
     Math.round((options.tint * 255) / 100)
       .toString(16)
       .padStart(2, "0");
+  const photo = options.tint
+    ? `linear-gradient(${tint}, ${tint}), var(--app-background-image)`
+    : "var(--app-background-image)";
   return {
-    backgroundImage: options.tint
-      ? `linear-gradient(${tint}, ${tint}), var(--app-background-image)`
-      : "var(--app-background-image)",
-    backgroundSize: size,
+    backgroundImage: limit ? `linear-gradient(${limit.color}, ${limit.color}), ${photo}` : photo,
+    backgroundBlendMode: limit ? `${limit.blend}, normal` : "normal",
+    backgroundSize: limit ? `${limitSize}, ${size}` : size,
     backgroundRepeat: layout === "tile" ? "repeat" : "no-repeat",
     backgroundPosition:
       layout === "tile" && ratio
@@ -181,15 +192,38 @@ function oklchHex(l: number, c: number, h: number): string {
 }
 
 const VEILED_ROLES = ["canvas", "chrome", "toolbar", "sidebar"] as const;
-// Text on the veiled roles, at the floors createVividThemeColors gives it on an opaque canvas.
-const VEILED_TEXT: ReadonlyArray<
-  readonly [ThemeColorRole, ThemeColorRole, number, ReadonlyArray<ThemeColorRole>]
-> = [
-  ["text", "canvas", 7, ["toolbarForeground", "toolbarControlForeground"]],
-  ["textMuted", "canvas", 4.6, ["secondaryLabel", "iconMuted"]],
-  ["sidebarForeground", "sidebar", 4.6, []],
-  ["sidebarMutedForeground", "sidebar", 4.6, []],
+// Each text color with the surfaces it is written on and the contrast it needs there. The sidebar
+// lies closer to the text than the canvas, so what reads there reads on the canvas too.
+const MUTED_SURFACES: ReadonlyArray<ThemeColorRole> = [
+  "sidebar",
+  "sidebarRowSelected",
+  "accentSurface",
+  "messageSurface",
 ];
+const VEILED_TEXT: ReadonlyArray<
+  readonly [ThemeColorRole, ReadonlyArray<ThemeColorRole>, number, ReadonlyArray<ThemeColorRole>]
+> = [
+  ["text", ["canvas"], 9, ["toolbarForeground", "toolbarControlForeground"]],
+  ["textMuted", MUTED_SURFACES, 5, ["secondaryLabel", "iconMuted"]],
+  ["mutedForeground", MUTED_SURFACES, 5, []],
+  ["placeholder", [...MUTED_SURFACES, "surfaceRaised"], 5, []],
+  ["errorForeground", MUTED_SURFACES, 5, []],
+  ["warningForeground", MUTED_SURFACES, 5, []],
+  ["updateForeground", MUTED_SURFACES, 5, []],
+  ["sidebarForeground", ["sidebar"], 5, []],
+  ["sidebarMutedForeground", MUTED_SURFACES, 5, []],
+];
+// Text colors that no theme sets, light then dark: index.css's defaults for each.
+const PLAIN_TEXT = {
+  success: ["#006045", "#00d492"],
+  info: ["#1447e6", "#51a2ff"],
+  guest: ["#c800de", "#f4a8ff"],
+  // The palette's own action color, which on its buttons keeps the text solved for it.
+  primary: null,
+} as const;
+
+/** What keeps the photo's few spots beyond the sampled percentile from outshining the text. */
+export type BackgroundLimit = Readonly<{ color: string; blend: "darken" | "lighten" }>;
 
 /** The 8-bit color the browser paints for `color` at `opacity` over `underlay`. */
 function paintedOver(color: string, underlay: string, opacity: number): string {
@@ -204,30 +238,79 @@ function paintedOver(color: string, underlay: string, opacity: number): string {
   });
 }
 
+// Two color libraries measure these: 8-bit colors keep one from failing what the other passed.
+const toHex = (color: string) => formatHex(color)!;
+
+function painted(colors: ThemeColors, role: ThemeColorRole, underlay: string, opacity: number) {
+  return (VEILED_ROLES as ReadonlyArray<ThemeColorRole>).includes(role)
+    ? paintedOver(colors[role], underlay, opacity)
+    : toHex(colors[role]);
+}
+
 function veiledText(
   colors: ThemeColors,
   underlay: string,
   opacity: number,
 ): Partial<Record<ThemeColorRole, string>> | null {
   const solved: Partial<Record<ThemeColorRole, string>> = {};
-  for (const [foreground, background, minContrast, followers] of VEILED_TEXT) {
-    const surface = paintedOver(colors[background], underlay, opacity);
-    const color = readableThemeColorOn(colors[foreground], surface, minContrast);
-    if (wcagContrast(color, surface) < minContrast) return null;
+  for (const [foreground, backgrounds, minContrast, followers] of VEILED_TEXT) {
+    const surfaces = backgrounds.map((role) => painted(colors, role, underlay, opacity));
+    const color = surfaces.reduce(
+      (candidate, surface) => readableThemeColorOn(candidate, surface, minContrast),
+      toHex(colors[foreground]),
+    );
+    if (surfaces.some((surface) => wcagContrast(color, surface) < minContrast)) return null;
     for (const role of [foreground, ...followers]) solved[role] = color;
   }
   return solved;
 }
 
+/** Per channel, the more extreme of the photo's main and outlying colors, so neither loses its hue. */
+function sampledExtreme({ base, highlight, shadow }: BackgroundPalette, dark: boolean) {
+  const colors = [base, dark ? highlight : shadow].map((color) => toRgb(color)!);
+  const pick = (channel: "r" | "g" | "b") =>
+    (dark ? Math.max : Math.min)(...colors.map((color) => color[channel]));
+  return formatHex({ mode: "rgb", r: pick("r"), g: pick("g"), b: pick("b") });
+}
+
+/**
+ * How far past `sampled` the photo may go behind the veil with all text still readable. Blending
+ * stops each channel there, so no pixel is brighter (dark mode) or darker (light mode).
+ */
+function photoLimit(
+  colors: ThemeColors,
+  sampled: string,
+  opacity: number,
+  dark: boolean,
+): BackgroundLimit | null {
+  const at = (step: number) => paintedOver(dark ? "#ffffff" : "#000000", sampled, step / 255);
+  const readable = (step: number) =>
+    VEILED_TEXT.every(([foreground, backgrounds, minContrast]) =>
+      backgrounds.every(
+        (role) =>
+          wcagContrast(colors[foreground], painted(colors, role, at(step), opacity)) >= minContrast,
+      ),
+    );
+  if (readable(255)) return null;
+  let low = 0;
+  let high = 255;
+  while (high - low > 1) {
+    const mid = (low + high) >> 1;
+    if (readable(mid)) low = mid;
+    else high = mid;
+  }
+  return { color: at(low), blend: dark ? "darken" : "lighten" };
+}
+
 /**
  * The image's theme: its base hue as the canvas and its most colorful region as the accent,
- * with the canvas veil as transparent as readable text over `highlight` or `shadow` allows.
+ * with the canvas veil as transparent as readable text over the sampled colors allows.
  */
-export function backgroundImageColors(
+export function backgroundImageTheme(
   palette: BackgroundPalette,
   appearance: ThemeAppearance,
   options?: BackgroundOptions,
-): ThemeColors {
+): { colors: ThemeColors; limit: BackgroundLimit | null; textColors: Record<string, string> } {
   const dark = appearance === "dark";
   const base = toOklch(palette.base)!;
   const accent = toOklch(options?.accent ?? palette.accent)!;
@@ -245,13 +328,7 @@ export function backgroundImageColors(
       options.brightness !== 100 ||
       options.contrast !== 100 ||
       options.saturation !== 100);
-  const underlay = filtered
-    ? dark
-      ? "#ffffff"
-      : "#000000"
-    : dark
-      ? palette.highlight
-      : palette.shadow;
+  const underlay = filtered ? (dark ? "#ffffff" : "#000000") : sampledExtreme(palette, dark);
   // Search whole thousandths, so the opacity written is the one measured.
   let low = MIN_VEIL_PERMILLE - 1;
   let high = 1000;
@@ -266,11 +343,30 @@ export function backgroundImageColors(
       low = mid;
     }
   }
+  const readable = { ...colors, ...text };
+  const limit = photoLimit(readable, underlay, high / 1000, dark);
+  const worst = limit?.color ?? (dark ? "#ffffff" : "#000000");
+  const surfaces = MUTED_SURFACES.map((role) => painted(colors, role, worst, high / 1000));
+  const textColors = Object.fromEntries(
+    Object.entries(PLAIN_TEXT).map(([name, pair]) => [
+      name,
+      surfaces.reduce(
+        (color, surface) => readableThemeColorOn(color, surface, 5),
+        toHex(pair ? pair[dark ? 1 : 0] : colors.messageAction),
+      ),
+    ]),
+  );
   const veiled: Partial<Record<ThemeColorRole, string>> = {};
   for (const role of VEILED_ROLES) {
     veiled[role] = toCanonicalThemeColor(colors[role].replace(/\)$/, ` / ${high / 1000})`))!;
   }
-  return { ...colors, ...text, ...veiled };
+  return { colors: { ...readable, ...veiled }, limit, textColors };
+}
+
+export function backgroundImageColors(
+  ...input: Parameters<typeof backgroundImageTheme>
+): ThemeColors {
+  return backgroundImageTheme(...input).colors;
 }
 
 function isBackgroundImage(value: unknown): value is BackgroundImage {
@@ -341,12 +437,23 @@ export function subscribeToBackgroundImage(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function applyBackgroundImageLayer(root: HTMLElement): void {
+export function applyBackgroundImageLayer(
+  root: HTMLElement,
+  theme: ReturnType<typeof backgroundImageTheme> | null,
+): void {
   const image = getBackgroundImage();
-  const layer = backgroundLayer(backgroundOptions(image?.options), image?.ratio);
-  for (const [key, value] of Object.entries(layer)) {
+  const layer = backgroundLayer(
+    backgroundOptions(image?.options),
+    image?.ratio,
+    undefined,
+    theme?.limit,
+  );
+  const textColors = Object.fromEntries(
+    Object.keys(PLAIN_TEXT).map((name) => [`${name}Text`, theme?.textColors[name]]),
+  );
+  for (const [key, value] of Object.entries({ ...layer, ...textColors })) {
     const name = `--app-photo-${key}`;
-    if (image) root.style.setProperty(name, String(value));
+    if (theme) root.style.setProperty(name, String(value));
     else root.style.removeProperty(name);
   }
   if (!cached?.blob) {

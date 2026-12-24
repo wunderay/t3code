@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
 import {
   getThemeColorsForMode,
   getThemeModes,
@@ -22,6 +23,7 @@ import {
   THEME_FILE_VERSION,
   themeIdFromName,
   withInstalledThemeId,
+  withReadableMutedText,
 } from "./themePalette";
 
 function asHex(value: string): string {
@@ -157,6 +159,19 @@ describe("theme files", () => {
       const [warnRed, warnGreen, warnBlue] = channels(colors.warning);
       expect(warnRed).toBeGreaterThan(warnBlue);
       expect(warnGreen).toBeGreaterThan(warnBlue);
+    }
+  });
+
+  it("lifts built-in themes' quiet text to read on raised surfaces and selected rows", () => {
+    for (const theme of BUILT_IN_THEMES) {
+      for (const mode of getThemeModes(theme)) {
+        const colors = withReadableMutedText(getThemeColorsForMode(theme, mode)!);
+        for (const role of ["mutedForeground", "secondaryLabel", "errorForeground"] as const) {
+          for (const surface of ["canvas", "surfaceOverlay", "sidebarRowSelected"] as const) {
+            expect(contrastRatio(colors[role], colors[surface])).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
     }
   });
 

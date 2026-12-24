@@ -1,7 +1,14 @@
+import * as NodeV8 from "node:v8";
+import * as NodeVM from "node:vm";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { TerminalAttachStreamEvent } from "@t3tools/contracts";
+import {
+  TERMINAL_BRACKETED_PASTE_END,
+  TERMINAL_BRACKETED_PASTE_START,
+  type TerminalAttachStreamEvent,
+} from "@t3tools/contracts";
 import type { PtyExitEvent, PtyProcess } from "@t3tools/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";
@@ -24,6 +31,14 @@ const services = Layer.mergeAll(node, ProcessRunner.layer.pipe(Layer.provide(nod
 
 const until = (condition: () => boolean) =>
   Effect.promise(() => expect.poll(condition, { timeout: 5_000 }).toBe(true));
+
+NodeV8.setFlagsFromString("--expose-gc");
+const collectGarbage = NodeVM.runInNewContext("gc") as () => void;
+// WeakRefs created in a job keep their targets alive until it ends.
+const eventLoopTurn = Effect.promise(
+  // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- a zero-delay macrotask boundary that ends the job holding the WeakRef target, not a wait for time
+  () => new Promise<void>((resolve) => setImmediate(resolve)),
+);
 
 /** One process with a fake shell, and server generations that each have their own manager. */
 const makeProcess = Effect.gen(function* () {
@@ -252,6 +267,91 @@ it.layer(services, { excludeTestServices: true })("terminals of server generatio
         yield* one.duty.activity.awaitIdle;
         assert.strictEqual((yield* two.manager.listMetadata).length, 1);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("the history file goes on where the build before left it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const saving = yield* Deferred.make<void>();
+      const saved = yield* Deferred.make<void>();
+      let file = "";
+      const slowFirstSave = FileSystem.FileSystem.of({
+        ...fs,
+        writeFileString: (_path, data, options) =>
+          Deferred.succeed(saving, undefined).pipe(
+            Effect.andThen(Deferred.await(saved)),
+            Effect.andThen(
+              Effect.sync(() => {
+                file = options?.flag === "a" ? file + data : data;
+              }),
+            ),
+          ),
+      });
+      const { shell, start, swap, terminals, first, input } = yield* makeProcess;
+      const startSaving = (duty: Duty.DutyRecord) =>
+        start(duty).pipe(Effect.provideService(FileSystem.FileSystem, slowFirstSave));
+      const one = yield* startSaving(first);
+      yield* one.manager.open(input);
+      const viewer = yield* watch(one.manager, input);
+      shell.print("one\n");
+      yield* Deferred.await(saving);
+      // The old manager has to save this after the save it is at, which the change overtakes.
+      shell.print("two\n");
+      yield* until(() => viewer.output().endsWith("two\n"));
+
+      const two = yield* startSaving(Duty.make(false));
+      const ofOne = terminals.owner;
+      swap(one.duty, two.duty);
+      yield* until(() => terminals.owner !== ofOne);
+      yield* Deferred.succeed(saved, undefined);
+      yield* until(() => file === "one\ntwo\n");
+      shell.print("three\n");
+      yield* until(() => file.endsWith("three\n"));
+      assert.strictEqual(file, "one\ntwo\nthree\n");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a paste left unfinished ends when the generation it began in closes", () =>
+    Effect.gen(function* () {
+      const { shell, start, swap, terminals, first, input } = yield* makeProcess;
+      const one = yield* start(first);
+      yield* one.manager.open(input);
+      const begin = `${TERMINAL_BRACKETED_PASTE_START}cut`;
+      yield* one.manager.write({ ...input, data: begin, bracketedPaste: "start" }, "viewer");
+      const two = yield* start(Duty.make(false));
+      const ofOne = terminals.owner;
+      swap(one.duty, two.duty);
+      yield* until(() => terminals.owner !== ofOne);
+      yield* one.close;
+      assert.deepStrictEqual(shell.written, [begin, TERMINAL_BRACKETED_PASTE_END]);
+      yield* two.manager.write({ ...input, data: "\u0003" });
+      assert.strictEqual(shell.written.at(-1), "\u0003");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("an exited terminal does not keep the build it exited under in memory", () =>
+    Effect.gen(function* () {
+      const { shell, start, swap, terminals, first, input } = yield* makeProcess;
+      // Its own function and no strong reference in `until`, which vitest keeps: either would hold it.
+      const takeOver = Effect.fnUntraced(function* () {
+        const one = yield* start(first);
+        const ofOne = new WeakRef(terminals.owner!);
+        yield* one.manager.open(input);
+        shell.exit();
+        yield* until(() => terminals.owner!.summaryOf("thread", "term-1")?.status === "exited");
+        const two = yield* start(Duty.make(false));
+        swap(one.duty, two.duty);
+        yield* until(() => terminals.owner !== ofOne.deref());
+        yield* one.close;
+        return ofOne;
+      });
+      const ofOne = yield* takeOver();
+      const [exited] = terminals.owner!.terminals();
+      assert.deepInclude(exited?.session, { processListener: null, processEventDrain: null });
+      yield* eventLoopTurn;
+      collectGarbage();
+      assert.isTrue(ofOne.deref() === undefined);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("a build that cannot take the terminals over fails, and leaves them alone", () =>

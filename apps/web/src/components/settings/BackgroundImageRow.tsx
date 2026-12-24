@@ -3,7 +3,7 @@ import { ImageIcon, SlidersHorizontalIcon, Undo2Icon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 
 import {
-  backgroundImageColors,
+  backgroundImageTheme,
   backgroundLayer,
   backgroundLayouts,
   backgroundOptions,
@@ -63,7 +63,7 @@ function PictureEditor({
     y: number;
   } | null>(null);
   const update = (patch: Partial<BackgroundOptions>) => setOptions({ ...options, ...patch });
-  const colors = backgroundImageColors(image.palette, appearance, options);
+  const { colors, limit } = backgroundImageTheme(image.palette, appearance, options);
   const layouts = { cover: gt`Fill`, contain: gt`Fit`, stretch: gt`Stretch`, tile: gt`Tile` };
   const labels = {
     zoom: gt`Zoom`,
@@ -223,7 +223,7 @@ function PictureEditor({
               <div
                 className="absolute inset-0"
                 style={{
-                  ...backgroundLayer(options, ratio, viewportWidth),
+                  ...backgroundLayer(options, ratio, viewportWidth, limit),
                 }}
               />
               {showInterface && (

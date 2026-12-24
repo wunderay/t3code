@@ -8,6 +8,12 @@ import {
   type WebhookDedupeDraft,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import {
+  parseThreadEventDraft,
+  threadEventDraft,
+  threadEventLabel,
+  type ThreadEventDraft,
+} from "@t3tools/client-runtime/scheduled-task-thread-event";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { weekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
 import {
@@ -21,19 +27,20 @@ import { msg, part, plural, select } from "gt-i18n";
 import type { MessageResolver } from "../../i18n/messages.ts";
 
 /** apps/mobile's scheduledTaskDraft ScheduleDraft: every mode's fields, so switching modes keeps them. */
-export type ScheduleDraft = WebhookDedupeDraft & {
-  readonly mode: "fixed_time" | "once" | "interval" | "webhook";
-  readonly timeOfDay: string;
-  /** ISO time for a one-time run. Empty until the user picks the "Once" mode. */
-  readonly runAt: string;
-  readonly weekdays: ReadonlyArray<number>;
-  readonly intervalMinutes: string;
-  readonly signature: ScheduledTaskWebhookSignature | null;
-  readonly maxDeliveryAgeMinutes: string;
-  readonly filters: ReadonlyArray<WebhookFilterDraft>;
-  /** The filter rows the form opened with. */
-  readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
-};
+export type ScheduleDraft = WebhookDedupeDraft &
+  ThreadEventDraft & {
+    readonly mode: "fixed_time" | "once" | "interval" | "webhook" | "thread_event";
+    readonly timeOfDay: string;
+    /** ISO time for a one-time run. Empty until the user picks the "Once" mode. */
+    readonly runAt: string;
+    readonly weekdays: ReadonlyArray<number>;
+    readonly intervalMinutes: string;
+    readonly signature: ScheduledTaskWebhookSignature | null;
+    readonly maxDeliveryAgeMinutes: string;
+    readonly filters: ReadonlyArray<WebhookFilterDraft>;
+    /** The filter rows the form opened with. */
+    readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
+  };
 
 export const DEFAULT_SCHEDULE: ScheduleDraft = {
   mode: "fixed_time",
@@ -48,6 +55,7 @@ export const DEFAULT_SCHEDULE: ScheduleDraft = {
   coalesceWindowSeconds: "",
   filters: [],
   savedFilters: [],
+  ...threadEventDraft(),
 };
 
 export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): ScheduleDraft {
@@ -68,6 +76,8 @@ export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): Sch
         mode: "interval",
         intervalMinutes: String(Math.max(1, task.schedule.everyMs / 60_000)),
       };
+    case "thread_event":
+      return { ...DEFAULT_SCHEDULE, mode: "thread_event", ...threadEventDraft(task.schedule) };
     case "webhook":
       return {
         ...DEFAULT_SCHEDULE,
@@ -137,6 +147,10 @@ export function scheduleFromDraft(
       // Only edited filters are sent; the server keeps the stored ones otherwise.
       ...(parsedFilters !== null ? { filters: parsedFilters.filters } : {}),
     };
+  }
+  if (draft.mode === "thread_event") {
+    const parsed = parseThreadEventDraft(draft, null);
+    return "schedule" in parsed ? parsed.schedule : null;
   }
   if (draft.mode === "once") {
     const runAt = new Date(draft.runAt);
@@ -215,7 +229,10 @@ export function describeSchedule(
   timeZone: string | undefined,
   resolve: MessageResolver,
   locale: string,
+  watchedThreadTitle: string | null = null,
 ): string {
+  if (task.schedule.type === "thread_event")
+    return threadEventLabel(task.schedule, watchedThreadTitle, resolve);
   if (task.schedule.type === "webhook") return resolve(msg("On webhook"));
   if (task.schedule.type === "once") {
     const runAt = new Date(task.schedule.runAt);

@@ -4923,6 +4923,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       lastWrite: clock.currentTimeMillisUnsafe(),
       trailingData: input.data.slice(-pasteEndOverlap),
     };
+    const closeBracket = bracketed
+      ? writeData(TERMINAL_BRACKETED_PASTE_END).pipe(Effect.ignoreCause({ log: true }))
+      : Effect.void;
     // A disconnected sender cannot close its bracket. Close it on the original PTY
     // before releasing queued input, even when the rest of the paste never arrives.
     yield* Effect.uninterruptible(
@@ -4933,11 +4936,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           while (activePastes.get(process) === paste && session.process === process) {
             const remaining = paste.lastWrite + pasteIdleMillis - clock.currentTimeMillisUnsafe();
             if (remaining <= 0) {
-              if (bracketed) {
-                yield* writeData(TERMINAL_BRACKETED_PASTE_END).pipe(
-                  Effect.ignoreCause({ log: true }),
-                );
-              }
+              yield* closeBracket;
               break;
             }
             const finished = yield* Deferred.await(paste.finished).pipe(
@@ -4946,7 +4945,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             if (Option.isSome(finished)) return;
           }
           if (activePastes.get(process) === paste) releasePaste(process);
-        }).pipe(Effect.interruptible, Effect.forkIn(workerScope));
+        }).pipe(
+          Effect.interruptible,
+          // This manager closes; without a new owner the shell has been stopped with it.
+          Effect.onInterrupt(() =>
+            Effect.gen(function* () {
+              if (terminals.owner === owner || activePastes.get(process) !== paste) return;
+              yield* closeBracket;
+              releasePaste(process);
+            }),
+          ),
+          Effect.forkIn(workerScope),
+        );
       }),
     );
   });
@@ -5246,7 +5256,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     };
     for (const { session, passedOn } of taken) {
       const { pid, history, processListener: heard } = session;
-      if (!session.process || pid === null || heard === null) continue;
+      if (!session.process || pid === null || heard === null) {
+        // They would keep the manager this shell exited under in memory.
+        session.processListener = null;
+        session.processEventDrain = null;
+        continue;
+      }
       liveHistories.set(history, Deferred.makeUnsafe<void>());
       Object.assign(
         heard,
@@ -5267,9 +5282,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   if (terminals.owner === undefined) own();
   yield* Effect.gen(function* () {
     while (terminals.owner !== undefined && terminals.owner !== owner) {
-      const previous = terminals.owner;
-      yield* previous.calls.awaitIdle;
-      if (previous.calls.isIdle()) takeFrom(previous);
+      // Not in this generator, which would hold on to the last one while it polls.
+      yield* Effect.suspend(() => {
+        const previous = terminals.owner!;
+        return Effect.map(previous.calls.awaitIdle, () => {
+          if (previous.calls.isIdle()) takeFrom(previous);
+        });
+      });
     }
     return yield* pollForever;
   }).pipe(Duty.onDuty, Effect.forkIn(workerScope));

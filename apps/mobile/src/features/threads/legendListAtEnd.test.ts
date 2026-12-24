@@ -14,6 +14,8 @@ const require = NodeModule.createRequire(import.meta.url);
 
 interface ListInternals {
   readonly checkAtBottom: (ctx: unknown) => void;
+  readonly checkThresholds: (ctx: unknown) => void;
+  readonly interruptMaintainScrollAtEnd: (ctx: unknown) => void;
   readonly settleUserScroll: (ctx: unknown) => void;
 }
 
@@ -21,7 +23,7 @@ interface ListInternals {
 function loadPatchedListInternals(): ListInternals {
   const webBundlePath = require.resolve("@legendapp/list/react-native");
   const bundlePath = NodePath.join(NodePath.dirname(webBundlePath), "react-native.js");
-  const source = `${NodeFS.readFileSync(bundlePath, "utf8")}\nmodule.exports.internals = { checkAtBottom, settleUserScroll };`;
+  const source = `${NodeFS.readFileSync(bundlePath, "utf8")}\nmodule.exports.internals = { checkAtBottom, checkThresholds, interruptMaintainScrollAtEnd, settleUserScroll };`;
   const inert: object = new Proxy(function () {}, {
     get: (_target, key) => (key === Symbol.toPrimitive ? () => "" : inert),
     apply: () => inert,
@@ -43,7 +45,8 @@ function loadPatchedListInternals(): ListInternals {
   return internals;
 }
 
-const { checkAtBottom } = loadPatchedListInternals();
+const { checkAtBottom, checkThresholds, interruptMaintainScrollAtEnd, settleUserScroll } =
+  loadPatchedListInternals();
 
 // iPhone 17 Pro thread feed: header inset 116, composer inset 142.5, rows 693.29,
 // so the end rests at -38.21 and the start at -116.
@@ -92,5 +95,33 @@ describe("patched LegendList end detection in the thread feed", () => {
       "a feed pulled to its start edge (scroll -116) is 77.8pt from its end",
     ).toBe(false);
     expect(isAtEnd(-114), "a feed just below its start edge is 75.8pt from its end").toBe(false);
+  });
+
+  it("follows the end again only when the user scrolls back to it", () => {
+    const { ctx, values } = createFeedList(0, 3000);
+    const state: typeof ctx.state & { userScrollContentSize?: number } = ctx.state;
+    const end = () => Number(values.get("totalSize")) + insetBottom - scrollLength;
+    const releaseDragAt = (scroll: number) => {
+      state.scroll = scroll;
+      state.userScrollContentSize = end() + scrollLength;
+      settleUserScroll(ctx);
+    };
+
+    releaseDragAt(end() - 40);
+    expect(values.get("isFollowingEnd"), "released 40pt above the end").toBe(false);
+
+    values.set("totalSize", 2700);
+    state.scroll = end();
+    checkThresholds(ctx);
+    expect(values.get("isFollowingEnd"), "a collapsing work group brought the end up").toBe(false);
+
+    interruptMaintainScrollAtEnd(ctx);
+    values.set("totalSize", 2400);
+    state.scroll = end();
+    checkThresholds(ctx);
+    expect(values.get("isFollowingEnd"), "the reader tapped the group to collapse it").toBe(false);
+
+    releaseDragAt(end());
+    expect(values.get("isFollowingEnd"), "dragged back to the end").toBe(true);
   });
 });

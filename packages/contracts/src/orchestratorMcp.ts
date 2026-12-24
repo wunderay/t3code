@@ -80,7 +80,7 @@ const OrchestratorMcpSchedule = Schema.Union([
   OrchestratorMcpScheduleFromJsonString,
 ]).annotate({
   description:
-    "Trigger: {type:'interval',everyMs}, {type:'fixed_time',timeOfDay,weekdays?}, {type:'once',runAt}, or {type:'webhook'}.",
+    "Trigger: {type:'interval',everyMs}, {type:'fixed_time',timeOfDay,weekdays?}, {type:'once',runAt}, {type:'webhook'}, or {type:'thread_event',threadId,event,delayMinutes?,repeat?} on another thread's idle, settled or needs_input.",
 });
 
 const OrchestratorMcpTargetOptionsFromRecord = Schema.Record(
@@ -981,6 +981,11 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
         "Post here, else new thread per run. Unset: true in own project; updates keep it.",
     }),
   ),
+  threadId: Schema.optional(
+    ThreadId.annotate({
+      description: "Post to this thread. Instead of `bindToCurrentThread`.",
+    }),
+  ),
   freshSession: Schema.optional(
     Schema.Boolean.annotate({
       description: "Runs share one thread, each in a fresh session.",
@@ -1060,6 +1065,7 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   schedule: Schema.optional(OrchestratorMcpSchedule),
   enabled: Schema.optional(Schema.Boolean),
   bindToCurrentThread: Schema.optional(Schema.Boolean),
+  threadId: Schema.optional(ThreadId),
   freshSession: Schema.optional(Schema.Boolean),
   sendMode: OrchestratorMcpScheduleTaskInput.fields.sendMode,
 });

@@ -115,11 +115,16 @@ test("ours: the tests of ours are ours and the official tests named after or imp
     "apps/web/src/other/foo.test.ts": 'import "../foo";\n',
     "apps/web/src/types.test.ts": 'import type { Foo } from "./foo.ts";\n',
     "apps/web/src/alias.test.ts": 'import "~/foo";\n',
+    "apps/web/src/everyComponent.test.ts": 'fs.readdirSync("src");\n',
     "apps/mobile/src/foo.test.ts": 'import "../../web/src/foo.ts";\n',
+    // Of the server's, many read a folder they made: only a sync runs its tests of ours.
+    "apps/server/src/reads.test.ts": 'fs.readdirSync("made");\n',
   });
+  assert.deepStrictEqual(testsIn(root, "apps/server"), []);
   assert.deepStrictEqual(testsIn(root, "apps/web"), [
     "apps/web/src/alias.test.ts",
     "apps/web/src/bar.test.ts",
+    "apps/web/src/everyComponent.test.ts",
     "apps/web/src/foo.logic.test.ts",
     "apps/web/src/foo.test.ts",
     "apps/web/src/other/foo.test.ts",

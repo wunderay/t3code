@@ -12,7 +12,8 @@ import {
   type ScheduledTask,
   type ThreadId,
 } from "@t3tools/contracts";
-import { T, useGT, useLocale, useMessages } from "gt-react-native";
+import { scheduledTasksForThread } from "@t3tools/client-runtime/scheduled-task-thread-event";
+import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,19 +30,17 @@ import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { openSettings } from "../settings/settings-navigation";
-import { describeSchedule } from "../settings/SettingsScheduledTasksRouteScreen";
-import { formatNextScheduledTaskRun } from "../settings/scheduledTaskPresentation";
+import { ScheduledTaskSummary } from "../settings/SettingsScheduledTasksRouteScreen";
 
 type AutomationsTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
-/** The automations that run in this thread, paused, resumed or run from here like on web. */
+/** The automations that run in or wait for this thread, paused, resumed or run from here like on web. */
 export function ThreadAutomationsSheet({ route }: StaticScreenProps<AutomationsTarget>) {
   const { environmentId, threadId } = route.params;
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const gt = useGT();
   const m = useMessages();
-  const locale = useLocale();
   const [now] = useState(Date.now);
   const tasks = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
@@ -57,7 +56,7 @@ export function ThreadAutomationsSheet({ route }: StaticScreenProps<AutomationsT
     label: "thread automation run now",
     reportFailure: false,
   });
-  const bound = (tasks.data?.tasks ?? []).filter((task) => task.threadId === threadId);
+  const bound = scheduledTasksForThread(tasks.data?.tasks ?? [], threadId);
   const [busyTaskId, setBusyTaskId] = useState<ScheduledTask["id"] | null>(null);
 
   const report = (title: string, result: AtomCommandResult<unknown, unknown>) => {
@@ -81,12 +80,6 @@ export function ThreadAutomationsSheet({ route }: StaticScreenProps<AutomationsT
       );
     }
     setBusyTaskId(null);
-  };
-  const scheduleLine = (task: ScheduledTask) => {
-    const schedule = describeSchedule(task, tasks.data?.timeZone, m, locale);
-    if (!task.enabled) return gt`${{ schedule }} · Paused`;
-    if (task.nextRunAt === null) return schedule;
-    return gt`${{ schedule }} · ${{ nextRun: formatNextScheduledTaskRun(task.nextRunAt, now, m) }}`;
   };
 
   return (
@@ -125,7 +118,14 @@ export function ThreadAutomationsSheet({ route }: StaticScreenProps<AutomationsT
                     {task.title}
                   </Text>
                   <Text className="text-xs text-foreground-muted" numberOfLines={2}>
-                    {task.blockedByPolicy ?? scheduleLine(task)}
+                    {task.blockedByPolicy ?? (
+                      <ScheduledTaskSummary
+                        environmentId={environmentId}
+                        task={task}
+                        timeZone={tasks.data?.timeZone}
+                        now={now}
+                      />
+                    )}
                   </Text>
                 </View>
                 <Menu

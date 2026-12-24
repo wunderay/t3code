@@ -21,20 +21,27 @@ import {
   type WebhookDedupeDraft,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import {
+  parseThreadEventDraft,
+  threadEventDraft,
+  type ThreadEventDraft,
+  watchedThreadId,
+} from "@t3tools/client-runtime/scheduled-task-thread-event";
 
-export type ScheduleDraft = WebhookDedupeDraft & {
-  readonly mode: "fixed_time" | "once" | "interval" | "webhook";
-  readonly timeOfDay: string;
-  /** ISO time for a one-time run. Empty until the user picks the "Once" mode. */
-  readonly runAt: string;
-  readonly weekdays: ReadonlyArray<number>;
-  readonly intervalMinutes: string;
-  readonly signature: ScheduledTaskWebhookSignature | null;
-  readonly maxDeliveryAgeMinutes: string;
-  readonly filters: ReadonlyArray<WebhookFilterDraft>;
-  /** The filter rows the form opened with. */
-  readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
-};
+export type ScheduleDraft = WebhookDedupeDraft &
+  ThreadEventDraft & {
+    readonly mode: "fixed_time" | "once" | "interval" | "webhook" | "thread_event";
+    readonly timeOfDay: string;
+    /** ISO time for a one-time run. Empty until the user picks the "Once" mode. */
+    readonly runAt: string;
+    readonly weekdays: ReadonlyArray<number>;
+    readonly intervalMinutes: string;
+    readonly signature: ScheduledTaskWebhookSignature | null;
+    readonly maxDeliveryAgeMinutes: string;
+    readonly filters: ReadonlyArray<WebhookFilterDraft>;
+    /** The filter rows the form opened with. */
+    readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
+  };
 
 export const DEFAULT_SCHEDULE: ScheduleDraft = {
   mode: "fixed_time",
@@ -49,6 +56,7 @@ export const DEFAULT_SCHEDULE: ScheduleDraft = {
   coalesceWindowSeconds: "",
   filters: [],
   savedFilters: [],
+  ...threadEventDraft(),
 };
 
 export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): ScheduleDraft {
@@ -69,6 +77,8 @@ export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): Sch
         mode: "interval",
         intervalMinutes: String(Math.max(1, task.schedule.everyMs / 60_000)),
       };
+    case "thread_event":
+      return { ...DEFAULT_SCHEDULE, mode: "thread_event", ...threadEventDraft(task.schedule) };
     case "webhook":
       return {
         ...DEFAULT_SCHEDULE,
@@ -138,6 +148,10 @@ export function scheduleFromDraft(
       ...(parsedFilters !== null ? { filters: parsedFilters.filters } : {}),
     };
   }
+  if (draft.mode === "thread_event") {
+    const parsed = parseThreadEventDraft(draft, null);
+    return "schedule" in parsed ? parsed.schedule : null;
+  }
   if (draft.mode === "once") {
     const runAt = new Date(draft.runAt);
     return Number.isNaN(runAt.getTime()) ? null : { type: "once", runAt: runAt.toISOString() };
@@ -204,6 +218,10 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.schedule.coalesceKey,
     draft.schedule.coalesceWindowSeconds,
     draft.schedule.filters.map(({ path, op, value }) => [path, op, value]),
+    draft.schedule.watchedThreadId,
+    draft.schedule.threadEvent,
+    draft.schedule.eventDelayMinutes,
+    draft.schedule.eventRepeats,
     draft.threadMode,
     draft.workspace,
     draft.baseRef,
@@ -257,10 +275,17 @@ export function changeDraftProject(
       ...workspaceDraft(saved.workspaceStrategy),
       projectId,
       threadId: saved.threadId,
+      schedule: { ...draft.schedule, watchedThreadId: watchedThreadId(saved.schedule) ?? "" },
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "", checkoutPath: "" };
+  return {
+    ...unbindDraftFromThread(draft),
+    projectId,
+    baseRef: "",
+    checkoutPath: "",
+    schedule: { ...draft.schedule, watchedThreadId: "" },
+  };
 }
 
 export function createDraft(

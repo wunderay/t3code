@@ -11,6 +11,7 @@ import {
   type ServerProviderModel,
   type ThreadId,
 } from "@t3tools/contracts";
+import { watchedThreadId } from "@t3tools/client-runtime/scheduled-task-thread-event";
 import { webhookFilterDraftsChanged } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { withImplicitFastModeDefault } from "@t3tools/shared/model";
 import { Atom } from "effect/reactivity";
@@ -123,6 +124,10 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.schedule.coalesceKey,
     draft.schedule.coalesceWindowSeconds,
     draft.schedule.filters.map(({ path, op, value }) => [path, op, value]),
+    draft.schedule.watchedThreadId,
+    draft.schedule.threadEvent,
+    draft.schedule.eventDelayMinutes,
+    draft.schedule.eventRepeats,
     draft.threadMode,
     draft.sendMode,
     draft.workspace,
@@ -176,10 +181,17 @@ export function changeDraftProject(
       ...workspaceDraft(saved.workspaceStrategy),
       projectId,
       threadId: saved.threadId,
+      schedule: { ...draft.schedule, watchedThreadId: watchedThreadId(saved.schedule) ?? "" },
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "", checkoutPath: "" };
+  return {
+    ...unbindDraftFromThread(draft),
+    projectId,
+    baseRef: "",
+    checkoutPath: "",
+    schedule: { ...draft.schedule, watchedThreadId: "" },
+  };
 }
 
 export function createDraft(

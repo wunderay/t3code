@@ -82,6 +82,11 @@ describe("thread isolation status", () => {
     expect(threadNotIsolatedReason(status, "docker", "claudeAgent")).toBe(
       "Docker cannot be used here: Docker is not running",
     );
+    const checking = { unavailable: "Still being checked", notIsolated: {} };
+    const detail = "T3 Code is still checking whether the sandbox can run here";
+    const first = { ...status, backend: null, detail, srt: checking, docker: checking };
+    expect(threadNotIsolatedReason(first, "automatic", "claudeAgent")).toBe(detail);
+    expect(threadNotIsolatedReason(first, "srt", "claudeAgent")).toBe(detail);
   });
 });
 

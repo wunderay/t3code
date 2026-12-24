@@ -1562,6 +1562,8 @@ export const stageCursorSdkPlatformPackages = Effect.fn("stageCursorSdkPlatformP
       if (!name.startsWith("sdk-")) continue;
       const source = yield* fs.realPath(path.join(cursorDirectory, name));
       yield* fs.copy(source, path.join(destination, name));
+      // Nothing reads it, and it counts towards WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT.
+      yield* fs.remove(path.join(destination, name, "README.md"), { force: true });
     }
   },
 );

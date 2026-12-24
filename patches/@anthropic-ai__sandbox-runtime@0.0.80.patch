@@ -1,0 +1,19 @@
+diff --git a/dist/sandbox/windows-sandbox-utils.js b/dist/sandbox/windows-sandbox-utils.js
+index 540c566..9ee9d8a 100644
+--- a/dist/sandbox/windows-sandbox-utils.js
++++ b/dist/sandbox/windows-sandbox-utils.js
+@@ -446,11 +446,11 @@ export async function verifyWindowsWfpEgress(opts = {}) {
+         }
+     }
+     try {
+-        // 30s: first call after install may create the sandbox user's
++        // 60s: first call after install may create the sandbox user's
+         // profile (LOGON_WITH_PROFILE) via CreateProcessWithLogonW, and
+         // the runner allows itself 2s to connect (runner.rs).
+-        const r = runSrtWin(['wfp', 'verify', '--target', target], {
+-            timeoutMs: 30000,
++        const r = await runSrtWinAsync(['wfp', 'verify', '--target', target], {
++            timeoutMs: 60000,
+             srtWin: opts.srtWin,
+         });
+         logForDebugging(`[Sandbox Windows] wfp verify exit=${r.status}: ${r.stderr || r.stdout}`);

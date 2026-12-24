@@ -16,6 +16,7 @@ import type {
   ScheduledTask,
   ScheduledTaskThreadMode,
   ScheduledTaskUpsertInput,
+  ThreadId,
 } from "@t3tools/contracts";
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
@@ -76,9 +77,15 @@ import {
 import { Menu } from "../../components/ui/Menu";
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { SkeletonRows } from "../../components/ui/Loading";
+import {
+  parseThreadEventDraft,
+  THREAD_EVENT_OPTIONS,
+  type ThreadEventDraft,
+  threadEventLabel,
+  watchedThreadId,
+} from "@t3tools/client-runtime/scheduled-task-thread-event";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import {
   SCHEDULED_TASK_SEND_MODE_COPY,
@@ -129,7 +136,7 @@ type ScheduledTaskRoutes = {
   SettingsScheduledTaskEdit: undefined;
   SettingsScheduledTaskModel: undefined;
   SettingsScheduledTaskBranch: undefined;
-  SettingsScheduledTaskThread: undefined;
+  SettingsScheduledTaskThread: { readonly watched: boolean };
 };
 
 const DAYS = [1, 2, 3, 4, 5, 6, 0].map((index) => ({ index }));
@@ -140,12 +147,15 @@ const THREAD_MODE_LABELS: Record<ScheduledTaskThreadMode, string> = {
   fresh_session: msg("One thread, fresh session"),
 };
 
-export function describeSchedule(
+function describeSchedule(
   task: ScheduledTask,
   timeZone: string | undefined,
   resolve: MessageResolver,
   locale: string,
+  watchedThreadTitle: string | null = null,
 ): string {
+  if (task.schedule.type === "thread_event")
+    return threadEventLabel(task.schedule, watchedThreadTitle, resolve);
   if (task.schedule.type === "webhook") return resolve(msg("On webhook"));
   if (task.schedule.type === "once") {
     const runAt = new Date(task.schedule.runAt);
@@ -163,6 +173,24 @@ export function describeSchedule(
   return zone === undefined
     ? resolve(msg`${{ days }} at ${{ time }}`)
     : resolve(msg`${{ days }} at ${{ time }} ${{ zone }}`);
+}
+
+/** A task's schedule and next run on one line, as the list and the thread sheet show it. */
+export function ScheduledTaskSummary(props: {
+  readonly environmentId: EnvironmentId;
+  readonly task: ScheduledTask;
+  readonly timeZone: string | undefined;
+  readonly now: number;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  const { task } = props;
+  const watched = useScheduledTaskThread(props.environmentId, watchedThreadId(task.schedule));
+  const schedule = describeSchedule(task, props.timeZone, m, locale, watched?.title.trim());
+  if (!task.enabled) return gt`${{ schedule }} · Paused`;
+  if (task.nextRunAt === null) return schedule;
+  return gt`${{ schedule }} · ${{ nextRun: formatNextScheduledTaskRun(task.nextRunAt, props.now, m) }}`;
 }
 
 // A stored wall time names no date or zone, so format it in UTC where nothing can shift it.
@@ -722,7 +750,7 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
                         ...draftForEnvironment(target.environmentId),
                         title: current.draft.title,
                         prompt: current.draft.prompt,
-                        schedule: current.draft.schedule,
+                        schedule: { ...current.draft.schedule, watchedThreadId: "" },
                         enabled: current.draft.enabled,
                       },
                     },
@@ -840,8 +868,29 @@ function TaskForm({
   const offersOnce =
     config?.environment.capabilities.oneTimeSchedules === true ||
     draft.task?.schedule.type === "once";
+  const offersThreadEvents =
+    config?.environment.capabilities.threadEventSchedules === true ||
+    draft.task?.schedule.type === "thread_event";
+  const watchedThread = useScheduledTaskThread(
+    environmentId,
+    (draft.schedule.watchedThreadId || null) as ThreadId | null,
+  );
+  const setThreadEvent = (change: Partial<ThreadEventDraft>) =>
+    setDraft((current) => ({ ...current, schedule: { ...current.schedule, ...change } }));
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
   const offersGateScripts = config?.environment.capabilities.scheduledTaskGateScripts === true;
+  const scheduleModes = [
+    { id: "fixed_time" as const, title: gt`At a time` },
+    // Older servers reject one-time and thread schedules on save.
+    ...(offersOnce
+      ? [{ id: "once" as const, title: gt({ context: "one-time schedule option" })`Once` }]
+      : []),
+    { id: "interval" as const, title: gt`Interval` },
+    ...(webhookDenial === undefined || draft.schedule.mode === "webhook"
+      ? [{ id: "webhook" as const, title: gt`On webhook` }]
+      : []),
+    ...(offersThreadEvents ? [{ id: "thread_event" as const, title: gt`After a thread` }] : []),
+  ];
   const save = async () => {
     const current = readEditor();
     if (!current || current.environmentId !== environmentId) return;
@@ -884,6 +933,20 @@ function TaskForm({
         gt`This environment runs an older ${{ product: "T3 Code" }}. Update it to schedule a one-time task, or pick another schedule.`,
       );
       return;
+    }
+    if (draft.schedule.mode === "thread_event") {
+      if (!offersThreadEvents) {
+        Dialog.alert(
+          gt`Thread triggers are not available here`,
+          gt`This environment runs an older ${{ product: "T3 Code" }}. Update it to wait for another thread, or pick another schedule.`,
+        );
+        return;
+      }
+      const parsed = parseThreadEventDraft(draft.schedule, draft.threadId, m);
+      if ("error" in parsed) {
+        Dialog.alert(gt`Invalid thread trigger`, parsed.error);
+        return;
+      }
     }
     if (
       draft.schedule.mode === "webhook" &&
@@ -1125,7 +1188,9 @@ function TaskForm({
                 label={gt`Thread`}
                 borderTop={offersThreadModes}
                 value={destinationLabel}
-                onPress={() => navigation.navigate("SettingsScheduledTaskThread")}
+                onPress={() =>
+                  navigation.navigate("SettingsScheduledTaskThread", { watched: false })
+                }
                 // Without thread modes there is no way back to a new thread each run, so stay read-only.
                 disabled={
                   !offersThreadModes ||
@@ -1230,47 +1295,35 @@ function TaskForm({
         </SettingsSection>
 
         <SettingsSection title={gt({ context: "noun, section heading" })`Schedule`}>
-          <View className="px-4 py-3">
-            <SegmentedControl
-              variant="card"
-              options={[
-                { value: "fixed_time", label: gt`At a time` },
-                // Older servers reject one-time schedules on save.
-                ...(offersOnce || draft.schedule.mode === "once"
-                  ? [
-                      {
-                        value: "once" as const,
-                        label: gt({ context: "one-time schedule option" })`Once`,
-                      },
-                    ]
-                  : []),
-                { value: "interval", label: gt`Interval` },
-                ...(webhookDenial === undefined || draft.schedule.mode === "webhook"
-                  ? [{ value: "webhook" as const, label: gt`On webhook` }]
-                  : []),
-              ]}
-              selected={draft.schedule.mode}
-              onSelect={(mode) => {
-                setTimePickerOpen(false);
-                setRunAtPicker(null);
-                setDraft((current) => ({
-                  ...current,
-                  prompt:
-                    mode === "webhook" && !current.prompt.trim()
-                      ? DEFAULT_WEBHOOK_PROMPT
-                      : current.prompt,
-                  schedule: {
-                    ...current.schedule,
-                    mode,
-                    runAt:
-                      mode === "once" && !current.schedule.runAt
-                        ? nextLocalHour(Date.now()).toISOString()
-                        : current.schedule.runAt,
-                  },
-                }));
-              }}
-            />
-          </View>
+          <SelectRow
+            label={gt`When to run`}
+            value={scheduleModes.find((mode) => mode.id === draft.schedule.mode)?.title ?? ""}
+            actions={scheduleModes.map((mode) => ({
+              ...mode,
+              state: mode.id === draft.schedule.mode ? "on" : undefined,
+            }))}
+            onSelect={(id) => {
+              const mode = scheduleModes.find((candidate) => candidate.id === id)?.id;
+              if (!mode) return;
+              setTimePickerOpen(false);
+              setRunAtPicker(null);
+              setDraft((current) => ({
+                ...current,
+                prompt:
+                  mode === "webhook" && !current.prompt.trim()
+                    ? DEFAULT_WEBHOOK_PROMPT
+                    : current.prompt,
+                schedule: {
+                  ...current.schedule,
+                  mode,
+                  runAt:
+                    mode === "once" && !current.schedule.runAt
+                      ? nextLocalHour(Date.now()).toISOString()
+                      : current.schedule.runAt,
+                },
+              }));
+            }}
+          />
           {draft.schedule.mode === "fixed_time" ? (
             <>
               <Pressable
@@ -1363,6 +1416,65 @@ function TaskForm({
             <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
               {gt`${{ reason: webhookDenial }} Switch the task to a timer, or turn it off, to save it.`}
             </Text>
+          ) : draft.schedule.mode === "thread_event" ? (
+            <>
+              <PickerRow
+                label={gt`Thread to watch`}
+                borderTop
+                value={
+                  draft.schedule.watchedThreadId
+                    ? watchedThread?.title.trim() ||
+                      gt`Thread ${{ id: draft.schedule.watchedThreadId }}`
+                    : gt`Pick a thread`
+                }
+                onPress={() =>
+                  navigation.navigate("SettingsScheduledTaskThread", { watched: true })
+                }
+                disabled={!draft.projectId || saving || dictationPending || environmentUnavailable}
+              />
+              <SelectRow
+                label={gt`Event to wait for`}
+                borderTop
+                value={m(
+                  THREAD_EVENT_OPTIONS.find(
+                    (option) => option.event === draft.schedule.threadEvent,
+                  )!.label,
+                )}
+                actions={THREAD_EVENT_OPTIONS.map((option) => ({
+                  id: option.event,
+                  title: m(option.label),
+                  state: option.event === draft.schedule.threadEvent ? "on" : undefined,
+                }))}
+                onSelect={(id) => {
+                  const option = THREAD_EVENT_OPTIONS.find((candidate) => candidate.event === id);
+                  if (option) setThreadEvent({ threadEvent: option.event });
+                }}
+              />
+              <FormField
+                label={gt`Minutes to wait first`}
+                value={draft.schedule.eventDelayMinutes}
+                keyboardType="number-pad"
+                disabled={saving}
+                borderTop
+                onChange={(eventDelayMinutes) => setThreadEvent({ eventDelayMinutes })}
+              />
+              <View className="min-h-14 flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-3">
+                <Text textRole="body" className="text-foreground">
+                  <T>Run every time</T>
+                </Text>
+                <ThemedSwitch
+                  accessibilityLabel={gt`Run every time`}
+                  value={draft.schedule.eventRepeats}
+                  disabled={saving}
+                  onValueChange={(eventRepeats) => setThreadEvent({ eventRepeats })}
+                />
+              </View>
+              <Text className="px-4 pb-3 text-sm text-foreground-muted">
+                {draft.schedule.eventRepeats
+                  ? gt`Runs each time this happens from now on.`
+                  : gt`Runs once, right away if it already happened. The task is deleted after its run succeeds.`}
+              </Text>
+            </>
           ) : draft.schedule.mode === "once" ? (
             (["date", "time"] as const).map((field) => {
               const runAt = new Date(draft.schedule.runAt);
@@ -1686,8 +1798,6 @@ function EnvironmentTasks({
   readonly onUseTemplate: (template: ScheduledTaskTemplate) => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
-  const locale = useLocale();
   const environmentId = environment.environmentId;
   const tasks = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
@@ -1786,11 +1896,12 @@ function EnvironmentTasks({
                 {task.title}
               </Text>
               <Text className="text-sm text-foreground-muted" numberOfLines={2}>
-                {!task.enabled
-                  ? gt`${{ schedule: describeSchedule(task, tasks.data?.timeZone, m, locale) }} · Paused`
-                  : task.nextRunAt
-                    ? gt`${{ schedule: describeSchedule(task, tasks.data?.timeZone, m, locale) }} · ${{ nextRun: formatNextScheduledTaskRun(task.nextRunAt, now, m) }}`
-                    : describeSchedule(task, tasks.data?.timeZone, m, locale)}
+                <ScheduledTaskSummary
+                  environmentId={environment.environmentId}
+                  task={task}
+                  timeZone={tasks.data?.timeZone}
+                  now={now}
+                />
               </Text>
               {task.blockedByPolicy ? (
                 <Text className="text-sm text-foreground-muted" numberOfLines={2}>

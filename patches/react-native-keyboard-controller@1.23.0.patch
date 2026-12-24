@@ -329,7 +329,7 @@ index 8ac59042f670460fa822b1a36d971e4c0d5abe2f..480b60f7b55d7a4945bf163e53783116
      padding,
      currentHeight,
 diff --git a/lib/commonjs/components/KeyboardChatScrollView/useExtraContentPadding/index.js b/lib/commonjs/components/KeyboardChatScrollView/useExtraContentPadding/index.js
-index 1c2912e70a1a0c4a75ae8ec4cfbc4d7fa7bc6b83..eaf845042700207e4251b2fa66e5797b606f1fbb 100644
+index 1c2912e70a1a0c4a75ae8ec4cfbc4d7fa7bc6b83..eead98b9b0289f4167440176a782d5796ef44748 100644
 --- a/lib/commonjs/components/KeyboardChatScrollView/useExtraContentPadding/index.js
 +++ b/lib/commonjs/components/KeyboardChatScrollView/useExtraContentPadding/index.js
 @@ -33,6 +33,8 @@ function useExtraContentPadding(options) {
@@ -352,7 +352,7 @@ index 1c2912e70a1a0c4a75ae8ec4cfbc4d7fa7bc6b83..eaf845042700207e4251b2fa66e5797b
      // Native scroll offsets are pixel-rounded. Feeding their fractions back
      // into each animation step accumulates drift depending on frame timing.
      // Round absolute totals before subtracting so the total movement stays
-@@ -120,14 +122,15 @@ function useExtraContentPadding(options) {
+@@ -120,14 +122,22 @@ function useExtraContentPadding(options) {
      if (inverted) {
        target = Math.max(base - effectiveDelta, -currentTotal);
      } else {
@@ -364,6 +364,13 @@ index 1c2912e70a1a0c4a75ae8ec4cfbc4d7fa7bc6b83..eaf845042700207e4251b2fa66e5797b
 -      // shrinking padding makes `effectiveDelta` negative while `base` is
 -      // already 0, so the target would go below the top of the content.
 -      target = Math.max(Math.min(base + effectiveDelta, maxScroll), 0);
++      // T3 patch: `isScrollAtEnd` leaves out the padding, so it also holds for a reader scrolled
++      // up by less than that, who must not move. The keyboard part of the padding stays out here
++      // too: it is set before the scroll catches up with it.
++      if (keyboardLiftBehavior === "whenAtEnd" && base <= maxScroll && base + layout.value.height < size.value.height + previousTotal - keyboardPadding.value - 1) {
++        return;
++      }
++
 +      // Clamp at the top as well: when the content is shorter than the
 +      // viewport a shrinking padding makes `effectiveDelta` negative while
 +      // `base` is already at the top.
@@ -641,7 +648,7 @@ index 6a941e83d1c4a9c5cc57be4881ffe7121cd2b9a6..753893680fd20f207491f0c2dbca49da
      padding,
      currentHeight,
 diff --git a/lib/module/components/KeyboardChatScrollView/useExtraContentPadding/index.js b/lib/module/components/KeyboardChatScrollView/useExtraContentPadding/index.js
-index 458bced308670ec6bb30f8f5ef037ab841f4372b..9b7f1a5e9fa38928a07e7a462919105b76fe3155 100644
+index 458bced308670ec6bb30f8f5ef037ab841f4372b..b42f89de0b0b36864b8e71555f609af71d91c1fb 100644
 --- a/lib/module/components/KeyboardChatScrollView/useExtraContentPadding/index.js
 +++ b/lib/module/components/KeyboardChatScrollView/useExtraContentPadding/index.js
 @@ -27,6 +27,8 @@ function useExtraContentPadding(options) {
@@ -664,7 +671,7 @@ index 458bced308670ec6bb30f8f5ef037ab841f4372b..9b7f1a5e9fa38928a07e7a462919105b
      // Native scroll offsets are pixel-rounded. Feeding their fractions back
      // into each animation step accumulates drift depending on frame timing.
      // Round absolute totals before subtracting so the total movement stays
-@@ -114,15 +116,16 @@ function useExtraContentPadding(options) {
+@@ -114,15 +116,23 @@ function useExtraContentPadding(options) {
      if (inverted) {
        target = Math.max(base - effectiveDelta, -currentTotal);
      } else {
@@ -676,6 +683,13 @@ index 458bced308670ec6bb30f8f5ef037ab841f4372b..9b7f1a5e9fa38928a07e7a462919105b
 -      // shrinking padding makes `effectiveDelta` negative while `base` is
 -      // already 0, so the target would go below the top of the content.
 -      target = Math.max(Math.min(base + effectiveDelta, maxScroll), 0);
++      // T3 patch: `isScrollAtEnd` leaves out the padding, so it also holds for a reader scrolled
++      // up by less than that, who must not move. The keyboard part of the padding stays out here
++      // too: it is set before the scroll catches up with it.
++      if (keyboardLiftBehavior === "whenAtEnd" && base <= maxScroll && base + layout.value.height < size.value.height + previousTotal - keyboardPadding.value - 1) {
++        return;
++      }
++
 +      // Clamp at the top as well: when the content is shorter than the
 +      // viewport a shrinking padding makes `effectiveDelta` negative while
 +      // `base` is already at the top.
@@ -1120,7 +1134,7 @@ index f89b7c81f4ac0e85e98b790c75309b7203be1fb2..02e0e196f2f6c3222317429716e50da4
  
  type UseChatKeyboardReturn = {
 diff --git a/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts b/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts
-index 78fe7cf88b110c955a36d8df2ee5b90c088d4228..98719c1a320c474fc45a846d8ea8b16a16c4ab9d 100644
+index 78fe7cf88b110c955a36d8df2ee5b90c088d4228..d21e29437b70976c5b4b2cc4060fb6fd436d7117 100644
 --- a/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts
 +++ b/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts
 @@ -18,6 +18,10 @@ type UseExtraContentPaddingOptions = {
@@ -1164,7 +1178,7 @@ index 78fe7cf88b110c955a36d8df2ee5b90c088d4228..98719c1a320c474fc45a846d8ea8b16a
        // Native scroll offsets are pixel-rounded. Feeding their fractions back
        // into each animation step accumulates drift depending on frame timing.
        // Round absolute totals before subtracting so the total movement stays
-@@ -175,20 +179,26 @@ function useExtraContentPadding(options: UseExtraContentPaddingOptions): void {
+@@ -175,20 +179,38 @@ function useExtraContentPadding(options: UseExtraContentPaddingOptions): void {
        if (inverted) {
          target = Math.max(base - effectiveDelta, -currentTotal);
        } else {
@@ -1179,6 +1193,18 @@ index 78fe7cf88b110c955a36d8df2ee5b90c088d4228..98719c1a320c474fc45a846d8ea8b16a
 -        // shrinking padding makes `effectiveDelta` negative while `base` is
 -        // already 0, so the target would go below the top of the content.
 -        target = Math.max(Math.min(base + effectiveDelta, maxScroll), 0);
++        // T3 patch: `isScrollAtEnd` leaves out the padding, so it also holds for a reader scrolled
++        // up by less than that, who must not move. The keyboard part of the padding stays out here
++        // too: it is set before the scroll catches up with it.
++        if (
++          keyboardLiftBehavior === "whenAtEnd" &&
++          base <= maxScroll &&
++          base + layout.value.height <
++            size.value.height + previousTotal - keyboardPadding.value - 1
++        ) {
++          return;
++        }
++
 +        // Clamp at the top as well: when the content is shorter than the
 +        // viewport a shrinking padding makes `effectiveDelta` negative while
 +        // `base` is already at the top.

@@ -25,4 +25,25 @@ describe("generate highlights", () => {
       data.source.wasmSha256,
     );
   });
+
+  it("gives apps/mobile-nitro and its Android view the same colors", () => {
+    const nitro = NodePath.resolve(import.meta.dirname, "../../mobile-nitro");
+    const read = (path: string) => NodeFS.readFileSync(path, "utf8");
+    expect(read(NodePath.join(nitro, "src/lib/highlights.generated.ts"))).toBe(
+      read(NodePath.resolve(import.meta.dirname, "../src/lib/highlights.generated.ts")),
+    );
+    const view = read(
+      NodePath.join(
+        nitro,
+        "Modules/T3Markdown/android/src/main/java/com/margelo/nitro/app/t3markdown/HybridT3MarkdownView.kt",
+      ),
+    );
+    for (const scheme of ["light", "dark"] as const) {
+      const table = view.split(`PIERRE_${scheme.toUpperCase()}_COLORS = intArrayOf(`)[1]!;
+      const colors = table.slice(0, table.indexOf("\n    )")).match(/(?<=0xFF)[0-9A-F]{6}/gu);
+      expect(colors?.map((color) => `#${color.toLowerCase()}`)).toEqual(
+        HIGHLIGHTS_THEME_STYLES[scheme].map(([color]) => color.toLowerCase()),
+      );
+    }
+  });
 });

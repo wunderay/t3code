@@ -3,7 +3,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
-import type { MessageResolver } from "~/i18n/messages";
 import { CalendarClockIcon, PencilIcon, PlayIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
 import { textDirection } from "~/textDirection";
@@ -16,6 +15,10 @@ import {
 } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
+  scheduledTasksForThread,
+  watchedThreadId,
+} from "@t3tools/client-runtime/scheduled-task-thread-event";
+import {
   isAtomCommandInterrupted,
   isConnectionError,
   squashAtomCommandFailure,
@@ -26,6 +29,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 import { scheduleLabel } from "../settings/scheduledTasksSettings.logic";
+import { useScheduledTaskThreadTitle } from "../settings/useScheduledTaskThreadTitle";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -47,15 +51,30 @@ const STATUS_DOT_CLASS: Record<ReturnType<typeof reportedScheduledRunStatus>, st
   failed: "bg-destructive",
 };
 
-function taskScheduleLine(
-  task: ScheduledTask,
-  timestampFormat: TimestampFormat,
-  timeZone: string | undefined,
-  resolve: MessageResolver,
-) {
+function TaskScheduleLine({
+  environmentId,
+  task,
+  timestampFormat,
+  timeZone,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly task: ScheduledTask;
+  readonly timestampFormat: TimestampFormat;
+  readonly timeZone: string | undefined;
+}) {
+  const resolve = useMessages();
+  const watchedTitle = useScheduledTaskThreadTitle(environmentId, watchedThreadId(task.schedule));
   return (
     <>
-      {scheduleLabel(task.schedule, timestampFormat, timeZone, task.nextRunAt, resolve)}
+      {scheduleLabel(
+        task.schedule,
+        timestampFormat,
+        timeZone,
+        task.nextRunAt,
+        resolve,
+        undefined,
+        watchedTitle,
+      )}
       {task.blockedByPolicy !== undefined ? (
         ` · ${task.blockedByPolicy}`
       ) : task.enabled && task.nextRunAt !== null ? (
@@ -100,11 +119,9 @@ export function ThreadAutomationsPanel(props: {
   const m = useMessages();
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
 
-  const boundTasks = (tasksQuery.data?.tasks ?? []).filter(
-    (task) => task.threadId === props.threadId,
-  );
+  const threadTasks = scheduledTasksForThread(tasksQuery.data?.tasks ?? [], props.threadId);
 
-  if (boundTasks.length === 0 && (!tasksQuery.failure || isConnectionError(tasksQuery.failure))) {
+  if (threadTasks.length === 0 && (!tasksQuery.failure || isConnectionError(tasksQuery.failure))) {
     return null;
   }
 
@@ -184,7 +201,7 @@ export function ThreadAutomationsPanel(props: {
       }
     >
       <ul className="m-0 max-h-[13.5rem] list-none overflow-y-auto p-0">
-        {boundTasks.map((task) => (
+        {threadTasks.map((task) => (
           <li
             key={task.id}
             className={cn(
@@ -210,7 +227,12 @@ export function ThreadAutomationsPanel(props: {
                     {task.title}
                   </p>
                   <p className="text-muted-foreground">
-                    {taskScheduleLine(task, timestampFormat, tasksQuery.data?.timeZone, m)}
+                    <TaskScheduleLine
+                      environmentId={props.environmentId}
+                      task={task}
+                      timestampFormat={timestampFormat}
+                      timeZone={tasksQuery.data?.timeZone}
+                    />
                   </p>
                 </>
               }
@@ -223,7 +245,12 @@ export function ThreadAutomationsPanel(props: {
                 {task.title}
               </span>
               <p className="truncate text-2xs text-muted-foreground">
-                {taskScheduleLine(task, timestampFormat, tasksQuery.data?.timeZone, m)}
+                <TaskScheduleLine
+                  environmentId={props.environmentId}
+                  task={task}
+                  timestampFormat={timestampFormat}
+                  timeZone={tasksQuery.data?.timeZone}
+                />
               </p>
             </SharedTooltipTrigger>
             <SharedTooltipTrigger

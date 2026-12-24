@@ -361,7 +361,8 @@ export type SettingsRoutes = {
     readonly templateId?: ScheduledTaskTemplate["id"];
   };
   ScheduledTaskBranch: undefined;
-  ScheduledTaskThread: undefined;
+  /** `watched` picks the thread whose events start the task, not the one it sends to. */
+  ScheduledTaskThread: { readonly watched: true } | undefined;
   Projects: undefined;
   Project: { readonly groupKey: string };
   About: undefined;

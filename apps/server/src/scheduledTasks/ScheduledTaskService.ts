@@ -23,6 +23,7 @@ import {
   type ScheduledTaskRunNowResult,
   type ScheduledTaskSetEnabledInput,
   type ScheduledTaskThreadMode,
+  type OrchestrationV2ThreadShell,
   type ScheduledTaskUpsertInput,
   managedPolicyDeniedMessage,
   scheduledTaskEffectiveSendMode,
@@ -95,6 +96,7 @@ import {
   decodePendingRequest,
   dedupeError,
 } from "./webhookDedupe.ts";
+import { threadEventOccurrence } from "./threadEvent.ts";
 import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookFilter.ts";
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 import { withLocalTracing } from "@t3tools/shared/relayTracing";
@@ -235,6 +237,7 @@ const HeadersJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.St
 const MissingFieldsJson = Schema.fromJsonString(Schema.Array(Schema.String));
 const decodeHeadersJson = Schema.decodeUnknownOption(HeadersJson);
 const decodeMissingFieldsJson = Schema.decodeUnknownOption(MissingFieldsJson);
+const encodeScheduleJson = (schedule: ScheduledTask["schedule"]) => JSON.stringify(schedule);
 const encodeHeadersJson = Schema.encodeSync(HeadersJson);
 const encodeMissingFieldsJson = Schema.encodeSync(MissingFieldsJson);
 
@@ -372,6 +375,31 @@ const UNSUCCESSFUL_RUN_ERRORS = {
   cancelled: "The run was cancelled.",
   rolled_back: "The run was rolled back.",
 } as const;
+const THREAD_EVENT_MIN_GAP_MS = 60_000;
+
+type ThreadEventSchedule = Extract<ScheduledTask["schedule"], { readonly type: "thread_event" }>;
+
+/** Why this thread can have no more events here, or null while it can. */
+function watchedThreadGone(thread: OrchestrationV2ThreadShell | null): string | null {
+  if (thread === null || thread.deletedAt !== null) return "The watched thread no longer exists.";
+  if (thread.handoff?.state === "departed")
+    return "The watched thread moved to another environment.";
+  return null;
+}
+
+/** A one-shot starts with nothing handled, so it runs at once if its event already holds. */
+function armThreadEvent(
+  { handled: _handled, ...schedule }: ThreadEventSchedule,
+  occurrence: string | null,
+): ThreadEventSchedule {
+  return schedule.repeat === true && occurrence !== null
+    ? { ...schedule, handled: occurrence }
+    : schedule;
+}
+
+const isOneShotThreadEvent = (schedule: ScheduledTask["schedule"]) =>
+  schedule.type === "thread_event" && schedule.repeat !== true;
+
 const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 
 function nextRunAt(
@@ -637,8 +665,10 @@ export const layer = Layer.effect(
     >(new Map());
     const dueTasks = DueHint.make();
     const pendingWebhooks = DueHint.make();
+    const watchedThreads = DueHint.make();
     // Every scheduled_tasks write that can change next_run_at, enabled or run state notifies.
     const notifyChanged = dueTasks.invalidate.pipe(
+      Effect.andThen(watchedThreads.invalidate),
       Effect.andThen(PubSub.publish(changesPubSub, undefined)),
       Effect.asVoid,
     );
@@ -924,10 +954,21 @@ export const layer = Layer.effect(
           ),
         );
 
-    const markRunning = (id: ScheduledTaskId, startedAtIso: string, webhookDeliveryId?: string) =>
+    // Written over the stored schedule, so an edit saved meanwhile keeps its own fields.
+    const markHandled = (schedule: ScheduledTask["schedule"]) =>
+      schedule.type === "thread_event" && schedule.handled !== undefined
+        ? sql`schedule_json = json_set(schedule_json, '$.handled', ${schedule.handled}),`
+        : sql``;
+
+    const markRunning = (
+      { id, schedule }: Pick<ScheduledTask, "id" | "schedule">,
+      startedAtIso: string,
+      webhookDeliveryId?: string,
+    ) =>
       sql<{ task_id: string }>`
         UPDATE scheduled_tasks
-        SET updated_at = ${startedAtIso},
+        SET ${markHandled(schedule)}
+            updated_at = ${startedAtIso},
             last_run_at = ${startedAtIso},
             last_run_webhook_delivery_id = ${webhookDeliveryId ?? null},
             last_run_status = 'running',
@@ -1021,6 +1062,7 @@ export const layer = Layer.effect(
         yield* sql`
           UPDATE scheduled_tasks
           SET last_run_status = 'failed',
+              ${keepCadence && isOneShotThreadEvent(source.schedule) ? sql`enabled = 0,` : sql``}
               last_run_error = ${message},
               thread_id = ${recoveredThread(runCommandIds)},
               next_run_at = ${nextRunAfterRun({ ...source, lastRunAt: startedAtIso }, now, keepCadence ? source.nextRunAt : null)},
@@ -1286,8 +1328,15 @@ export const layer = Layer.effect(
             WHERE task_id = ${taskId} AND last_run_at = ${startedAtIso}
               AND pending_outcome_message_id = ${messageId}
               AND last_run_status = 'succeeded' AND next_run_at IS NULL
-              AND json_extract(schedule_json, '$.type') = 'once'
-              AND julianday(last_run_at) >= julianday(json_extract(schedule_json, '$.runAt'))
+              AND CASE json_extract(schedule_json, '$.type')
+                WHEN 'once'
+                THEN julianday(last_run_at) >= julianday(json_extract(schedule_json, '$.runAt'))
+                -- Its event's run disabled it; one enabled again since waits for a new event.
+                WHEN 'thread_event'
+                THEN enabled = 0 AND json_extract(schedule_json, '$.repeat') IS NOT 1
+                  AND ${messageId.endsWith(":scheduled") ? 1 : 0} = 1
+                ELSE 0
+              END
             RETURNING task_id
           `;
           if (cleared || unqueued || removed.length > 0) yield* notifyChanged;
@@ -1423,7 +1472,9 @@ export const layer = Layer.effect(
           }
           return { task, threadId: null, dispatchFailed: false };
         }
-        const { task: active, pendingMessageId } = found;
+        const { pendingMessageId } = found;
+        const active = trigger === "scheduled" ? yield* claimThreadEvent(found.task) : found.task;
+        if (active === null) return { task: found.task, threadId: null, dispatchFailed: false };
         if (
           webhook !== undefined &&
           (yield* sql`SELECT 1 FROM scheduled_task_webhook_pending WHERE delivery_id = ${webhook.deliveryId} AND state = 'completed'`.pipe(
@@ -1535,7 +1586,9 @@ export const layer = Layer.effect(
         }
         // A pause or edit while the checks above awaited wins; the next poll reads the saved task.
         if (
-          (checksQueuedRun || (trigger === "scheduled" && active.gateScript !== undefined)) &&
+          (checksQueuedRun ||
+            (trigger === "scheduled" &&
+              (active.gateScript !== undefined || active.schedule.type === "thread_event"))) &&
           (yield* findTask(active.id))?.updatedAt !== active.updatedAt
         ) {
           return { task: active, threadId: null, dispatchFailed: false };
@@ -1555,12 +1608,12 @@ export const layer = Layer.effect(
           if (reason !== null) return yield* new WebhookDeliverySkipped({ reason });
         }
 
-        if (webhook === undefined) yield* markRunning(active.id, startedAtIso);
+        if (webhook === undefined) yield* markRunning(active, startedAtIso);
         else
           yield* sql
             .withTransaction(
               Effect.gen(function* () {
-                yield* markRunning(active.id, startedAtIso, webhook.deliveryId);
+                yield* markRunning(active, startedAtIso, webhook.deliveryId);
                 // Recovery must distinguish this delivery from other windows waiting on the same task.
                 const pending =
                   yield* sql`UPDATE scheduled_task_webhook_pending SET state = 'running'
@@ -1720,12 +1773,17 @@ export const layer = Layer.effect(
             trigger === "scheduled" || !isSameSchedule(active.schedule, scheduleSource.schedule);
           // A save that pointed the task at another thread mid-run is not refused by this move.
           const movedOff = moved && scheduleSource.threadId === active.threadId;
+          const spent =
+            trigger === "scheduled" &&
+            isOneShotThreadEvent(active.schedule) &&
+            isSameSchedule(active.schedule, scheduleSource.schedule);
+          const disable = movedOff || spent;
           const completed: ScheduledTask = {
             ...scheduleSource,
-            enabled: scheduleSource.enabled && !movedOff,
+            enabled: scheduleSource.enabled && !disable,
             updatedAt: iso(completedAt),
             lastRunAt: startedAtIso,
-            nextRunAt: movedOff
+            nextRunAt: disable
               ? null
               : nextRunAfterRun(
                   { ...scheduleSource, lastRunAt: startedAtIso },
@@ -1750,7 +1808,7 @@ export const layer = Layer.effect(
             error: lastRunError,
             queued: lastRunQueued,
             startedAtIso,
-            disable: movedOff,
+            disable,
             pendingOutcome: threadId === null ? null : { threadId, messageId },
           });
           let written = false;
@@ -1846,7 +1904,8 @@ export const layer = Layer.effect(
       // `task` can be a stale batch snapshot; a run or edit since then already moved the row on.
       const updated = yield* sql`
         UPDATE scheduled_tasks
-        SET next_run_at = ${next},
+        SET ${markHandled(task.schedule)}
+            next_run_at = ${next},
             updated_at = ${iso(now)}
             ${
               runError === undefined
@@ -1871,9 +1930,141 @@ export const layer = Layer.effect(
       if (updated.length > 0) yield* notifyChanged;
     });
 
+    // Reading a thread's last event is cheaper than its shell, which only its events change.
+    let watchedShells = new Map<
+      ThreadId,
+      { readonly sequence: number; readonly shell: OrchestrationV2ThreadShell | null }
+    >();
+    const readWatchedThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+      const sequence = yield* threadManagement.getThreadEventSequence(threadId);
+      const known = watchedShells.get(threadId);
+      if (known?.sequence === sequence) return known.shell;
+      const shell = yield* threadManagement.getThreadShell(threadId);
+      watchedShells.set(threadId, { sequence, shell });
+      return shell;
+    });
+
+    /** The task with its event's current occurrence marked handled, or null if there is none to run for. */
+    const claimThreadEvent = Effect.fnUntraced(
+      function* (task: ScheduledTask) {
+        if (task.schedule.type !== "thread_event") return task;
+        const thread = yield* readWatchedThread(task.schedule.threadId);
+        if (thread === null || watchedThreadGone(thread) !== null) return null;
+        const occurrence = threadEventOccurrence(thread, task.schedule.event);
+        return occurrence === null || occurrence === task.schedule.handled
+          ? null
+          : { ...task, schedule: { ...task.schedule, handled: occurrence } };
+      },
+      (effect, task) =>
+        effect.pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not read the watched thread.", { taskId: task.id, cause }),
+          ),
+        ),
+    );
+
+    // A run a restart cut short reads as ended until its continuation starts.
+    const continuesAfterRestart = (thread: OrchestrationV2ThreadShell) =>
+      thread.latestRunId === null
+        ? Effect.succeed(false)
+        : threadManagement
+            .waitForThread({
+              projectId: thread.projectId,
+              threadId: thread.id,
+              runId: thread.latestRunId,
+              timeoutMs: 1,
+            })
+            .pipe(
+              Effect.map(({ timedOut }) => timedOut),
+              Effect.orElseSucceed(() => false),
+            );
+
+    // Gives a task whose event holds a due time, and takes it back when the event ends before then.
+    let dueOccurrences = new Map<
+      ScheduledTaskId,
+      { readonly occurrence: string; readonly scheduleJson: string; readonly dueAt: string }
+    >();
+    const armThreadEvents = Effect.fn("ScheduledTaskService.armThreadEvents", {
+      attributes: routineSpan,
+    })(function* (nowMs: number) {
+      if (yield* watchedThreads.isIdle(nowMs)) return;
+      const readVersion = yield* watchedThreads.version;
+      const rows = yield* sql<ScheduledTaskRow>`
+        SELECT * FROM scheduled_tasks
+        WHERE enabled = 1 AND schedule_json LIKE '%"thread_event"%'
+      `.pipe(NodeSqliteClient.readOnly);
+      const stillDue: typeof dueOccurrences = new Map();
+      const stillWatched: typeof watchedShells = new Map();
+      let armed = 0;
+      for (const row of rows) {
+        const decoded = yield* Effect.result(decodeRow(row));
+        if (Result.isFailure(decoded) || decoded.success.schedule.type !== "thread_event") continue;
+        armed += 1;
+        const task = decoded.success;
+        const { threadId, event, handled, delayMinutes } = decoded.success.schedule;
+        const thread = yield* readWatchedThread(threadId);
+        const known = watchedShells.get(threadId);
+        if (known !== undefined) stillWatched.set(threadId, known);
+        const due = dueOccurrences.get(task.id);
+        if (task.lastRunStatus === "running") {
+          if (due !== undefined) stillDue.set(task.id, due);
+          continue;
+        }
+        const gone = watchedThreadGone(thread);
+        if (thread === null || gone !== null) {
+          yield* sql`
+            UPDATE scheduled_tasks
+            SET enabled = 0, next_run_at = NULL, last_run_status = 'failed',
+                last_run_error = ${gone}, updated_at = ${iso(DateTime.makeUnsafe(nowMs))}
+            WHERE task_id = ${task.id} AND updated_at = ${task.updatedAt}
+              AND last_run_status <> 'running'
+          `;
+          yield* notifyChanged;
+          continue;
+        }
+        const occurrence = threadEventOccurrence(thread, event);
+        let dueAt: string | null = null;
+        if (occurrence !== null && occurrence !== handled) {
+          if (due?.occurrence === occurrence && due.scheduleJson === row.schedule_json)
+            dueAt = due.dueAt;
+          // After a restart the stored time still belongs to the occurrence it was set for.
+          else if (due === undefined && task.nextRunAt !== null) dueAt = task.nextRunAt;
+          else if (event !== "idle" || !(yield* continuesAfterRestart(thread))) {
+            const lastRunMs = task.lastRunAt === null ? -Infinity : Date.parse(task.lastRunAt);
+            dueAt = iso(
+              DateTime.makeUnsafe(
+                Math.max(
+                  nowMs + (delayMinutes ?? 0) * 60_000,
+                  // Two tasks watching each other's threads would otherwise start runs without a pause.
+                  lastRunMs + THREAD_EVENT_MIN_GAP_MS,
+                ),
+              ),
+            );
+          }
+          if (dueAt !== null) {
+            stillDue.set(task.id, { occurrence, scheduleJson: row.schedule_json, dueAt });
+          }
+        }
+        if (dueAt === task.nextRunAt) continue;
+        const updated = yield* sql`
+          UPDATE scheduled_tasks SET next_run_at = ${dueAt}
+          WHERE task_id = ${task.id} AND enabled = 1 AND last_run_status <> 'running'
+            AND schedule_json = ${row.schedule_json} AND next_run_at IS ${task.nextRunAt}
+          RETURNING task_id
+        `;
+        if (updated.length > 0) yield* notifyChanged;
+      }
+      dueOccurrences = stillDue;
+      watchedShells = stillWatched;
+      if (armed === 0) yield* watchedThreads.record(readVersion, Infinity, nowMs);
+    });
+
     const runDueTasks = Effect.fn("ScheduledTaskService.runDueTasks", { attributes: routineSpan })(
       function* () {
         const nowMs = yield* Clock.currentTimeMillis;
+        yield* armThreadEvents(nowMs).pipe(
+          Effect.catch((cause) => Effect.logWarning("Could not check watched threads", { cause })),
+        );
         if (yield* dueTasks.isIdle(nowMs)) return;
         const now = DateTime.setZone(DateTime.makeUnsafe(nowMs), DateTime.zoneMakeLocal());
         const readVersion = yield* dueTasks.version;
@@ -1972,6 +2163,13 @@ export const layer = Layer.effect(
                 )
                   ? iso(slot)
                   : nextRunAfterRun(task, now);
+              // A thread event's run leaves the due time it started from; Run now starts before one.
+              const threadEventRun =
+                task.schedule.type === "thread_event" &&
+                Option.isSome(startedAt) &&
+                Option.isSome(scheduledNext) &&
+                DateTime.toEpochMillis(scheduledNext.value) <=
+                  DateTime.toEpochMillis(startedAt.value);
               const hasIntervalSlot =
                 task.enabled && task.schedule.type === "interval" && Option.isSome(scheduledNext);
               // A one-time run, a still-due fixed-time slot inside its grace period, or an interval
@@ -1998,7 +2196,7 @@ export const layer = Layer.effect(
               // An edit during dispatch can move the interval slot into the future. Its receipt
               // still determines cadence even though that slot cannot be retried.
               const accepted =
-                (Option.isSome(retryAt) || hasIntervalSlot) &&
+                (Option.isSome(retryAt) || hasIntervalSlot || threadEventRun) &&
                 Option.isSome(startedAt) &&
                 (yield* sql<{ readonly command_id: string }>`
                   SELECT command_id FROM orchestration_command_receipts
@@ -2008,7 +2206,8 @@ export const layer = Layer.effect(
                   Effect.map((rows) => rows.map((row) => row.command_id)),
                   Effect.orElseSucceed(() => false as const),
                 ));
-              const retry = Option.isSome(retryAt) && accepted !== false && accepted.length === 0;
+              const unsent = accepted !== false && accepted.length === 0;
+              const retry = Option.isSome(retryAt) && unsent;
               // A dispatched scheduled run keeps the cadence of its slot, as when it finishes.
               const keepCadence =
                 accepted !== false && accepted.some((id) => id.endsWith(":scheduled"));
@@ -2016,10 +2215,19 @@ export const layer = Layer.effect(
                 UPDATE scheduled_tasks
                 SET last_run_status = 'failed',
                     last_run_error = 'Run was interrupted by a server restart.',
+                    ${
+                      !threadEventRun
+                        ? sql``
+                        : unsent
+                          ? sql`schedule_json = json_remove(schedule_json, '$.handled'),`
+                          : isOneShotThreadEvent(task.schedule)
+                            ? sql`enabled = 0,`
+                            : sql``
+                    }
                     thread_id = ${recoveredThread(runCommandIds)},
-                    next_run_at = ${retry ? iso(retryAt.value) : keepCadence ? nextRunAfterRun(task, now, task.nextRunAt) : next},
+                    next_run_at = ${retry && Option.isSome(retryAt) ? iso(retryAt.value) : keepCadence ? nextRunAfterRun(task, now, task.nextRunAt) : next},
                     updated_at = ${iso(now)},
-                    run_count = run_count + CASE WHEN ${retry ? 1 : 0} = 1 THEN 0 WHEN EXISTS (
+                    run_count = run_count + CASE WHEN ${retry || (threadEventRun && unsent) ? 1 : 0} = 1 THEN 0 WHEN EXISTS (
                       SELECT 1 FROM scheduled_task_webhook_pending
                       WHERE task_id IS ${row.task_id} AND state = 'running'
                         AND delivery_id = scheduled_tasks.last_run_webhook_delivery_id
@@ -2135,6 +2343,28 @@ export const layer = Layer.effect(
       },
     );
 
+    const readThreadToWatch = (threadId: ThreadId, taskId: ScheduledTaskId) =>
+      threadManagement
+        .getThreadShell(threadId)
+        .pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not read the watched thread.", { taskId, cause }),
+          ),
+        );
+    const armedThreadEvent = Effect.fnUntraced(function* (
+      schedule: ThreadEventSchedule,
+      enabled: boolean,
+      thread: OrchestrationV2ThreadShell | null,
+      taskId: ScheduledTaskId,
+    ) {
+      const gone = enabled ? watchedThreadGone(thread) : null;
+      if (gone !== null) return yield* taskError(gone, { taskId });
+      return armThreadEvent(
+        schedule,
+        thread === null ? null : threadEventOccurrence(thread, schedule.event),
+      );
+    });
+
     const upsert: ScheduledTaskService["Service"]["upsert"] = Effect.fn(
       "ScheduledTaskService.upsert",
     )(function* (input) {
@@ -2170,6 +2400,10 @@ export const layer = Layer.effect(
       if (threadId !== null && input.threadMode !== "new_thread") {
         yield* requireDestinationThread(threadId, input.projectId, id);
       }
+      const watched =
+        input.schedule.type === "thread_event"
+          ? yield* readThreadToWatch(input.schedule.threadId, id)
+          : null;
       const workspaceStrategy = yield* resolveWorkspaceStrategy(
         input.projectId,
         input.workspaceStrategy,
@@ -2177,7 +2411,7 @@ export const layer = Layer.effect(
       const origin = yield* readWebhookOrigin;
       const saved = yield* sql
         .withTransaction(
-          saveTaskInTx(id, { ...input, threadId, workspaceStrategy }, initial, origin),
+          saveTaskInTx(id, { ...input, threadId, workspaceStrategy }, initial, origin, watched),
         )
         .pipe(
           Effect.mapError((cause) =>
@@ -2195,6 +2429,7 @@ export const layer = Layer.effect(
       input: ScheduledTaskUpsertInput,
       initial: ScheduledTask | null,
       origin: WebhookOrigin,
+      watched: OrchestrationV2ThreadShell | null,
     ) {
       const now = yield* localNow;
       const existingTask = yield* findTask(id, origin);
@@ -2230,7 +2465,7 @@ export const layer = Layer.effect(
       // Keep the existing next_run_at when the schedule itself is untouched:
       // editing a title or prompt must not postpone (or resurrect) a due
       // run — only schedule/enabled changes restart the clock.
-      const schedule: ScheduledTask["schedule"] =
+      const requested: ScheduledTask["schedule"] =
         input.schedule.type === "webhook"
           ? {
               type: "webhook",
@@ -2264,7 +2499,16 @@ export const layer = Layer.effect(
       const scheduleUnchanged =
         existingTask !== null &&
         existingTask.enabled === enabled &&
-        isSameSchedule(existingTask.schedule, schedule);
+        isSameSchedule(existingTask.schedule, requested);
+      if (requested.type === "thread_event" && requested.threadId === threadId) {
+        return yield* taskError("A task cannot watch the thread it runs in.", { taskId: id });
+      }
+      const schedule =
+        requested.type !== "thread_event"
+          ? requested
+          : scheduleUnchanged
+            ? existingTask.schedule
+            : yield* armedThreadEvent(requested, enabled, watched, id);
       if (!scheduleUnchanged) yield* requireFutureOnce({ enabled, schedule }, now, id);
       let webhook;
       if (input.schedule.type === "webhook") {
@@ -2345,6 +2589,7 @@ export const layer = Layer.effect(
     const setEnabledInTx = Effect.fnUntraced(function* (
       input: ScheduledTaskSetEnabledInput,
       origin: WebhookOrigin,
+      watched: OrchestrationV2ThreadShell | null,
     ) {
       const existing = yield* findTask(input.id, origin);
       if (existing === null) {
@@ -2372,11 +2617,16 @@ export const layer = Layer.effect(
         input.id,
       );
       const next = nextRunAt({ enabled: input.enabled, schedule: existing.schedule }, now);
+      const schedule =
+        existing.schedule.type === "thread_event" && input.enabled
+          ? yield* armedThreadEvent(existing.schedule, true, watched, input.id)
+          : existing.schedule;
       // RETURNING so a task deleted between the load and this UPDATE is a
       // visible not-found error, not a false success.
       const updated = yield* sql<{ task_id: string }>`
           UPDATE scheduled_tasks
           SET enabled = ${input.enabled ? 1 : 0},
+              schedule_json = ${encodeScheduleJson(schedule)},
               next_run_at = ${next},
               updated_at = ${iso(now)}
           WHERE task_id = ${input.id}
@@ -2390,7 +2640,13 @@ export const layer = Layer.effect(
         return yield* taskError("Schedule task not found.", { taskId: input.id });
       }
       return {
-        task: { ...existing, enabled: input.enabled, nextRunAt: next, updatedAt: iso(now) },
+        task: {
+          ...existing,
+          enabled: input.enabled,
+          schedule,
+          nextRunAt: next,
+          updatedAt: iso(now),
+        },
         changed: true,
       };
     });
@@ -2401,8 +2657,12 @@ export const layer = Layer.effect(
       const origin = yield* readWebhookOrigin;
       const existing = yield* findTask(input.id, origin);
       if (existing !== null && existing.enabled === input.enabled) return { task: existing };
+      const watched =
+        existing?.schedule.type === "thread_event" && input.enabled
+          ? yield* readThreadToWatch(existing.schedule.threadId, input.id)
+          : null;
       const result = yield* sql
-        .withTransaction(setEnabledInTx(input, origin))
+        .withTransaction(setEnabledInTx(input, origin, watched))
         .pipe(
           Effect.mapError((cause) =>
             isScheduledTaskError(cause)

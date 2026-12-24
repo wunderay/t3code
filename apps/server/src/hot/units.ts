@@ -99,6 +99,7 @@ export const UNITS: Readonly<Record<string, "swap" | "host">> = {
   "kept/departing threads": "host",
   "kept/effect outbox signals": "host",
   "kept/host pressure episodes": "host",
+  "kept/live build copies": "host",
   "kept/live builds": "host",
   "kept/live events": "host",
   "kept/mcp credentials": "host",

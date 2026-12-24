@@ -1,4 +1,5 @@
 import { converter, formatHex, wcagContrast } from "culori/fn";
+import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -8,6 +9,7 @@ import {
   backgroundOptions,
   backgroundLayer,
   backgroundImageColors,
+  backgroundImageTheme,
   extractBackgroundPalette,
   getBackgroundImage,
   invalidateBackgroundImage,
@@ -15,6 +17,7 @@ import {
   saveBackgroundImage,
   type BackgroundPalette,
 } from "./backgroundImage";
+import { getThemeColorsForMode, withReadableMutedText } from "./themePalette";
 
 const toRgb = converter("rgb");
 
@@ -97,7 +100,11 @@ describe("background image palette", () => {
       const canvas = paintedOver(colors.canvas, worst);
       const sidebar = paintedOver(colors.sidebar, worst);
       expect(wcagContrast(colors.text, canvas)).toBeGreaterThanOrEqual(7);
-      expect(wcagContrast(colors.textMuted, canvas)).toBeGreaterThanOrEqual(4.5);
+      for (const muted of [colors.textMuted, colors.mutedForeground]) {
+        for (const surface of [canvas, sidebar, colors.messageSurface, colors.sidebarRowSelected]) {
+          expect(wcagContrast(muted, surface)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
       expect(wcagContrast(colors.sidebarForeground, sidebar)).toBeGreaterThanOrEqual(4.5);
       expect(wcagContrast(colors.sidebarMutedForeground, sidebar)).toBeGreaterThanOrEqual(4.5);
       for (const [foreground, background] of [
@@ -110,6 +117,42 @@ describe("background image palette", () => {
         expect(wcagContrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+
+  it.each(IMAGES)("limits the few spots of a %s image outside the sampled range", (_, pixels) => {
+    const palette = extractBackgroundPalette(pixels);
+    for (const appearance of ["light", "dark"] as const) {
+      const dark = appearance === "dark";
+      const { colors, limit, textColors } = backgroundImageTheme(palette, appearance);
+      const worst = limit?.color ?? (dark ? "#ffffff" : "#000000");
+      expect(limit?.blend ?? (dark ? "darken" : "lighten")).toBe(dark ? "darken" : "lighten");
+      expect(wcagContrast(colors.text, paintedOver(colors.canvas, worst))).toBeGreaterThanOrEqual(
+        7,
+      );
+      const sidebar = paintedOver(colors.sidebar, worst);
+      for (const color of [
+        colors.mutedForeground,
+        colors.placeholder,
+        colors.errorForeground,
+        colors.warningForeground,
+        colors.updateForeground,
+        ...Object.values(textColors),
+      ]) {
+        for (const surface of [sidebar, colors.sidebarRowSelected, colors.messageSurface]) {
+          expect(wcagContrast(color, surface)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it("covers a fitted photo, and only the photo, with its limit", () => {
+    const limit = { color: "#404040", blend: "darken" } as const;
+    expect(
+      backgroundLayer(backgroundOptions({ layout: "contain" }), 2, undefined, limit),
+    ).toMatchObject({
+      backgroundBlendMode: "darken, normal",
+      backgroundSize: "min(100vw, 200vh) min(50vw, 100vh), min(100vw, 200vh) auto",
+    });
   });
 
   it("keeps text readable when tint reverses the photo’s luminance", () => {
@@ -176,6 +219,10 @@ describe("background image theme", () => {
       const chosen = { themeId: root.dataset.themeId, properties: new Map(properties) };
       expect(chosen.themeId).toBe("grove");
       expect(root.dataset.backgroundImage).toBeUndefined();
+      const grove = BUILT_IN_THEMES.find((theme) => theme.id === "grove")!;
+      expect(properties.get("--app-theme-muted-foreground")).toBe(
+        withReadableMutedText(getThemeColorsForMode(grove, "dark")!).mutedForeground,
+      );
       // Base64 of an impossible length passes the pattern but fails to decode.
       storage.set(BACKGROUND_IMAGE_STORAGE_KEY, stored("data:image/jpeg;base64,AAAAA"));
       invalidateBackgroundImage();
@@ -188,6 +235,9 @@ describe("background image theme", () => {
       expect(root.dataset.backgroundImage).toBe("");
       expect(properties.get("--app-theme-canvas")).toBe(
         backgroundImageColors(palette, "dark").canvas,
+      );
+      expect(properties.get("--app-photo-successText")).toBe(
+        backgroundImageTheme(palette, "dark").textColors.success,
       );
 
       removeBackgroundImage();

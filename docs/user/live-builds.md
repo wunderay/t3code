@@ -17,7 +17,7 @@ Run your own build of T3 Code in place of the running one. Agents keep working. 
 
 3. T3 Code asks in the app, on every device that may use this machine's terminal. The question and the command name the same build. **Allow** it once; nothing of it runs before. Only allow a build you trust: it can do anything your account can. If you closed the question, apply the build again.
 
-T3 Code first tries the build apart from your work, then hands over. A reply that is being written finishes on the old code. The thread's next message uses the new code, unless something from before still runs in the thread, such as a command in the background. A push or an install you started is finished too; an app waits up to 10 minutes for it before it uses the new code. If T3 Code takes the build back, one you started on it gets 10 seconds. Terminals go on: a running shell keeps its output, history and what it is doing, and the new code shows it. If you are signing in to a provider, start that again.
+T3 Code first tries the build apart from your work, then hands over. A reply that is being written finishes on the old code. The thread's next message uses the new code, unless something from before still runs in the thread, such as a command in the background. A push or an install you started is finished too; an app waits up to 10 minutes for it before it uses the new code. If T3 Code takes the build back, one you started on it gets 10 seconds. A running code step of a [workflow](./workflows.md) (Labs) is stopped when a build is applied or undone, and runs again from its start. Terminals go on: a running shell keeps its output, history and what it is doing, and the new code shows it. If you are signing in to a provider, start that again.
 
 T3 Code checks, at the change and a minute later, that the build answers a request from an app. If it does not, or if its background work stops in that minute, T3 Code goes back by itself. It checks nothing else: if you find something broken, roll back.
 
@@ -46,6 +46,7 @@ Good to know:
 - Rolling back restores code, not data. Whatever a build saved, changed or deleted stays that way.
 - Being able to do this costs T3 Code 2 to 4 MB of memory, about 1% of what it uses, even if you never apply a build.
 - The first build you apply takes about 130 MB of memory. Each apply or rollback after that takes up to about 30 MB more. If it changes the desktop app itself, that takes about 70 MB more. A restart of T3 Code frees it.
+- The desktop app keeps up to three copies of the interface on disk, about 160 MB each. When you go back to its own, one or two stay until you apply another build, or, after an update of T3 Code, until you next go back.
 
 ## What needs a restart
 

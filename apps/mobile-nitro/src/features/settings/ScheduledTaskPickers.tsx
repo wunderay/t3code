@@ -17,11 +17,12 @@ import { sanitizeNewRefName } from "@t3tools/shared/git";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigation } from "nitro-ui-navigation";
+import { useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { formatQueryError } from "../../state/forge.ts";
+import type { SettingsRoutes } from "../../routes.ts";
 import { useThreadSearch } from "../../state/threadList.ts";
 import { environmentProjects, environmentThreadShells } from "../../state/threads.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
@@ -282,7 +283,9 @@ export function ScheduledTaskBranchScreen() {
 // Only this screen reads it, so it reseeds from live rows each time the screen opens.
 const destinationThreadShellsAtom = quietThreadShellList(environmentThreadShells.threadShellsAtom);
 
+/** Picks the thread a task sends to or, with `watched`, the thread whose events start it. */
 export function ScheduledTaskThreadScreen() {
+  const watched = (useRoute().params as SettingsRoutes["ScheduledTaskThread"])?.watched === true;
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation();
@@ -292,7 +295,9 @@ export function ScheduledTaskThreadScreen() {
 
   const environmentId = session?.environmentId ?? null;
   const projectId = session?.draft.projectId ?? null;
-  const threadId = session?.draft.threadId ?? null;
+  const threadId = watched
+    ? ((session?.draft.schedule.watchedThreadId || null) as ThreadId | null)
+    : (session?.draft.threadId ?? null);
   const currentLabel = useScheduledTaskDestinationLabel(environmentId, threadId);
 
   useThreadSearch(
@@ -317,7 +322,7 @@ export function ScheduledTaskThreadScreen() {
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar
         itemStyle="standard"
-        title={{ text: m(msg("Destination")) }}
+        title={{ text: watched ? m(msg("Thread to watch")) : m(msg("Destination")) }}
         search={{
           placeholder: m(msg("Search threads, including older ones")),
           onChange: setQuery,
@@ -337,7 +342,12 @@ export function ScheduledTaskThreadScreen() {
                   selected={row.id === threadId}
                   onPress={() => {
                     dismissKeyboard();
-                    if (row.id !== threadId) {
+                    if (watched) {
+                      updateScheduledTaskEditorDraft((current) => ({
+                        ...current,
+                        schedule: { ...current.schedule, watchedThreadId: row.id },
+                      }));
+                    } else if (row.id !== threadId) {
                       updateScheduledTaskEditorDraft((current) => ({
                         ...current,
                         threadId: row.id,

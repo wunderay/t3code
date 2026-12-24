@@ -218,12 +218,41 @@ const ScheduledTaskUpsertWebhookSchedule = Schema.Struct({
     "Run per webhook request. Prompt can use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}}.",
 });
 
+export const ScheduledTaskThreadEvent = Schema.Literals(["idle", "settled", "needs_input"]);
+export type ScheduledTaskThreadEvent = typeof ScheduledTaskThreadEvent.Type;
+
+/** One week. */
+export const MAX_THREAD_EVENT_DELAY_MINUTES = 7 * 24 * 60;
+
+const ScheduledTaskUpsertThreadEventSchedule = Schema.Struct({
+  type: Schema.Literal("thread_event"),
+  threadId: ThreadId.annotate({ description: "Thread to watch; not the one the run goes to." }),
+  event: ScheduledTaskThreadEvent.annotate({
+    description:
+      "idle: its work ended, failed or stopped. settled: settled or archived. needs_input: it asks the user.",
+  }),
+  delayMinutes: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_THREAD_EVENT_DELAY_MINUTES })),
+  ).annotate({ description: "Run only if it still holds this long after. Default 0." }),
+  repeat: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "true: every later occurrence. Default: once, now if it already holds, then deleted.",
+  }),
+}).annotate({ description: "Run when another thread goes idle, settles or needs input." });
+
+const ScheduledTaskThreadEventSchedule = Schema.Struct({
+  ...ScheduledTaskUpsertThreadEventSchedule.fields,
+  /** The occurrence that already ran or was skipped. Only the server writes it. */
+  handled: Schema.optional(Schema.String),
+});
+
 /** Accept legacy sub-minute schedules so users can still manage them. */
 export const ScheduledTaskSchedule = Schema.Union([
   ScheduledTaskIntervalSchedule,
   ScheduledTaskFixedTimeSchedule,
   ScheduledTaskOnceSchedule,
   ScheduledTaskWebhookSchedule,
+  ScheduledTaskThreadEventSchedule,
 ]);
 export type ScheduledTaskSchedule = typeof ScheduledTaskSchedule.Type;
 
@@ -239,6 +268,7 @@ export const ScheduledTaskUpsertSchedule = Schema.Union([
   ScheduledTaskFixedTimeSchedule,
   ScheduledTaskOnceSchedule,
   ScheduledTaskUpsertWebhookSchedule,
+  ScheduledTaskUpsertThreadEventSchedule,
 ]);
 export type ScheduledTaskUpsertSchedule = typeof ScheduledTaskUpsertSchedule.Type;
 

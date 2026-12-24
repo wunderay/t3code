@@ -34,8 +34,9 @@ export function ProjectMonogram({
           x="8"
           y="10.8"
           textAnchor="middle"
-          fill="currentColor"
           className="font-mono"
+          // The plain icon color is too light for letters this small.
+          style={{ fill: "color-mix(in oklab, currentColor 60%, var(--foreground))" }}
           fontSize="8.25"
           fontWeight="700"
           textLength={Array.from(monogramSegmenter.segment(text)).length === 1 ? 6 : 12}
