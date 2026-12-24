@@ -185,6 +185,10 @@
       "types": "./src/environmentsMap.ts",
       "default": "./src/environmentsMap.ts"
     },
+    "./fleet-graph": {
+      "types": "./src/fleetGraph.ts",
+      "default": "./src/fleetGraph.ts"
+    },
     "./link-batch": {
       "types": "./src/linkBatch.ts",
       "default": "./src/linkBatch.ts"
@@ -572,6 +576,10 @@
     "./state/shared-settings": {
       "types": "./src/state/sharedSettings.ts",
       "default": "./src/state/sharedSettings.ts"
+    },
+    "./state/settings-sync": {
+      "types": "./src/state/settingsSync.ts",
+      "default": "./src/state/settingsSync.ts"
     },
     "./state/shell": {
       "types": "./src/state/shell.ts",

@@ -17,8 +17,8 @@ function setup() {
       readResetGeneration: () => generation,
       blocked,
       onPasteImages,
-      onSubmit: (action) => {
-        if (!blocked) onSubmit(action);
+      onSubmit: (action, andAdvance) => {
+        if (!blocked) onSubmit(action, andAdvance);
       },
     });
     useLayoutEffect(() => {
@@ -98,7 +98,7 @@ it("sends once when dictation and pastes finish on the original draft", async ()
   act(release);
   expect(state.onSubmit).not.toHaveBeenCalled();
   act(() => finishContext(true));
-  expect(state.onSubmit).toHaveBeenCalledExactlyOnceWith("steer");
+  expect(state.onSubmit).toHaveBeenCalledExactlyOnceWith("steer", undefined);
   state.onSubmit.mockClear();
   const stale = state.queue.afterDictation();
   const finishStale = state.queue.beginContextPaste();
@@ -123,8 +123,17 @@ it("sends once when dictation and pastes finish on the original draft", async ()
   await Promise.all([first, second]);
   expect(state.onSubmit).not.toHaveBeenCalled();
   state.setBlocked(false);
-  expect(state.onSubmit).toHaveBeenCalledExactlyOnceWith("steer");
+  expect(state.onSubmit).toHaveBeenCalledExactlyOnceWith("steer", undefined);
   state.setBlocked(true);
   state.setBlocked(false);
   expect(state.onSubmit).toHaveBeenCalledOnce();
+});
+
+it("keeps a send-and-next choice through the wait for a converting image", async () => {
+  using state = setup();
+  const paste = state.queue.pasteImages(["image"]);
+  expect(state.queue.deferSend(undefined, true)).toBe(true);
+  await state.finish(true);
+  await paste;
+  expect(state.onSubmit).toHaveBeenCalledExactlyOnceWith(undefined, true);
 });

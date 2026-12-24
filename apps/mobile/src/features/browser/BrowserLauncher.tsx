@@ -5,7 +5,6 @@ import {
   type ScopedProjectRef,
   type ThreadId,
   type PreviewSessionSnapshot,
-  DEFAULT_BROWSER_PROFILE_ID,
 } from "@t3tools/contracts";
 import { mergeServers } from "@t3tools/shared/preview";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
@@ -43,6 +42,7 @@ import {
 } from "./browserTabs";
 import { PreviewControls, PreviewField, previewSucceeded } from "./PreviewControls";
 import { BrowserProfiles } from "./BrowserProfiles";
+import { useOpenServerBrowserTab } from "./useOpenServerBrowserTab";
 
 export function BrowserLauncher({
   environmentId,
@@ -88,9 +88,8 @@ export function BrowserLauncher({
     configuredUrls,
     configuredUrlProbing: discovered.data?.configuredUrlProbing === true,
   });
-  const open = useAtomCommand(previewEnvironment.open, { reportFailure: false });
+  const openTab = useOpenServerBrowserTab(environmentId);
   const stop = useAtomCommand(previewEnvironment.stopLocalServer, { reportFailure: false });
-  const report = useAtomCommand(previewEnvironment.reportProfiles, { reportFailure: false });
   const [stopping, setStopping] = useState<number | null>(null);
   const canStop = useAtomValue(previewEnvironment.stopLocalServer.permissionAtom(environmentId));
   const canOpen = useAtomValue(previewEnvironment.open.permissionAtom(environmentId));
@@ -119,23 +118,11 @@ export function BrowserLauncher({
       return;
     }
     setOpening(true);
-    if (saved && !previewSucceeded(await report({ environmentId, input: saved }))) {
-      setOpening(false);
-      return;
-    }
-    const result = await open({
-      environmentId,
-      input: {
-        threadId,
-        url,
-        runtime: "server",
-        profileId: saved?.defaultProfileId ?? DEFAULT_BROWSER_PROFILE_ID,
-      },
-    });
+    const opened = await openTab(threadId, url);
     setOpening(false);
-    if (previewSucceeded(result)) {
-      updateHistory({ visit: url, profileId: result.value.profileId ?? saved?.defaultProfileId });
-      onSelect(result.value.tabId);
+    if (opened) {
+      updateHistory({ visit: url, profileId: opened.profileId ?? saved?.defaultProfileId });
+      onSelect(opened.tabId);
     }
   };
   const submit = () => {

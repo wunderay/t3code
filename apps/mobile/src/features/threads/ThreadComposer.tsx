@@ -93,6 +93,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { useComposerStash } from "./useComposerStash";
+import { registerThreadUsageLimits } from "./threadUsageLimits";
 import { useThreadTranscriptImport } from "./useThreadTranscriptImport";
 import { ComposerAddSecretSheet } from "./ComposerAddSecretSheet";
 import { useSecurePastedKeys } from "./useSecurePastedKeys";
@@ -138,6 +139,7 @@ import {
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import {
+  offersSendAndAdvance,
   resolveComposerSendPresentation,
   type ComposerSendPresentation,
 } from "./composerSendPresentation";
@@ -235,6 +237,8 @@ export interface ThreadComposerProps {
     followUp?: ActiveTurnComposerAction,
     stillSendable?: () => boolean,
   ) => Promise<MessageId | null>;
+  /** Offers "Send and go to next thread"; see `useAdvanceToNextThread`. */
+  readonly planAdvanceToNextThread?: () => (sentMessageId: MessageId | null) => void;
   readonly onShowUsageLimits: (report: UsageLimitsReport | null) => void;
   readonly canSwitchProvider: boolean;
   readonly onHeightChange?: (height: number) => void;
@@ -258,12 +262,15 @@ const FOLLOW_UP_ACTION_SUBTITLE = {
   restart: msg("Start the turn over with this message"),
 } as const;
 
+const SEND_AND_NEXT_ACTION = "send-and-next";
+
 function SendActionButton(props: {
   readonly size?: "regular" | "large";
   readonly accessibilityLabel: string;
   readonly presentation: ComposerSendPresentation;
   readonly disabled: boolean;
   readonly onSend: (followUp?: ActiveTurnComposerAction) => void;
+  readonly onSendAndAdvance?: (() => void) | undefined;
 }) {
   const { presentation } = props;
   const gt = useGT();
@@ -278,25 +285,41 @@ function SendActionButton(props: {
       onPress={() => props.onSend()}
     />
   );
-  if (!presentation.offersFollowUpChoice || presentation.action === null || props.disabled) {
+  const followUps =
+    presentation.offersFollowUpChoice && presentation.action !== null
+      ? [presentation.action, presentation.alternate].filter(
+          (action): action is ActiveTurnComposerAction => action !== null,
+        )
+      : [];
+  const { onSendAndAdvance } = props;
+  if (props.disabled || (followUps.length === 0 && !onSendAndAdvance)) {
     return button;
   }
-  const actions = [presentation.action, presentation.alternate].filter(
-    (action): action is ActiveTurnComposerAction => action !== null,
-  );
   return (
     <Menu
       accessibilityLabel={gt`Choose how to send this message`}
       shouldOpenOnLongPress
-      actions={actions.map((action) => ({
-        id: action,
-        title: m(FOLLOW_UP_ACTION_LABEL[action]),
-        subtitle: m(FOLLOW_UP_ACTION_SUBTITLE[action]),
-        state: action === presentation.action ? ("on" as const) : ("off" as const),
-      }))}
-      onPressAction={({ nativeEvent }) =>
-        props.onSend(nativeEvent.event as ActiveTurnComposerAction)
-      }
+      actions={[
+        ...followUps.map((action) => ({
+          id: action,
+          title: m(FOLLOW_UP_ACTION_LABEL[action]),
+          subtitle: m(FOLLOW_UP_ACTION_SUBTITLE[action]),
+          state: action === presentation.action ? ("on" as const) : ("off" as const),
+        })),
+        ...(onSendAndAdvance
+          ? [
+              {
+                id: SEND_AND_NEXT_ACTION,
+                title: gt`Send and go to next thread`,
+                subtitle: gt`Then open the next thread in your list`,
+              },
+            ]
+          : []),
+      ]}
+      onPressAction={({ nativeEvent }) => {
+        if (nativeEvent.event === SEND_AND_NEXT_ACTION) onSendAndAdvance?.();
+        else props.onSend(nativeEvent.event as ActiveTurnComposerAction);
+      }}
     >
       {button}
     </Menu>
@@ -452,10 +475,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     fork: handlesFork && draftContext === undefined,
     freshSession: props.onFreshSession !== undefined && draftContext === undefined,
   });
+  const composerRunning = props.activeThreadBusy && !draftRunsLocally;
   const sendPresentation = resolveComposerSendPresentation(
     {
       editingQueuedMessage: queuedEdit !== null,
-      running: props.activeThreadBusy && !draftRunsLocally,
+      running: composerRunning,
       canSteer: props.canSteerActiveTurn,
       followUpBehavior: props.followUpBehavior,
       deliveryDeferred:
@@ -482,6 +506,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     }
     return report !== null;
   }, [currentModelSelection, props.serverConfig, onShowUsageLimits, gt]);
+  const usageLimitsThreadKey =
+    usageLimitsOffered && !props.isDraft
+      ? scopedThreadKey(props.environmentId, props.selectedThread.id)
+      : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registry entry the thread menu's Usage limits item calls while this composer is mounted
+  useEffect(
+    () =>
+      usageLimitsThreadKey === null
+        ? undefined
+        : registerThreadUsageLimits(usageLimitsThreadKey, openUsageLimits),
+    [usageLimitsThreadKey, openUsageLimits],
+  );
 
   const mentionableEnvironments = useMentionableEnvironments();
   // Mentions name any model for the agent, so they aren't limited to models this thread can switch to.
@@ -675,8 +711,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     readResetGeneration,
     blocked: voiceInput.blocksSubmission,
     onPasteImages: props.onNativePasteImages,
-    onSubmit: (followUp) => {
-      if (canSend) void handleSend(followUp);
+    onSubmit: (followUp, andAdvance) => {
+      if (canSend) void handleSend(followUp, andAdvance);
     },
   });
 
@@ -818,10 +854,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     settingsSheetPresentation.onEditorFocusChange(false);
     onEditorFocusChange?.(false);
   };
-  const handleSend = async (followUp?: ActiveTurnComposerAction) => {
+  const handleSend = async (followUp?: ActiveTurnComposerAction, andAdvance = false) => {
     if (isSubmissionLocked || sendBlockedReason !== null) return;
     // Native can accept a paste before the render that disables Send.
-    if (nativePasteSubmit.deferSend(followUp)) return;
+    if (nativePasteSubmit.deferSend(followUp, andAdvance)) return;
     if (usageLimitsOffered && isUsageLimitsCommand(draftMessage) && draftAttachments.length === 0) {
       if (openUsageLimits()) onChangeDraftMessage("");
       return;
@@ -834,7 +870,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     if (
       !flushed ||
       !ownsActiveDraft() ||
-      nativePasteSubmit.deferSend(followUp) ||
+      nativePasteSubmit.deferSend(followUp, andAdvance) ||
       appAtomRegistry.get(composerContextImportsAtom)[composerDraftKey]
     ) {
       inFlightThreadIdsRef.current.delete(threadKey);
@@ -880,13 +916,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         )
       );
     };
+    // Snapshot before sending: a started turn can move this thread in the list.
+    const advance = andAdvance ? props.planAdvanceToNextThread?.() : undefined;
     const sent = await settlePromise(() => onSendMessage(followUp, stillSendable));
     inFlightThreadIdsRef.current.delete(threadKey);
     if (AsyncResult.isFailure(sent)) {
       console.error("[composer] send failed", squashAtomCommandFailure(sent));
+      advance?.(null);
       return;
     }
-    if (sent.value === null) return;
+    if (sent.value === null) {
+      advance?.(null);
+      return;
+    }
     if (isSkillReloadCommand(draftAtSend.text) && props.projectCwd) {
       void refreshProviders({
         environmentId: props.environmentId,
@@ -903,6 +945,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       threadTitle: props.selectedThread.title,
       projectTitle: props.environmentLabel ?? "T3 Code",
     });
+    advance?.(sent.value);
   };
 
   const handleDictationSend = (followUp?: ActiveTurnComposerAction) => {
@@ -1474,6 +1517,16 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     presentation={sendPresentation}
                     disabled={!canTapSend}
                     onSend={submitDraft}
+                    onSendAndAdvance={
+                      offersSendAndAdvance({
+                        canAdvance: props.planAdvanceToNextThread !== undefined,
+                        running: composerRunning,
+                        editingQueuedMessage: queuedEdit !== null,
+                        dictating: isRecordingDictation,
+                      })
+                        ? () => void handleSend(undefined, true)
+                        : undefined
+                    }
                   />
                 )}
               </View>

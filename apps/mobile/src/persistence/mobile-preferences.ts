@@ -1,5 +1,7 @@
 import { NewThreadIsolation } from "../lib/newThreadIsolation";
 import { ThreadSwipePreferences } from "@t3tools/client-runtime/state/thread-list";
+import { sanitizeInterfaceTuning } from "../lib/interfaceTuning";
+import { sanitizePromptTypography } from "../lib/appearancePreferences";
 import { ReadAloudSettings } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -35,15 +37,22 @@ import {
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
 import {
+  AppearanceContrast,
   BrowserCustomSearchUrl,
   BrowserSearchEngine,
+  ChatWidth,
+  EffortDisplay,
+  EnvironmentIdentificationMode,
+  GlassOpacity,
+  PanelAnimationDurationMs,
   ToolCallVisibility,
 } from "@t3tools/contracts/settings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
-import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
+import type { MobileFontId, MobileMonoFontId, MobilePromptFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
 import type { FollowUpBehavior } from "../lib/followUpBehavior";
 import type { ReviewDefaultSection } from "../features/review/reviewModel";
+import { isMobileBackground, type MobileBackground } from "../lib/backgroundImage";
 import { isMicrophoneKind, type MicrophoneEntry } from "../lib/microphonePriority";
 import { MOBILE_THEME_IDS, type MobileThemeId, type MobileThemeMode } from "../lib/mobileTheme";
 import * as MobileDatabase from "./mobile-database";
@@ -194,8 +203,18 @@ export interface Preferences {
   readonly markdownFontSize?: number;
   readonly codeFontSize?: number | null;
   readonly codeWordBreak?: boolean;
+  readonly promptFontId?: MobilePromptFontId;
+  readonly promptFontSize?: number | null;
   readonly usageLimitsShowUsed?: boolean;
   readonly mathRenderingEnabled?: boolean;
+  /** Interface tuning, named like the web client's settings of the same meaning. */
+  readonly appearanceContrast?: AppearanceContrast;
+  readonly glassOpacity?: GlassOpacity;
+  readonly chatWidth?: ChatWidth;
+  readonly effortDisplay?: EffortDisplay;
+  readonly panelAnimationDurationMs?: PanelAnimationDurationMs;
+  readonly environmentIdentificationMode?: EnvironmentIdentificationMode;
+  readonly persistComposerContextStrip?: boolean;
   /** Off unless chosen: the Coordinator's thread then draws and fetches nothing for it. */
   readonly coordinatorDashboard?: boolean;
   /** Unset means on: crash reports are sent unless the user turns them off. */
@@ -246,6 +265,7 @@ export interface Preferences {
   readonly boringSidebarEnabled?: boolean;
   /** Set once the Labs page's unstable-features warning is accepted. */
   readonly labsWarningAccepted?: boolean;
+  readonly boringSidebarMultilineRows?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
   readonly useLastProjectForNewThreads?: boolean;
@@ -268,6 +288,19 @@ export interface Preferences {
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
+  /** When this device's value of each synced setting was chosen, by its web client name. */
+  readonly syncedSettingVersions?: Readonly<Record<string, number>>;
+  /** Synced settings, by web client name, this device keeps to itself. */
+  readonly deviceOnlySettings?: readonly string[];
+  /** Environments this device syncs its settings with; each is opted in on each device. */
+  readonly settingsSyncEnvironmentIds?: readonly string[];
+  /** The chat background; its image is a file named by the hash. */
+  readonly backgroundImage?: MobileBackground | null;
+  /** False once the person said not to ask before a background is sent or downloaded. */
+  readonly backgroundSyncConfirmUpload?: boolean;
+  readonly backgroundSyncConfirmDownload?: boolean;
+  /** The other devices' background the person declined, so it is not offered again. */
+  readonly backgroundSyncDeclinedHash?: string;
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -338,8 +371,17 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     markdownFontSize?: number;
     codeFontSize?: number | null;
     codeWordBreak?: boolean;
+    promptFontId?: MobilePromptFontId;
+    promptFontSize?: number | null;
     usageLimitsShowUsed?: boolean;
     mathRenderingEnabled?: boolean;
+    appearanceContrast?: AppearanceContrast;
+    glassOpacity?: GlassOpacity;
+    chatWidth?: ChatWidth;
+    effortDisplay?: EffortDisplay;
+    panelAnimationDurationMs?: PanelAnimationDurationMs;
+    environmentIdentificationMode?: EnvironmentIdentificationMode;
+    persistComposerContextStrip?: boolean;
     coordinatorDashboard?: boolean;
     crashReportsEnabled?: boolean;
     connectionTracesEnabled?: boolean;
@@ -378,6 +420,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workingShelfEnabled?: boolean;
     boringSidebarEnabled?: boolean;
     labsWarningAccepted?: boolean;
+    boringSidebarMultilineRows?: boolean;
     workflowQuestionKind?: string;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
@@ -394,6 +437,13 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workspaceSelections?: WorkspaceSelections;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
+    syncedSettingVersions?: Readonly<Record<string, number>>;
+    deviceOnlySettings?: readonly string[];
+    settingsSyncEnvironmentIds?: readonly string[];
+    backgroundImage?: MobileBackground;
+    backgroundSyncConfirmUpload?: boolean;
+    backgroundSyncConfirmDownload?: boolean;
+    backgroundSyncDeclinedHash?: string;
   } = {};
 
   if (isReadAloudSettings(parsed.readAloud)) preferences.readAloud = parsed.readAloud;
@@ -481,10 +531,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.codeFontSize = parsed.codeFontSize;
   }
   if (typeof parsed.codeWordBreak === "boolean") preferences.codeWordBreak = parsed.codeWordBreak;
+  Object.assign(preferences, sanitizePromptTypography(parsed));
   if (typeof parsed.usageLimitsShowUsed === "boolean")
     preferences.usageLimitsShowUsed = parsed.usageLimitsShowUsed;
   if (typeof parsed.mathRenderingEnabled === "boolean")
     preferences.mathRenderingEnabled = parsed.mathRenderingEnabled;
+  Object.assign(preferences, sanitizeInterfaceTuning(parsed));
   if (typeof parsed.coordinatorDashboard === "boolean")
     preferences.coordinatorDashboard = parsed.coordinatorDashboard;
   if (typeof parsed.crashReportsEnabled === "boolean") {
@@ -617,6 +669,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.labsWarningAccepted === "boolean") {
     preferences.labsWarningAccepted = parsed.labsWarningAccepted;
   }
+  if (typeof parsed.boringSidebarMultilineRows === "boolean") {
+    preferences.boringSidebarMultilineRows = parsed.boringSidebarMultilineRows;
+  }
   if (typeof parsed.workflowQuestionKind === "string") {
     preferences.workflowQuestionKind = parsed.workflowQuestionKind;
   }
@@ -677,6 +732,27 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (Array.isArray(parsed.issueSavedViews)) {
     preferences.issueSavedViews = parsed.issueSavedViews.filter(isIssueSavedView);
+  }
+  if (typeof parsed.syncedSettingVersions === "object" && parsed.syncedSettingVersions !== null) {
+    preferences.syncedSettingVersions = Object.fromEntries(
+      Object.entries(parsed.syncedSettingVersions).filter(
+        (entry): entry is [string, number] => typeof entry[1] === "number",
+      ),
+    );
+  }
+  if (Array.isArray(parsed.deviceOnlySettings)) {
+    preferences.deviceOnlySettings = uniqueKeys(parsed.deviceOnlySettings);
+  }
+  if (Array.isArray(parsed.settingsSyncEnvironmentIds)) {
+    preferences.settingsSyncEnvironmentIds = uniqueKeys(parsed.settingsSyncEnvironmentIds);
+  }
+  if (isMobileBackground(parsed.backgroundImage))
+    preferences.backgroundImage = parsed.backgroundImage;
+  for (const key of ["backgroundSyncConfirmUpload", "backgroundSyncConfirmDownload"] as const) {
+    if (typeof parsed[key] === "boolean") preferences[key] = parsed[key];
+  }
+  if (typeof parsed.backgroundSyncDeclinedHash === "string") {
+    preferences.backgroundSyncDeclinedHash = parsed.backgroundSyncDeclinedHash;
   }
   return preferences;
 }

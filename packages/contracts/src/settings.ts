@@ -727,11 +727,138 @@ export const ClientSettingsSchema = Schema.Struct({
   // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
   // KaTeX out of the render path entirely.
   mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** When this device's value of each synced setting was chosen, on any device. */
+  syncedSettingVersions: Schema.Record(Schema.String, Schema.Number).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  /** Settings this device keeps to itself instead of following the other devices. */
+  deviceOnlySettings: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  /**
+   * Environments this device syncs its settings with. Being able to change a host's settings
+   * does not make it the person's own, so each one is opted in on each device.
+   */
+  settingsSyncEnvironmentIds: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  /** False once the person said not to ask again before sending a background to their hosts. */
+  backgroundSyncConfirmUpload: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  /** False once the person said not to ask again before fetching another device's background. */
+  backgroundSyncConfirmDownload: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  /** The synced background the person chose not to download, so it is not offered again. */
+  backgroundSyncDeclinedHash: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 export type ClientSettingsPatch = Partial<ClientSettings>;
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = Schema.decodeSync(ClientSettingsSchema)({});
+
+/** They name this device's hardware or data, are kept on a server already, or hold sync state. */
+const UNSYNCED_CLIENT_SETTING_KEYS = new Set<string>([
+  // Settings says the dashboard is per device.
+  "coordinatorDashboard",
+  "voiceMicrophone",
+  "voiceMicrophones",
+  "browserProfiles",
+  "browserDefaultProfileId",
+  // A custom search URL can carry a personal token.
+  "browserCustomSearchUrl",
+  "onboardingCompletedAt",
+  "githubStarPromptDismissed",
+  "labsWarningAccepted",
+  // Hides private details while this screen is shared; another device must not turn it off.
+  "broadcastMode",
+  "favorites",
+  "providerModelPreferences",
+  // Legacy per-project picks keyed by local paths; only read as a fallback, never written.
+  "pullRequestMergeMethodOverrides",
+  "threadDetailsUsageEnabled",
+  "syncedSettingVersions",
+  "deviceOnlySettings",
+  "settingsSyncEnvironmentIds",
+  "backgroundSyncConfirmUpload",
+  "backgroundSyncConfirmDownload",
+  "backgroundSyncDeclinedHash",
+]);
+
+/**
+ * Client settings every device of a person follows unless one keeps its own value. A new
+ * client setting syncs unless listed above; settings.test.ts pins the list to force that choice.
+ */
+export const SYNCED_CLIENT_SETTING_KEYS = Object.keys(ClientSettingsSchema.fields).filter(
+  (key) => !UNSYNCED_CLIENT_SETTING_KEYS.has(key),
+) as ReadonlyArray<keyof ClientSettings>;
+
+/**
+ * Theme and background choices the web client keeps outside ClientSettings. They sync like the
+ * others: themes as their stored text, the background as its framing plus a hash of the image,
+ * which devices fetch from the host only when the hash changes.
+ */
+export const SYNCED_APPEARANCE_SETTING_KEYS = [
+  "theme",
+  "themeAppearanceMode",
+  "themeFollowSystem",
+  "themeHalves",
+  "customThemes",
+  "backgroundImage",
+] as const;
+
+export type SyncedSettingKey =
+  | keyof ClientSettings
+  | (typeof SYNCED_APPEARANCE_SETTING_KEYS)[number];
+
+/** Every setting a host keeps for the devices that sync with it. */
+export const SYNCED_SETTING_KEYS: ReadonlyArray<SyncedSettingKey> = [
+  ...SYNCED_CLIENT_SETTING_KEYS,
+  ...SYNCED_APPEARANCE_SETTING_KEYS,
+];
+
+/** A host keeps one synced background image, of at most this many bytes. */
+export const SYNCED_BACKGROUND_IMAGE_MAX_BYTES = 16 * 1024 * 1024;
+
+/** A synced background image's sha256, checked as it is decoded because the host reads a file by it. */
+export const SyncedBackgroundImageHash = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+
+export class SyncedBackgroundImageError extends Schema.TaggedError<SyncedBackgroundImageError>()(
+  "SyncedBackgroundImageError",
+  {
+    reason: Schema.Literals(["too-large", "not-an-image", "missing", "storage"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.reason === "too-large"
+      ? "The background image is larger than the host accepts."
+      : this.reason === "not-an-image"
+        ? "The background image is not an image."
+        : this.reason === "missing"
+          ? "The host does not hold the background image these settings name."
+          : "The host could not store the background image.";
+  }
+}
+
+/** A client setting as a host keeps it for every device; `updatedAt` is when a device chose it. */
+export const SyncedClientSetting = Schema.Struct({
+  value: Schema.Unknown,
+  updatedAt: Schema.Number,
+});
+export type SyncedClientSetting = typeof SyncedClientSetting.Type;
+
+/** The later choice wins; a tie goes to the greater value so every host and device agrees. */
+export function isNewerSyncedClientSetting(
+  candidate: SyncedClientSetting,
+  current: SyncedClientSetting | undefined,
+): boolean {
+  if (current === undefined || candidate.updatedAt !== current.updatedAt) {
+    return current === undefined || candidate.updatedAt > current.updatedAt;
+  }
+  return JSON.stringify(candidate.value) > JSON.stringify(current.value);
+}
 
 const UsageModelTokenPrice = Schema.Number.check(
   Schema.isFinite(),
@@ -1585,6 +1712,22 @@ export const PrivacyPreferences = Schema.Struct({
   claudeReporting: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type PrivacyPreferences = typeof PrivacyPreferences.Type;
+/**
+ * Names only the switches a client changed, so a save never undoes another client's newer
+ * opt-out; the server merges it key by key. No decoding defaults: a missing key stays as saved.
+ */
+export const PrivacyPreferencesPatch = Schema.Struct({
+  productAnalytics: Schema.optionalKey(Schema.Boolean),
+  diagnosticExports: Schema.optionalKey(Schema.Boolean),
+  connect: Schema.optionalKey(Schema.Boolean),
+  activityPublishing: Schema.optionalKey(Schema.Boolean),
+  externalIcons: Schema.optionalKey(Schema.Boolean),
+  remoteMedia: Schema.optionalKey(Schema.Boolean),
+  codexReporting: Schema.optionalKey(Schema.Boolean),
+  claudeReporting: Schema.optionalKey(Schema.Boolean),
+});
+// A new privacy switch must be added to the patch too.
+PrivacyPreferencesPatch.fields satisfies Record<keyof PrivacyPreferences, unknown>;
 export const DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT = 500;
 export const MAX_WORKFLOW_SKIPPED_RUNS_KEPT = 10_000;
 const WorkflowSkippedRunsKept = Schema.Int.check(
@@ -2042,8 +2185,42 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Client settings kept here for the sessions in this host's settings sync group. */
+  syncedClientSettings: Schema.Record(Schema.String, SyncedClientSetting).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  /** Sessions a member added to the settings sync group, beside its default members. */
+  settingsSyncSessionIds: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
 });
 export type ServerSettings = typeof ServerSettings.Type;
+
+/**
+ * Sessions in a host's settings sync group without being added: the host's own desktop app and
+ * startup link, and T3 Connect devices, which sign in to the account the host is linked to.
+ * Being able to change settings is not enough: a shared host has other people's sessions too.
+ */
+const DEFAULT_SETTINGS_SYNC_SUBJECTS = new Set([
+  "desktop-bootstrap",
+  "administrative-bootstrap",
+  "cloud-connect",
+]);
+
+export function isDefaultSettingsSyncMember(subject: string): boolean {
+  return DEFAULT_SETTINGS_SYNC_SUBJECTS.has(subject);
+}
+
+/** Only the group reads and writes the host's synced settings and background image. */
+export function isSettingsSyncMember(
+  session: { readonly sessionId: string; readonly subject: string },
+  settings: Pick<ServerSettings, "settingsSyncSessionIds">,
+): boolean {
+  return (
+    isDefaultSettingsSyncMember(session.subject) ||
+    settings.settingsSyncSessionIds.includes(session.sessionId)
+  );
+}
 
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
 
@@ -2062,6 +2239,8 @@ export type SparseServerSettings = typeof SparseServerSettings.Type;
 export const ServerSettingsWirePatch = Schema.Struct({
   set: SparseServerSettings,
   reset: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  /** Synced client setting entries merged into the map, so a change resends only itself. */
+  syncedClientSettings: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
 });
 export type ServerSettingsWirePatch = typeof ServerSettingsWirePatch.Type;
 
@@ -2223,17 +2402,34 @@ export function decodeSparseServerSettings(sparse: SparseServerSettings): Server
   return decodeServerSettingsJson(hydrateSparseEncodedServerSettings(sparse));
 }
 
+/** Changed entries of the synced map, or null when one was removed and only the whole map will do. */
+function syncedSettingsDelta(previous: unknown, next: unknown): Record<string, unknown> | null {
+  if (!isPlainJsonRecord(previous) || !isPlainJsonRecord(next)) return null;
+  if (Object.keys(previous).some((key) => !Object.hasOwn(next, key))) return null;
+  return Object.fromEntries(
+    Object.entries(next).filter(
+      ([key, value]) => !Object.hasOwn(previous, key) || !sameJsonValue(previous[key], value),
+    ),
+  );
+}
+
+/** `syncedDeltas`: the client merges `syncedClientSettings`, so only its changed entries go. */
 export function diffServerSettingsWire(
   previous: ServerSettings,
   next: ServerSettings,
+  options?: { readonly syncedDeltas?: boolean },
 ): ServerSettingsWirePatch {
   const previousSparse = encodeSparseServerSettings(previous);
   const nextSparse = encodeSparseServerSettings(next);
   const set: Record<string, unknown> = {};
   const reset: Array<string> = [];
+  let synced: Record<string, unknown> | null = null;
   for (const [key, value] of Object.entries(nextSparse)) {
     if (!Object.hasOwn(previousSparse, key) || !sameJsonValue(previousSparse[key], value)) {
-      set[key] = value;
+      if (key === "syncedClientSettings" && options?.syncedDeltas === true) {
+        synced = syncedSettingsDelta(previousSparse[key], value);
+      }
+      if (key !== "syncedClientSettings" || synced === null) set[key] = value;
     }
   }
   for (const key of Object.keys(previousSparse)) {
@@ -2241,7 +2437,11 @@ export function diffServerSettingsWire(
       reset.push(key);
     }
   }
-  return reset.length > 0 ? { set, reset } : { set };
+  return {
+    set,
+    ...(reset.length > 0 ? { reset } : {}),
+    ...(synced === null ? {} : { syncedClientSettings: synced }),
+  };
 }
 
 export function applyServerSettingsWirePatch(
@@ -2256,6 +2456,13 @@ export function applyServerSettingsWirePatch(
   }
   for (const [key, value] of Object.entries(patch.set)) {
     nextSparse[key] = value;
+  }
+  if (patch.syncedClientSettings !== undefined) {
+    const current = nextSparse.syncedClientSettings;
+    nextSparse.syncedClientSettings = {
+      ...(isPlainJsonRecord(current) ? current : {}),
+      ...patch.syncedClientSettings,
+    };
   }
   return decodeSparseServerSettings(nextSparse);
 }
@@ -2558,7 +2765,7 @@ const ModelSelectionPatch = Schema.Struct({
 export const ServerSettingsPatch = Schema.Struct({
   billingPriority: Schema.optionalKey(BillingPriority),
   resetBillingPriority: Schema.optionalKey(Schema.Boolean),
-  privacy: Schema.optionalKey(PrivacyPreferences),
+  privacy: Schema.optionalKey(PrivacyPreferencesPatch),
   rememberCodexMcpToolApproval: Schema.optionalKey(CodexMcpToolApproval),
   revokeCodexMcpToolApprovals: Schema.optionalKey(Schema.Array(CodexMcpToolApproval)),
   setModelFavorites: Schema.optionalKey(
@@ -2806,12 +3013,16 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Struct({ projectId: ProjectId, name: McpServerName }),
   ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
+  /** Merges per setting; an entry older than the saved one is ignored. */
+  syncedClientSettings: Schema.optionalKey(Schema.Record(Schema.String, SyncedClientSetting)),
+  settingsSyncSessionIds: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
 /** Clients choose approvals through the request that offered them. Theme tools validate their defaults. */
-export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
-  Struct.omit([
+export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields((fields) => ({
+  // The sync group changes only through server.setSettingsSyncMember, which checks membership.
+  ...Struct.omit(fields, [
     "rememberCodexMcpToolApproval",
     "defaultTheme",
     "defaultThemeSetAt",
@@ -2819,8 +3030,16 @@ export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
     "defaultAppearanceSetAt",
     "defaultSidebarRowLayout",
     "defaultSidebarRowLayoutSetAt",
+    "settingsSyncSessionIds",
   ]),
-);
+  // Synced preferences go only through server.putSyncedClientSettings, which checks the image
+  // they name; refused here rather than dropped, so a client that still sends them hears why.
+  syncedClientSettings: Schema.optionalKey(
+    Schema.Record(Schema.String, SyncedClientSetting).check(
+      Schema.makeFilter(() => "Send synced settings with server.putSyncedClientSettings."),
+    ),
+  ),
+}));
 
 /** The host runs saved project scripts, some without anyone asking: on worktree creation and on settle. */
 function carriesProjectScripts(patch: ServerSettingsPatch): boolean {

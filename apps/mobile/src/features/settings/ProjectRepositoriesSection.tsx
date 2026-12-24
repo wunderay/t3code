@@ -14,6 +14,7 @@ import {
   type ProjectTrackedFolder,
   type WorkspaceFolderState,
 } from "@t3tools/contracts";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useState } from "react";
 import { Pressable } from "react-native";
@@ -43,6 +44,7 @@ export function ProjectRepositoriesSection(props: {
   const { member } = props;
   const gt = useGT();
   const m = useMessages();
+  const navigation = useNavigation();
   const tracked = member.trackedFolders ?? [];
   const canEdit = useEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope);
   const canReadFiles = useEnvironmentScope(member.environmentId, AuthFilesystemReadScope);
@@ -123,19 +125,15 @@ export function ProjectRepositoriesSection(props: {
     void save({ track: folder });
   };
 
-  if (folders.length === 0 && suggested.length === 0) {
-    return (
-      <SettingsSection
-        title={props.title}
-        footer={gt`Repositories inside this project's folder are part of it as soon as they are there.`}
-      >
-        {null}
-      </SettingsSection>
-    );
-  }
-
   return (
-    <SettingsSection title={props.title}>
+    <SettingsSection
+      title={props.title}
+      {...(folders.length === 0 && suggested.length === 0
+        ? {
+            footer: gt`Repositories inside this project's folder are part of it as soon as they are there.`,
+          }
+        : {})}
+    >
       {folders.map((folder) => (
         <ListRowLayout
           key={folder.path}
@@ -182,6 +180,21 @@ export function ProjectRepositoriesSection(props: {
           onPress={() => add(folder)}
         />
       ))}
+      <ListActionRow
+        icon="plus"
+        label={gt`Add folder`}
+        description={gt`Track a repository or folder anywhere on this project's machine.`}
+        disabled={!canEdit || isBusy || folders.length >= PROJECT_TRACKED_FOLDERS_MAX}
+        onPress={() =>
+          navigation.dispatch(
+            StackActions.push("AddTrackedFolder", {
+              environmentId: member.environmentId,
+              projectId: member.id,
+              workspaceRoot: member.workspaceRoot,
+            }),
+          )
+        }
+      />
     </SettingsSection>
   );
 }

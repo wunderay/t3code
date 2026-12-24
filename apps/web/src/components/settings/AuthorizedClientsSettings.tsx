@@ -68,6 +68,7 @@ import { ManagedControl } from "../ManagedPolicy";
 import { openUseInAnotherApp } from "../mcp/useInAnotherAppDialogStore";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
+import { SettingsSyncMemberSwitch } from "./SettingsSyncMemberSwitch";
 import {
   formatAccessTimestamp,
   selectPairingEndpoint,
@@ -538,6 +539,11 @@ function ConnectedDurationTooltip({ lastConnectedAt }: { lastConnectedAt: string
 
 type ConnectedClientListRowProps = {
   clientSession: ServerClientSessionRecord;
+  /** The environment and this viewer's own session, when settings sync can be managed here. */
+  settingsSync: {
+    readonly environmentId: EnvironmentId;
+    readonly viewer: ServerClientSessionRecord;
+  } | null;
   revokingClientSessionId: string | null;
   onRevokeSession: (sessionId: ServerClientSessionRecord["sessionId"]) => void;
   canRevoke: boolean;
@@ -545,6 +551,7 @@ type ConnectedClientListRowProps = {
 
 const ConnectedClientListRow = memo(function ConnectedClientListRow({
   clientSession,
+  settingsSync,
   revokingClientSessionId,
   onRevokeSession,
   canRevoke,
@@ -603,6 +610,13 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
           </p>
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
+          {settingsSync ? (
+            <SettingsSyncMemberSwitch
+              environmentId={settingsSync.environmentId}
+              clientSession={clientSession}
+              viewer={settingsSync.viewer}
+            />
+          ) : null}
           {!clientSession.current ? (
             <Button
               size="xs"
@@ -908,6 +922,8 @@ type PairingClientsListProps = {
   onRevokePairingLink: (id: string) => void;
   onRevokeClientSession: (sessionId: ServerClientSessionRecord["sessionId"]) => void;
   canRevoke: boolean;
+  /** The environment these clients connect to, when it is one this app can reach. */
+  settingsSyncEnvironmentId?: EnvironmentId | null;
 };
 
 export const PairingClientsList = memo(function PairingClientsList({
@@ -925,9 +941,15 @@ export const PairingClientsList = memo(function PairingClientsList({
   onRevokePairingLink,
   onRevokeClientSession,
   canRevoke,
+  settingsSyncEnvironmentId = null,
 }: PairingClientsListProps) {
   const broadcasting = useBroadcastModeEnabled();
   const canRevokeRow = canRevoke && !broadcasting;
+  const viewer = clientSessions.find((clientSession) => clientSession.current);
+  const settingsSync =
+    settingsSyncEnvironmentId !== null && viewer !== undefined
+      ? { environmentId: settingsSyncEnvironmentId, viewer }
+      : null;
   return (
     <>
       {pairingLinks.map((pairingLink) => (
@@ -950,6 +972,7 @@ export const PairingClientsList = memo(function PairingClientsList({
         <ConnectedClientListRow
           key={clientSession.sessionId}
           clientSession={clientSession}
+          settingsSync={settingsSync}
           revokingClientSessionId={revokingClientSessionId}
           onRevokeSession={onRevokeClientSession}
           canRevoke={canRevokeRow}

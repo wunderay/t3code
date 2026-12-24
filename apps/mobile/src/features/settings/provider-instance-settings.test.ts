@@ -19,6 +19,7 @@ import {
   modelMenuSelection,
   newAcpRegistryInstance,
   newProviderInstance,
+  parseAccentColorDraft,
   projectProviderPatch,
   projectProviderState,
   providerInstanceRows,
@@ -67,6 +68,19 @@ describe("providerInstanceRows", () => {
     };
     const rows = providerInstanceRows(instances, reported, policy);
     expect(rows.map((row) => row.instanceId)).toEqual(["codex"]);
+  });
+});
+
+describe("parseAccentColorDraft", () => {
+  it("accepts six hex digits with or without #, stored lowercase as web stores them", () => {
+    expect(parseAccentColorDraft(" #2563EB ")).toBe("#2563eb");
+    expect(parseAccentColorDraft("16a34a")).toBe("#16a34a");
+  });
+
+  it("rejects anything else, so the field returns to the saved colour", () => {
+    for (const draft of ["", "#", "#fff", "#2563eb0", "blue", "#zzzzzz"]) {
+      expect(parseAccentColorDraft(draft)).toBeNull();
+    }
   });
 });
 

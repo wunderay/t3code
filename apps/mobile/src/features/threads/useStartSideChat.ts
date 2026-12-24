@@ -1,6 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
 import {
   isAtomCommandInterrupted,
   isAtomCommandOutcomeUnknown,
@@ -31,9 +30,15 @@ import * as Dialog from "../../components/ui/Dialog";
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentServerConfigsAtom } from "../../state/server";
+import {
+  captureComposerDraftInsertion,
+  insertComposerDraftText,
+  updateComposerDraftSettings,
+} from "../../state/use-composer-drafts";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
+import { leaveSideChatDraft, type SideChatStart } from "./sideChatDraft";
 import { waitForThreadShell } from "./threadForkNavigation";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 
@@ -45,14 +50,6 @@ const unconfirmedForks = makeUnconfirmedSideChatForks(() => ({
   setItem: (key, value) => SecureStore.setItem(secureKey(key), value, deviceOnly),
   removeItem: (key) => SecureStore.deleteItemAsync(secureKey(key), deviceOnly),
 }));
-
-export type SideChatMessage = Pick<
-  StartThreadTurnInput["message"],
-  "text" | "attachments" | "context"
-> & {
-  readonly titleSeed: string;
-  readonly draftAttachments: ReadonlyArray<{ readonly id: string }>;
-};
 
 /**
  * Forks `source` at its latest stable point into a side chat, sends `message` there, and opens
@@ -82,15 +79,16 @@ export function useStartSideChat() {
 
   const start = async (
     source: ScopedThreadRef,
-    message: SideChatMessage,
+    content: SideChatStart,
     settings: { readonly runtimeMode: RuntimeMode; readonly modelSelection: ModelSelection },
     reuseUnconfirmed = true,
   ): Promise<boolean> => {
+    const { message, draft } = content;
     const readShell = (threadId: ThreadId) =>
       appAtomRegistry.get(
         environmentThreadShells.threadShellAtom(scopeThreadRef(source.environmentId, threadId)),
       );
-    const turnKey = sideChatTurnKey(message);
+    const turnKey = message === undefined ? undefined : sideChatTurnKey(message);
     const reused = reuseUnconfirmed
       ? unconfirmedForks.readReusable(source, readShell, turnKey)
       : null;
@@ -135,7 +133,7 @@ export function useStartSideChat() {
       unconfirmedForks.clear(source, commandId, turnKey);
       const shell = readShell(targetThreadId);
       if (shell && threadRuntimeIsActive(shell.runtime))
-        armActivity(message.titleSeed || shell.title);
+        armActivity(message?.titleSeed || shell.title);
       openLinkedThread(targetRef);
       return true;
     }
@@ -172,7 +170,7 @@ export function useStartSideChat() {
     }
     // A reused fork-only side chat not yet loaded at the retry may turn out to have its own run.
     if (reused !== null && sideChatHasStarted(sideChat)) {
-      return start(source, message, settings, false);
+      return start(source, content, settings, false);
     }
     // A recovered fork may belong to another client even if it still has no messages.
     const discard = () => {
@@ -198,7 +196,17 @@ export function useStartSideChat() {
         return false;
       }
     }
-    const { titleSeed, draftAttachments: _draftAttachments, ...content } = message;
+    if (draft !== undefined) {
+      leaveSideChatDraft(
+        { captureComposerDraftInsertion, insertComposerDraftText, updateComposerDraftSettings },
+        targetRef,
+        draft,
+        settings.modelSelection,
+      );
+      openLinkedThread(targetRef);
+      return true;
+    }
+    const { titleSeed, draftAttachments: _draftAttachments, ...turnMessage } = message;
     const turnId = CommandId.make(uuidv4());
     const messageId = MessageId.make(uuidv4());
 
@@ -208,7 +216,7 @@ export function useStartSideChat() {
       input: {
         commandId: turnId,
         threadId: targetThreadId,
-        message: { messageId, role: "user", ...content },
+        message: { messageId, role: "user", ...turnMessage },
         modelSelection: settings.modelSelection,
         titleSeed,
         runtimeMode,
@@ -232,7 +240,7 @@ export function useStartSideChat() {
   };
   return (
     source: ScopedThreadRef,
-    message: SideChatMessage,
+    content: SideChatStart,
     settings: { readonly runtimeMode: RuntimeMode; readonly modelSelection: ModelSelection },
-  ) => start(source, message, settings);
+  ) => start(source, content, settings);
 }

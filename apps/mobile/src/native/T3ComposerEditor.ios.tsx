@@ -31,7 +31,6 @@ import { useFormattingLocale } from "../i18n/formattingLocale";
 import { contextChipIconUri, modelChipIcon, modelChipIconUri } from "../lib/contextChipIconSource";
 import { useUniwindTheme } from "../lib/useUniwindTheme";
 import { createNativeComposerTheme } from "../lib/nativeComposerTheme";
-import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { useComposerTextRole } from "../features/settings/appearance/useScaledTextRole";
 import {
   acknowledgeComposerNativeEvent,
@@ -179,7 +178,6 @@ export function ComposerEditor({
   }
   const bodyText = useComposerTextRole();
   const theme = useUniwindTheme();
-  const fontFamily = useAppearancePreferences().fontFamilies.regular;
 
   const skillLabels = useMemo(() => composerSkillLabels(skills), [skills]);
   const { modelsBySource, modelTokens } = useComposerModelTokens(props.value, models);
@@ -374,7 +372,9 @@ export function ComposerEditor({
       placeholder={props.placeholder ?? ""}
       placeholderHint={props.placeholderHint ?? ""}
       fontFamily={
-        typeof resolvedTextStyle.fontFamily === "string" ? resolvedTextStyle.fontFamily : fontFamily
+        typeof resolvedTextStyle.fontFamily === "string"
+          ? resolvedTextStyle.fontFamily
+          : bodyText.fontFamily
       }
       fontSize={
         typeof resolvedTextStyle.fontSize === "number"

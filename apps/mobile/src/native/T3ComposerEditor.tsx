@@ -2,8 +2,7 @@ import { TextInputWrapper } from "expo-paste-input";
 import { useImperativeHandle, useRef } from "react";
 import { TextInput, type TextInputInstance } from "react-native";
 
-import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
-import { useScaledTextRole } from "../features/settings/appearance/useScaledTextRole";
+import { useComposerTextRole } from "../features/settings/appearance/useScaledTextRole";
 import { useNativePaste } from "../lib/useNativePaste";
 import type { ComposerEditorProps } from "./T3ComposerEditor.types";
 
@@ -26,8 +25,7 @@ export function ComposerEditor({
   ...props
 }: ComposerEditorProps) {
   const inputRef = useRef<TextInputInstance>(null);
-  const bodyText = useScaledTextRole("body");
-  const fontFamily = useAppearancePreferences().fontFamilies.regular;
+  const bodyText = useComposerTextRole();
   const handlePaste = useNativePaste((uris) => onPasteImages?.(uris));
 
   useImperativeHandle(
@@ -58,7 +56,6 @@ export function ComposerEditor({
           {
             flex: 1,
             minHeight: 0,
-            fontFamily,
             ...bodyText,
             paddingVertical: contentInsetVertical,
           },

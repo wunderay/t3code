@@ -17,6 +17,7 @@ import {
   resolveServerBackgroundActivitySettings,
 } from "./backgroundActivitySettings.ts";
 import { createModelSelection } from "./model.ts";
+import { privacyChanges } from "./privacy.ts";
 import { resolveProjectScripts } from "./projectScripts.ts";
 import {
   applyServerSettingsPatch,
@@ -89,6 +90,45 @@ describe("fallbackTextGenerationModelSelection", () => {
 });
 
 describe("serverSettings helpers", () => {
+  it("keeps the newest choice of each synced client setting", () => {
+    const saved = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      syncedClientSettings: {
+        chatWidth: { value: "wide", updatedAt: 20 },
+        wordWrap: { value: false, updatedAt: 20 },
+      },
+    });
+    const next = applyServerSettingsPatch(saved, {
+      syncedClientSettings: {
+        // Sent by a device that changed it before the saved choice was made.
+        chatWidth: { value: "comfortable", updatedAt: 10 },
+        wordWrap: { value: true, updatedAt: 30 },
+        diffLayout: { value: "split", updatedAt: 5 },
+        // Not a setting devices share, so a host keeps none of it.
+        browserCustomSearchUrl: { value: "https://search.example/?token=1&q=%s", updatedAt: 40 },
+        madeUp: { value: 1, updatedAt: 40 },
+      },
+    });
+    expect(next.syncedClientSettings).toEqual({
+      chatWidth: { value: "wide", updatedAt: 20 },
+      wordWrap: { value: true, updatedAt: 30 },
+      diffLayout: { value: "split", updatedAt: 5 },
+    });
+    // Equal times resolve the same way on every host, whichever arrives first.
+    const tie = { value: "a", updatedAt: 20 };
+    expect(
+      applyServerSettingsPatch(saved, { syncedClientSettings: { chatWidth: tie } })
+        .syncedClientSettings.chatWidth,
+    ).toEqual({ value: "wide", updatedAt: 20 });
+    expect(
+      applyServerSettingsPatch(
+        applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+          syncedClientSettings: { chatWidth: tie },
+        }),
+        { syncedClientSettings: { chatWidth: { value: "wide", updatedAt: 20 } } },
+      ).syncedClientSettings.chatWidth,
+    ).toEqual({ value: "wide", updatedAt: 20 });
+  });
+
   it("translates a shipped client's idle compaction switch into a mode", () => {
     const off = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { idleCompaction: "off" });
     expect([off.idleCompaction, off.compactIdleThreads]).toEqual(["off", false]);
@@ -864,5 +904,27 @@ describe("resolveReviewGuideModelSelection", () => {
         null,
       ),
     ).toBe(openCode);
+  });
+});
+
+describe("privacy patches", () => {
+  it("keeps another client's opt-out when a client saves a different switch", () => {
+    const seen = {
+      ...DEFAULT_SERVER_SETTINGS,
+      privacy: { ...DEFAULT_SERVER_SETTINGS.privacy, connect: true, remoteMedia: true },
+    };
+    const save = (current: typeof seen, draft: Partial<typeof seen.privacy>) =>
+      applyServerSettingsPatch(
+        current,
+        decodeServerSettingsPatch({ privacy: privacyChanges(seen.privacy, draft) }),
+      );
+    // Both clients last saw `seen`; one opts out of remote media, then the other enables icons.
+    const optedOut = save(seen, { remoteMedia: false });
+    const both = save(optedOut, { ...seen.privacy, externalIcons: true });
+    expect(both.privacy).toEqual({
+      ...seen.privacy,
+      remoteMedia: false,
+      externalIcons: true,
+    });
   });
 });

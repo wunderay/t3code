@@ -80,6 +80,7 @@ import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useThreadGroupHeadingProps } from "../threads/useThreadGroupHeadingProps";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
+import { useThreadListOrderForNextThread } from "../threads/nextThread";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
@@ -88,7 +89,11 @@ import { DEFAULT_THREAD_ROW_PERMISSIONS } from "../../state/thread-row-permissio
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { showMoreOlderSettled } from "../../state/olderSettledShelf";
-import { useThreadRowLayout, useThreadSwipes } from "../threads/thread-row-layout";
+import {
+  useFolderRowLayout,
+  useThreadRowLayout,
+  useThreadSwipes,
+} from "../threads/thread-row-layout";
 import {
   renderThreadListProjectFolderRow,
   ThreadListGroupHeader,
@@ -268,6 +273,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const gt = useGT();
   const rowLayout = useThreadRowLayout();
   const threadSwipes = useThreadSwipes();
+  const folderRowLayout = useFolderRowLayout(rowLayout);
   const m = useMessages();
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const workspace = useWorkspaceTabControls();
@@ -666,6 +672,7 @@ export function HomeScreen(props: HomeScreenProps) {
     () => listRef.current?.getState(),
   );
   useThreadJumpShortcuts(threadListItems, selectThread, props.onSelectPendingTask);
+  useThreadListOrderForNextThread("home", threadListItems);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the list's visible range after commit to enable swipe gestures on those rows
   useEffect(() => {
     if (swipeEnabled) activateVisibleRows(homeListItems);
@@ -802,6 +809,7 @@ export function HomeScreen(props: HomeScreenProps) {
       <ThreadListRow
         threadSwipes={threadSwipes}
         rowLayout={rowLayout}
+        folderRowLayout={folderRowLayout}
         pane={sidebarSurface ? "sidebar" : "screen"}
         selected={threadKey === selectedThreadKey}
         selectionMode={selectionMode}
@@ -912,6 +920,7 @@ export function HomeScreen(props: HomeScreenProps) {
     threadSearchMatchByKey,
     rowLayout,
     threadSwipes,
+    folderRowLayout,
   };
 
   // A hidden list gets no layout, so it never reports its rows as laid out.

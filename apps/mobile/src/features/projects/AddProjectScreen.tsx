@@ -50,9 +50,11 @@ import {
 import {
   appendBrowsePathSegment,
   ensureBrowseDirectoryPath,
+  getBrowseParentPath,
   inferProjectTitleFromPath,
   isExplicitRelativeProjectPath,
   isWindowsPlatform,
+  trackedFolderFromPath,
 } from "@t3tools/client-runtime/state/projects";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import {
@@ -368,11 +370,12 @@ function useBrowsePathInput(
   environment: EnvironmentOption | null,
   pinnedDirectoryName = "",
   cloneDirectoryPath = pinnedDirectoryName,
+  startDirectory: string | null = null,
 ) {
   const environmentId = environment?.environmentId ?? null;
   const environmentBaseDirectory = environment?.baseDirectory ?? null;
   const clonePathCaseSensitive = !isWindowsPlatform(environment?.platform ?? "");
-  const initialDirectory = getAddProjectInitialQuery(environmentBaseDirectory);
+  const initialDirectory = startDirectory ?? getAddProjectInitialQuery(environmentBaseDirectory);
   const seedPath = getCloneDestinationPath(
     isExplicitRelativeProjectPath(initialDirectory) ? "~/" : initialDirectory,
     cloneDirectoryPath,
@@ -1680,6 +1683,96 @@ export function AddProjectLocalFolderScreen(props: {
               (workspace !== undefined &&
                 !canCreateProjectInEnvironment(environment.connectionState))
             }
+            onPress={submitPath}
+            loading={isSubmitting}
+          />
+          {browser}
+        </>
+      ) : (
+        <EmptyEnvironmentState />
+      )}
+    </AddProjectShell>
+  );
+}
+
+export type TrackedFolderTarget = ScopedProjectRef & { readonly workspaceRoot: string };
+
+export function AddTrackedFolderScreen(props: { readonly project: TrackedFolderTarget }) {
+  const { project } = props;
+  const environment = useEnvironmentFromParam(project.environmentId);
+  const canEdit = useEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope);
+  const navigation = useNavigation();
+  const updateProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
+  const reloadFolders = useAtomQueryRunner(filesystemEnvironment.listFolders, {
+    refresh: true,
+    reportFailure: false,
+    reportDefect: false,
+  });
+  // Repositories next to the project folder are the common case, so browsing starts there.
+  const { isBrowseNavigating, browser, pathInput, setPathInput, resolveHomePath } =
+    useBrowsePathInput(environment, "", "", getBrowseParentPath(project.workspaceRoot));
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const gt = useGT();
+  const m = useMessages();
+
+  const submitPath = async () => {
+    if (!environment || !canEdit || isBrowseNavigating || isSubmitting) return;
+    setError(null);
+    const resolved = resolveAddProjectPath(
+      {
+        rawPath: pathInput,
+        currentProjectCwd: project.workspaceRoot,
+        platform: environment.platform,
+      },
+      m,
+    );
+    if (!resolved.ok) {
+      setError(resolved.error);
+      return;
+    }
+    setIsSubmitting(true);
+    const folder = trackedFolderFromPath(await resolveHomePath(resolved.path));
+    if (folder === null) {
+      setIsSubmitting(false);
+      setError(gt`Enter an absolute path.`);
+      return;
+    }
+    const result = await updateProject({
+      environmentId: project.environmentId,
+      input: { projectId: project.projectId, trackFolders: [folder] },
+    });
+    if (AsyncResult.isFailure(result)) {
+      setIsSubmitting(false);
+      setError(errorMessage(Cause.squash(result.cause), m));
+      return;
+    }
+    // The settings list reads the folders from disk, so it is reloaded before it shows again.
+    if (readEnvironmentScope(project.environmentId, AuthFilesystemReadScope)) {
+      await reloadFolders({
+        environmentId: project.environmentId,
+        input: { projectId: project.projectId },
+      });
+    }
+    setIsSubmitting(false);
+    if (navigation.isFocused()) navigation.goBack();
+  };
+
+  return (
+    <AddProjectShell title={gt`Add folder`}>
+      {error ? <ErrorBanner message={error} /> : null}
+      {environment ? (
+        <>
+          {!canEdit ? (
+            <ErrorBanner
+              message={gt`This connection cannot change projects in this environment.`}
+            />
+          ) : null}
+          <Text className="text-sm text-foreground-secondary">{environment.label}</Text>
+          <ProjectPathInput value={pathInput} onChangeText={setPathInput} onSubmit={submitPath} />
+          <PrimaryActionButton
+            label={gt`Add folder`}
+            disabled={!canEdit || isBrowseNavigating || isSubmitting || !pathInput.trim()}
             onPress={submitPath}
             loading={isSubmitting}
           />

@@ -3,6 +3,7 @@ import {
   DEFAULT_PRIVACY_PREFERENCES,
   allowsDirectMedia,
   getPrivacyPreferences,
+  privacyChanges,
   setPrivacyPreferences,
 } from "./privacy.ts";
 
@@ -35,4 +36,12 @@ it("allows an explicit T3 backend origin without trusting sibling hosts", () => 
   setPrivacyPreferences({ ...DEFAULT_PRIVACY_PREFERENCES });
   expect(allowsDirectMedia("http://172.20.1.2:3773/asset", ["http://172.20.1.2:3773"])).toBe(true);
   expect(allowsDirectMedia("http://172.20.1.3:3773/asset", ["http://172.20.1.2:3773"])).toBe(false);
+});
+
+it("privacy changes hold only switches that differ from what is saved", () => {
+  const saved = { ...DEFAULT_PRIVACY_PREFERENCES, connect: true };
+  expect(privacyChanges(saved, { connect: true, remoteMedia: false })).toBeNull();
+  expect(privacyChanges(saved, { connect: true, remoteMedia: true })).toEqual({
+    remoteMedia: true,
+  });
 });

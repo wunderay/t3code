@@ -955,6 +955,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification toast popup completion input approval failure")],
   },
   {
+    id: "settings-sync",
+    title: msg("Settings on this device"),
+    to: "/settings/general",
+    searchTerms: [msg("sync synced devices preferences override this device only")],
+  },
+  {
     id: "language",
     title: msg("Language"),
     to: "/settings/general",

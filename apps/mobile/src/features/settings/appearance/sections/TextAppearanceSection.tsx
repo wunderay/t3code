@@ -18,7 +18,7 @@ import {
 import { FontSizeSliderRow } from "../components/FontSizeSliderRow";
 import { SettingsSwitchRow } from "../../components/SettingsSwitchRow";
 
-interface FontChoice<Id extends string> {
+export interface FontChoice<Id extends string> {
   readonly id: Id;
   readonly label: string | Msg;
   /** A typeface name, or a message for detail copy. */
@@ -50,7 +50,7 @@ const MONO_FONT_CHOICES: ReadonlyArray<FontChoice<MobileMonoFontId>> = [
   },
 ];
 
-function FontMenuRow<Id extends string>(props: {
+export function FontMenuRow<Id extends string>(props: {
   readonly disabled: boolean;
   readonly icon: "textformat" | "chevron.left.forwardslash.chevron.right";
   readonly label: string;

@@ -47,6 +47,7 @@ import {
   isClientSettingsHydrated,
   subscribeClientSettingsHydration,
   startModelPreferencesMigration,
+  startClientSettingsSync,
   subscribeClientSettings,
 } from "./hooks/useSettings";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
@@ -310,6 +311,7 @@ export function startAppServices(): AppRouter {
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
+  startClientSettingsSync();
   startGitHubStarPromptSync();
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();

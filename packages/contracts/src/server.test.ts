@@ -806,6 +806,38 @@ describe("sparse ServerSettings wire encoding", () => {
     expect(applyServerSettingsWirePatch(edited, resetPatch)).toEqual(resetBack);
   });
 
+  it("sends only the synced entries that changed, and nothing of them when none did", () => {
+    const entry = (value: unknown, updatedAt: number) => ({ value, updatedAt });
+    const initial = {
+      ...DEFAULT_SERVER_SETTINGS,
+      syncedClientSettings: { theme: entry("nord", 1), chatWidth: entry(800, 1) },
+    };
+    const unrelated = { ...initial, defaultAutoPull: true };
+    expect(diffServerSettingsWire(initial, unrelated, { syncedDeltas: true })).toEqual({
+      set: { defaultAutoPull: true },
+    });
+
+    const changed = {
+      ...initial,
+      syncedClientSettings: { ...initial.syncedClientSettings, theme: entry("dracula", 2) },
+    };
+    const patch = diffServerSettingsWire(initial, changed, { syncedDeltas: true });
+    expect(patch).toEqual({ set: {}, syncedClientSettings: { theme: entry("dracula", 2) } });
+    expect(applyServerSettingsWirePatch(initial, patch)).toEqual(changed);
+    // A client that did not ask for deltas gets the whole map, as before.
+    expect(diffServerSettingsWire(initial, changed).set).toEqual({
+      syncedClientSettings: changed.syncedClientSettings,
+    });
+
+    // The first entry, or one removed, has no map to merge into: the whole map goes.
+    const removed = { ...initial, syncedClientSettings: { theme: entry("nord", 1) } };
+    const full = diffServerSettingsWire(initial, removed, { syncedDeltas: true });
+    expect(full.set).toEqual({ syncedClientSettings: removed.syncedClientSettings });
+    expect(applyServerSettingsWirePatch(initial, full)).toEqual(removed);
+    const first = diffServerSettingsWire(DEFAULT_SERVER_SETTINGS, initial, { syncedDeltas: true });
+    expect(first.set).toEqual({ syncedClientSettings: initial.syncedClientSettings });
+  });
+
   it("encodes ServerSettingsUpdateResult sparsely only when opted in and decodes both forms", () => {
     const updated = {
       ...DEFAULT_SERVER_SETTINGS,

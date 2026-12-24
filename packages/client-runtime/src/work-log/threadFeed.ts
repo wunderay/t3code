@@ -2065,6 +2065,7 @@ function presentationRestart(
     previous.display.revealedMessageId !== display.revealedMessageId ||
     previous.display.windowsHost !== display.windowsHost ||
     previous.display.hasSubagents !== display.hasSubagents ||
+    previous.display.subagentCards !== display.subagentCards ||
     previous.display.environmentId !== display.environmentId ||
     previous.display.childThreadInputs !== display.childThreadInputs ||
     !setsEqual(previous.expandedRunIds, expandedRunIds) ||
@@ -2317,6 +2318,8 @@ function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): {
 
 export interface ThreadFeedDisplay {
   readonly hasSubagents?: boolean;
+  /** Each subagent batch is one card holding every agent, so none waits behind "Show more". */
+  readonly subagentCards?: boolean;
   readonly environmentId?: EnvironmentId;
   readonly childThreadInputs?:
     | ReadonlyArray<{ readonly id: ThreadId; readonly environmentId: EnvironmentId }>
@@ -2370,10 +2373,10 @@ function mobileAgentRows(
   }
   // Select across the fold, then render at the original launch positions.
   const routine = [...running, ...settled];
-  const showAll = expandedGroups.has(groupId);
+  const showAll = display.subagentCards === true || expandedGroups.has(groupId);
   for (const activity of showAll ? routine : routine.slice(0, 2)) visible.add(activity);
   const toggle =
-    routine.length > 2
+    routine.length > 2 && display.subagentCards !== true
       ? {
           groupId,
           count: routine.length - 2,

@@ -1,3 +1,4 @@
+import type { MobilePromptFontId } from "./fontFamilies";
 import { MOBILE_CODE_SURFACE, MOBILE_TYPOGRAPHY } from "./typography";
 import {
   DEFAULT_TERMINAL_FONT_SIZE,
@@ -22,6 +23,7 @@ export interface AppearancePreferences {
   readonly terminalFontSize: number | null;
   readonly codeFontSize: number | null;
   readonly codeWordBreak: boolean;
+  readonly promptFontSize: number | null;
 }
 
 export interface ResolvedAppearance {
@@ -29,8 +31,11 @@ export interface ResolvedAppearance {
   readonly terminalFontSize: number;
   readonly codeFontSize: number;
   readonly codeWordBreak: boolean;
+  /** The prompt box's text size, on the same scale as the text size. */
+  readonly promptFontSize: number;
   readonly isTerminalFontSizeCustom: boolean;
   readonly isCodeFontSizeCustom: boolean;
+  readonly isPromptFontSizeCustom: boolean;
 }
 
 export interface ResolvedMobileCodeSurface {
@@ -98,6 +103,22 @@ interface StoredAppearancePreferences {
   readonly terminalFontSize?: number | null | undefined;
   readonly codeFontSize?: number | null | undefined;
   readonly codeWordBreak?: boolean | null | undefined;
+  readonly promptFontSize?: number | null | undefined;
+}
+
+/** The stored prompt font and size that are valid; anything else is dropped on load. */
+export function sanitizePromptTypography(parsed: {
+  readonly promptFontId?: unknown;
+  readonly promptFontSize?: unknown;
+}): { promptFontId?: MobilePromptFontId; promptFontSize?: number | null } {
+  const valid: { promptFontId?: MobilePromptFontId; promptFontSize?: number | null } = {};
+  if (parsed.promptFontId === "text" || parsed.promptFontId === "mono") {
+    valid.promptFontId = parsed.promptFontId;
+  }
+  if (typeof parsed.promptFontSize === "number" || parsed.promptFontSize === null) {
+    valid.promptFontSize = parsed.promptFontSize;
+  }
+  return valid;
 }
 
 export function resolveAppearancePreferences(
@@ -114,6 +135,10 @@ export function resolveAppearancePreferences(
         ? normalizeCodeFontSize(stored.codeFontSize)
         : null,
     codeWordBreak: normalizeCodeWordBreak(stored?.codeWordBreak),
+    promptFontSize:
+      typeof stored?.promptFontSize === "number" && Number.isFinite(stored.promptFontSize)
+        ? normalizeBaseFontSize(stored.promptFontSize)
+        : null,
   };
 }
 
@@ -124,8 +149,10 @@ export function resolveAppearance(preferences: AppearancePreferences): ResolvedA
       preferences.terminalFontSize ?? deriveTerminalFontSize(preferences.baseFontSize),
     codeFontSize: preferences.codeFontSize ?? deriveCodeFontSize(preferences.baseFontSize),
     codeWordBreak: preferences.codeWordBreak,
+    promptFontSize: preferences.promptFontSize ?? preferences.baseFontSize,
     isTerminalFontSizeCustom: preferences.terminalFontSize !== null,
     isCodeFontSizeCustom: preferences.codeFontSize !== null,
+    isPromptFontSizeCustom: preferences.promptFontSize !== null,
   };
 }
 

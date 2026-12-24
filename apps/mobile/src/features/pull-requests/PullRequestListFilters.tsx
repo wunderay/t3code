@@ -1,7 +1,9 @@
 import { msg, useGT, useMessages, plural, part, type Msg } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Platform, ScrollView } from "react-native";
+import { Chip } from "../../components/ui/Chip";
 import type { MenuProps } from "../../components/ui/Menu.types";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
 import {
@@ -377,10 +379,14 @@ export function PullRequestListFilters(props: {
   readonly sidebar?: boolean;
   readonly filters: ReturnType<typeof usePullRequestListFilters>;
   readonly savedViewsMenu: ReactNode;
+  readonly selectionActive?: boolean;
+  /** Absent when no listed pull request can be closed. */
+  readonly onToggleSelectionMode?: () => void;
 }) {
   const { count, more, reset, select, author, selectedLabelCount } = props.filters;
   const gt = useGT();
   const m = useMessages();
+  const { themeAppearance } = useAppearancePreferences();
   return (
     <ScrollView
       horizontal
@@ -455,6 +461,19 @@ export function PullRequestListFilters(props: {
         actions={props.filters.authorActions}
         onSelect={select}
       />
+      {props.onToggleSelectionMode ? (
+        <Chip
+          label={gt({ context: "verb, enters multi-select mode for pull requests" })`Select`}
+          accessibilityLabel={
+            props.selectionActive ? gt`Cancel selection` : gt`Select pull requests to close`
+          }
+          icon="checkmark.circle"
+          selected={props.selectionActive}
+          glass
+          colorScheme={themeAppearance}
+          onPress={props.onToggleSelectionMode}
+        />
+      ) : null}
     </ScrollView>
   );
 }

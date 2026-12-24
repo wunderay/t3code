@@ -13,6 +13,8 @@ import {
   resolveTextGenerationSelectionEnabled,
   textGeneratorForSelection,
   isProviderTextGenerationCapable,
+  isNewerSyncedClientSetting,
+  SYNCED_SETTING_KEYS,
   type McpServerName,
   type McpServerProjectOverride,
   type ModelSelection,
@@ -24,6 +26,7 @@ import {
   type ServerProvider,
   ServerSettings,
   type ServerSettingsPatch,
+  type SyncedClientSetting,
   withIdleCompaction,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -256,6 +259,21 @@ function mergeSettingsEntries<Value>(
   return Object.fromEntries(next);
 }
 
+// Two devices can save at once; an older choice arriving later must not replace a newer one.
+const SYNCED_KEYS = new Set<string>(SYNCED_SETTING_KEYS);
+
+function mergeSyncedClientSettings(
+  current: Readonly<Record<string, SyncedClientSetting>>,
+  patch: Readonly<Record<string, SyncedClientSetting>>,
+): Record<string, SyncedClientSetting> {
+  const next = { ...current };
+  for (const [key, entry] of Object.entries(patch)) {
+    if (!SYNCED_KEYS.has(key)) continue;
+    if (isNewerSyncedClientSetting(entry, next[key])) next[key] = entry;
+  }
+  return next;
+}
+
 // Secret persistence keys tokens by trimmed, lowercased host, so merge on the same key.
 const byHost = (tokens: unknown) =>
   Object.fromEntries(
@@ -443,6 +461,7 @@ export function applyServerSettingsPatch(
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
     mcpServers: mcpServersPatch,
+    syncedClientSettings: syncedClientSettingsPatch,
     removeProjectMcpServer,
     rememberCodexMcpToolApproval,
     revokeCodexMcpToolApprovals,
@@ -763,6 +782,17 @@ export function applyServerSettingsPatch(
       ? { mcpServers: mergeSettingsEntries(current.mcpServers, mcpServersPatch) }
       : {}),
     ...(patch.disabledSkills !== undefined ? { disabledSkills: patch.disabledSkills } : {}),
+    ...(patch.settingsSyncSessionIds !== undefined
+      ? { settingsSyncSessionIds: patch.settingsSyncSessionIds }
+      : {}),
+    ...(syncedClientSettingsPatch !== undefined
+      ? {
+          syncedClientSettings: mergeSyncedClientSettings(
+            current.syncedClientSettings,
+            syncedClientSettingsPatch,
+          ),
+        }
+      : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined
       ? { sourceControlWriterModelSelection: patch.sourceControlWriterModelSelection }
       : {}),

@@ -142,6 +142,7 @@ import {
   PersistChatAttachmentsError,
   RpcClientId,
   EnvironmentAuthorizationError,
+  SyncedBackgroundImageError,
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
@@ -261,6 +262,8 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ManagedProviders from "./policy/managedProviders.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import * as SettingsSyncGroup from "./settingsSyncGroup.ts";
+import * as SyncedBackgroundImage from "./syncedBackgroundImage.ts";
 import { ThreadIsolation } from "./provider/threadIsolation.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
@@ -813,6 +816,7 @@ const withCompactServerConfigStream = (options: {
   readonly keybindingsOverridesOnly: boolean;
   readonly modelCapabilityProfiles: boolean;
   readonly sparseSettings: boolean;
+  readonly syncedSettingsDeltas: boolean;
   readonly initialSettings?: ContractServerSettings;
 }) =>
   Stream.mapAccum(
@@ -924,7 +928,9 @@ const withCompactServerConfigStream = (options: {
               {
                 version: 1,
                 type: "settingsPatched",
-                payload: diffServerSettingsWire(lastSentSettings, nextSettings),
+                payload: diffServerSettingsWire(lastSentSettings, nextSettings, {
+                  syncedDeltas: options.syncedSettingsDeltas,
+                }),
                 ...(event.payload.threadIsolation === undefined
                   ? {}
                   : { threadIsolation: event.payload.threadIsolation }),
@@ -1252,6 +1258,11 @@ const SERVER_CONFIG_WS_RPC_TAGS = [
   WS_METHODS.serverGetConfig,
   WS_METHODS.subscribeServerConfig,
   WS_METHODS.serverGetSettings,
+  WS_METHODS.serverPutSyncedBackgroundImage,
+  WS_METHODS.serverGetSyncedBackgroundImage,
+  WS_METHODS.serverHasSyncedBackgroundImage,
+  WS_METHODS.serverPutSyncedClientSettings,
+  WS_METHODS.serverSetSettingsSyncMember,
   WS_METHODS.serverUpdateSettings,
   WS_METHODS.serverUpsertKeybinding,
   WS_METHODS.serverRemoveKeybinding,
@@ -2274,7 +2285,18 @@ export const layerServerConfigWsRpc = (options: {
 }) =>
   ServerConfigWsRpcGroup.toLayer(
     Effect.gen(function* () {
-      const { currentSession, settingsClient, directFileAttachments } = options;
+      const { currentSession, directFileAttachments } = options;
+      const settingsClient: ServerSettings.SettingsClient = {
+        ...options.settingsClient,
+        ...(currentSession.scopes.includes(AuthSettingsWriteScope)
+          ? {
+              syncSession: {
+                sessionId: currentSession.sessionId,
+                subject: currentSession.subject,
+              },
+            }
+          : {}),
+      };
       const checkpointStore = yield* CheckpointStore.CheckpointStore;
       const connectionScope = yield* Effect.scope;
       const keybindings = yield* Keybindings.Keybindings;
@@ -2289,6 +2311,17 @@ export const layerServerConfigWsRpc = (options: {
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       const config = yield* ServerConfig.ServerConfig;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      // The synced preferences and background belong to the host's settings sync group only.
+      // Resolves the settings it checked against.
+      const syncGroupGate = Effect.tap(serverSettings.getSettings, (settings) =>
+        SettingsSyncGroup.requireSyncMember(settingsClient, settings),
+      );
+      const imageSyncGroupGate = syncGroupGate.pipe(
+        Effect.catchTags({
+          ServerSettingsError: (cause) =>
+            new SyncedBackgroundImageError({ reason: "storage", cause }),
+        }),
+      );
       const threadIsolation = yield* ThreadIsolation;
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
@@ -2484,6 +2517,51 @@ export const layerServerConfigWsRpc = (options: {
           Effect.map(serverSettings.getSettings, (settings) =>
             ServerSettings.redactServerSettingsForClient(settings, settingsClient),
           ),
+        [WS_METHODS.serverPutSyncedBackgroundImage]: ({ image }) =>
+          Effect.andThen(
+            imageSyncGroupGate,
+            SyncedBackgroundImage.putSyncedBackgroundImage(
+              image,
+              serverSettings.getSettings.pipe(
+                Effect.mapError(
+                  (cause) => new SyncedBackgroundImageError({ reason: "storage", cause }),
+                ),
+              ),
+            ),
+          ),
+        [WS_METHODS.serverGetSyncedBackgroundImage]: ({ hash }) =>
+          Effect.andThen(imageSyncGroupGate, SyncedBackgroundImage.getSyncedBackgroundImage(hash)),
+        [WS_METHODS.serverHasSyncedBackgroundImage]: ({ hash }) =>
+          Effect.andThen(
+            imageSyncGroupGate,
+            Effect.map(
+              SyncedBackgroundImage.getSyncedBackgroundImage(hash),
+              (stored) => stored !== null,
+            ),
+          ),
+        [WS_METHODS.serverPutSyncedClientSettings]: ({ entries }) =>
+          Effect.andThen(
+            syncGroupGate,
+            Effect.as(
+              SyncedBackgroundImage.commitSyncedSettings(
+                entries,
+                serverSettings.updateSettings({ syncedClientSettings: entries }),
+                serverSettings.getSettings,
+              ),
+              {},
+            ),
+          ),
+        [WS_METHODS.serverSetSettingsSyncMember]: Effect.fn("ws.setSettingsSyncMember")(function* ({
+          sessionId,
+          included,
+        }) {
+          const settings = yield* serverSettings.getSettings;
+          yield* SettingsSyncGroup.requireSyncMember(settingsClient, settings);
+          yield* serverSettings.updateSettings({
+            settingsSyncSessionIds: SettingsSyncGroup.syncGroupWith(settings, sessionId, included),
+          });
+          return {};
+        }),
         [WS_METHODS.serverUpdateSettings]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* ({
@@ -2880,6 +2958,7 @@ export const layerServerConfigWsRpc = (options: {
                       keybindingsOverridesOnly,
                       modelCapabilityProfiles,
                       sparseSettings,
+                      syncedSettingsDeltas: input.syncedSettingsDeltas === true,
                       ...(knownConfigMatched ? { initialSettings: initialConfig.settings } : {}),
                     }),
                   )

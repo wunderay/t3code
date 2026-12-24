@@ -2,6 +2,8 @@ import { Platform } from "react-native";
 
 export type MobileFontId = "system" | "dm-sans";
 export type MobileMonoFontId = "system" | "meslo";
+/** The prompt box follows the text font or the monospace font, like web's prompt font. */
+export type MobilePromptFontId = "text" | "mono";
 
 export interface MobileFontFamilies {
   readonly regular: string;
@@ -46,6 +48,10 @@ export function resolveMobileFontId(value: unknown): MobileFontId {
 
 export function resolveMobileMonoFontId(value: unknown): MobileMonoFontId {
   return value === "system" || value === "meslo" ? value : DEFAULT_MOBILE_MONO_FONT_ID;
+}
+
+export function resolveMobilePromptFontId(value: unknown): MobilePromptFontId {
+  return value === "mono" ? "mono" : "text";
 }
 
 export function resolveFontFamilyVariables(

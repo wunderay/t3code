@@ -22,12 +22,19 @@ import {
   MOBILE_MONO_FONT_FAMILIES,
   resolveMobileFontId,
   resolveMobileMonoFontId,
+  resolveMobilePromptFontId,
   type MobileFontFamilies,
   type MobileFontId,
   type MobileMonoFontId,
+  type MobilePromptFontId,
 } from "../../../lib/fontFamilies";
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
+import {
+  interfaceTuningAtom,
+  mobilePreferencesAtom,
+  saveMobilePreferences,
+} from "../../../state/preferences";
+import { resolveInterfaceTuning, tuneThemeVariables } from "../../../lib/interfaceTuning";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import type { Preferences } from "../../../persistence/mobile-preferences";
 import {
@@ -83,6 +90,11 @@ interface AppearancePreferencesContextValue {
   readonly monoFontId: MobileMonoFontId;
   readonly monoFontFamily: string;
   readonly setMonoFontId: (value: MobileMonoFontId) => void;
+  readonly promptFontId: MobilePromptFontId;
+  /** The family the prompt box draws with: the text font or the monospace font. */
+  readonly promptFontFamily: string;
+  readonly setPromptFontId: (value: MobilePromptFontId) => void;
+  readonly setPromptFontSize: (value: number | null) => void;
   readonly setTerminalFontSize: (value: number | null) => void;
   readonly setCodeFontSize: (value: number | null) => void;
   readonly setCodeWordBreak: (value: boolean) => void;
@@ -124,12 +136,17 @@ const systemColorPalettesAtom = Atom.make((get): MaterialYouPalettes | null => {
 function resolveThemeVariablesByAppearance(
   themeIds: MobileThemeIds,
   palettes: MaterialYouPalettes | null,
+  tuning: Parameters<typeof tuneThemeVariables>[2],
 ): Readonly<Record<MobileThemeAppearance, MobileThemeVariables>> {
   const resolve = (appearance: MobileThemeAppearance) => {
     const base = getMobileThemeRuntimeVariables(themeIds[appearance], appearance, Platform.OS);
-    return themeIds[appearance] === "material-you" && palettes
-      ? materialYouPaletteToMobileThemeVariables(palettes[appearance], appearance, base)
-      : base;
+    return tuneThemeVariables(
+      themeIds[appearance] === "material-you" && palettes
+        ? materialYouPaletteToMobileThemeVariables(palettes[appearance], appearance, base)
+        : base,
+      appearance,
+      tuning,
+    );
   };
   return { light: resolve("light"), dark: resolve("dark") };
 }
@@ -147,6 +164,7 @@ export function currentThemeColor(name: "--color-screen" | "--color-foreground")
   const variables = resolveThemeVariablesByAppearance(
     resolveMobileThemeIds(stored ?? {}),
     appAtomRegistry.get(systemColorPalettesAtom),
+    resolveInterfaceTuning(stored),
   )[resolveThemeAppearance(stored)];
   // Material You colours end in an alpha byte, which Android expects first.
   return variables[name].slice(0, 7);
@@ -242,16 +260,26 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   const themeId = themeIds[themeAppearance];
   const systemColorsActive = themeId === "material-you" && isSystemColorsAvailable;
   const systemColorPalettes = useAtomValue(systemColorPalettesAtom);
+  const { appearanceContrast, glassOpacity } = useAtomValue(interfaceTuningAtom);
   const themeVariablesByAppearance = resolveThemeVariablesByAppearance(
     themeIds,
     systemColorPalettes,
+    { appearanceContrast, glassOpacity },
   );
   const themeVariables = themeVariablesByAppearance[themeAppearance];
   const activeThemeName = getMobileUniwindThemeName(themeId, themeAppearance);
-  const { baseFontSize, codeFontSize, codeWordBreak, terminalFontSize } = preferences;
+  const { baseFontSize, codeFontSize, codeWordBreak, terminalFontSize, promptFontSize } =
+    preferences;
   const appearance = useMemo(
-    () => resolveAppearance({ baseFontSize, codeFontSize, codeWordBreak, terminalFontSize }),
-    [baseFontSize, codeFontSize, codeWordBreak, terminalFontSize],
+    () =>
+      resolveAppearance({
+        baseFontSize,
+        codeFontSize,
+        codeWordBreak,
+        terminalFontSize,
+        promptFontSize,
+      }),
+    [baseFontSize, codeFontSize, codeWordBreak, terminalFontSize, promptFontSize],
   );
   const isReady = AsyncResult.isSuccess(preferencesResult);
   const updatePreferences = (patch: Partial<Preferences>) => {
@@ -322,6 +350,10 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     updatePreferences({ monoFontId: value });
   };
 
+  const promptFontId = resolveMobilePromptFontId(storedPreferences?.promptFontId);
+  const setPromptFontId = (value: MobilePromptFontId) => updatePreferences({ promptFontId: value });
+  const setPromptFontSize = (value: number | null) => updatePreferences({ promptFontSize: value });
+
   const setTerminalFontSize = (value: number | null) => {
     updatePreferences({ terminalFontSize: value });
   };
@@ -363,6 +395,13 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       monoFontId,
       monoFontFamily: MOBILE_MONO_FONT_FAMILIES[monoFontId],
       setMonoFontId,
+      promptFontId,
+      promptFontFamily:
+        promptFontId === "mono"
+          ? MOBILE_MONO_FONT_FAMILIES[monoFontId]
+          : MOBILE_FONT_FAMILIES[fontId].regular,
+      setPromptFontId,
+      setPromptFontSize,
       setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,
@@ -390,6 +429,9 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setFontId,
       monoFontId,
       setMonoFontId,
+      promptFontId,
+      setPromptFontId,
+      setPromptFontSize,
       setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,

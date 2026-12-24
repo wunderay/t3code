@@ -1,4 +1,9 @@
 import { type M, mSource } from "gt-react-native";
+import {
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
+  type AssistantCitation,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { markdownMathRanges } from "@t3tools/shared/markdownMath";
 import { createAssistantTextSelector } from "@t3tools/shared/assistantCitations";
 import {
@@ -126,4 +131,32 @@ export function collectMobileAssistantTextSelectors(
     const selector = createAssistantTextSelector(fullText, start, start + quote.length);
     return selector ? [{ selector: { ...selector, text }, index, count: matches.length }] : [];
   });
+}
+
+export type QuoteLocation =
+  | { readonly kind: "ignore" | "tooLong" | "notFound" }
+  | {
+      readonly kind: "found";
+      readonly choices: ReturnType<typeof collectMobileAssistantTextSelectors>;
+    };
+
+/** What a selected `text` at `path` of `markdown` can cite: nothing, an alert, or its sources. */
+export function locateQuote(
+  markdown: string,
+  path: string,
+  text: string,
+  m: M = mSource,
+): QuoteLocation {
+  if (!text.trim()) return { kind: "ignore" };
+  if (text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH) return { kind: "tooLong" };
+  const choices = collectMobileAssistantTextSelectors(markdown, path, text, m);
+  return choices.length === 0 ? { kind: "notFound" } : { kind: "found", choices };
+}
+
+export function assistantCitationFor(
+  environmentId: EnvironmentId,
+  source: Pick<AssistantCitation, "threadId" | "messageId">,
+  selector: Omit<AssistantCitation, "version" | "environmentId" | "threadId" | "messageId">,
+): AssistantCitation {
+  return { version: 1, environmentId, ...source, ...selector };
 }

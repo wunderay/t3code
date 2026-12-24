@@ -1518,6 +1518,37 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    putSyncedBackgroundImage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:put-synced-background-image",
+      tag: WS_METHODS.serverPutSyncedBackgroundImage,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
+    hasSyncedBackgroundImage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:has-synced-background-image",
+      tag: WS_METHODS.serverHasSyncedBackgroundImage,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.hash]),
+      },
+    }),
+    setSettingsSyncMember: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-settings-sync-member",
+      tag: WS_METHODS.serverSetSettingsSyncMember,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
+    putSyncedClientSettings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:put-synced-client-settings",
+      tag: WS_METHODS.serverPutSyncedClientSettings,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
+    getSyncedBackgroundImage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-synced-background-image",
+      tag: WS_METHODS.serverGetSyncedBackgroundImage,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.hash]),
+      },
+    }),
     billingPriorityStatus: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:billing-priority-status",
       tag: WS_METHODS.serverBillingPriorityStatus,

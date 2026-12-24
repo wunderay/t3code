@@ -21,6 +21,17 @@ import { environmentSession, usePreparedConnection } from "./session";
 
 export const previewEnvironment = createPreviewEnvironmentAtoms(connectionAtomRuntime);
 
+const THREAD_DEV_SERVERS_IDLE_TTL_MS = 15_000;
+
+/** The browser launcher's stream without project URLs, kept briefly after a thread screen leaves
+ * so the status line keeps its servers when the sheet or a preview closes. */
+export const threadDevServersAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => get(previewEnvironment.discoveredServers({ environmentId, input: {} }))).pipe(
+    Atom.setIdleTTL(THREAD_DEV_SERVERS_IDLE_TTL_MS),
+    Atom.withLabel(`mobile-thread-dev-servers:${environmentId}`),
+  ),
+);
+
 interface ThreadPreviewTabs {
   readonly serverEpoch: string | null;
   readonly revision: number;

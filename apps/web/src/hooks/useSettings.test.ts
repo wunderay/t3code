@@ -1,4 +1,4 @@
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -13,6 +13,7 @@ vi.mock("~/localApi", () => ({
 
 import {
   __resetClientSettingsPersistenceForTests,
+  adoptSyncedClientSettings,
   __setClientSettingsForTests,
   ensureClientSettingsHydrated,
   getClientSettings,
@@ -20,10 +21,14 @@ import {
   persistClientSettingsPatch,
   persistClientSettingsUpdate,
   prepareModelPreferencesPatch,
+  setClientSettingsDeviceOnly,
 } from "./useSettings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 
+const NOW = 1_000;
+
 beforeEach(() => {
+  vi.spyOn(Date, "now").mockReturnValue(NOW);
   persistenceMocks.getClientSettings.mockReset().mockResolvedValue(null);
   persistenceMocks.setClientSettings.mockReset().mockResolvedValue(undefined);
   __resetClientSettingsPersistenceForTests();
@@ -107,7 +112,11 @@ describe("client settings hydration", () => {
 
     finishRead(savedSettings);
     await hydration;
-    await expect(persisted).resolves.toEqual({ ...savedSettings, wordWrap: false });
+    await expect(persisted).resolves.toEqual({
+      ...savedSettings,
+      wordWrap: false,
+      syncedSettingVersions: { wordWrap: NOW },
+    });
     expect(persistenceMocks.getClientSettings).toHaveBeenCalledOnce();
   });
 });
@@ -127,8 +136,16 @@ describe("persistClientSettingsPatch", () => {
       });
     });
 
-    const firstSettings = { ...DEFAULT_CLIENT_SETTINGS, snapShotFlash: false };
-    const secondSettings = { ...firstSettings, snapShotPlaySound: false };
+    const firstSettings = {
+      ...DEFAULT_CLIENT_SETTINGS,
+      snapShotFlash: false,
+      syncedSettingVersions: { snapShotFlash: NOW },
+    };
+    const secondSettings = {
+      ...firstSettings,
+      snapShotPlaySound: false,
+      syncedSettingVersions: { snapShotFlash: NOW, snapShotPlaySound: NOW },
+    };
     const first = persistClientSettingsPatch({ snapShotFlash: false });
     await firstStarted;
     const second = persistClientSettingsPatch({ snapShotPlaySound: false });
@@ -158,10 +175,97 @@ describe("persistClientSettingsPatch", () => {
       expect(persistenceMocks.setClientSettings).toHaveBeenLastCalledWith({
         ...otherTabSettings,
         wordWrap: false,
+        syncedSettingVersions: { wordWrap: NOW },
       });
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("settings kept on this device", () => {
+  it("adopts the hosts' newer values without claiming them as this device's choices", async () => {
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      wordWrap: false,
+      deviceOnlySettings: ["diffLayout"],
+    });
+    await adoptSyncedClientSettings([
+      {
+        environmentId: EnvironmentId.make("laptop"),
+        synced: {
+          chatWidth: { value: "wide", updatedAt: 50 },
+          diffLayout: { value: "split", updatedAt: 60 },
+          timestampFormat: { value: "not-a-format", updatedAt: 70 },
+        },
+      },
+    ]);
+    expect(getClientSettings()).toMatchObject({
+      chatWidth: "wide",
+      diffLayout: DEFAULT_CLIENT_SETTINGS.diffLayout,
+      timestampFormat: DEFAULT_CLIENT_SETTINGS.timestampFormat,
+      syncedSettingVersions: { chatWidth: 50, wordWrap: NOW },
+    });
+  });
+
+  it("stamps changes to synced settings only", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, deviceOnlySettings: ["chatWidth"] });
+    await persistClientSettingsPatch({
+      wordWrap: false,
+      chatWidth: "wide",
+      voiceMicrophone: "usb",
+    });
+    expect(getClientSettings().syncedSettingVersions).toEqual({ wordWrap: NOW });
+  });
+
+  it("dates an agent's sidebar layout by its set, so arriving late it loses to a newer choice", async () => {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    await persistClientSettingsUpdate((current) => ({
+      ...current,
+      sidebarRowLayout: { title: ["agent"] },
+      sidebarRowLayoutSetAt: new Date(400).toISOString(),
+    }));
+    expect(getClientSettings().syncedSettingVersions).toEqual({
+      sidebarRowLayout: 400,
+      sidebarRowLayoutSetAt: 400,
+    });
+    const setAt = new Date(500).toISOString();
+    await adoptSyncedClientSettings([
+      {
+        environmentId: EnvironmentId.make("laptop"),
+        synced: {
+          sidebarRowLayout: { value: { title: ["chosen"] }, updatedAt: 500 },
+          sidebarRowLayoutSetAt: { value: setAt, updatedAt: 500 },
+        },
+      },
+    ]);
+    expect(getClientSettings()).toMatchObject({
+      sidebarRowLayout: { title: ["chosen"] },
+      sidebarRowLayoutSetAt: setAt,
+    });
+  });
+
+  it("forgets a setting's version when it follows the other devices again", async () => {
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      chatWidth: "wide",
+      syncedSettingVersions: { chatWidth: 5, wordWrap: 6 },
+    });
+    await setClientSettingsDeviceOnly(["chatWidth"], true);
+    expect(getClientSettings()).toMatchObject({
+      deviceOnlySettings: ["chatWidth"],
+      syncedSettingVersions: { chatWidth: 5, wordWrap: 6 },
+    });
+    // A change kept on this device is not stamped, so it never reaches the other devices.
+    await persistClientSettingsPatch({ chatWidth: "full" });
+    expect(getClientSettings().syncedSettingVersions).toEqual({ chatWidth: 5, wordWrap: 6 });
+
+    await setClientSettingsDeviceOnly(["chatWidth"], false);
+    expect(getClientSettings()).toMatchObject({
+      chatWidth: "full",
+      deviceOnlySettings: [],
+      syncedSettingVersions: { wordWrap: 6 },
+    });
   });
 });
 

@@ -1,6 +1,6 @@
 # Appearance and themes
 
-Customize T3 Code's theme, light/dark appearance, math rendering, motion, and custom CSS. Appearance settings are saved per device or browser.
+Customize T3 Code's theme, light/dark appearance, math rendering, motion, and custom CSS. On web and desktop, all of them, including themes, light/dark appearance and the background image, can [follow your other devices](./project-settings.md#sync-across-devices).
 
 On web and desktop, open **Settings → Appearance** to choose a theme, such as the **VS Code** or
 **Claude Code** default colors, and follow the system appearance or stay in light or dark mode. To use different themes for light and dark mode, select
@@ -31,7 +31,7 @@ On mobile, choose the buttons at the bottom of the home screen and at the top of
 On web and desktop, choose **Choose image** under **Settings → Appearance → Background image** to
 show a picture behind the app. T3 Code takes its colors from the image and veils the picture only as
 much as text needs to stay readable, so a dark picture shows more in dark mode and a light one in
-light mode. The image is saved on this device only. **Remove** brings back the theme you had chosen.
+light mode. The image follows your other devices if you sync settings; choose the laptop icon to keep it on this device only. **Remove** brings back the theme you had chosen.
 
 ## Composer context
 

@@ -66,7 +66,7 @@ export interface ThreadStatusLineModel {
   };
 }
 
-/** A thread state that closes the feed with its one action, left-aligned as on web. */
+/** A thread state that closes the feed with its action, if any, left-aligned as on web. */
 export function ThreadStatusLine(props: {
   readonly line: ThreadStatusLineModel;
   readonly iconColor: ColorValue;

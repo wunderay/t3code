@@ -3,7 +3,13 @@ import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import * as MobilePreferences from "../persistence/mobile-preferences";
+import { withSyncStamps } from "../lib/settingsSync";
 import * as Runtime from "../lib/runtime";
+import {
+  DEFAULT_INTERFACE_TUNING,
+  resolveInterfaceTuning,
+  type InterfaceTuning,
+} from "../lib/interfaceTuning";
 import { appAtomRegistry } from "./atom-registry";
 
 interface OptimisticPreferences {
@@ -80,12 +86,9 @@ export function createMobilePreferencesState(
   // The optimistic patch lands when a save starts, before the store finishes writing.
   const stage = (update: PreferencesUpdate, registry: AtomRegistry.AtomRegistry) => {
     const currentPreferences = registry.get(preferencesAtom);
+    const preferences = AsyncResult.isSuccess(currentPreferences) ? currentPreferences.value : {};
     const patch =
-      "transform" in update
-        ? update.transform(
-            AsyncResult.isSuccess(currentPreferences) ? currentPreferences.value : {},
-          )
-        : update;
+      "transform" in update ? update.transform(preferences) : withSyncStamps(preferences, update);
     const version = ++nextPatchVersion;
     const current = registry.get(optimisticPatchAtom);
     const versions = { ...current.versions };
@@ -101,6 +104,10 @@ export function createMobilePreferencesState(
     registry: AtomRegistry.AtomRegistry,
   ) {
     const store = yield* MobilePreferences.MobilePreferencesStore;
+    if ("transform" in update) {
+      const { transform } = update;
+      update = { transform: (current) => withSyncStamps(current, transform(current)) };
+    }
     const staged = yield* Effect.sync(() => stage(update, registry));
     return yield* (
       "transform" in update ? store.update(update.transform) : store.savePatch(staged.patch)
@@ -129,6 +136,18 @@ export const usageLimitsShowUsedAtom = Atom.make((get): boolean | null => {
   if (!AsyncResult.isSuccess(preferences) || preferences.waiting) return null;
   return preferences.value.usageLimitsShowUsed === true;
 });
+
+/** Defaults until preferences load; each field compares by value so unrelated saves do not re-render. */
+export const interfaceTuningAtom = Atom.make((get): InterfaceTuning => {
+  const preferences = get(mobilePreferencesAtom);
+  return AsyncResult.isSuccess(preferences)
+    ? resolveInterfaceTuning(preferences.value)
+    : DEFAULT_INTERFACE_TUNING;
+}).pipe(
+  Atom.withEquality((left: InterfaceTuning, right: InterfaceTuning) =>
+    (Object.keys(left) as Array<keyof InterfaceTuning>).every((key) => left[key] === right[key]),
+  ),
+);
 
 export function resizeImageAttachmentsFromPreferences(
   preferences: MobilePreferences.Preferences | undefined,

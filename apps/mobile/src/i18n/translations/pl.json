@@ -1000,6 +1000,7 @@
   "0e3278a840d97202": "Wiersze wątków",
   "03bc8a7318d5c286": "Zarządzaj środowiskami",
   "c1d65ff684515b18": "Zaplanowane zadania",
+  "c4a57796810f295b": "Otwórz przepływy pracy",
   "66029954dc3532cb": "Serwery MCP",
   "6c6f3fe0e66aed59": "Użycie",
   "3ef2f40a87c9dfca": "Zarchiwizowane wątki",
@@ -2956,6 +2957,8 @@
   "87116d3aa4641da2": "Domyślne uprawnienia",
   "6e01051c277edcf0": "Strumieniowanie odpowiedzi",
   "ab8c13ed56c1c28b": "Proponuj następny prompt",
+  "8d64869059ad6f90": "Linki dla gości",
+  "5dda4048ff52157d": "Udostępnij wątek gościowi, który ogląda go na żywo w przeglądarce i wysyła wiadomości przez Ciebie zatwierdzane. Wymaga T3 Connect na tej maszynie. Wyłączenie zatrzymuje wszystkie linki dla gości.",
   "8c876bf61f962449": "Pokazuj przewidywaną następną wiadomość w pustym composerze po turze, u dostawców, którzy to obsługują. W przeglądarce i na komputerze wpisuje ją Tab, na telefonie spacja. Każda to dodatkowe zapisane żądanie w ramach Twojego planu. Otwarte wątki mogą wymagać restartu, by uwzględnić zmianę.",
   "080216bcb7953282": "Przeglądarka podglądu",
   "cc274ca68179cb42": "Dostęp agenta do przeglądarki",
@@ -11488,6 +11491,7 @@
   "e16a5f04ad34bea6": "Edytuj zaplanowane zadanie",
   "fc4d22d805be5987": "Konto",
   "62a91d7d9601d676": "Komponenty UI",
+  "e68c35f7780bc6b1": "Udostępnij do",
   "2fbd421139ce3c29": "Wróć",
   "515074fe681f38bb": "Wróć na stronę główną",
   "ca91bde751481f6e": "Nie znaleziono trasy",
@@ -11683,6 +11687,7 @@
   "9b718218125680d9": "Udostępnij odwołanie do modelu",
   "9fe5d463353fda2c": "Kopiuj myśl",
   "a4551afb9f8ca5db": "Cytuj",
+  "b6b373dd217d8ca9": "Zapytaj w czacie bocznym",
   "121f65863c7ba81c": "Skopiuj",
   "7e1af7e45a4afe12": "Skopiuj kod",
   "d10c9348f818220f": "Nie udało się wczytać renderera diagramów.",
@@ -13275,6 +13280,9 @@
   ],
   "97dc8d17b7903d75": "Aktualizuj",
   "29ae57a173db626e": "Nowsza wersja nie jest jeszcze dostępna.",
+  "fd5f65c117d3fffa": "Zapisano. Zamknij T3 Code na tym komputerze i otwórz go ponownie, aby zastosować.",
+  "9ed536f756cdcd15": "Prywatność i udostępnianie danych",
+  "2d7f4c93778e1f96": "Opcjonalne żądania do podmiotów trzecich są domyślnie wyłączone. Prompty modeli, kontekst kodu i żądania usług programistycznych nadal trafiają do dostawców, z których korzystasz. Zapisane zmiany zaczną działać po zamknięciu i ponownym otwarciu T3 Code na tym komputerze.",
   "4e75e24839ff0af8": ["Usuń ", ["name"], " z projektu"],
   "37e80263a4e725ab": "Usuń",
   "fb3e47fd490abb12": "Wyczyść wyszukiwanie wątków",
@@ -13544,6 +13552,8 @@
   "1c86fec6cd534e04": ["Przesuń ", ["item"], " dalej"],
   "7a9aecbb0df4bf6b": ["Przenieś ", ["item"], " do: ", ["line"]],
   "2c1b72057929c0eb": ["Usuń: ", ["item"]],
+  "6601877529f4e924": "Wiersze folderów w dwóch liniach",
+  "3604f809949f617a": "Pokazuj wątki w folderach w dwóch wierszach: tytuł, a pod nim elementy, które umieścisz na karcie wątku w sekcji Wygląd > Wiersze wątków.",
   "70f92bc521d1a73b": "Przeciągnij przycisk za uchwyt, aby go przesunąć, dodać do paska lub z niego usunąć. Przytrzymaj uchwyt, aby zrobić to samo z menu.",
   "c8c52fccfab3ed12": "Dni bezczynności",
   "bd1801b4c1402c9f": "Domyślne automatyczne dokańczanie różni się",
@@ -13587,6 +13597,22 @@
   "ac6e291d0364e865": ["Nie udało się sprawdzić wydań (", ["status"], "). Spróbuj ponownie."],
   "fd5639b545281ae6": "Nie udało się sprawdzić aktualizacji.",
   "caa740edef55246a": "Sprawdzanie aktualizacji przekroczyło czas. Spróbuj ponownie.",
+  "3484d82b65f2022d": "Analityka produktu",
+  "9ba179e07e49e8ac": "Pozwól T3/PostHog otrzymywać metadane instalacji i użycia funkcji. Prompty i kod nie są częścią tej analityki.",
+  "34ac011be1f9ada0": "Eksport diagnostyki",
+  "e435501dddced097": "Pozwól skonfigurowanym usługom otrzymywać ślady, metryki i logi, które mogą zawierać ścieżki i błędy. Lokalne pliki diagnostyczne pozostają dostępne, gdy ta opcja jest wyłączona.",
+  "02e1b594e2acb6ed": "T3 Connect",
+  "0b531eeea060a91e": "Pozwól na logowanie do Connect, aktywację zdalnego tunelu i jego odzyskiwanie. Logowanie u dostawców i lokalne programowanie pozostają dostępne, gdy ta opcja jest wyłączona.",
+  "68fe8357934526c3": "Udostępnianie aktywności",
+  "7d9b5ea36e3d419e": "Pozwól, aby tytuły projektów i wątków, model i stan aktywności trafiały do przekaźnika Connect. Wymaga Connect i jego ustawienia publikowania.",
+  "c65df705621a054f": "Ikony zewnętrzne",
+  "91442c457b008c9c": "Pozwól na pobieranie ikon z Google, stron internetowych i CDN rejestrów, gdy wyświetlane są linki lub dostawcy.",
+  "f36c136800769d4a": "Zdalne obrazy i filmy",
+  "8a4ee3b1c2001360": "Pozwól, aby wyświetlane zdalne media automatycznie łączyły się z zewnętrznymi stronami. Lokalne zrzuty ekranu i załączniki pozostają dostępne, gdy ta opcja jest wyłączona.",
+  "a1c68c7f0275d92c": "Opcjonalne raportowanie Codex",
+  "d6eee83538026037": "Pozwól na zwykłe ustawienia analityki, opinii i eksportu diagnostyki Codex. Wymagane żądania do modelu działają w obu przypadkach.",
+  "ffe88830a8239afb": "Opcjonalne raportowanie Claude",
+  "a12ae156b3a1a62c": "Pozwól na zwykłą telemetrię, raportowanie błędów i ankiety opinii Claude. Wymagane żądania do modelu działają w obu przypadkach.",
   "843add799b088347": "rozmiar czcionki",
   "96cc94129a2d07b1": "kod",
   "6478d64cbee44450": "diffy",
@@ -13624,8 +13650,11 @@
   "4fa5f8de74277060": "zachowanie wątków",
   "71f9ecae9e2b676f": "współautorzy",
   "b97458947ebf9019": "klonuj do folderów hosta",
+  "2e6121fbebc26e43": "wiersze folderów w dwóch liniach",
   "a9030c9eba6d00fd": "połącz maszynę",
   "1760c55a7a195c2c": "pamięć podręczna klonów",
+  "d0e4230674735cd9": "linki dla gości",
+  "469fbeff6ab3b1a9": "brama MCP",
   "356b52cd742988fa": "kompaktowanie w tle",
   "e35396ecf826c594": "Nie udało się zaimportować udostępnionej treści",
   "e081de9587c0d7b0": "Nie udało się zapisać udostępnionej treści.",
@@ -13634,6 +13663,8 @@
   "801f4cb6cb615722": "Nie udało się bezpiecznie przywrócić udostępnionej treści.",
   "96b19f9f77cdd2a1": "Ponów import",
   "3e57ed46943fa383": "Ponów anulowanie",
+  "3c4fd7b995e778ca": "Nie udało się dodać do wątku",
+  "e87905c5f304f86a": "Połącz się z komputerem wątku, aby dodać udostępnione pliki, a następnie spróbuj ponownie.",
   "9d9ddc35066f316b": "Ta udostępniona treść nie jest obsługiwana przez composera.",
   "0fc91263aa1e4422": "Ta udostępniona treść nie jest już dostępna.",
   "d24ff457f6193230": "Ta udostępniona treść jest już zarezerwowana dla innego szkicu projektu.",
@@ -14836,6 +14867,24 @@
   "562eeedc0de805fe": "Brak innych repozytoriów",
   "e290137d462c8040": "Pchnąć w tę łódź jeża lub ośm skrzyń fig.",
   "db6e935f737ae3c0": "Wiadomości, etykiety i nagłówki skalują się z tym rozmiarem.",
+  "fa19d6dfe885a810": "Komfortowe",
+  "82489df317cb56f7": "Szerokie",
+  "238e97d628be7d44": "Pełne",
+  "6e884c1f8bd20472": "Słowo",
+  "355a2fee28a2a337": "Paski",
+  "ae718f151c87307e": "Interfejs",
+  "8f3d078ad0b3d58a": "Kontrast",
+  "da40b3b52a1803dc": [["percent"], "%"],
+  "0652b727552bc684": "Nieprzezroczystość szkła",
+  "32c32aa9d218981f": "Szerokość czatu",
+  "ed11c79aa6b8865d": "Wyświetlanie poziomu rozumowania",
+  "d4b42150730ee0c9": "Szybkość animacji",
+  "d8ad5a3e2b66e065": "Wyłączone",
+  "2ab07cf04980ba97": [["duration"], " ms"],
+  "736c115ef8e0df5f": "Etykiety środowiska",
+  "6b796deeb9053e9a": ["Pokazuj plakietkę ", ["stage"], " obok tytułu T3 Code."],
+  "a46c9cefdf90689d": "Pozostaw kontekst kompozytora widoczny",
+  "340caf62fe9fc213": "Pokazuj checkout i gałąź nad kompozytorem po rozpoczęciu wątku.",
   "742e09370bcf1022": "Renderowanie matematyki",
   "9ff87c5ddac074d5": "Ustawia tylko jasny wygląd",
   "c27acfb3ef5aa68c": "Ustawia tylko ciemny wygląd",
@@ -14845,6 +14894,64 @@
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
   "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "3de1d908e2199c18": "Synchronizuj z innymi urządzeniami",
+  "c20088633cae8f6c": "Te ustawienia są przenoszone na każde urządzenie synchronizowane z tymi samymi hostami. Wyłącz jedno, aby zachować własną wartość tego urządzenia.",
+  "db0456155fd8ddc4": "Synchronizuj moje ustawienia z tymi hostami",
+  "260bea7c91f25b15": "Usuń z synchronizacji moich ustawień",
+  "470aaeaa9f379068": "Uwzględnij w synchronizacji moich ustawień",
+  "3accb9f51b419e09": "Nie udało się zmienić synchronizacji ustawień.",
+  "9fffdab2bbae3c07": "Te ustawienia otrzymuje tylko grupa synchronizacji ustawień hosta: jego własna aplikacja, urządzenia konta, z którym jest połączony, oraz klienci dodani przez członka. Wyłączenie hosta zatrzymuje synchronizację; nie usuwa kopii, które już są na tym hoście lub na Twoich innych urządzeniach.",
+  "4a66bc0d577d406f": "Ten obraz jest zbyt szczegółowy, aby go zapisać.",
+  "c7d44b81a30a1d2a": "Nie udało się odczytać tego obrazu.",
+  "25ac5759154f44e1": "Zsynchronizować to tło z innymi urządzeniami?",
+  "f5da4e677091dfc7": ["Zsynchronizować to tło z innymi urządzeniami? (", ["size"], " MB)"],
+  "5974950ee8d12b32": "Nowe tło z innego urządzenia. Pobrać?",
+  "30680ae25c76c80c": ["Nowe tło z innego urządzenia (", ["size"], " MB). Pobrać?"],
+  "84878821b7716552": "Inne urządzenia zapytają, zanim je pobiorą.",
+  "cbd99f5ca7c077b9": "Dopóki go nie pobierzesz, to urządzenie zachowa obecne tło.",
+  "8274ccf6c4d2d7e2": "Zachowaj na tym urządzeniu",
+  "2591ec94cfa8ee25": "Zawsze synchronizuj",
+  "1642eef4690eb934": "Zawsze pobieraj",
+  "368eb73a01ecd1b4": "Synchronizuj",
+  "a2574f8f3909bcee": "Pobierz",
+  "726e44c1a56e4a44": "Tło",
+  "061b2664606d9b8c": "Wypełnij",
+  "39ffa14cd2534f52": "Dopasuj",
+  "1e053317c1eca5a7": "Rozciągnij",
+  "a98b6d6cf534e928": "Położenie w poziomie",
+  "9e032ca9ce49872f": "Położenie w pionie",
+  "12867cfe2031f14f": "Krycie",
+  "2ab5f8b81a1fa373": "Rozmycie",
+  "b1d88c478af31f6c": "Wyświetlane za czatem. Jasność, kontrast, nasycenie i kafelkowanie ustawione w sieci działają tylko tam.",
+  "293e307053f4be76": "Wybierz tło",
+  "a6b0adac2624bee0": "Zmień tło",
+  "1138997c1ac3d6bf": "Usuń tło",
+  "19cf530acb8c9503": "Pytaj ponownie przed przesłaniem tła",
+  "7398f711ddfa4c47": "Tła są przesyłane bez pytania.",
+  "a030cae10a315eb6": "Serwer deweloperski",
+  "7e061a21f32d4640": "Agent",
+  "96dbbbeda9fe9308": "Terminal",
+  "435d00256ca16f9e": "Otwieranie...",
+  "0cd65deb55aac586": ["Otwórz ", ["address"]],
+  "9280baf3e54f17fa": ["Zatrzymaj ", ["address"]],
+  "e27c3cb211880df1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Działa ", ["count"], " serwer deweloperski"],
+        "few": ["Działają ", ["count"], " serwery deweloperskie"],
+        "many": ["Działa ", ["count"], " serwerów deweloperskich"],
+        "other": ["Działa ", ["count"], " serwera deweloperskiego"]
+      }
+    ]
+  ],
+  "3ffb76512b2935db": "Prompt",
+  "4fcf12ad277e7e77": "Czcionka",
+  "f5e714f5e7c7bc2d": "Czcionka tekstu",
+  "387ea5fb85d906c3": "Czcionka o stałej szerokości",
+  "9b8fe2a22c30c389": "Napraw niestabilny test logowania, a potem uruchom cały zestaw.",
+  "0071f709ee4bcb66": "Własny kolor szesnastkowy",
   "206e7ded56e57bd0": "Zapisano w Zdjęciach",
   "3ddbe29369a0f958": "Wideo jest za duże, aby udostępnić je jako plik",
   "83eb023509d8d7e6": "Nie można bezpośrednio udostępniać filmów większych niż 50 MB. Zapisz je w Zdjęciach lub udostępnij tymczasowy link (odbiorcy muszą mieć dostęp do tego serwera).",
@@ -17311,7 +17418,7 @@
   "a075d846d0c9faef": "Folder, w którym tworzone są nowe worktree, na dowolnym dysku, np. D:\\worktrees lub ~/worktrees. Istniejące worktree zostają tam, gdzie są. Zostaw puste, aby użyć katalogu domowego T3.",
   "6fa11b856d8f549e": "Ukryj okna konsoli agentów",
   "ca80797f56d1afc9": "W systemie Windows polecenia uruchamiane przez agentów nie otwierają okien konsoli. Działa po ponownym uruchomieniu T3 Code.",
-  "766ac15111ded565": "Procesy, użycie zasobów, ślady i eksport telemetrii, po jednym środowisku.",
+  "d147b883512d647c": "Prywatność, procesy, użycie zasobów, ślady i eksport telemetrii, po jednym środowisku.",
   "487917a81bc6728b": "Wyświetl diagnostykę",
   "22c957b2e2915779": "Use the filter above to select a connected environment.",
   "3bd03a26daa6efd5": "To połączenie nie ma dostępu do diagnostyki.",
@@ -17399,6 +17506,7 @@
     ["environment"],
     "."
   ],
+  "8a06bff30185bcee": "Zapisz ustawienia prywatności",
   "c57f169335ea63cd": "Testuj",
   "6ff3ada1d0775bdc": ["Działa: ", ["url"], " z ", ["variable"]],
   "a76cebf7a5f13501": ["Działa: wyłączone przez ", ["variable"]],
@@ -17870,6 +17978,88 @@
   "484ceaf108455dc3": "Ufaj moim urządzeniom w tailnecie",
   "63ddff3d9ad477cc": "Twoje inne urządzenia w tym tailnecie, zalogowane do Tailscale jako Ty, łączą się bez kodu parowania. Urządzenia z tagami i urządzenia innych osób nadal go potrzebują.",
   "9fbddd4a55d83071": "Nie udało się zmienić zaufania do tailnetu.",
+  "d20b3699ebfdc534": "Mapa środowisk",
+  "f72516a40690ca9b": "Wczytywanie powiązań…",
+  "ff52b2b875909a63": [
+    [
+      "machines",
+      "plural",
+      {
+        "few": [0, " komputery"],
+        "many": [0, " komputerów"],
+        "one": [0, " komputer"],
+        "other": [0, " komputerów"]
+      }
+    ],
+    ", ",
+    [
+      "links",
+      "plural",
+      {
+        "=0": "brak powiązań",
+        "few": [0, " powiązania"],
+        "many": [0, " powiązań"],
+        "one": [0, " powiązanie"],
+        "other": [0, " powiązań"]
+      }
+    ]
+  ],
+  "eec4e084a65c44de": [
+    [
+      "machines",
+      "plural",
+      {
+        "few": [0, " komputery"],
+        "many": [0, " komputerów"],
+        "one": [0, " komputer"],
+        "other": [0, " komputerów"]
+      }
+    ]
+  ],
+  "3f8d665962f5a2a4": "Nie dodano",
+  "129078f5268de503": "Relay online",
+  "05ef30f104d234b1": "Relay offline",
+  "d0ffdce542456c62": "Sprawdzanie statusu Relay…",
+  "0ed43d49be8a8631": "Status Relay niedostępny",
+  "d3f32dede5097df3": "Nie udało się wczytać powiązań",
+  "f35cf967407cad8c": "Powiązane środowiska są wyłączone",
+  "106b99257587dee9": "Stąd nie można odczytać powiązań",
+  "eea985e0ba09609c": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Brak powiązań wychodzących",
+        "few": [0, " powiązania wychodzące"],
+        "many": [0, " powiązań wychodzących"],
+        "one": [0, " powiązanie wychodzące"],
+        "other": [0, " powiązań wychodzących"]
+      }
+    ]
+  ],
+  "af62f47adc48f93d": "Publiczne",
+  "34592a8c83a457e2": "Gotowość",
+  "81637e5d81ca080e": "Łączenie",
+  "ac1779e153e2402e": "Nieużywane",
+  "b3f75956c0383b83": "Wygasło",
+  "515e51144f464bb3": "Nie odpowiada",
+  "64cb46f72002c126": "Awaria",
+  "2786de6f143eba15": [
+    [
+      "days",
+      "plural",
+      {
+        "few": ["Wygasa za ", ["days"], " dni"],
+        "many": ["Wygasa za ", ["days"], " dni"],
+        "one": ["Wygasa za ", ["days"], " dzień"],
+        "other": ["Wygasa za ", ["days"], " dni"]
+      }
+    ]
+  ],
+  "61f6d6b3d5470ca7": "Wyłączona",
+  "de31b25d7bf54a18": "Wpisz ścieżkę bezwzględną.",
+  "8b5bbdb65a618ede": "Dodaj folder",
+  "db732a05921a1d69": "Śledź repozytorium lub folder w dowolnym miejscu na komputerze tego projektu.",
   "abf30d2b57772b3b": "Niski",
   "bba997742bff6876": "Średni",
   "822b2e379e3b5146": "Wysoki",
@@ -17929,6 +18119,49 @@
   "80dda7d46d5390cd": "Dodaj wybór",
   "5e38f7b8074332c7": ["Usuń opcję ", ["number"]],
   "7cbfe11c63a03593": ["Edytuj ", ["model"]],
+  "1cb25be99bf1762f": "Wyślij i przejdź do następnego wątku",
+  "3aea77293f8d6d99": "Następnie otwórz kolejny wątek z listy",
+  "7d63b633f9abbc41": [
+    [
+      "total",
+      "plural",
+      {
+        "one": ["Zamknięto ", ["closed"], " z ", ["total"], " pull requesta"],
+        "few": ["Zamknięto ", ["closed"], " z ", ["total"], " pull requestów"],
+        "many": ["Zamknięto ", ["closed"], " z ", ["total"], " pull requestów"],
+        "other": ["Zamknięto ", ["closed"], " z ", ["total"], " pull requestów"]
+      }
+    ]
+  ],
+  "dd96928d63e4771d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zamknij ", ["count"], " pull request"],
+        "few": ["Zamknij ", ["count"], " pull requesty"],
+        "many": ["Zamknij ", ["count"], " pull requestów"],
+        "other": ["Zamknij ", ["count"], " pull requestów"]
+      }
+    ]
+  ],
+  "3e2fb6d97ffb01e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zamknąć ", ["count"], " pull request?"],
+        "few": ["Zamknąć ", ["count"], " pull requesty?"],
+        "many": ["Zamknąć ", ["count"], " pull requestów?"],
+        "other": ["Zamknąć ", ["count"], " pull requestów?"]
+      }
+    ]
+  ],
+  "9d2f588d3e6ffaba": "Zostaną zamknięte bez scalania zmian.",
+  "dea15fa21080d913": "Zaznacz pull requesty do zamknięcia",
+  "dec3f36d43b4e6f4": "Zaznacz",
+  "0d7d948a192eb2c5": "Odznacza ten pull request.",
+  "afe81667de20267e": "Zaznacza ten pull request do zamknięcia.",
   "a18ad75272919742": "Ostatnie wątki: Następny",
   "ce5ca2a15e248983": "Ostatnie wątki: Poprzedni",
   "b81f5fc9003057ee": "Wątek: Poprzednia tura",

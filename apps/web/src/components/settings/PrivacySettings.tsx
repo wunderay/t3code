@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 import type { PrivacyPreferences } from "@t3tools/contracts";
+import { privacyChanges } from "@t3tools/shared/privacy";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -97,7 +98,7 @@ function PrivacyForm() {
   );
   const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: true });
   const values = { ...saved, ...draft };
-  const changed = OPTIONS.some(([key]) => values[key] !== saved[key]);
+  const changes = privacyChanges(saved, draft);
   return (
     <SettingsSection title={gt`Privacy and data sharing`} id="privacy">
       <p className="text-sm text-muted-foreground">
@@ -130,13 +131,13 @@ function PrivacyForm() {
       <div className="flex items-center gap-3">
         <Button
           size="sm"
-          disabled={!canEdit || !changed || saving}
+          disabled={!canEdit || !changes || saving}
           onClick={async () => {
-            if (!environment) return;
+            if (!environment || !changes) return;
             setSaving(true);
             const result = await update({
               environmentId: environment.environmentId,
-              input: { patch: { privacy: values } },
+              input: { patch: { privacy: changes } },
             });
             setSaving(false);
             if (result._tag === "Success") {

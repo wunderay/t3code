@@ -929,6 +929,7 @@
   "0e3278a840d97202": "Lignes des fils",
   "03bc8a7318d5c286": "Gérer les environnements",
   "c1d65ff684515b18": "Tâches planifiées",
+  "c4a57796810f295b": "Ouvrir les workflows",
   "66029954dc3532cb": "Serveurs MCP",
   "6c6f3fe0e66aed59": "Utilisation",
   "3ef2f40a87c9dfca": "Fils archivés",
@@ -2874,6 +2875,8 @@
   "87116d3aa4641da2": "Autorisations par défaut",
   "6e01051c277edcf0": "Affichage progressif des réponses",
   "ab8c13ed56c1c28b": "Suggérer le prochain prompt",
+  "8d64869059ad6f90": "Liens invités",
+  "5dda4048ff52157d": "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Nécessite T3 Connect sur cette machine. Le désactiver arrête tous les liens invités.",
   "8c876bf61f962449": "Affiche un prochain message suggéré dans la zone de saisie vide après un tour, pour les fournisseurs qui le prennent en charge. Tab l’utilise sur le web et le bureau, Espace sur mobile. Chaque suggestion est une requête en cache supplémentaire sur votre forfait. Les fils ouverts peuvent nécessiter un redémarrage pour appliquer un changement.",
   "080216bcb7953282": "Navigateur d’aperçu",
   "cc274ca68179cb42": "Accès des agents au navigateur",
@@ -10746,6 +10749,7 @@
   "e16a5f04ad34bea6": "Modifier la tâche planifiée",
   "fc4d22d805be5987": "Compte",
   "62a91d7d9601d676": "Composants d’interface",
+  "e68c35f7780bc6b1": "Partager vers",
   "2fbd421139ce3c29": "Revenir en arrière",
   "515074fe681f38bb": "Retour à l’accueil",
   "ca91bde751481f6e": "Route introuvable",
@@ -10946,6 +10950,7 @@
   "9b718218125680d9": "Partager la référence du modèle",
   "9fe5d463353fda2c": "Copier la réflexion",
   "a4551afb9f8ca5db": "Citer",
+  "b6b373dd217d8ca9": "Demander en discussion annexe",
   "121f65863c7ba81c": "Copier",
   "7e1af7e45a4afe12": "Copier le code",
   "d10c9348f818220f": "Le moteur de rendu des diagrammes n’a pas pu se charger.",
@@ -12315,6 +12320,9 @@
   ],
   "97dc8d17b7903d75": "Mettre à jour",
   "29ae57a173db626e": "Aucune version plus récente n’est encore disponible.",
+  "fd5f65c117d3fffa": "Enregistré. Quittez T3 Code sur cet ordinateur puis rouvrez-le pour appliquer.",
+  "9ed536f756cdcd15": "Confidentialité et partage des données",
+  "2d7f4c93778e1f96": "Les requêtes facultatives vers des tiers sont désactivées par défaut. Les prompts des modèles, le contexte du code et les requêtes aux services de codage vont toujours aux fournisseurs que vous utilisez. Les modifications enregistrées s’appliquent après avoir quitté puis rouvert T3 Code sur cet ordinateur.",
   "4e75e24839ff0af8": ["Retirer ", ["name"], " du projet"],
   "37e80263a4e725ab": "Retirer",
   "fb3e47fd490abb12": "Effacer la recherche de fils",
@@ -12579,6 +12587,8 @@
   "1c86fec6cd534e04": ["Déplacer ", ["item"], " plus tard"],
   "7a9aecbb0df4bf6b": ["Déplacer ", ["item"], " vers ", ["line"]],
   "2c1b72057929c0eb": ["Retirer ", ["item"]],
+  "6601877529f4e924": "Lignes de dossier sur deux lignes",
+  "3604f809949f617a": "Afficher les fils des dossiers sur deux lignes : le titre, puis les éléments que vous placez sur la carte de fil dans Apparence > Lignes des fils.",
   "70f92bc521d1a73b": "Faites glisser un bouton par sa poignée pour le déplacer, le mettre sur la barre ou l’en retirer. Maintenez la poignée pour faire la même chose depuis un menu.",
   "c8c52fccfab3ed12": "Jours d’inactivité",
   "bd1801b4c1402c9f": "Les valeurs par défaut de clôture automatique diffèrent",
@@ -12622,6 +12632,22 @@
   "ac6e291d0364e865": ["Impossible de vérifier les versions (", ["status"], "). Réessayez."],
   "fd5639b545281ae6": "Impossible de rechercher des mises à jour.",
   "caa740edef55246a": "La recherche de mises à jour a expiré. Réessayez.",
+  "3484d82b65f2022d": "Analyses du produit",
+  "9ba179e07e49e8ac": "Autorisez T3/PostHog à recevoir des métadonnées d’installation et d’utilisation des fonctionnalités. Les prompts et le code ne font pas partie de ces analyses.",
+  "34ac011be1f9ada0": "Exports de diagnostics",
+  "e435501dddced097": "Autorisez les services configurés à recevoir des traces, des métriques et des journaux, qui peuvent contenir des chemins et des erreurs. Les fichiers de diagnostic locaux restent disponibles lorsque cette option est désactivée.",
+  "02e1b594e2acb6ed": "T3 Connect",
+  "0b531eeea060a91e": "Autorisez la connexion Connect, l’activation du tunnel distant et la récupération. La connexion au fournisseur et le codage local restent disponibles lorsque cette option est désactivée.",
+  "68fe8357934526c3": "Partage d’activité",
+  "7d9b5ea36e3d419e": "Autorisez les titres de projets et de fils, le modèle et l’état d’activité à atteindre le relais Connect. Nécessite Connect et sa préférence de publication.",
+  "c65df705621a054f": "Icônes externes",
+  "91442c457b008c9c": "Autorisez les requêtes d’icônes vers Google, les sites web et les CDN de registres lorsque des liens ou des fournisseurs sont affichés.",
+  "f36c136800769d4a": "Images et vidéos distantes",
+  "8a4ee3b1c2001360": "Autorisez les médias distants affichés à contacter automatiquement des sites web externes. Les captures d’écran et pièces jointes locales restent disponibles lorsque cette option est désactivée.",
+  "a1c68c7f0275d92c": "Rapports facultatifs de Codex",
+  "d6eee83538026037": "Autorisez les paramètres normaux d’analyse, de retour et d’export de diagnostics de Codex. Les requêtes de modèle nécessaires se poursuivent dans tous les cas.",
+  "ffe88830a8239afb": "Rapports facultatifs de Claude",
+  "a12ae156b3a1a62c": "Autorisez la télémétrie normale de Claude, les rapports d’erreurs et les enquêtes de retour. Les requêtes de modèle nécessaires se poursuivent dans tous les cas.",
   "843add799b088347": "taille de police",
   "96cc94129a2d07b1": "code",
   "6478d64cbee44450": "diffs",
@@ -12659,8 +12685,11 @@
   "4fa5f8de74277060": "comportement des fils",
   "71f9ecae9e2b676f": "co-auteurs",
   "b97458947ebf9019": "cloner dans des dossiers par hôte",
+  "2e6121fbebc26e43": "lignes de dossier sur deux lignes",
   "a9030c9eba6d00fd": "associer une machine",
   "1760c55a7a195c2c": "cache de clonage",
+  "d0e4230674735cd9": "liens invités",
+  "469fbeff6ab3b1a9": "passerelle MCP",
   "356b52cd742988fa": "compactage en arrière-plan",
   "e35396ecf826c594": "Impossible d’importer le contenu partagé",
   "e081de9587c0d7b0": "Le contenu partagé n’a pas pu être enregistré.",
@@ -12669,6 +12698,8 @@
   "801f4cb6cb615722": "Le contenu partagé n’a pas pu être restauré en toute sécurité.",
   "96b19f9f77cdd2a1": "Relancer l’import",
   "3e57ed46943fa383": "Relancer l’annulation",
+  "3c4fd7b995e778ca": "Impossible d'ajouter au fil",
+  "e87905c5f304f86a": "Connectez-vous à la machine du fil pour ajouter les fichiers partagés, puis réessayez.",
   "9d9ddc35066f316b": "Le contenu partagé n’est pas pris en charge par la zone de saisie.",
   "0fc91263aa1e4422": "Le contenu partagé n’est plus disponible.",
   "d24ff457f6193230": "Le contenu partagé est déjà réservé pour le brouillon d’un autre projet.",
@@ -13819,6 +13850,24 @@
   "562eeedc0de805fe": "Aucun autre dépôt",
   "e290137d462c8040": "Portez ce vieux whisky au juge blond qui fume.",
   "db6e935f737ae3c0": "Les messages, libellés et titres s’adaptent à cette taille.",
+  "fa19d6dfe885a810": "Confortable",
+  "82489df317cb56f7": "Large",
+  "238e97d628be7d44": "Pleine largeur",
+  "6e884c1f8bd20472": "Mot",
+  "355a2fee28a2a337": "Barres",
+  "ae718f151c87307e": "Interface",
+  "8f3d078ad0b3d58a": "Contraste",
+  "da40b3b52a1803dc": [["percent"], " %"],
+  "0652b727552bc684": "Opacité du verre",
+  "32c32aa9d218981f": "Largeur de la discussion",
+  "ed11c79aa6b8865d": "Affichage de l’effort",
+  "d4b42150730ee0c9": "Vitesse des animations",
+  "d8ad5a3e2b66e065": "Désactivées",
+  "2ab07cf04980ba97": [["duration"], " ms"],
+  "736c115ef8e0df5f": "Étiquettes d’environnement",
+  "6b796deeb9053e9a": ["Afficher le badge ", ["stage"], " à côté du titre T3 Code."],
+  "a46c9cefdf90689d": "Garder le contexte de la zone de saisie visible",
+  "340caf62fe9fc213": "Afficher le checkout et la branche au-dessus de la zone de saisie après le démarrage d’un fil.",
   "742e09370bcf1022": "Afficher les formules",
   "9ff87c5ddac074d5": "Définit uniquement l’apparence claire",
   "c27acfb3ef5aa68c": "Définit uniquement l’apparence sombre",
@@ -13828,6 +13877,70 @@
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
   "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "3de1d908e2199c18": "Synchroniser avec vos autres appareils",
+  "c20088633cae8f6c": "Ces réglages vous suivent sur chaque appareil synchronisé avec les mêmes hôtes. Désactivez-en un pour garder la valeur propre à cet appareil.",
+  "db0456155fd8ddc4": "Synchroniser mes réglages avec ces hôtes",
+  "260bea7c91f25b15": "Retirer de ma synchronisation des réglages",
+  "470aaeaa9f379068": "Inclure dans ma synchronisation des réglages",
+  "3accb9f51b419e09": "Impossible de modifier la synchronisation des réglages.",
+  "9fffdab2bbae3c07": "Seul le groupe de synchronisation des réglages de l’hôte reçoit ces réglages : son app, les appareils du compte auquel il est lié et les clients qu’un membre ajoute. Désactiver un hôte arrête la synchronisation ; cela ne supprime pas les copies déjà présentes sur cet hôte ou sur vos autres appareils.",
+  "4a66bc0d577d406f": "Cette image est trop détaillée pour être enregistrée.",
+  "c7d44b81a30a1d2a": "Impossible de lire cette image.",
+  "25ac5759154f44e1": "Synchroniser cet arrière-plan avec vos autres appareils ?",
+  "f5da4e677091dfc7": [
+    "Synchroniser cet arrière-plan avec vos autres appareils ? (",
+    ["size"],
+    " Mo)"
+  ],
+  "5974950ee8d12b32": "Nouvel arrière-plan d’un autre appareil. Le télécharger ?",
+  "30680ae25c76c80c": [
+    "Nouvel arrière-plan d’un autre appareil (",
+    ["size"],
+    " Mo). Le télécharger ?"
+  ],
+  "84878821b7716552": "Vos autres appareils demandent avant de le télécharger.",
+  "cbd99f5ca7c077b9": "Tant que vous ne l’avez pas téléchargé, cet appareil garde son arrière-plan actuel.",
+  "8274ccf6c4d2d7e2": "Garder sur cet appareil",
+  "2591ec94cfa8ee25": "Toujours synchroniser",
+  "1642eef4690eb934": "Toujours télécharger",
+  "368eb73a01ecd1b4": "Synchroniser",
+  "a2574f8f3909bcee": "Télécharger",
+  "726e44c1a56e4a44": "Arrière-plan",
+  "061b2664606d9b8c": "Remplir",
+  "39ffa14cd2534f52": "Ajuster",
+  "1e053317c1eca5a7": "Étirer",
+  "a98b6d6cf534e928": "Position horizontale",
+  "9e032ca9ce49872f": "Position verticale",
+  "12867cfe2031f14f": "Opacité",
+  "2ab5f8b81a1fa373": "Flou",
+  "b1d88c478af31f6c": "Affiché derrière la discussion. La luminosité, le contraste, la saturation et la mosaïque réglés sur le web ne s’affichent que là-bas.",
+  "293e307053f4be76": "Choisir un arrière-plan",
+  "a6b0adac2624bee0": "Changer d’arrière-plan",
+  "1138997c1ac3d6bf": "Supprimer l’arrière-plan",
+  "19cf530acb8c9503": "Redemander avant de transférer les arrière-plans",
+  "7398f711ddfa4c47": "Les arrière-plans sont transférés sans demander.",
+  "a030cae10a315eb6": "Serveur de développement",
+  "7e061a21f32d4640": "Agent",
+  "96dbbbeda9fe9308": "Terminal",
+  "435d00256ca16f9e": "Ouverture...",
+  "0cd65deb55aac586": ["Ouvrir ", ["address"]],
+  "9280baf3e54f17fa": ["Arrêter ", ["address"]],
+  "e27c3cb211880df1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " serveur de développement en cours"],
+        "other": [["count"], " serveurs de développement en cours"]
+      }
+    ]
+  ],
+  "3ffb76512b2935db": "Prompt",
+  "4fcf12ad277e7e77": "Police",
+  "f5e714f5e7c7bc2d": "Police du texte",
+  "387ea5fb85d906c3": "Police à chasse fixe",
+  "9b8fe2a22c30c389": "Corrige le test de connexion instable, puis lance toute la suite.",
+  "0071f709ee4bcb66": "Couleur hexadécimale personnalisée",
   "206e7ded56e57bd0": "Enregistré dans Photos",
   "3ddbe29369a0f958": "La vidéo est trop volumineuse pour être partagée en tant que fichier",
   "83eb023509d8d7e6": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la dans Photos ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
@@ -16271,7 +16384,7 @@
   "a075d846d0c9faef": "Dossier où les nouveaux worktrees sont créés, sur n’importe quel disque, comme D:\\worktrees ou ~/worktrees. Les worktrees existants restent où ils sont. Laissez vide pour utiliser le dossier T3 home.",
   "6fa11b856d8f549e": "Masquer les fenêtres de console des agents",
   "ca80797f56d1afc9": "Sous Windows, les commandes des agents n’ouvrent aucune fenêtre de console. Prend effet au redémarrage de T3 Code.",
-  "766ac15111ded565": "Processus, utilisation des ressources, traces et export de télémétrie, un environnement à la fois.",
+  "d147b883512d647c": "Confidentialité, processus, utilisation des ressources, traces et export de télémétrie, un environnement à la fois.",
   "487917a81bc6728b": "Voir les diagnostics",
   "22c957b2e2915779": "Utilisez le filtre ci-dessus pour sélectionner un environnement connecté.",
   "3bd03a26daa6efd5": "Cette connexion n'a pas accès aux diagnostics.",
@@ -16359,6 +16472,7 @@
     ["environment"],
     "."
   ],
+  "8a06bff30185bcee": "Enregistrer les paramètres de confidentialité",
   "c57f169335ea63cd": "Tester",
   "6ff3ada1d0775bdc": ["En cours : ", ["url"], " depuis ", ["variable"]],
   "a76cebf7a5f13501": ["En cours : désactivé par ", ["variable"]],
@@ -16822,6 +16936,78 @@
   "484ceaf108455dc3": "Faire confiance à mes appareils du tailnet",
   "63ddff3d9ad477cc": "Vos autres appareils de ce tailnet, connectés à Tailscale avec votre compte, se connectent sans code d'appairage. Les appareils tagués et ceux d'autres personnes en ont toujours besoin.",
   "9fbddd4a55d83071": "Impossible de modifier la confiance envers le tailnet.",
+  "d20b3699ebfdc534": "Carte des environnements",
+  "f72516a40690ca9b": "Chargement des associations…",
+  "ff52b2b875909a63": [
+    [
+      "machines",
+      "plural",
+      {
+        "one": [0, " machine"],
+        "other": [0, " machines"]
+      }
+    ],
+    ", ",
+    [
+      "links",
+      "plural",
+      {
+        "=0": "aucune association",
+        "one": [0, " association"],
+        "other": [0, " associations"]
+      }
+    ]
+  ],
+  "eec4e084a65c44de": [
+    [
+      "machines",
+      "plural",
+      {
+        "one": [0, " machine"],
+        "other": [0, " machines"]
+      }
+    ]
+  ],
+  "3f8d665962f5a2a4": "Non ajouté",
+  "129078f5268de503": "Relais en ligne",
+  "05ef30f104d234b1": "Relais hors ligne",
+  "d0ffdce542456c62": "Vérification de l’état du relais…",
+  "0ed43d49be8a8631": "État du relais indisponible",
+  "d3f32dede5097df3": "Impossible de charger les associations",
+  "f35cf967407cad8c": "Environnements associés est désactivé",
+  "106b99257587dee9": "Associations illisibles d’ici",
+  "eea985e0ba09609c": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Aucune association sortante",
+        "one": [0, " association sortante"],
+        "other": [0, " associations sortantes"]
+      }
+    ]
+  ],
+  "af62f47adc48f93d": "Publique",
+  "34592a8c83a457e2": "En attente",
+  "81637e5d81ca080e": "Connexion",
+  "ac1779e153e2402e": "Non utilisée",
+  "b3f75956c0383b83": "Expirée",
+  "515e51144f464bb3": "Ne répond pas",
+  "64cb46f72002c126": "En échec",
+  "2786de6f143eba15": [
+    [
+      "days",
+      "plural",
+      {
+        "one": ["Expire dans ", ["days"], " jour"],
+        "other": ["Expire dans ", ["days"], " jours"]
+      }
+    ]
+  ],
+  "61f6d6b3d5470ca7": "Éteint",
+  "de31b25d7bf54a18": "Saisissez un chemin absolu.",
+  "8b5bbdb65a618ede": "Ajouter un dossier",
+  "db732a05921a1d69": "Suivez un dépôt ou un dossier situé n’importe où sur la machine de ce projet.",
   "abf30d2b57772b3b": "Faible",
   "bba997742bff6876": "Moyen",
   "822b2e379e3b5146": "Élevé",
@@ -16875,6 +17061,43 @@
   "80dda7d46d5390cd": "Ajouter un choix",
   "5e38f7b8074332c7": ["Supprimer l’option ", ["number"]],
   "7cbfe11c63a03593": ["Modifier ", ["model"]],
+  "1cb25be99bf1762f": "Envoyer et passer au fil suivant",
+  "3aea77293f8d6d99": "Puis ouvrir le fil suivant de votre liste",
+  "7d63b633f9abbc41": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["closed"], " pull request fermée sur ", ["total"]],
+        "other": [["closed"], " pull requests fermées sur ", ["total"]]
+      }
+    ]
+  ],
+  "dd96928d63e4771d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Fermer ", ["count"], " pull request"],
+        "other": ["Fermer ", ["count"], " pull requests"]
+      }
+    ]
+  ],
+  "3e2fb6d97ffb01e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Fermer ", ["count"], " pull request ?"],
+        "other": ["Fermer ", ["count"], " pull requests ?"]
+      }
+    ]
+  ],
+  "9d2f588d3e6ffaba": "Elles seront fermées sans fusionner leurs modifications.",
+  "dea15fa21080d913": "Sélectionnez les pull requests à fermer",
+  "dec3f36d43b4e6f4": "Sélectionner",
+  "0d7d948a192eb2c5": "Désélectionne cette pull request.",
+  "afe81667de20267e": "Sélectionne cette pull request à fermer.",
   "a18ad75272919742": "Fils récents : suivant",
   "ce5ca2a15e248983": "Fils récents : précédent",
   "b81f5fc9003057ee": "Fil : tour précédent",

@@ -215,6 +215,11 @@ export function usePullRequestListActions(
               image: "xmark",
               attributes: { destructive: true },
             },
+            {
+              id: "select",
+              title: gt({ context: "verb, enters multi-select mode for pull requests" })`Select`,
+              image: "checkmark.circle",
+            },
           ]
         : writableEnvironments.has(entry.environmentId) && entry.state === "closed"
           ? [
@@ -238,5 +243,5 @@ export function usePullRequestListActions(
       },
     ];
   };
-  return { actions, select, busyKey };
+  return { actions, select, busyKey, writableEnvironments };
 }

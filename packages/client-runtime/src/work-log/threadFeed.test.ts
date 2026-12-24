@@ -1810,6 +1810,60 @@ describe("buildThreadFeed", () => {
     }
   });
 
+  it("shows every agent of an open run, with no Show more, when subagents are cards", () => {
+    const agent = (id: string, ordinal: number): OrchestrationV2TurnItem => ({
+      ...base(id, "2026-06-20T00:00:03.000Z", ordinal),
+      completedAt: DateTime.makeUnsafe("2026-06-20T00:00:03.000Z"),
+      type: "subagent",
+      subagentId: NodeId.make(id),
+      origin: "app_owned",
+      driver: ProviderDriverKind.make("codex"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      childThreadId: sourceThreadId,
+      prompt: `Inspect ${id}`,
+      result: null,
+    });
+    const feed = buildThreadFeed([
+      projected(userMessage(), 0),
+      ...["a", "b", "c", "d"].map((id, index) => projected(agent(id, index + 1), index + 1)),
+      projected(assistantMessage("2026-06-20T00:00:05.000Z"), 5),
+    ]);
+    const latestRun = {
+      runId,
+      status: "completed" as const,
+      startedAt: "2026-06-20T00:00:01.000Z",
+      completedAt: "2026-06-20T00:00:05.000Z",
+    };
+    const agentGroups = (subagentCards: boolean) =>
+      deriveThreadFeedPresentation(
+        feed,
+        latestRun,
+        new Set([runId]),
+        new Set(),
+        null,
+        false,
+        undefined,
+        {
+          hasSubagents: true,
+          subagentCards,
+          toolCallVisibility: "showAll",
+          revealedMessageId: null,
+        },
+      ).flatMap((entry) =>
+        entry.type === "activity-group"
+          ? [
+              {
+                ids: entry.activities.map((a) => a.projectedItem.item.id),
+                toggle: entry.agentToggle,
+              },
+            ]
+          : [],
+      );
+
+    expect(agentGroups(false)).toMatchObject([{ ids: ["a", "b"], toggle: { count: 2 } }]);
+    expect(agentGroups(true)).toEqual([{ ids: ["a", "b", "c", "d"], toggle: undefined }]);
+  });
+
   it("folds each run of a provider-native subagent thread like a normal turn", () => {
     const runless = <T extends OrchestrationV2TurnItem>(item: T, id: string, ordinal: number) => ({
       ...item,

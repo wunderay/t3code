@@ -120,6 +120,14 @@ export function filterCommandPaletteItems(
   return [...wholeNames, ...phrases, ...ranked, ...fromMessages];
 }
 
+/** As on web: listed while a connected environment has Workflows turned on in Labs. */
+export function workflowsReachable<K>(
+  connected: ReadonlyArray<K>,
+  serverConfigs: ReadonlyMap<K, { readonly settings: { readonly workflowsEnabled: boolean } }>,
+) {
+  return connected.some((id) => serverConfigs.get(id)?.settings.workflowsEnabled === true);
+}
+
 export function nextPaletteIndex(index: number, direction: -1 | 1, count: number) {
   return count === 0 ? 0 : (index + direction + count) % count;
 }

@@ -40,6 +40,9 @@ import { pullRequestViewMatches } from "./pullRequestSavedViews";
 import { usePullRequestList } from "./usePullRequestList";
 import { usePullRequestListControls } from "./usePullRequestListControls";
 import { usePullRequestListActions } from "./usePullRequestListActions";
+import { usePullRequestCloseSelection } from "./PullRequestCloseSelection";
+import { useStableCallback } from "../../lib/useStableCallback";
+import { canBatchClosePullRequest } from "./pullRequestCloseSelection";
 import {
   distinctIgnoringCase,
   filterPullRequestList,
@@ -184,7 +187,7 @@ export function PullRequestsScreen(
         environment.connectionState === "connected",
     ),
   );
-  const { actions, select, busyKey } = usePullRequestListActions(
+  const { actions, select, busyKey, writableEnvironments } = usePullRequestListActions(
     connectedTargets.map((target) => target.environmentId),
     result.updateEntry,
   );
@@ -217,6 +220,16 @@ export function PullRequestsScreen(
         coveredRepositories,
       ),
     [result.entries, controls, query, result.data, connectedEnvironmentIds, coveredRepositories],
+  );
+  const closeSelection = usePullRequestCloseSelection(
+    entries,
+    writableEnvironments,
+    busyKey,
+    result.updateEntry,
+  );
+  const [selectionBarHeight, setSelectionBarHeight] = useState(0);
+  const onRowAction = useStableCallback((item: EnvironmentPullRequestListEntry, action: string) =>
+    action === "select" ? closeSelection.start(item) : select(item, action),
   );
   const facets = pullRequestListFacets(result.entries);
   const [knownFacets, setKnownFacets] = useState({ environmentId, source: facets, ...facets });
@@ -295,10 +308,19 @@ export function PullRequestsScreen(
       item={item}
       onSelect={selectPullRequest}
       getActions={actions}
-      onAction={select}
+      onAction={onRowAction}
       busy={busyKey === pullRequestKey(item)}
       selected={selectedKey === pullRequestKey(item)}
       sidebar={sidebar}
+      multiSelect={
+        closeSelection.active
+          ? {
+              checked: closeSelection.selectedKeys.has(pullRequestKey(item)),
+              enabled: canBatchClosePullRequest(item, { writableEnvironments, busyKey }),
+              onToggle: closeSelection.toggle,
+            }
+          : undefined
+      }
     />
   );
   const list = (
@@ -306,7 +328,7 @@ export function PullRequestsScreen(
       <LegendList
         ref={listRef}
         data={entries}
-        extraData={`${selectedKey}:${busyKey}`}
+        extraData={`${selectedKey}:${busyKey}:${closeSelection.active}:${[...closeSelection.selectedKeys].join(" ")}`}
         keyExtractor={pullRequestKey}
         itemsAreEqual={pullRequestListRowsAreEqual}
         estimatedItemSize={88}
@@ -337,7 +359,9 @@ export function PullRequestsScreen(
           initialScrollOffset > 0 ? initialScrollOffset - contentTopInset : undefined
         }
         contentContainerStyle={{
-          paddingBottom: Math.max(bottomSafeArea, workspace.bottomClearance),
+          paddingBottom:
+            Math.max(bottomSafeArea, workspace.bottomClearance) +
+            (closeSelection.bar ? selectionBarHeight + 16 : 0),
         }}
         onScroll={(event) => {
           workspace.recordScrollOffset(
@@ -389,6 +413,14 @@ export function PullRequestsScreen(
                   />
                 }
                 filters={filters}
+                selectionActive={closeSelection.active}
+                onToggleSelectionMode={
+                  closeSelection.active
+                    ? closeSelection.cancel
+                    : closeSelection.closableCount > 0
+                      ? () => closeSelection.start()
+                      : undefined
+                }
               />
               {result.data?.errors.length ? (
                 <View key={JSON.stringify(targets)}>
@@ -480,6 +512,15 @@ export function PullRequestsScreen(
           )
         }
       />
+      {closeSelection.bar ? (
+        <View
+          className="absolute left-3 right-3"
+          style={{ bottom: Math.max(bottomSafeArea, workspace.bottomClearance) + 8 }}
+          onLayout={(event) => setSelectionBarHeight(event.nativeEvent.layout.height)}
+        >
+          {closeSelection.bar}
+        </View>
+      ) : null}
     </View>
   );
   return props.renderFrame

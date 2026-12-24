@@ -15,16 +15,41 @@ import {
 import {
   type ClientSettingsPatch,
   type ClientSettings,
+  ClientSettingsSchema,
   DEFAULT_CLIENT_SETTINGS,
   type EnvironmentIdentificationMode,
+  SYNCED_APPEARANCE_SETTING_KEYS,
+  SYNCED_CLIENT_SETTING_KEYS,
+  SYNCED_SETTING_KEYS,
   type UnifiedSettings,
 } from "@t3tools/contracts/settings";
+import {
+  deviceOnlyChange,
+  makeImageSyncConsent,
+  makeSettingsSyncRunner,
+  receiveSyncedImage,
+  sendSyncedSettings,
+  SYNCED_IMAGE_SETTING_KEY,
+  syncCallOutcome,
+  syncedImageHash,
+  type SettingsSyncHost,
+  stampSyncedSettingChanges,
+} from "@t3tools/client-runtime/state/settings-sync";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import {
+  applySyncedAppearance,
+  isSyncedAppearanceValue,
+  localBackgroundImage,
+  readSyncedAppearance,
+  subscribeToSyncedAppearance,
+  SYNCED_APPEARANCE_DEFAULTS,
+} from "~/appearanceSync";
+import { askBackgroundSync } from "~/backgroundSyncPrompt";
 import { ensureLocalApi } from "~/localApi";
 import { subscribeBrowserClientSettingsWrites } from "~/clientPersistenceStorage";
 import {
@@ -41,6 +66,7 @@ import {
 import * as Equal from "effect/Equal";
 import * as Struct from "effect/Struct";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { toastManager } from "~/components/ui/toast";
 import { isHostedStaticApp } from "~/hostedPairing";
@@ -50,7 +76,12 @@ import { useEnvironments, usePrimaryEnvironment } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useTheme } from "./useTheme";
 import { type M, useMessages, msg } from "gt-react";
-import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import {
+  environmentSession,
+  readEnvironmentScope,
+  sessionHasScope,
+  useEnvironmentScope,
+} from "~/state/session";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 const CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE = "[CLIENT_SETTINGS]";
@@ -206,7 +237,8 @@ export function persistClientSettingsPatch(
   if (deferPatch) {
     deferredClientSettingsPatchCount += 1;
   } else {
-    replaceClientSettingsSnapshot({ ...getClientSettingsSnapshot(), ...patch });
+    const current = getClientSettingsSnapshot();
+    replaceClientSettingsSnapshot(withSyncStamps(current, { ...current, ...patch }));
   }
   return enqueueClientSettingsPersistence(async () => {
     if (deferPatch) {
@@ -223,7 +255,7 @@ export function persistClientSettingsPatch(
     if (
       !Object.entries(patch).every(([key, value]) => current[key as keyof ClientSettings] === value)
     ) {
-      replaceClientSettingsSnapshot({ ...current, ...patch });
+      replaceClientSettingsSnapshot(withSyncStamps(current, { ...current, ...patch }));
     }
     await persist(getClientSettingsSnapshot());
   }).catch((error) => {
@@ -234,10 +266,31 @@ export function persistClientSettingsPatch(
   });
 }
 
+/** A person's change to a synced setting is stamped so it wins on their other devices. */
+function withSyncStamps(previous: ClientSettings, next: ClientSettings): ClientSettings {
+  const versions = stampSyncedSettingChanges({
+    keys: SYNCED_CLIENT_SETTING_KEYS,
+    previous,
+    next,
+    versions: next.syncedSettingVersions,
+    deviceOnly: next.deviceOnlySettings,
+    now: Date.now(),
+  });
+  return versions ? { ...next, syncedSettingVersions: versions } : next;
+}
+
 /** Reapply to newer snapshots after pending writes to avoid losing concurrent changes. */
-export async function persistClientSettingsUpdate(
+export function persistClientSettingsUpdate(
   update: (current: ClientSettings) => ClientSettings,
   persist: (settings: ClientSettings) => Promise<void> = defaultClientSettingsPersistence,
+): Promise<ClientSettings> {
+  return updateClientSettingsSnapshot(update, persist, true);
+}
+
+async function updateClientSettingsSnapshot(
+  update: (current: ClientSettings) => ClientSettings,
+  persist: (settings: ClientSettings) => Promise<void>,
+  stamp: boolean,
 ): Promise<ClientSettings> {
   return enqueueClientSettingsPersistence(async () => {
     if (clientSettingsHydrationStatus !== "ready") {
@@ -245,7 +298,7 @@ export async function persistClientSettingsUpdate(
     }
     for (;;) {
       const current = getClientSettingsSnapshot();
-      const next = update(current);
+      const next = stamp ? withSyncStamps(current, update(current)) : update(current);
       await persist(next);
       if (getClientSettingsSnapshot() === current) {
         replaceClientSettingsSnapshot(next);
@@ -386,6 +439,288 @@ export function startModelPreferencesMigration(): () => void {
   return () => {
     for (const unsubscribe of unsubscribes) unsubscribe();
   };
+}
+
+const syncedClientSettingGuards = new Map(
+  SYNCED_CLIENT_SETTING_KEYS.map((key) => [
+    key as string,
+    Schema.is(ClientSettingsSchema.fields[key]),
+  ]),
+);
+
+const settingsSyncHostsAtom = Atom.make((get) =>
+  get(modelPreferencesMigrationTargetsAtom).map(({ environmentId, generation, settings }) => ({
+    environmentId,
+    generation,
+    synced: settings.syncedClientSettings,
+    mayConfigure: sessionHasScope(
+      get(environmentSession.sessionStateAtom(environmentId)),
+      AuthSettingsWriteScope,
+    ),
+  })),
+).pipe(Atom.withLabel("web-settings-sync-hosts"));
+
+const SYNCED_DEFAULTS = { ...DEFAULT_CLIENT_SETTINGS, ...SYNCED_APPEARANCE_DEFAULTS };
+const APPEARANCE_KEYS = new Set<string>(SYNCED_APPEARANCE_SETTING_KEYS);
+
+let rerunClientSettingsSync: (() => void) | null = null;
+
+const backgroundConsent = makeImageSyncConsent({
+  ask: askBackgroundSync,
+  save: ({ confirmUpload, confirmDownload, declinedHash, deviceOnly }) =>
+    void persistClientSettingsUpdate((current) => ({
+      ...current,
+      ...(confirmUpload === undefined ? {} : { backgroundSyncConfirmUpload: confirmUpload }),
+      ...(confirmDownload === undefined ? {} : { backgroundSyncConfirmDownload: confirmDownload }),
+      ...(declinedHash === undefined ? {} : { backgroundSyncDeclinedHash: declinedHash }),
+      ...(deviceOnly ? deviceOnlyChange(current, [SYNCED_IMAGE_SETTING_KEY], true) : {}),
+    })),
+  rerun: () => rerunClientSettingsSync?.(),
+});
+
+/** Asks again before backgrounds move, after the person said not to. */
+export function resetBackgroundSyncQuestions(): Promise<ClientSettings> {
+  return persistClientSettingsUpdate((current) => ({
+    ...current,
+    backgroundSyncConfirmUpload: true,
+    backgroundSyncConfirmDownload: true,
+    backgroundSyncDeclinedHash: "",
+  }));
+}
+
+/** Theme and background live outside the client settings; sync plans them alongside. */
+function planClientSettingsSync(settings: ClientSettings, hosts: readonly SettingsSyncHost[]) {
+  return backgroundConsent.plan(
+    {
+      keys: SYNCED_SETTING_KEYS,
+      local: { ...settings, ...readSyncedAppearance() },
+      defaults: SYNCED_DEFAULTS,
+      versions: settings.syncedSettingVersions,
+      deviceOnly: settings.deviceOnlySettings,
+      hosts,
+      isValid: (key, value) =>
+        APPEARANCE_KEYS.has(key)
+          ? isSyncedAppearanceValue(key, value)
+          : (syncedClientSettingGuards.get(key)?.(value) ?? false),
+      now: Date.now(),
+    },
+    {
+      confirmDownload: settings.backgroundSyncConfirmDownload,
+      declined: settings.backgroundSyncDeclinedHash,
+      hasImage: (hash) => localBackgroundImage(hash) !== null,
+    },
+  );
+}
+
+// What this device's theme and background were when sync last looked, to tell a change apart.
+let appearanceBaseline: Record<string, unknown> | null = null;
+
+/** Stamps a theme or background the person changed here, so it wins on their other devices. */
+function stampAppearanceChanges(): void {
+  if (clientSettingsHydrationStatus !== "ready") return;
+  const next = readSyncedAppearance();
+  const previous = appearanceBaseline ?? next;
+  appearanceBaseline = next;
+  const current = clientSettingsSnapshot;
+  if (
+    stampSyncedSettingChanges({
+      keys: SYNCED_APPEARANCE_SETTING_KEYS,
+      previous,
+      next,
+      versions: current.syncedSettingVersions,
+      deviceOnly: current.deviceOnlySettings,
+      now: Date.now(),
+    }) === null
+  ) {
+    return;
+  }
+  void updateClientSettingsSnapshot(
+    (settings) => ({
+      ...settings,
+      syncedSettingVersions:
+        stampSyncedSettingChanges({
+          keys: SYNCED_APPEARANCE_SETTING_KEYS,
+          previous,
+          next,
+          versions: settings.syncedSettingVersions,
+          deviceOnly: settings.deviceOnlySettings,
+          now: Date.now(),
+        }) ?? settings.syncedSettingVersions,
+    }),
+    defaultClientSettingsPersistence,
+    false,
+  ).catch((error) => {
+    console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} sync failed`, {
+      operation: "sync",
+      ...safeErrorLogAttributes(error),
+    });
+  });
+}
+
+/** Takes the hosts' theme and background; resolves false when the image could not be fetched. */
+async function adoptSyncedAppearance(
+  adopt: Readonly<Record<string, unknown>>,
+  hosts: readonly SettingsSyncHost[],
+): Promise<boolean> {
+  const appearance = Object.fromEntries(
+    Object.entries(adopt).filter(([key]) => APPEARANCE_KEYS.has(key)),
+  );
+  if (Object.keys(appearance).length === 0) return true;
+  const hash = syncedImageHash(appearance.backgroundImage);
+  const image =
+    hash === null || localBackgroundImage(hash) !== null
+      ? null
+      : await receiveSyncedImage(hosts, hash, async (environmentId, wanted) => {
+          const result = await runAtomCommand(
+            appAtomRegistry,
+            serverEnvironment.getSyncedBackgroundImage,
+            { environmentId, input: { hash: wanted } },
+            { reportFailure: false },
+          );
+          return result._tag === "Success" ? (result.value?.image ?? null) : null;
+        });
+  if (hash !== null && image === null && localBackgroundImage(hash) === null) return false;
+  // Adopted values are the other devices' choices, not changes made here.
+  appearanceBaseline = { ...readSyncedAppearance(), ...appearance };
+  await applySyncedAppearance(appearance, image);
+  return true;
+}
+
+/** Takes the hosts' newer values without stamping them as this device's own choices. */
+export async function adoptSyncedClientSettings(hosts: readonly SettingsSyncHost[]): Promise<void> {
+  try {
+    const { adopt } = planClientSettingsSync(clientSettingsSnapshot, hosts);
+    if (!(await adoptSyncedAppearance(adopt, hosts))) return;
+  } catch (error) {
+    console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} sync failed`, {
+      operation: "sync",
+      ...safeErrorLogAttributes(error),
+    });
+    return;
+  }
+  await updateClientSettingsSnapshot(
+    (current) => {
+      const next = planClientSettingsSync(current, hosts);
+      return {
+        ...current,
+        ...Object.fromEntries(
+          Object.entries(next.adopt).filter(([key]) => !APPEARANCE_KEYS.has(key)),
+        ),
+        syncedSettingVersions: next.versions ?? current.syncedSettingVersions,
+      };
+    },
+    defaultClientSettingsPersistence,
+    false,
+  ).catch((error) => {
+    console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} sync failed`, {
+      operation: "sync",
+      ...safeErrorLogAttributes(error),
+    });
+  });
+}
+
+/** Keeps this device's client settings and those of the person's other devices in step. */
+export function startClientSettingsSync(): () => void {
+  const sync = makeSettingsSyncRunner({
+    read: () => (clientSettingsHydrationStatus === "ready" ? clientSettingsSnapshot : null),
+    hosts: () =>
+      appAtomRegistry.get(settingsSyncHostsAtom).map((host) => ({
+        ...host,
+        syncEnabled: clientSettingsSnapshot.settingsSyncEnvironmentIds.includes(host.environmentId),
+      })),
+    plan: planClientSettingsSync,
+    adopt: adoptSyncedClientSettings,
+    write: (environmentId, patch) =>
+      sendSyncedSettings(
+        {
+          image: localBackgroundImage,
+          stored: async (hash) => {
+            const result = await runAtomCommand(
+              appAtomRegistry,
+              serverEnvironment.hasSyncedBackgroundImage,
+              { environmentId, input: { hash } },
+              { reportFailure: false },
+            );
+            return result._tag === "Success" ? result.value : syncCallOutcome(result);
+          },
+          confirmUpload: (image) =>
+            backgroundConsent.confirmUpload(
+              image,
+              clientSettingsSnapshot.backgroundSyncConfirmUpload,
+            ),
+          upload: async (image) => {
+            const result = await runAtomCommand(
+              appAtomRegistry,
+              serverEnvironment.putSyncedBackgroundImage,
+              { environmentId, input: { image } },
+              { reportFailure: false },
+            );
+            return result._tag === "Success" ? result.value.hash : null;
+          },
+          update: async (synced) =>
+            syncCallOutcome(
+              await runAtomCommand(
+                appAtomRegistry,
+                serverEnvironment.putSyncedClientSettings,
+                { environmentId, input: { entries: synced } },
+                { reportFailure: false },
+              ),
+            ),
+        },
+        patch,
+      ),
+  });
+  const run = () => void sync();
+  rerunClientSettingsSync = run;
+  const unsubscribes = [
+    appAtomRegistry.subscribe(settingsSyncHostsAtom, run),
+    subscribeClientSettings(run),
+    subscribeClientSettingsHydration(() => {
+      stampAppearanceChanges();
+      run();
+    }),
+    subscribeToSyncedAppearance(() => {
+      stampAppearanceChanges();
+      run();
+    }),
+  ];
+  stampAppearanceChanges();
+  run();
+  return () => {
+    rerunClientSettingsSync = null;
+    for (const unsubscribe of unsubscribes) unsubscribe();
+  };
+}
+
+/** Whether any of these settings is kept on this device instead of following the others. */
+export function useClientSettingsDeviceOnly(keys: readonly string[]): boolean {
+  return useClientSettings((settings) =>
+    keys.some((key) => settings.deviceOnlySettings.includes(key)),
+  );
+}
+
+export function setClientSettingsDeviceOnly(
+  keys: readonly string[],
+  deviceOnly: boolean,
+): Promise<ClientSettings> {
+  return persistClientSettingsUpdate((current) => ({
+    ...current,
+    ...deviceOnlyChange(current, keys, deviceOnly),
+  }));
+}
+
+/** Opts an environment in or out of this device's settings sync. */
+export function setSettingsSyncWithEnvironment(
+  environmentId: EnvironmentId,
+  enabled: boolean,
+): Promise<ClientSettings> {
+  return persistClientSettingsUpdate((current) => {
+    const others = current.settingsSyncEnvironmentIds.filter((id) => id !== environmentId);
+    return {
+      ...current,
+      settingsSyncEnvironmentIds: enabled ? [...others, environmentId] : others,
+    };
+  });
 }
 
 export function useMergedSettings<T = UnifiedSettings>(

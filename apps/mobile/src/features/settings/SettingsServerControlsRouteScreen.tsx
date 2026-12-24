@@ -981,7 +981,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                 {!projectSelected ? (
                   <SettingsSection
                     title={gt`Diagnostics`}
-                    footer={gt`Processes, resource use, traces and telemetry export, one environment at a time.`}
+                    footer={gt`Privacy, processes, resource use, traces and telemetry export, one environment at a time.`}
                   >
                     {selectedTargets.map((target) => (
                       <SettingsRow

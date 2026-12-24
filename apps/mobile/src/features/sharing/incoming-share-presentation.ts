@@ -64,3 +64,10 @@ export function transitionIncomingSharePresentation(
     shareIdToPresent: input.pendingShareId,
   };
 }
+
+/** A share reserved for a project resumes its interrupted new-task import; others offer a choice. */
+export function incomingShareEntry(share: {
+  readonly destination?: unknown;
+}): "newTask" | "destinationChoice" {
+  return share.destination === undefined ? "destinationChoice" : "newTask";
+}

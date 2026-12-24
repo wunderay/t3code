@@ -31,6 +31,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import {
+  machineBetaLockReason,
   managedSettingReason,
   resolveMobileSettingsTargets,
   uniformMobileSetting,
@@ -44,6 +45,8 @@ export function SettingsLabsRouteScreen() {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const boringSidebarEnabled =
     AsyncResult.isSuccess(preferences) && preferences.value.boringSidebarEnabled === true;
+  const boringSidebarMultilineRows =
+    AsyncResult.isSuccess(preferences) && preferences.value.boringSidebarMultilineRows === true;
 
   // Preference load errors resolve to empty preferences, so this only waits out the first read.
   if (!AsyncResult.isSuccess(preferences))
@@ -114,6 +117,17 @@ export function SettingsLabsRouteScreen() {
                 void savePreferences({ boringSidebarEnabled: value });
               }}
             />
+            {boringSidebarEnabled ? (
+              <SettingsSwitchRow
+                icon="text.alignleft"
+                label={gt`Two-line folder rows`}
+                subtitle={gt`Show folder threads on two lines: the title, then the items you place on the thread card in Appearance > Thread rows.`}
+                value={boringSidebarMultilineRows}
+                onValueChange={(value) => {
+                  void savePreferences({ boringSidebarMultilineRows: value });
+                }}
+              />
+            ) : null}
             <SettingsSwitchRow
               icon="paintbrush"
               label={gt`Group color background`}
@@ -154,6 +168,12 @@ export function SettingsLabsRouteScreen() {
           icon="arrow.down.right.and.arrow.up.left"
           setting="backgroundCompactionEnabled"
           description={m(backgroundCompactionDescription)}
+        />
+        <MachineBetaSection
+          title={gt`Guest links`}
+          icon="person.badge.plus"
+          setting="guestSharingEnabled"
+          description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs T3 Connect on that machine. Turning it off stops every guest link.`}
         />
         <MachineBetaSection
           title={gt`MCP gateway`}
@@ -416,6 +436,7 @@ type MachineBetaSetting =
   | "workflowsEnabled"
   | "threadGroupsEnabled"
   | "backgroundCompactionEnabled"
+  | "guestSharingEnabled"
   | "mcpGatewayEnabled";
 
 /** One switch per connected machine that offers the beta, since each machine's own setting decides. */
@@ -433,6 +454,7 @@ function MachineBetaSection({
   readonly description: string;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { environments } = useEnvironments();
   const supported = environments.filter(
     (environment) =>
@@ -452,19 +474,16 @@ function MachineBetaSection({
       <SettingsSection title={gt`Beta: ${{ feature: title }}`}>
         {supported.map((environment) => {
           const policy = environment.serverConfig?.managedPolicy;
-          const managed = isManagedSettingPath(policy, setting);
+          const on = environment.serverConfig?.settings[setting] === true;
+          const lockReason = machineBetaLockReason(policy, setting, on, m);
           return (
             <View key={environment.environmentId}>
               <SettingsSwitchRow
                 icon={icon}
                 label={environment.label}
-                {...(managed
-                  ? {
-                      subtitle: gt`Managed by ${{ organization: policy?.organization }}.`,
-                    }
-                  : {})}
-                value={environment.serverConfig?.settings[setting] === true}
-                disabled={managed || !writable.has(environment.environmentId)}
+                {...(lockReason ? { subtitle: lockReason } : {})}
+                value={on}
+                disabled={lockReason !== undefined || !writable.has(environment.environmentId)}
                 onValueChange={(value) =>
                   void updateSettings({
                     environmentId: environment.environmentId,

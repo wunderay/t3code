@@ -553,16 +553,8 @@ export type TimelineLatestRun = Pick<
   "runId" | "status" | "startedAt" | "completedAt" | "turnEnded"
 >;
 
-const INLINE_AGENT_LIMIT = 3;
-
 type TurnAgents = {
   readonly running: number;
-};
-
-type AgentDisclosure = {
-  readonly groupId: string;
-  readonly count: number;
-  readonly expanded: boolean;
 };
 
 const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
@@ -732,7 +724,6 @@ type MessagesTimelineRowContent =
       createdAt: string;
       projectedItem: OrchestrationV2ProjectedTurnItem;
       subagents?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
-      agentDisclosure?: AgentDisclosure | undefined;
       resourceSummary?: boolean;
     }
   | {
@@ -998,16 +989,13 @@ function deriveUnsettledRunId(
   return isSettled ? null : latestRun.runId;
 }
 
-// Keep small live batches visible when their launching turn settles.
+// Keep live batches visible when their launching turn settles; the card holds every agent.
 function liveSubagentCardEntryIds(entries: ReadonlyArray<TimelineEntry>): ReadonlySet<string> {
   const visible = new Set<string>();
   let batch: Array<Extract<TimelineEntry, { kind: "event" }>> = [];
   const flush = () => {
     if (batch.length === 0) return;
-    if (
-      batch.length <= INLINE_AGENT_LIMIT &&
-      batch.some((entry) => isLiveSubagentTurnItem(entry.projectedItem.item))
-    ) {
+    if (batch.some((entry) => isLiveSubagentTurnItem(entry.projectedItem.item))) {
       for (const entry of batch) visible.add(entry.id);
     }
     batch = [];
@@ -2108,7 +2096,6 @@ export function deriveMessagesTimelineRows(
     ? lastResponseBoundaryIndex(timelineEntries) + 1
     : timelineEntries.length;
 
-  const agentDisclosures = new Map<string, AgentDisclosure>();
   const agentsByRun = new Map<RunId, TurnAgents>();
   let workingAgents: Extract<MessagesTimelineRow, { kind: "working" }>["agents"];
   for (const [runId, group] of turnGroups?.groupsByRunId ?? []) {
@@ -2144,20 +2131,8 @@ export function deriveMessagesTimelineRows(
     const agents = { running: countLiveSubagentTurnItems(items) };
     if (active) workingAgents = { ...agents, groupId, expanded: !collapsed };
     else agentsByRun.set(runId, agents);
-    const count = running.length + settled.length - INLINE_AGENT_LIMIT;
-    const listId = `agents:${runId}`;
-    const expanded = input.expandedWorkGroupIds?.has(listId) ?? false;
-    if (collapsed || (count > 0 && !expanded)) {
-      for (const id of [...running, ...settled].slice(collapsed ? 0 : INLINE_AGENT_LIMIT)) {
-        collapsedEntryIds.add(id);
-      }
-    }
-    if (!collapsed && count > 0) {
-      const last = agentIds.findLast(
-        (id) => !collapsedEntryIds.has(id) && !collapsedSupersededEntryIds.has(id),
-      );
-      if (last) agentDisclosures.set(last, { groupId: listId, count, expanded });
-    }
+    // Every agent stays in its SubagentGroupCard, so no inline limit hides any.
+    if (collapsed) for (const id of [...running, ...settled]) collapsedEntryIds.add(id);
     if (collapsed) {
       for (const entry of group.entries) {
         if (
@@ -2781,7 +2756,6 @@ export function deriveMessagesTimelineRows(
       ) {
         nextRows[nextRows.length - 1] = {
           ...previous,
-          agentDisclosure: agentDisclosures.get(timelineEntry.id),
           subagents: [
             ...(previous.subagents ?? [previous.projectedItem]),
             timelineEntry.projectedItem,
@@ -2794,7 +2768,6 @@ export function deriveMessagesTimelineRows(
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         projectedItem: timelineEntry.projectedItem,
-        agentDisclosure: agentDisclosures.get(timelineEntry.id),
       });
       continue;
     }
@@ -3442,7 +3415,6 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return (
         a.projectedItem === (b as typeof a).projectedItem &&
         a.resourceSummary === (b as typeof a).resourceSummary &&
-        shallow(a.agentDisclosure, (b as typeof a).agentDisclosure) &&
         Equal.equals(a.subagents, (b as typeof a).subagents)
       );
 

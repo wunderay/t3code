@@ -48,7 +48,8 @@ type ThemeSnapshot = {
 
 type DesktopThemeBridge = Pick<DesktopBridge, "setTheme">;
 
-const STORAGE_KEY = "t3code:theme";
+export const THEME_STORAGE_KEY = "t3code:theme";
+const STORAGE_KEY = THEME_STORAGE_KEY;
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
   theme: "system",
@@ -477,18 +478,23 @@ function handleSystemAppearanceChange() {
 }
 
 function handleStorageChange(e: StorageEvent) {
+  themeStorageChanged(e.key);
+}
+
+/** Applies a theme entry another tab, or settings sync, wrote; `null` for all of them. */
+export function themeStorageChanged(key: string | null): void {
   if (
-    e.key === STORAGE_KEY ||
-    e.key === THEME_FOLLOW_SYSTEM_STORAGE_KEY ||
-    e.key === THEME_APPEARANCE_MODE_STORAGE_KEY ||
-    e.key === THEME_HALVES_STORAGE_KEY
+    key === STORAGE_KEY ||
+    key === THEME_FOLLOW_SYSTEM_STORAGE_KEY ||
+    key === THEME_APPEARANCE_MODE_STORAGE_KEY ||
+    key === THEME_HALVES_STORAGE_KEY
   ) {
     applyTheme(readSnapshot(), { suppressTransitions: true });
     emitChange();
-  } else if (e.key === BACKGROUND_IMAGE_STORAGE_KEY) {
+  } else if (key === BACKGROUND_IMAGE_STORAGE_KEY) {
     backgroundImageChangedElsewhere();
-  } else if (e.key === CUSTOM_THEMES_STORAGE_KEY || e.key === null) {
-    if (e.key === null) backgroundImageChangedElsewhere();
+  } else if (key === CUSTOM_THEMES_STORAGE_KEY || key === null) {
+    if (key === null) backgroundImageChangedElsewhere();
     invalidateCustomThemes();
     lastAppliedTheme = null;
     applyTheme(readSnapshot(), { suppressTransitions: true });

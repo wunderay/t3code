@@ -96,6 +96,7 @@ import { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewR
 import { AddProjectDestinationRoute } from "./features/projects/AddProjectDestinationRoute";
 import {
   AddProjectLocalRoute,
+  AddTrackedFolderRoute,
   ThreadWorkspaceFolderRoute,
 } from "./features/projects/AddProjectLocalRoute";
 import { AddProjectNewRoute } from "./features/projects/AddProjectNewRoute";
@@ -113,6 +114,7 @@ import {
 import { NewTaskFlowProvider } from "./features/threads/new-task-flow-provider";
 import { newTaskFlowKey } from "./features/threads/new-task-flow-state";
 import { NewTaskRouteScreen } from "./features/threads/NewTaskRouteScreen";
+import { ShareDestinationScreen } from "./features/sharing/ShareDestinationScreen";
 import { ThreadIsolationRouteScreen } from "./features/threads/ThreadIsolationEditor";
 import { SettingsNavigationRouteScreen } from "./features/settings/SettingsNavigationRouteScreen";
 import { SettingsThreadRowsRouteScreen } from "./features/settings/SettingsThreadRowsRouteScreen";
@@ -134,6 +136,7 @@ import {
   SettingsIssueTrackerRouteScreen,
   SettingsSourceControlProviderRouteScreen,
 } from "./features/settings/SettingsSourceControlDetailRouteScreens";
+import { SettingsEnvironmentsMapRouteScreen } from "./features/settings/SettingsEnvironmentsMapRouteScreen";
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
 import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
@@ -202,6 +205,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   Settings: msg("Settings"),
   SettingsEnvironments: msg("Environments"),
   SettingsEnvironmentDetail: msg("Environment"),
+  SettingsEnvironmentsMap: msg("Environments map"),
   SettingsEnvironmentNewThreads: msg("Threads"),
   SettingsEnvironmentSourceControl: msg("Source control & issues"),
   SettingsSourceControlProvider: msg({
@@ -253,6 +257,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsUsage: msg("Usage"),
   ComponentCatalog: msg("UI components"),
   NewTaskProject: msg("Choose project"),
+  ShareDestination: msg("Share to"),
   NewTaskEnvironment: msg("Environment"),
   NewTaskBranch: msg("Branch"),
   NewTaskRepositories: msg("Repositories"),
@@ -301,6 +306,10 @@ const SETTINGS_SCREENS = {
   SettingsEnvironmentDetail: createNativeStackScreen({
     screen: SettingsEnvironmentDetailRouteScreen,
     linking: "settings/environments/:environmentId",
+    options: settingsPage(),
+  }),
+  SettingsEnvironmentsMap: createNativeStackScreen({
+    screen: SettingsEnvironmentsMapRouteScreen,
     options: settingsPage(),
   }),
   // Old links to New threads and Agent behavior open Threads, which absorbed them.
@@ -777,6 +786,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: { path: "new", alias: ["new/project"] },
       options: pageRoute(),
     }),
+    ShareDestination: createNativeStackScreen({
+      screen: ShareDestinationScreen,
+      options: pageRoute(),
+    }),
     NewTaskEnvironment: createNativeStackScreen({
       linking: "new/draft/environment",
       screen: NewTaskEnvironmentPickerRouteScreen,
@@ -961,6 +974,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ThreadWorkspaceFolder: createNativeStackScreen({
       screen: ThreadWorkspaceFolderRoute,
+      options: pageRoute(),
+    }),
+    AddTrackedFolder: createNativeStackScreen({
+      screen: AddTrackedFolderRoute,
       options: pageRoute(),
     }),
     ThreadWorkspace: createNativeStackScreen({

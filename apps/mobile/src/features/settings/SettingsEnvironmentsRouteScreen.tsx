@@ -120,6 +120,12 @@ export function SettingsEnvironmentsRouteScreen() {
       }
       actions={[
         {
+          accessibilityLabel: gt`Environments map`,
+          icon: "flowchart",
+          tintColor: headerIconColor,
+          onPress: () => navigation.navigate("SettingsEnvironmentsMap"),
+        },
+        {
           accessibilityLabel: gt`Add environment`,
           icon: "plus",
           tintColor: headerIconColor,

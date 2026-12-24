@@ -9,6 +9,8 @@ import {
   typedLoopbackUrl,
   configuredLoopbackUrls,
   loopbackUrlForDevice,
+  threadServerOpening,
+  watchesThreadServers,
 } from "./browserTabs";
 
 it("only searches explicit address submissions and never offers a search as a local server", () => {
@@ -56,6 +58,33 @@ it("only offers stop for a process owned by this thread on supported hosts", () 
   expect(canStopThreadServer(server, ThreadId.make("other"), true)).toBe(false);
   expect(canStopThreadServer({ ...server, pid: null }, threadId, true)).toBe(false);
   expect(canStopThreadServer({ ...server, terminal: null }, threadId, true)).toBe(false);
+});
+
+it("reads a thread's servers only while enabled, focused and in front", () => {
+  const watching = { enabled: true, focused: true, foreground: true };
+  expect(watchesThreadServers(watching)).toBe(true);
+  expect(watchesThreadServers({ ...watching, enabled: false })).toBe(false);
+  expect(watchesThreadServers({ ...watching, focused: false })).toBe(false);
+  expect(watchesThreadServers({ ...watching, foreground: false })).toBe(false);
+});
+
+it("opens a thread's server on this device through the tunnel, else in the server browser", () => {
+  const both = { tunnelOff: false, serverBrowser: true };
+  expect(threadServerOpening("http://0.0.0.0:5173/", both)).toEqual({
+    on: "device",
+    url: "http://localhost:5173/",
+  });
+  expect(threadServerOpening("http://localhost:5173/", { ...both, tunnelOff: true })).toEqual({
+    on: "browser",
+    url: "http://localhost:5173/",
+  });
+  expect(threadServerOpening("http://192.168.1.4:5173/", both)).toEqual({
+    on: "browser",
+    url: "http://192.168.1.4:5173/",
+  });
+  expect(
+    threadServerOpening("http://localhost:5173/", { tunnelOff: true, serverBrowser: false }),
+  ).toBeNull();
 });
 
 it("keeps explicit visits scoped, deduplicated and removable without recording private pages or credentials", () => {

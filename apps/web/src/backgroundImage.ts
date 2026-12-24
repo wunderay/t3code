@@ -372,9 +372,12 @@ export function backgroundImageColors(
 function isBackgroundImage(value: unknown): value is BackgroundImage {
   if (typeof value !== "object" || value === null) return false;
   const { image, palette } = value as Record<string, unknown>;
-  if (typeof image !== "string" || !STORED_IMAGE.test(image)) return false;
-  if (typeof palette !== "object" || palette === null) return false;
-  const colors = palette as Record<string, unknown>;
+  return typeof image === "string" && STORED_IMAGE.test(image) && isBackgroundPalette(palette);
+}
+
+export function isBackgroundPalette(value: unknown): value is BackgroundPalette {
+  if (typeof value !== "object" || value === null) return false;
+  const colors = value as Record<string, unknown>;
   return (["base", "accent", "highlight", "shadow"] as const).every(
     (key) => typeof colors[key] === "string" && /^#[0-9a-f]{6}$/.test(colors[key]),
   );
@@ -510,6 +513,19 @@ export async function readBackgroundImage(file: File): Promise<BackgroundImage |
     const pixels = sample.getContext("2d")!.getImageData(0, 0, sample.width, sample.height).data;
     const palette = extractBackgroundPalette(pixels);
     return { image, palette, ratio: bitmap.width / bitmap.height };
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** Samples an image's colors as `readBackgroundImage` does, for one a phone sent without them. */
+export async function sampleBackgroundPalette(image: string): Promise<BackgroundPalette> {
+  const bitmap = await createImageBitmap(dataUrlToBlob(image));
+  try {
+    const sample = drawScaled(bitmap, SAMPLE_EDGE);
+    return extractBackgroundPalette(
+      sample.getContext("2d")!.getImageData(0, 0, sample.width, sample.height).data,
+    );
   } finally {
     bitmap.close();
   }

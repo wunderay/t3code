@@ -1,11 +1,20 @@
 import { expect, it } from "vite-plus/test";
-import { collectMobileAssistantTextSelectors } from "./assistantCitationSelection";
+import {
+  assistantCitationFor,
+  collectMobileAssistantTextSelectors,
+  locateQuote,
+} from "./assistantCitationSelection";
 import {
   findAssistantCitationText,
   serializeAssistantCitation,
   expandAssistantCitationsForProvider,
 } from "@t3tools/shared/assistantCitations";
-import { EnvironmentId, ThreadId, MessageId } from "@t3tools/contracts";
+import {
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
+  EnvironmentId,
+  ThreadId,
+  MessageId,
+} from "@t3tools/contracts";
 
 it("offers distinct source choices within a block and maps recursive folds without merging occurrences", () => {
   const paragraph = `${"x".repeat(40)}**quote**${"x".repeat(40)}`;
@@ -81,4 +90,29 @@ it("offers distinct source choices within a block and maps recursive folds witho
       });
     }
   }
+});
+
+it("locates a selected quote the way Cite and Ask in side chat both need", () => {
+  const markdown = "Alpha beta.\n\nBeta again, beta.";
+  expect(locateQuote(markdown, "0:0", "  ")).toEqual({ kind: "ignore" });
+  expect(locateQuote(markdown, "0:0", "x".repeat(ASSISTANT_CITATION_MAX_TEXT_LENGTH + 1))).toEqual({
+    kind: "tooLong",
+  });
+  expect(locateQuote(markdown, "0:0", "missing")).toEqual({ kind: "notFound" });
+  const one = locateQuote(markdown, "0:0", "Alpha");
+  expect(one.kind === "found" && one.choices.length).toBe(1);
+  const many = locateQuote(markdown, "0:0", "beta");
+  expect(many.kind === "found" && many.choices.length).toBe(2);
+});
+
+it("builds a flat citation from its source and chosen selector", () => {
+  const environmentId = EnvironmentId.make("env");
+  const source = { threadId: ThreadId.make("t"), messageId: MessageId.make("m") };
+  const [choice] = collectMobileAssistantTextSelectors("Alpha beta.", "0:0", "Alpha");
+  expect(assistantCitationFor(environmentId, source, choice!.selector)).toEqual({
+    version: 1,
+    environmentId,
+    ...source,
+    ...choice!.selector,
+  });
 });

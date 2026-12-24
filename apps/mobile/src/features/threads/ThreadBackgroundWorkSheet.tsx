@@ -9,7 +9,12 @@ import {
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { pullRequestAuthorPriority } from "@t3tools/client-runtime/thread-pull-requests";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
-import type { EnvironmentId, ThreadId, ThreadPullRequestLink } from "@t3tools/contracts";
+import type {
+  DiscoveredLocalServer,
+  EnvironmentId,
+  ThreadId,
+  ThreadPullRequestLink,
+} from "@t3tools/contracts";
 import {
   isPullRequestWatchTask,
   pullRequestWatchTaskId,
@@ -20,15 +25,22 @@ import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { cn } from "../../lib/cn";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
-import { useChildThreadInputs } from "../../state/entities";
+import {
+  useChildThreadInputs,
+  useEnvironmentPreviewTunnelOff,
+  useEnvironmentServerConfig,
+} from "../../state/entities";
 import { useLinkedThreadReach } from "../../state/linkedThread";
 import { useReconciledThreadPullRequests } from "../../state/pull-request-observations";
+import { previewEnvironment } from "../../state/preview";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
 import { PullRequestDiffStats } from "../pull-requests/PullRequestPresentation";
 import { pullRequestListReviewStatus } from "../pull-requests/pullRequestList";
@@ -42,6 +54,12 @@ import { useSubagentElapsed } from "./ThreadAgentsSheet";
 import { resolveSubagentRowPresentation } from "./threadAgentsPresentation";
 import { ThreadCommandOutput, useCommandOutputStreaming } from "./thread-command-output";
 import { CommandCodeText } from "./thread-work-log";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { canStopThreadServer, threadServerOpening } from "../browser/browserTabs";
+import { previewSucceeded } from "../browser/PreviewControls";
+import { useOpenLocalPreview } from "../browser/useOpenLocalPreview";
+import { useOpenServerBrowserTab } from "../browser/useOpenServerBrowserTab";
+import { useThreadDevServers } from "../browser/useThreadDevServers";
 import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
 function AgentElapsed({ subagent }: { subagent: Parameters<typeof useSubagentElapsed>[0] }) {
@@ -128,6 +146,7 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
       }),
     );
   };
+  const devServers = useThreadDevServers(threadRef);
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <SheetHeader title={gt`Background work`} onClose={() => navigation.goBack()} />
@@ -139,7 +158,7 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
           contentContainerClassName="px-4 pt-2"
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
         >
-          {presentation === null ? (
+          {presentation === null && devServers.length === 0 ? (
             <Text className="pt-6 text-center text-sm text-foreground-muted">
               <T>Nothing running in the background.</T>
             </Text>
@@ -297,6 +316,7 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
               )}
             </View>
           ) : null}
+          {devServers.length > 0 ? <DevServerRows target={target} servers={devServers} /> : null}
         </ScrollView>
       </ScreenContent>
     </View>
@@ -428,4 +448,133 @@ function WatchRow({
       {checks ? <SymbolView name={checks.icon} size={15} tintColorClassName={checks.tint} /> : null}
     </Pressable>
   );
+}
+
+function serverKey(server: DiscoveredLocalServer) {
+  return `${server.pid}:${server.port}`;
+}
+
+/** The thread's dev servers, opened on this device where the preview tunnel allows, as on web. */
+function DevServerRows(props: {
+  readonly target: BackgroundWorkTarget;
+  readonly servers: ReadonlyArray<DiscoveredLocalServer>;
+}) {
+  const { target } = props;
+  const gt = useGT();
+  const navigation = useNavigation();
+  const openLocalPreview = useOpenLocalPreview();
+  const openTab = useOpenServerBrowserTab(target.environmentId);
+  const config = useEnvironmentServerConfig(target.environmentId);
+  const tunnelOff = useEnvironmentPreviewTunnelOff(target.environmentId);
+  const canOpen = useAtomValue(previewEnvironment.open.permissionAtom(target.environmentId));
+  const canStop = useAtomValue(
+    previewEnvironment.stopLocalServer.permissionAtom(target.environmentId),
+  );
+  const stopServer = useAtomCommand(previewEnvironment.stopLocalServer, { reportFailure: false });
+  const [busy, setBusy] = useState<{ key: string; stopping: boolean } | null>(null);
+  const capabilities = config?.environment.capabilities;
+  const open = async (server: DiscoveredLocalServer) => {
+    const opening = threadServerOpening(server.url, {
+      tunnelOff,
+      serverBrowser: capabilities?.serverBrowser === true,
+    });
+    if (opening === null || busy !== null) return;
+    void Haptics.selectionAsync();
+    if (opening.on === "device") {
+      openLocalPreview(target, opening.url, { replace: true });
+      return;
+    }
+    setBusy({ key: serverKey(server), stopping: false });
+    const tab = await openTab(target.threadId, opening.url);
+    setBusy(null);
+    if (tab === null) return;
+    navigation.dispatch(
+      StackActions.replace("ThreadBrowserPreview", { ...target, tabId: tab.tabId }),
+    );
+  };
+  const stop = (server: DiscoveredLocalServer, address: string, details: string) => {
+    const { pid, port } = server;
+    if (pid === null) return;
+    Dialog.confirm({
+      title: gt`Stop server`,
+      message: `${address}\n${details}`,
+      destructive: true,
+      confirmText: gt`Stop server`,
+      onConfirm: () => {
+        setBusy({ key: serverKey(server), stopping: true });
+        void stopServer({ environmentId: target.environmentId, input: { pid, port } })
+          .then(previewSucceeded)
+          .finally(() => setBusy(null));
+      },
+    });
+  };
+  return props.servers.map((server) => {
+    const key = serverKey(server);
+    const address = `localhost:${server.port}`;
+    const details = [
+      gt({ context: "noun, a local web server a thread started" })`Dev server`,
+      server.terminal === null
+        ? gt({ context: "who started a dev server" })`Agent`
+        : gt({ context: "who started a dev server" })`Terminal`,
+      server.processName,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const openable =
+      canOpen &&
+      threadServerOpening(server.url, {
+        tunnelOff,
+        serverBrowser: capabilities?.serverBrowser === true,
+      }) !== null;
+    const stoppable =
+      canStop && canStopThreadServer(server, target.threadId, capabilities?.localServerStop);
+    const label = (
+      <>
+        <SymbolView
+          name="globe"
+          size={15}
+          tintColorClassName="accent-foreground-muted"
+          type="monochrome"
+        />
+        <View className="min-w-0 flex-1">
+          <Text className="font-t3-medium text-sm text-foreground" numberOfLines={1}>
+            {address}
+          </Text>
+          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+            {busy?.key !== key ? details : busy.stopping ? gt`Stopping...` : gt`Opening...`}
+          </Text>
+        </View>
+      </>
+    );
+    return (
+      <View key={key} className="flex-row items-center gap-3 border-b border-border py-2">
+        {openable ? (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={gt`Open ${{ address }}`}
+            disabled={busy !== null}
+            onPress={() => void open(server)}
+            className="min-w-0 flex-1 flex-row items-center gap-3 py-1.5 active:opacity-70"
+          >
+            {label}
+          </Pressable>
+        ) : (
+          <View accessible className="min-w-0 flex-1 flex-row items-center gap-3 py-1.5">
+            {label}
+          </View>
+        )}
+        {stoppable ? (
+          <Button
+            label={gt({ context: "verb, button" })`Stop`}
+            accessibilityLabel={gt`Stop ${{ address }}`}
+            size="compact"
+            tone="text"
+            disabled={busy !== null}
+            loading={busy?.key === key && busy.stopping}
+            onPress={() => stop(server, address, details)}
+          />
+        ) : null}
+      </View>
+    );
+  });
 }

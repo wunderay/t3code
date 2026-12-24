@@ -3,6 +3,8 @@ import {
   type ProjectTrackedFolder,
   type WorkspaceScannedFolder,
 } from "@t3tools/contracts";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { fileBasename, isAbsolutePath } from "@t3tools/shared/path";
 
 /**
  * Folders a project's `.code-workspace` file lists that the project does not cover yet. The
@@ -38,4 +40,13 @@ export function appendTrackedFolders(
     next.push(folder);
   }
   return next.length > PROJECT_TRACKED_FOLDERS_MAX ? null : next;
+}
+
+/** The folder to track at a host path, named after its last segment; `null` unless absolute. */
+export function trackedFolderFromPath(path: string): ProjectTrackedFolder | null {
+  if (!isAbsolutePath(path)) return null;
+  // `ProjectTrackedFolder.name` takes at most 128 characters.
+  const basename = fileBasename(path).trimStart();
+  const name = basename.slice(0, splitsSurrogatePair(basename, 128) ? 127 : 128).trimEnd();
+  return name.length === 0 ? null : { path, name };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveComposerSendPresentation } from "./composerSendPresentation";
+import { offersSendAndAdvance, resolveComposerSendPresentation } from "./composerSendPresentation";
 
 const idle = {
   editingQueuedMessage: false,
@@ -23,5 +23,22 @@ describe("resolveComposerSendPresentation", () => {
     expect(presentation.action).toBe("queue");
     expect(presentation.alternate).toBeNull();
     expect(presentation.offersFollowUpChoice).toBe(false);
+  });
+});
+
+describe("offersSendAndAdvance", () => {
+  const offered = {
+    canAdvance: true,
+    running: false,
+    editingQueuedMessage: false,
+    dictating: false,
+  } as const;
+
+  it("is offered only in an idle thread that has a list to advance through", () => {
+    expect(offersSendAndAdvance(offered)).toBe(true);
+    expect(offersSendAndAdvance({ ...offered, canAdvance: false })).toBe(false);
+    expect(offersSendAndAdvance({ ...offered, running: true })).toBe(false);
+    expect(offersSendAndAdvance({ ...offered, editingQueuedMessage: true })).toBe(false);
+    expect(offersSendAndAdvance({ ...offered, dictating: true })).toBe(false);
   });
 });

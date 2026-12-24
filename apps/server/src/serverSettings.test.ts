@@ -2735,3 +2735,28 @@ it.effect("publishes edits made before the restored settings watch is registered
     }).pipe(Effect.provide(settingsLayer));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+it("shows the synced preferences only to the host's settings sync group", () => {
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    syncedClientSettings: {
+      speechPostProcessingPrompt: { value: "Spell my name Aoife", updatedAt: 5 },
+    },
+    settingsSyncSessionIds: ["added-phone"],
+  };
+  const seen = (syncSession?: { sessionId: string; subject: string }) => {
+    const redacted = ServerSettingsModule.redactServerSettingsForClient(settings, {
+      secretReferences: true,
+      ...(syncSession ? { syncSession } : {}),
+    });
+    return [redacted.syncedClientSettings, redacted.settingsSyncSessionIds];
+  };
+  const shown = [settings.syncedClientSettings, ["added-phone"]];
+  const hidden = [{}, []];
+  // Without settings:write, and for another person's session that has it, nothing shows.
+  assert.deepEqual(seen(), hidden);
+  assert.deepEqual(seen({ sessionId: "guest", subject: "one-time-token" }), hidden);
+  assert.deepEqual(seen({ sessionId: "desktop", subject: "desktop-bootstrap" }), shown);
+  assert.deepEqual(seen({ sessionId: "linked", subject: "cloud-connect" }), shown);
+  assert.deepEqual(seen({ sessionId: "added-phone", subject: "one-time-token" }), shown);
+});

@@ -67,3 +67,16 @@ export function resolveComposerSendPresentation(
     offersFollowUpChoice: input.canSteer,
   };
 }
+
+/**
+ * "Send and go to next thread" needs a list to advance through. As on web, only an idle thread
+ * offers it: a running one's menu is queue and steer.
+ */
+export function offersSendAndAdvance(input: {
+  readonly canAdvance: boolean;
+  readonly running: boolean;
+  readonly editingQueuedMessage: boolean;
+  readonly dictating: boolean;
+}): boolean {
+  return input.canAdvance && !input.running && !input.editingQueuedMessage && !input.dictating;
+}

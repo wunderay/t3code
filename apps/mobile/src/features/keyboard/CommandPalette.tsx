@@ -85,12 +85,14 @@ import {
   nextPaletteIndex,
   type CommandPaletteItem,
   type CommandPaletteResult,
+  workflowsReachable,
 } from "./commandPaletteItems";
 import { parseActiveThreadPath, type HardwareKeyboardCommand } from "./hardwareKeyboardCommands";
 import { threadJumpIndex } from "./threadKeyboardShortcuts";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { openSettings } from "../settings/settings-navigation";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { NAVIGATION_TAB_ICONS } from "../layout/workspace/navigation-tabs";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useProjectScopesAcrossMachines } from "../home/projects-in-sidebar-order";
 import { threadOpens } from "../../state/threadOpens";
@@ -113,6 +115,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   toggleBoringSidebar: "folder",
   environments: "desktopcomputer",
   usage: "chart.bar.xaxis",
+  workflows: NAVIGATION_TAB_ICONS.workflows,
   archive: "archivebox",
   files: "doc.text",
   agents: "person.2",
@@ -321,6 +324,7 @@ export function CommandPalette(props: {
     supportsTriage: (environmentId) =>
       serverConfigs.get(environmentId)?.environment.capabilities.triage === true,
   });
+  const canOpenWorkflows = workflowsReachable(searchEnvironmentIds, serverConfigs);
   const canTriage =
     useAtomValue(serverEnvironment.prepareTriage.permissionAtom(triageEnvironmentId)) &&
     triageEnvironmentId !== null &&
@@ -435,6 +439,15 @@ export function CommandPalette(props: {
           gt`Boring sidebar (group by project)`,
         ],
         run: () => void savePreferences({ boringSidebarEnabled: !boringSidebarEnabled }),
+      });
+    }
+    if (canOpenWorkflows) {
+      actions.push({
+        key: "workflows",
+        kind: "action",
+        title: gt`Open workflows`,
+        searchTerms: ["workflows", "workflow", "runs", "automation", "definitions", "schedule"],
+        run: () => selectTab("workflows"),
       });
     }
     if (canTriage) {
@@ -637,6 +650,7 @@ export function CommandPalette(props: {
     savePreferences,
     environments.length,
     canTriage,
+    canOpenWorkflows,
     canShareWithGuest,
     canEditFolders,
     canMoveThreads,

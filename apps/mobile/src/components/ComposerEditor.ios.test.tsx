@@ -139,7 +139,7 @@ vi.mock("../features/settings/appearance/AppearancePreferencesProvider", () => (
   useAppearancePreferences: () => ({ fontFamilies: { regular: "System" } }),
 }));
 vi.mock("../features/settings/appearance/useScaledTextRole", () => ({
-  useComposerTextRole: () => ({ fontSize: 16, lineHeight: 22 }),
+  useComposerTextRole: () => ({ fontSize: 16, lineHeight: 22, fontFamily: "System" }),
 }));
 vi.mock("../lib/uuid", () => ({ uuidv4: () => "uuid" }));
 vi.mock("../state/assets", () => ({ assetEnvironment: {} }));

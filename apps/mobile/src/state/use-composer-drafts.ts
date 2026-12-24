@@ -774,6 +774,13 @@ export function getComposerDraftSnapshot(draftKey: string): ComposerDraft {
   return normalizeDraft(appAtomRegistry.get(composerDraftsAtom)[draftKey]);
 }
 
+/** The saved draft carrying a share's import receipt: where that share already went. */
+export async function findComposerDraftHoldingShare(shareId: string): Promise<string | null> {
+  await waitForComposerDraftsLoaded();
+  const drafts = Object.entries(appAtomRegistry.get(composerDraftsAtom));
+  return drafts.find(([, draft]) => draft.importedShareIds?.includes(shareId))?.[0] ?? null;
+}
+
 export function isComposerDraftEmpty(draft: ComposerDraft): boolean {
   return isEmptyDraft(draft);
 }

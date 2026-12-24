@@ -32,7 +32,9 @@ import {
 } from "@t3tools/client-runtime/state/thread-execution";
 import { useEffect, useRef, useState } from "react";
 
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {
+  type AssistantCitation,
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   MessageId,
@@ -83,7 +85,7 @@ import {
 import { selectPendingAcknowledgedMessages } from "../features/threads/pending-thread-feed";
 import { threadAllowsProviderSwitch } from "./thread-provider-switching";
 import { appAtomRegistry } from "./atom-registry";
-import type { SideChatMessage } from "../features/threads/useStartSideChat";
+import type { SideChatStart } from "../features/threads/sideChatDraft";
 import {
   composerAttachmentUploadBlockReason,
   composerAttachmentUploadsAtom,
@@ -232,10 +234,10 @@ export function useThreadDraftForThread(input: {
 
 export function useThreadComposerState(input: {
   readonly workspaceMissing?: boolean;
-  /** Forks the thread into a side chat that gets `message`; resolves false when it did not start. */
+  /** Forks the thread into a side chat that gets `content`; resolves false when it did not start. */
   readonly startSideChat: (
     source: ScopedThreadRef,
-    message: SideChatMessage,
+    content: SideChatStart,
     settings: { readonly runtimeMode: RuntimeMode; readonly modelSelection: ModelSelection },
   ) => Promise<boolean>;
 }) {
@@ -264,6 +266,7 @@ export function useThreadComposerState(input: {
   const [isSavingQueuedEdit, setIsSavingQueuedEdit] = useState(false);
   const savingQueuedEditRef = useRef(false);
   const startingSideChatRef = useRef(false);
+  const askingInSideChatRef = useRef(false);
 
   const selectedThreadKey = selectedThreadShell
     ? scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id)
@@ -662,7 +665,7 @@ export function useThreadComposerState(input: {
     if (input.workspaceMissing) return null;
 
     // Until a side chat start settles, its draft may be only partly back in the composer.
-    if (startingSideChatRef.current) return null;
+    if (startingSideChatRef.current || askingInSideChatRef.current) return null;
     const threadKey = scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id);
     const draft = getComposerDraftSnapshot(threadKey);
     if (appAtomRegistry.get(composerContextImportsAtom)[threadKey]) return null;
@@ -754,19 +757,21 @@ export function useThreadComposerState(input: {
           return input.startSideChat(
             { environmentId: thread.environmentId, threadId: thread.id },
             {
-              ...serializeComposerMessageForServer(
-                restoreAttachmentOnlyBootstrapPrompt(
-                  sideChatCommand.prompt,
-                  prepared.attachments.length > 0,
+              message: {
+                ...serializeComposerMessageForServer(
+                  restoreAttachmentOnlyBootstrapPrompt(
+                    sideChatCommand.prompt,
+                    prepared.attachments.length > 0,
+                  ),
+                  uploadedComposerContext(draft.context, attachments, prepared.attachments),
                 ),
-                uploadedComposerContext(draft.context, attachments, prepared.attachments),
-              ),
-              attachments: prepared.attachments,
-              draftAttachments: attachments,
-              titleSeed: deriveThreadTitleSeed(
-                { text: sideChatCommand.prompt, attachments },
-                resolve,
-              ),
+                attachments: prepared.attachments,
+                draftAttachments: attachments,
+                titleSeed: deriveThreadTitleSeed(
+                  { text: sideChatCommand.prompt, attachments },
+                  resolve,
+                ),
+              },
             },
             {
               runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
@@ -1002,6 +1007,42 @@ export function useThreadComposerState(input: {
     return null;
   })();
 
+  /** Opens a side chat whose unsent draft cites `citation`, as web does; this draft stays as is. */
+  const onAskInSideChat = async (citation: AssistantCitation) => {
+    const thread = selectedThreadShell;
+    if (!thread || startingSideChatRef.current || askingInSideChatRef.current) return;
+    if (sideChatUnavailableReason !== null) {
+      Dialog.alert(resolve(msg("Side chat not started")), sideChatUnavailableReason);
+      return;
+    }
+    const draft = getComposerDraftSnapshot(scopedThreadKey(thread.environmentId, thread.id));
+    const serverConfig = selectedEnvironmentRuntime?.serverConfig;
+    const modelSelection =
+      draft.modelSelection ?? resolveThreadModelSelection(serverConfig, thread);
+    if (
+      selectedEnvironmentRuntime?.connectionState === "connected" &&
+      isModelSelectionUnavailable(serverConfig, modelSelection, thread.projectId)
+    ) {
+      const { title, detail } = describeUnavailableModelSelection(
+        serverConfig,
+        modelSelection,
+        thread.projectId,
+      );
+      Dialog.alert(title, detail);
+      return;
+    }
+    askingInSideChatRef.current = true;
+    await input
+      .startSideChat(
+        { environmentId: thread.environmentId, threadId: thread.id },
+        { draft: `${serializeAssistantCitation(citation)} ` },
+        { runtimeMode: draft.runtimeMode ?? thread.runtimeMode, modelSelection },
+      )
+      .finally(() => {
+        askingInSideChatRef.current = false;
+      });
+  };
+
   /** Queues a standalone text command such as `/goal clear` and leaves the composer draft alone. */
   const onSendCommand = async (text: string) => {
     if (
@@ -1136,6 +1177,7 @@ export function useThreadComposerState(input: {
     onRemoveDraftImage,
     onSendMessage,
     onSendCommand,
+    onAskInSideChat,
     sideChatUnavailableReason,
   };
 }

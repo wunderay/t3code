@@ -9,7 +9,10 @@ import {
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
+  AuthSettingsWriteScope,
   allowsPreviewTunnel,
+  isDefaultSettingsSyncMember,
+  isSettingsSyncMember,
   isManagedSettingPath,
   type AuthClientSession,
   type AuthConnectDevice,
@@ -75,6 +78,8 @@ export function EnvironmentAccessSections(props: {
   const canRead = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const canWrite = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const settingsSyncSessionIds =
+    useAtomValue(serverEnvironment.settingsValueAtom(environmentId))?.settingsSyncSessionIds ?? [];
   const access = useEnvironmentQuery(
     canRead ? authEnvironment.accessChanges({ environmentId, input: null }) : null,
   );
@@ -99,6 +104,9 @@ export function EnvironmentAccessSections(props: {
     reportFailure: false,
   });
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
+  const setSettingsSyncMember = useAtomCommand(serverEnvironment.setSettingsSyncMember, {
     reportFailure: false,
   });
   // Credentials exist only in the answer to the request that made them, so only this screen
@@ -303,6 +311,48 @@ export function EnvironmentAccessSections(props: {
     );
   }
 
+  // Only a member of the host's settings sync group brings other clients in or out of it.
+  const syncGroup = { settingsSyncSessionIds };
+  const syncViewer = clientSessions.find((session) => session.current);
+  function settingsSyncActions(session: AuthClientSession): MenuAction[] {
+    if (
+      syncViewer === undefined ||
+      !isSettingsSyncMember(syncViewer, syncGroup) ||
+      session.current ||
+      isDefaultSettingsSyncMember(session.subject) ||
+      !session.scopes.includes(AuthSettingsWriteScope)
+    ) {
+      return [];
+    }
+    return isSettingsSyncMember(session, syncGroup)
+      ? [
+          {
+            id: "sync-out",
+            title: gt`Remove from my settings sync`,
+            image: "arrow.triangle.2.circlepath",
+          },
+        ]
+      : [
+          {
+            id: "sync-in",
+            title: gt`Include in my settings sync`,
+            image: "arrow.triangle.2.circlepath",
+          },
+        ];
+  }
+
+  function setSettingsSync(session: AuthClientSession, included: boolean) {
+    void run(`client:${session.sessionId}`, async () => {
+      const result = await setSettingsSyncMember({
+        environmentId,
+        input: { sessionId: session.sessionId, included },
+      });
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        setError(failureText(result, gt`Could not change settings sync.`, messages));
+      }
+    });
+  }
+
   function requestRevokeClient(session: AuthClientSession) {
     confirmRevoke(
       gt`Revoke ${{ client: clientSessionLabel(session) }}?`,
@@ -497,21 +547,26 @@ export function EnvironmentAccessSections(props: {
               ]
                 .filter(Boolean)
                 .join(" · ")}
-              actions={
-                canWrite && !session.current
+              actions={[
+                ...settingsSyncActions(session),
+                ...(canWrite && !session.current
                   ? [
                       {
                         id: "revoke",
                         title: gt`Revoke`,
                         image: "trash",
-                        attributes: { destructive: true },
+                        attributes: { destructive: true as const },
                       },
                     ]
-                  : []
-              }
+                  : []),
+              ]}
               scopes={session.scopes}
               busy={pending === `client:${session.sessionId}`}
-              onAction={() => requestRevokeClient(session)}
+              onAction={(id) =>
+                id === "revoke"
+                  ? requestRevokeClient(session)
+                  : setSettingsSync(session, id === "sync-in")
+              }
             />
           ))}
         </SettingsSection>

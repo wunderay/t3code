@@ -1283,9 +1283,16 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     return nil
   }
 
+  /// `ui-monospace` is React Native's name for the system monospace font, which has no font name.
+  private func baseFont() -> UIFont {
+    if fontFamily == "ui-monospace" {
+      return .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+    }
+    return UIFont(name: fontFamily, size: fontSize) ?? .systemFont(ofSize: fontSize)
+  }
+
   private func baseAttributes() -> [NSAttributedString.Key: Any] {
-    let font = UIFont(name: fontFamily, size: fontSize)
-      ?? UIFont.systemFont(ofSize: fontSize)
+    let font = baseFont()
     let paragraph = NSMutableParagraphStyle()
     paragraph.minimumLineHeight = lineHeight
     paragraph.maximumLineHeight = lineHeight
@@ -1297,8 +1304,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   }
 
   private func applyTypography() {
-    let font = UIFont(name: fontFamily, size: fontSize)
-      ?? UIFont.systemFont(ofSize: fontSize)
+    let font = baseFont()
     textView.font = font
     restoreBaseTypingAttributes()
     placeholderLabel.font = font

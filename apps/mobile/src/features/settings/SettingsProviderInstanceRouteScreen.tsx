@@ -20,7 +20,7 @@ import {
 import type { CustomModelDefinition } from "@t3tools/shared/model";
 import { resolveModelPreferences } from "@t3tools/shared/serverSettings";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -50,6 +50,7 @@ import {
   enabledChangePatch,
   instanceCustomModels,
   MAX_CUSTOM_MODEL_LENGTH,
+  parseAccentColorDraft,
   providerInstanceRows,
   registryAgentId,
   removedCustomModelPatch,
@@ -390,6 +391,12 @@ function AccentColorRow(props: {
           ),
         )}
         {custom ? swatch(custom, gt`Custom colour`, true) : null}
+        <AccentHexField
+          key={props.value ?? ""}
+          value={props.value ?? ""}
+          disabled={props.disabled}
+          onChange={props.onChange}
+        />
         <ControlPill
           variant={props.value ? "pill" : "primary"}
           label={gt({ context: "use the provider's own colour" })`Default`}
@@ -400,6 +407,42 @@ function AccentColorRow(props: {
         />
       </View>
     </View>
+  );
+}
+
+/** Any colour web's picker can make, typed as hex; an invalid draft returns to the saved one. */
+function AccentHexField(props: {
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onChange: (value: string) => void;
+}) {
+  const gt = useGT();
+  const [draft, setDraft] = useState(props.value);
+  // Submit is followed by end-editing; only the first of them saves an edit.
+  const edited = useRef(false);
+  const commit = () => {
+    if (!edited.current) return;
+    edited.current = false;
+    const parsed = parseAccentColorDraft(draft);
+    if (parsed === null) setDraft(props.value);
+    else if (parsed !== props.value.toLowerCase()) props.onChange(parsed);
+  };
+  return (
+    <SettingsTextInput
+      accessibilityLabel={gt`Custom hex colour`}
+      placeholder="#rrggbb"
+      editable={!props.disabled}
+      value={draft}
+      maxLength={7}
+      returnKeyType="done"
+      onChangeText={(text) => {
+        edited.current = true;
+        setDraft(text);
+      }}
+      onSubmitEditing={commit}
+      onEndEditing={commit}
+      style={{ width: 96 }}
+    />
   );
 }
 

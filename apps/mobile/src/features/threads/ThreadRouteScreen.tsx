@@ -3,9 +3,11 @@ import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
+import { useAdvanceToNextThread } from "./useAdvanceToNextThread";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
+import { useThreadDevServers } from "../browser/useThreadDevServers";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { useWorktreeSetup } from "./use-worktree-setup";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -739,6 +741,7 @@ function ThreadRouteContent(
     selectedEnvironmentConnection,
   } = useThreadSelection();
   useRememberThreadProject(selectedThreadProject);
+  const advanceToNextThread = useAdvanceToNextThread();
   const canOperateThread = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
@@ -1546,8 +1549,11 @@ function ThreadRouteContent(
   const tasks = selectedThread?.pendingBackgroundTasks ?? [];
   const canShowActivity =
     contentPresentation.kind === "ready" && !threadHandoffClosesComposer(selectedThread?.handoff);
+  const devServers = useThreadDevServers(selectedThreadDetailRef);
   // Work waiting on the user always shows its own line; the toggle is for the rest.
-  const canShowBackground = canShowActivity && tasks.some((task) => task.needsUserAction !== true);
+  const canShowBackground =
+    canShowActivity &&
+    (devServers.length > 0 || tasks.some((task) => task.needsUserAction !== true));
   const canShowSideChats = canShowActivity && sideChats.length > pendingSideChats.length;
   const [activity, setActivity] = useState<{
     thread: string | null;
@@ -1668,6 +1674,7 @@ function ThreadRouteContent(
         sideChats={activity?.kind === "side-chats" ? sideChats : pendingSideChats}
         onCloseSideChats={activity?.kind === "side-chats" ? hideActivity : undefined}
         onCloseBackground={activity?.kind === "background" ? hideActivity : undefined}
+        devServers={devServers}
         onOpenAgentsInspector={props.inspectorPresentation ? undefined : handleOpenAgentsInspector}
         contentPresentation={contentPresentation}
         syncing={syncingMessages}
@@ -1748,7 +1755,18 @@ function ThreadRouteContent(
         missingWorkspace={missingWorkspace}
         onResumeQueue={composer.canResume && missingWorkspace === null ? handleResumeQueue : null}
         onSendMessage={composer.onSendMessage}
+        {...(props.inspectorPresentation
+          ? {}
+          : {
+              planAdvanceToNextThread: () =>
+                advanceToNextThread(selectedThread, selectedThreadProject?.title),
+            })}
         offersSideChat={composer.sideChatUnavailableReason === null}
+        onAskAssistantTextInSideChat={
+          composer.sideChatUnavailableReason === null
+            ? (citation) => void composer.onAskInSideChat(citation)
+            : undefined
+        }
         onSendCommand={composer.onSendCommand}
         onReconnectEnvironment={handleReconnectEnvironment}
         canSwitchThreadProvider={composer.canSwitchThreadProvider}

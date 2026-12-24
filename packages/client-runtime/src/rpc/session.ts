@@ -499,6 +499,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     ...(input.sparseSettings === true && input.settingsDefaultsDigest === undefined
       ? { settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST }
       : {}),
+    ...(input.sparseSettings === true ? { syncedSettingsDeltas: true } : {}),
   });
   const normalizedSubscriptionInput = (input: ServerConfigSubscriptionInput) =>
     withWireSubscriptionDefaults(withSessionConfigDefaults(input));

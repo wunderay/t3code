@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  isSettingsSyncMember,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -181,6 +182,16 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  /**
+   * The session, when it may change settings. The synced preferences (dictionary, prompts,
+   * checkout paths) go only to the host's settings sync group: a shared host has other people.
+   */
+  readonly syncSession?: { readonly sessionId: string; readonly subject: string };
+}
+
+/** Whether this client is in the host's settings sync group. */
+export function isSyncMember(client: SettingsClient, settings: ServerSettings): boolean {
+  return client.syncSession !== undefined && isSettingsSyncMember(client.syncSession, settings);
 }
 
 export function redactServerSettingsForClient(
@@ -202,6 +213,9 @@ export function redactServerSettingsForClient(
     ...shaped,
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
+    ...(isSyncMember(client, settings)
+      ? {}
+      : { syncedClientSettings: {}, settingsSyncSessionIds: [] }),
     // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.
     usageLimitSources: client.httpUsageLimitSources
       ? shaped.usageLimitSources

@@ -2,7 +2,11 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Dialog from "../../components/ui/Dialog";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
-import { EnvironmentId, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  type ThreadId,
+} from "@t3tools/contracts";
 import {
   clearSharedPayloads,
   getResolvedSharedPayloadsAsync,
@@ -25,18 +29,25 @@ import {
 } from "./incoming-share-model";
 import { createIncomingSharePayloadReader } from "./incoming-share-native";
 import { IncomingShareInbox } from "./incoming-share-inbox";
+import { importIncomingShareIntoThread } from "./incoming-share-thread";
 import { persistComposerAttachmentFile } from "../../lib/composerImages";
 import { subscribeAppActive } from "../../lib/appState";
 import { coalescedRun } from "../../lib/coalescedRun";
 import { rootNavigationRef } from "../../lib/rootNavigation";
-import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
-import { isDraftThreadRoute } from "../threads/thread-route-state";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import {
+  selectWorkspaceDetail,
+  type WorkspaceDetail,
+} from "../layout/workspace/workspace-detail-selection";
+import { isDraftThreadRoute, submittedThreadParams } from "../threads/thread-route-state";
 import { makeIncomingShareImports } from "../threads/incomingShareImport";
 import { liveNewTaskFlowKeys, newTaskFlowKey } from "../threads/new-task-flow-state";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { loadResizeImageAttachments } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
+import { environmentThreadShells } from "../../state/threads";
 import {
+  findComposerDraftHoldingShare,
   getComposerDraftSnapshot,
   mergeComposerDraftContent,
   scheduleUnusedComposerAttachmentCleanup,
@@ -44,6 +55,7 @@ import {
 } from "../../state/use-composer-drafts";
 import {
   EMPTY_INCOMING_SHARE_PRESENTATION_STATE,
+  incomingShareEntry,
   transitionIncomingSharePresentation,
 } from "./incoming-share-presentation";
 import {
@@ -317,17 +329,25 @@ export function presentPendingIncomingShare(): void {
   const route = state.routes[state.index];
   if (route && isDraftThreadRoute(route)) handPendingShareToOpenDraft(route);
   const transition = transitionIncomingSharePresentation(presentation, {
-    isShareSheetPresented: isDraftThreadRoute(state.routes[state.index]),
+    isShareSheetPresented: isDraftThreadRoute(route) || route?.name === "ShareDestination",
     pendingShareId: snapshot.drafts[0]?.id ?? null,
   });
   presentation = transition.state;
   if (!transition.shareIdToPresent) return;
+  if (snapshot.drafts[0] && incomingShareEntry(snapshot.drafts[0]) === "newTask") {
+    rootNavigationRef.dispatch(
+      selectWorkspaceDetail(newTaskShareDetail(transition.shareIdToPresent)),
+    );
+    return;
+  }
   rootNavigationRef.dispatch(
-    selectWorkspaceDetail({
-      name: "Thread",
-      params: { draft: { incomingShareId: transition.shareIdToPresent } },
-    }),
+    CommonActions.navigate("ShareDestination", { incomingShareId: transition.shareIdToPresent }),
   );
+}
+
+/** A new-task draft that imports the share, as sharing to the app always did. */
+export function newTaskShareDetail(shareId: string): WorkspaceDetail {
+  return { name: "Thread", params: { draft: { incomingShareId: shareId } } };
 }
 
 /** App-lifetime: loads the inbox and re-ingests native handoffs on every resume. */
@@ -353,6 +373,18 @@ async function releaseShareReservation(
   publish(await incomingShareInbox.releaseReservation(shareId, expectedDestination));
 }
 
+function selectShareAttachments(share: IncomingShareDraft, environmentId: string, m: M) {
+  return selectIncomingShareAttachmentsForServer(
+    {
+      attachments: share.attachments,
+      serverConfig: appAtomRegistry.get(
+        serverEnvironment.configValueAtom(EnvironmentId.make(environmentId)),
+      ),
+    },
+    m,
+  );
+}
+
 /** Moves shares into new-task drafts; see makeIncomingShareImports. */
 export const incomingShareImports = makeIncomingShareImports({
   registry: appAtomRegistry,
@@ -361,18 +393,10 @@ export const incomingShareImports = makeIncomingShareImports({
   release: releaseShareReservation,
   consume: consumeShare,
   readDraft: getComposerDraftSnapshot,
+  findDraftHoldingShare: findComposerDraftHoldingShare,
   undoMerge: undoComposerDraftMerge,
   mergeIntoDraft: mergeComposerDraftContent,
-  selectAttachments: (share, environmentId, m) =>
-    selectIncomingShareAttachmentsForServer(
-      {
-        attachments: share.attachments,
-        serverConfig: appAtomRegistry.get(
-          serverEnvironment.configValueAtom(EnvironmentId.make(environmentId)),
-        ),
-      },
-      m,
-    ),
+  selectAttachments: selectShareAttachments,
   releaseUnusedAttachments: scheduleUnusedComposerAttachmentCleanup,
   onWarnings: async (warnings) => {
     const m = await getMessages();
@@ -410,14 +434,54 @@ export const incomingShareImports = makeIncomingShareImports({
       { cancelable: false },
     );
   },
-  leave: (target) => {
-    rootNavigationRef.dispatch({
-      ...CommonActions.goBack(),
-      source: target.routeKey,
-      target: rootNavigationRef.getRootState()?.key,
-    });
+  leave: leaveShareRoute,
+  onHeldElsewhere: (target, draftKey) => {
+    const holder = appAtomRegistry
+      .get(environmentThreadShells.threadShellsAtom)
+      .find((thread) => scopedThreadKey(thread.environmentId, thread.id) === draftKey);
+    if (!holder) {
+      leaveShareRoute(target);
+      return;
+    }
+    rootNavigationRef.dispatch(
+      selectWorkspaceDetail({
+        name: "Thread",
+        params: submittedThreadParams(holder.environmentId, holder.id),
+      }),
+    );
   },
 });
+
+function leaveShareRoute(target: { readonly routeKey: string }) {
+  rootNavigationRef.dispatch({
+    ...CommonActions.goBack(),
+    source: target.routeKey,
+    target: rootNavigationRef.getRootState()?.key,
+  });
+}
+
+/** Adds a share to an existing thread's composer draft; see importIncomingShareIntoThread. */
+export function addIncomingShareToThread(
+  shareId: string,
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  m: M,
+) {
+  return importIncomingShareIntoThread(
+    {
+      getShare: (id) => snapshot.drafts.find((draft) => draft.id === id) ?? null,
+      release: releaseShareReservation,
+      selectAttachments: selectShareAttachments,
+      mergeIntoDraft: mergeComposerDraftContent,
+      readDraft: getComposerDraftSnapshot,
+      findDraftHoldingShare: findComposerDraftHoldingShare,
+      consume: consumeShare,
+      releaseUnusedAttachments: scheduleUnusedComposerAttachmentCleanup,
+    },
+    { shareId, environmentId, draftKey: scopedThreadKey(environmentId, threadId) },
+    m,
+  );
+}
 
 /** Abandons the share imports of draft routes that left the stack. */
 export function pruneIncomingShareImports(state: Parameters<typeof liveNewTaskFlowKeys>[0]) {

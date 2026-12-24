@@ -4,7 +4,7 @@ import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId, usePrimaryEnvironment } from "../../state/environments";
 import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { useServerConfigs } from "../../state/entities";
-import { InfoIcon, Undo2Icon } from "lucide-react";
+import { InfoIcon, LaptopIcon, Undo2Icon } from "lucide-react";
 import { isManagedSettingPath, type ServerSettings } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -28,6 +28,9 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
+import { SYNCED_SETTING_ROWS } from "./syncedSettingRows";
+import type { SettingsSearchItemId } from "./settingsSearch";
+import { setClientSettingsDeviceOnly, useClientSettingsDeviceOnly } from "../../hooks/useSettings";
 import {
   isProjectScopedSettingKey,
   listProjectOverrides,
@@ -500,6 +503,10 @@ export function SettingsRow({
       />
     ) : null;
   const renderedStatus = status;
+  const syncedKeys =
+    rowProps.id === undefined
+      ? undefined
+      : SYNCED_SETTING_ROWS[rowProps.id as SettingsSearchItemId];
 
   return (
     <div
@@ -537,6 +544,7 @@ export function SettingsRow({
                 {renderedInheritance}
               </span>
             ) : null}
+            {syncedKeys ? <DeviceOnlyToggle keys={syncedKeys} /> : null}
           </div>
           {description ? (
             <p className="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground">
@@ -696,6 +704,45 @@ export function SettingsInertControl({
         {children}
       </div>
     </SharedTooltipTrigger>
+  );
+}
+
+/** Keeps a synced client setting on this device, or lets it follow the other devices again. */
+export function DeviceOnlyToggle({ keys }: { readonly keys: readonly string[] }) {
+  const gt = useGT();
+  const deviceOnly = useClientSettingsDeviceOnly(keys);
+  return (
+    <span
+      className={cn(
+        "inline-flex h-5 w-5 shrink-0 items-center justify-center",
+        !deviceOnly &&
+          "opacity-0 group-hover/settings-row:opacity-100 has-focus-visible:opacity-100",
+      )}
+    >
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              size="icon-micro"
+              variant={deviceOnly ? "ghost" : "ghost-muted"}
+              aria-label={gt`Keep on this device only`}
+              aria-pressed={deviceOnly}
+              onClick={(event) => {
+                event.stopPropagation();
+                void setClientSettingsDeviceOnly(keys, !deviceOnly);
+              }}
+            >
+              <LaptopIcon className="size-3" />
+            </Button>
+          }
+        />
+        <TooltipPopup side="top">
+          {deviceOnly
+            ? gt`Kept on this device only. Click to follow your other devices again.`
+            : gt`Synced with your other devices. Click to keep this device's own value.`}
+        </TooltipPopup>
+      </Tooltip>
+    </span>
   );
 }
 

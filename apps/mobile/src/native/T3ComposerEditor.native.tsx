@@ -330,13 +330,13 @@ export function ComposerEditor({
       return true;
     },
   }));
-  const { systemColorsActive, fontFamilies } = useAppearancePreferences();
+  const { systemColorsActive, promptFontFamily } = useAppearancePreferences();
   const themeJson = JSON.stringify({
     ...createNativeComposerTheme(theme),
     selection: Platform.OS === "android" || systemColorsActive ? theme["--color-focus"] : null,
   });
   const resolvedTextStyle = StyleSheet.flatten(textStyle) ?? {};
-  const regularFontFamily = fontFamilies.regular;
+
   return (
     <TextInputWrapper onPaste={handlePaste} style={[{ minHeight: 0 }, style]}>
       <NativeView
@@ -349,7 +349,7 @@ export function ComposerEditor({
         fontFamily={
           typeof resolvedTextStyle.fontFamily === "string"
             ? resolvedTextStyle.fontFamily
-            : regularFontFamily
+            : promptFontFamily
         }
         fontSize={
           typeof resolvedTextStyle.fontSize === "number"

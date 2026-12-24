@@ -262,6 +262,10 @@
       "types": "./src/serverSettings.ts",
       "import": "./src/serverSettings.ts"
     },
+    "./syncedBackgroundImage": {
+      "types": "./src/syncedBackgroundImage.ts",
+      "import": "./src/syncedBackgroundImage.ts"
+    },
     "./agentTools": {
       "types": "./src/agentTools.ts",
       "import": "./src/agentTools.ts"

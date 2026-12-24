@@ -21,7 +21,11 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
-import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
+import {
+  assistantCitationFor,
+  collectMobileAssistantTextSelectors,
+  locateQuote,
+} from "../../lib/assistantCitationSelection";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
@@ -336,6 +340,8 @@ import {
   WORK_GROUP_TOGGLE_HEIGHT,
 } from "./thread-work-log";
 import { ThreadSubagentGroup } from "./thread-subagent-group";
+import { ThreadSubagentCard } from "./ThreadSubagentCard";
+import { SUBAGENT_CARDS_ON_MOBILE } from "./subagent-card-presentation";
 import {
   appendGuestPendingMessages,
   appendPendingThreadMessages,
@@ -539,6 +545,7 @@ export interface ThreadFeedProps {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
+  readonly onAskAssistantTextInSideChat?: (citation: AssistantCitation) => void;
   readonly onAttachPreviewFile?: AttachPreviewFile | undefined;
 }
 
@@ -1483,6 +1490,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly citationSource?: Pick<AssistantCitation, "threadId" | "messageId">;
   readonly onCopyThought?: () => void;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
+  readonly onAskAssistantTextInSideChat?: (citation: AssistantCitation) => void;
   readonly markdownStyles: MarkdownStyleSet;
   readonly linkHandlers: MarkdownLinkHandlers;
   readonly reply?: MarkdownLinkReply | undefined;
@@ -1508,19 +1516,42 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   const [quoteSelection, setQuoteSelection] = useState<{
     markdown: string;
     selectors: ReturnType<typeof collectMobileAssistantTextSelectors>;
+    target: "cite" | "side";
   } | null>(null);
   if (quoteSelection !== null && quoteSelection.markdown !== liveMarkdown) setQuoteSelection(null);
   const quoteChoices = quoteSelection?.selectors ?? [];
-  const cite = ({ selector }: (typeof quoteChoices)[number]) => {
-    if (!props.citationSource || !props.onCiteAssistantText) return;
-    setQuoteSelection(null);
-    props.onCiteAssistantText({
-      version: 1,
-      environmentId: props.environmentId,
-      ...props.citationSource,
-      ...selector,
-    });
+  const citationHandlers = {
+    cite: props.onCiteAssistantText,
+    side: props.onAskAssistantTextInSideChat,
   };
+  // The handler is read when a quote is chosen, so one that went away meanwhile is not called.
+  const cite = ({ selector }: (typeof quoteChoices)[number], target: "cite" | "side") => {
+    const onCitation = citationHandlers[target];
+    setQuoteSelection(null);
+    if (!props.citationSource || !onCitation) return;
+    onCitation(assistantCitationFor(props.environmentId, props.citationSource, selector));
+  };
+  // Cite and Ask in side chat locate the selection the same way, then hand off its citation.
+  const quoteSelected = (target: "cite" | "side") =>
+    citationHandlers[target] && props.citationSource
+      ? (text: string, path: string) => {
+          const located = locateQuote(liveMarkdown, path, text, m);
+          if (located.kind === "tooLong") {
+            Dialog.alert(
+              gt`Quote is too long`,
+              gt`Select up to ${{ max: ASSISTANT_CITATION_MAX_TEXT_LENGTH.toLocaleString(locale) }} characters to cite.`,
+            );
+          } else if (located.kind === "notFound") {
+            Dialog.alert(
+              gt`Unable to locate quote`,
+              gt`Select more surrounding text to cite its source accurately.`,
+            );
+          } else if (located.kind === "found") {
+            if (located.choices.length === 1) cite(located.choices[0]!, target);
+            else setQuoteSelection({ markdown: liveMarkdown, selectors: located.choices, target });
+          }
+        }
+      : undefined;
   const models = useModelMentions(props.environmentId, props.markdown);
   const threadIcons = useThreadChipIcons(props.environmentId, liveMarkdown);
   const withGallery = useFilePreviewGallery();
@@ -1542,30 +1573,8 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
       <AssistantMarkdownBlocks
         markdown={liveMarkdown}
         onCopyThought={props.onCopyThought}
-        onCiteText={
-          props.onCiteAssistantText && props.citationSource
-            ? (text, path) => {
-                if (!text.trim()) return;
-                if (text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH) {
-                  Dialog.alert(
-                    gt`Quote is too long`,
-                    gt`Select up to ${{ max: ASSISTANT_CITATION_MAX_TEXT_LENGTH.toLocaleString(locale) }} characters to cite.`,
-                  );
-                  return;
-                }
-                const selectors = collectMobileAssistantTextSelectors(liveMarkdown, path, text, m);
-                if (selectors.length === 0) {
-                  Dialog.alert(
-                    gt`Unable to locate quote`,
-                    gt`Select more surrounding text to cite its source accurately.`,
-                  );
-                  return;
-                }
-                if (selectors.length === 1) cite(selectors[0]!);
-                else setQuoteSelection({ markdown: liveMarkdown, selectors });
-              }
-            : undefined
-        }
+        onCiteText={quoteSelected("cite")}
+        onAskInSideChat={quoteSelected("side")}
         markdownStyles={props.markdownStyles}
         linkHandlers={linkHandlers}
         onUseArtifactTemplate={props.onUseArtifactTemplate}
@@ -1582,7 +1591,9 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
             : undefined
         }
       />
-      {quoteChoices.length > 0 && props.onCiteAssistantText ? (
+      {quoteSelection !== null &&
+      quoteChoices.length > 0 &&
+      citationHandlers[quoteSelection.target] ? (
         <Sheet title={gt`Choose quote source`} onClose={() => setQuoteSelection(null)}>
           <ScrollView
             contentInsetAdjustmentBehavior="automatic"
@@ -1596,7 +1607,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
                   key={choice.selector.start}
                   label={gt`Occurrence ${{ index: choice.index + 1 }} of ${{ count: choice.count }}`}
                   description={`${choice.selector.prefix}${choice.selector.text}${choice.selector.suffix}`}
-                  onPress={() => cite(choice)}
+                  onPress={() => cite(choice, quoteSelection.target)}
                 />
               ))}
             </ListSection>
@@ -1613,6 +1624,7 @@ function AssistantMarkdownBlocks(props: {
   readonly citationPath?: string;
   readonly onCiteText?: (text: string, path: string) => void;
   readonly onCopyThought?: () => void;
+  readonly onAskInSideChat?: (text: string, path: string) => void;
   /** The reply's reference definitions, passed down by the enclosing fold. */
   readonly definitions?: ReadonlyArray<string> | undefined;
   readonly markdownStyles: MarkdownStyleSet;
@@ -1669,6 +1681,7 @@ function AssistantMarkdownBlocks(props: {
         );
       }
       if (segment.markdown.trim().length === 0) return null;
+      const citationPath = `${props.citationPath ?? ""}${blockIndex}:${segmentIndex}`;
       const markdownProps = {
         markdown: renderCodexInlineDirectivesAsMarkdown(
           withReferenceDefinitions(segment.markdown, definitions),
@@ -1678,8 +1691,10 @@ function AssistantMarkdownBlocks(props: {
         textStyle: props.markdownStyles.nativeTextStyle,
         onCopyThought: props.onCopyThought,
         onCiteText: props.onCiteText
-          ? (text: string) =>
-              props.onCiteText?.(text, `${props.citationPath ?? ""}${blockIndex}:${segmentIndex}`)
+          ? (text: string) => props.onCiteText?.(text, citationPath)
+          : undefined,
+        onAskInSideChat: props.onAskInSideChat
+          ? (text: string) => props.onAskInSideChat?.(text, citationPath)
           : undefined,
         ...props.linkHandlers,
         renderImage: props.renderImage,
@@ -2197,6 +2212,7 @@ type AssistantMessageRowProps = {
   readonly renderMarkdownImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
+  readonly onAskAssistantTextInSideChat?: (citation: AssistantCitation) => void;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly onPressPreview: (source: FilePreviewSource) => void;
   readonly onPlaybackStart: () => void;
@@ -2244,6 +2260,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
             environmentId={props.environmentId}
             citationSource={{ threadId: props.threadId, messageId: message.id }}
             onCiteAssistantText={props.onCiteAssistantText}
+            onAskAssistantTextInSideChat={props.onAskAssistantTextInSideChat}
             markdownStyles={props.markdownStyles}
             linkHandlers={props.markdownLinkHandlers}
             reply={message.projectedItem}
@@ -2326,6 +2343,7 @@ function renderFeedEntry(
     | "onOpenAgents"
     | "onUseArtifactTemplate"
     | "onCiteAssistantText"
+    | "onAskAssistantTextInSideChat"
     | "skills"
     | "dispatchingMessageId"
     | "onEditPendingMessage"
@@ -2518,6 +2536,7 @@ function renderFeedEntry(
             environmentId={props.environmentId}
             citationSource={{ threadId: props.threadId, messageId: MessageId.make(entry.itemId) }}
             onCiteAssistantText={props.onCiteAssistantText}
+            onAskAssistantTextInSideChat={props.onAskAssistantTextInSideChat}
             markdownStyles={markdownStyles.assistant}
             linkHandlers={props.markdownLinkHandlers}
             onUseArtifactTemplate={props.onUseArtifactTemplate}
@@ -3163,6 +3182,7 @@ function renderFeedEntry(
         renderMarkdownImage={props.renderMarkdownImage}
         skills={props.skills}
         onCiteAssistantText={props.onCiteAssistantText}
+        onAskAssistantTextInSideChat={props.onAskAssistantTextInSideChat}
         onUseArtifactTemplate={props.onUseArtifactTemplate}
         onPressPreview={props.onPressPreview}
         onPlaybackStart={props.onPlaybackStart}
@@ -3176,11 +3196,18 @@ function renderFeedEntry(
 
   if (entry.activities[0]?.projectedItem.item.type === "subagent") {
     return (
-      <ThreadSubagentGroup
+      <ThreadSubagentCard
         entry={entry}
         environmentId={props.environmentId}
-        onToggle={props.onToggleWorkGroup}
-      />
+        expanded={props.expandedWorkRows[entry.id] ?? false}
+        onToggle={() => props.onToggleToolRow(entry.id, entry.id)}
+      >
+        <ThreadSubagentGroup
+          entry={entry}
+          environmentId={props.environmentId}
+          onToggle={props.onToggleWorkGroup}
+        />
+      </ThreadSubagentCard>
     );
   }
   return (
@@ -3543,6 +3570,7 @@ function useThreadFeedPresentation(
       feedCache,
       {
         hasSubagents: props.onOpenAgents !== undefined,
+        subagentCards: SUBAGENT_CARDS_ON_MOBILE,
         environmentId: props.environmentId,
         childThreadInputs: props.childThreadInputs,
         toolCallVisibility: props.toolCallVisibility ?? "showAll",
@@ -4494,6 +4522,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         ? {
             citationSource: { threadId: props.threadId, messageId: options.sourceId },
             onCiteAssistantText: props.onCiteAssistantText,
+            onAskAssistantTextInSideChat: props.onAskAssistantTextInSideChat,
           }
         : {})}
       markdownStyles={markdownStyles.assistant}
@@ -4521,6 +4550,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     setupDetailsOpen,
     disclosureLayout,
     onCiteAssistantText: props.onCiteAssistantText,
+    onAskAssistantTextInSideChat: props.onAskAssistantTextInSideChat,
     formatMessageTime,
     worktreeSetup: props.worktreeSetup,
     preparingWorktree: props.preparingWorktree,
@@ -5445,6 +5475,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onOpenAgents: props.onOpenAgents,
             onUseArtifactTemplate: props.onUseArtifactTemplate,
             onCiteAssistantText: props.onCiteAssistantText,
+            onAskAssistantTextInSideChat: props.onAskAssistantTextInSideChat,
             threadId: props.threadId,
             copiedRowId,
             expandedWorkRows,

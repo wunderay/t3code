@@ -15,7 +15,7 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { mobilePreferencesAtom } from "../../state/preferences";
+import { interfaceTuningAtom, mobilePreferencesAtom } from "../../state/preferences";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
 import {
@@ -164,11 +164,9 @@ import type { ComposerMediaSource } from "../../lib/composerImages";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import type { AssistantCitation } from "@t3tools/contracts";
 import { RenderErrorBoundary, RenderFailureView } from "../../components/RenderErrorBoundary";
-import {
-  ANDROID_READING_MAX_WIDTH,
-  CHAT_CONTENT_MAX_WIDTH,
-  type LayoutVariant,
-} from "../../lib/layout";
+import type { LayoutVariant } from "../../lib/layout";
+import { chatContentMaxWidth } from "../../lib/interfaceTuning";
+import { ThreadComposerContextStrip } from "./ThreadComposerContextStrip";
 import { editPendingThreadMessage } from "../../state/edit-pending-thread-message";
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
@@ -239,6 +237,7 @@ import {
 } from "./floating-working-status";
 import { ThreadGoalSheet } from "./ThreadGoalSheet";
 import { ThreadStatusLine, type ThreadStatusLineModel } from "./thread-context-divider";
+import { devServerStatusLabel } from "./devServerStatus";
 import {
   derivePendingUserInputMaxHeight,
   ESTIMATED_KEYBOARD_HEIGHT,
@@ -254,6 +253,7 @@ import { ThreadFindBar } from "./ThreadFindBar";
 import { useThreadFindOpen } from "./threadFind";
 import { useThreadRevert } from "./useThreadRevert";
 import { ComposerPopoverHost } from "./ComposerPopoverHost";
+import { ChatBackground } from "./ChatBackground";
 import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadHasSubagents, useThreadTurnSubagents } from "./ThreadAgentsSheet";
@@ -266,7 +266,11 @@ import type { ThreadContentPresentation } from "@t3tools/client-runtime/state/th
 import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
-import type { ModelSelection, OrchestrationV2ProviderSession } from "@t3tools/contracts";
+import type {
+  DiscoveredLocalServer,
+  ModelSelection,
+  OrchestrationV2ProviderSession,
+} from "@t3tools/contracts";
 import { threadOpens } from "../../state/threadOpens";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
 
@@ -292,6 +296,8 @@ export interface ThreadDetailScreenProps {
   readonly sideChats?: ReadonlyArray<EnvironmentThreadShell>;
   readonly onCloseSideChats?: (() => void) | undefined;
   readonly onCloseBackground?: (() => void) | undefined;
+  /** The thread's running dev servers, named on the background line while no agent work runs. */
+  readonly devServers?: ReadonlyArray<DiscoveredLocalServer>;
   readonly onOpenAgentsInspector?: () => void;
   readonly contentPresentation: ThreadContentPresentation;
   /** The thread's cached messages are checking in; see `ThreadFeedProps.syncing`. */
@@ -362,6 +368,8 @@ export interface ThreadDetailScreenProps {
   readonly onResumeQueue: ((modelSelection?: ModelSelection) => Promise<void>) | null;
   readonly missingWorkspace?: ReturnType<typeof useMissingWorkspace>;
   readonly offersSideChat: boolean;
+  /** Opens a side chat whose unsent draft cites the passage; absent when none can start. */
+  readonly onAskAssistantTextInSideChat?: (citation: AssistantCitation) => void;
   readonly onSendMessage: (
     followUp?: ActiveTurnComposerAction,
     beforeDispatch?: (
@@ -370,6 +378,8 @@ export interface ThreadDetailScreenProps {
     ) => Promise<boolean | "responded">,
     onWillEnqueue?: () => void,
   ) => Promise<MessageId | null>;
+  /** Snapshots the next thread before a send; the returned step opens it once the send lands. */
+  readonly planAdvanceToNextThread?: () => (sentMessageId: MessageId | null) => void;
   /** Queues a standalone text command, such as `/goal clear`, without touching the draft. */
   readonly onSendCommand: (text: string) => Promise<MessageId | null>;
   readonly onReconnectEnvironment: () => void;
@@ -655,6 +665,7 @@ function ThreadDetailBody(
     useAtomValue(threadComposerErrorsAtom)[selectedThreadKey]?.message ?? null,
   );
   const preferences = useAtomValue(mobilePreferencesAtom);
+  const interfaceTuning = useAtomValue(interfaceTuningAtom);
   const toolCallVisibility = AsyncResult.isSuccess(preferences)
     ? (preferences.value.toolCallVisibility ?? "showAll")
     : "showAll";
@@ -873,6 +884,14 @@ function ThreadDetailBody(
   };
   const tasks = props.selectedThread.pendingBackgroundTasks;
   const { userAction, background } = splitPendingBackgroundWork(tasks, messages);
+  const openBackgroundWork = () => {
+    Keyboard.dismiss();
+    props.onCloseBackground?.();
+    navigation.navigate("ThreadBackgroundWork", {
+      environmentId: props.environmentId,
+      threadId: props.selectedThread.id,
+    });
+  };
   const extensionStatus = props.extensionStatuses?.length
     ? {
         label: `Pi · ${props.extensionStatuses.map((status) => status.text).join(" · ")}`,
@@ -898,14 +917,7 @@ function ThreadDetailBody(
           : `${work.title}: ${compactBackgroundWorkLabels(work.items, messages)
               .map((item) => item.label)
               .join(", ")}`,
-      onOpen: () => {
-        Keyboard.dismiss();
-        props.onCloseBackground?.();
-        navigation.navigate("ThreadBackgroundWork", {
-          environmentId: props.environmentId,
-          threadId: props.selectedThread.id,
-        });
-      },
+      onOpen: openBackgroundWork,
       action: showStop
         ? {
             label: statusPending ? gt`Stopping...` : gt({ context: "verb, button" })`Stop`,
@@ -917,8 +929,22 @@ function ThreadDetailBody(
     };
   };
   // The background line shows only while its toggle is on; the user's line always shows.
-  const backgroundLine = props.onCloseBackground ? workLine("background", background, true) : null;
-  const userActionLine = workLine("user-action", userAction, backgroundLine === null);
+  const serverLabel = devServerStatusLabel(props.devServers ?? [], background !== null, messages);
+  const backgroundLine = !props.onCloseBackground
+    ? null
+    : serverLabel !== null && contentPresentationKind === "ready"
+      ? {
+          key: "background" as const,
+          icon: "globe" as const,
+          label: serverLabel,
+          onOpen: openBackgroundWork,
+        }
+      : workLine("background", background, true);
+  const userActionLine = workLine(
+    "user-action",
+    userAction,
+    !props.onCloseBackground || background === null,
+  );
   const lifecycleLine = ((): ThreadStatusLineModel | null => {
     if (contentPresentationKind !== "ready" || !(lifecycleSnoozed || settled || woke)) return null;
     const actionLabel = lifecycleSnoozed
@@ -1500,12 +1526,11 @@ function ThreadDetailBody(
   );
   const layoutVariant = props.layoutVariant ?? "compact";
   const isSplitLayout = layoutVariant !== "compact";
-  const contentMaxWidth =
-    Platform.OS === "android"
-      ? ANDROID_READING_MAX_WIDTH
-      : isSplitLayout
-        ? CHAT_CONTENT_MAX_WIDTH
-        : undefined;
+  const contentMaxWidth = chatContentMaxWidth({
+    platform: Platform.OS,
+    splitLayout: isSplitLayout,
+    chatWidth: interfaceTuning.chatWidth,
+  });
   const providerSubagentProvider = props.serverConfig?.providers.find(
     (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
   );
@@ -1900,6 +1925,10 @@ function ThreadDetailBody(
     onIsAtEndChange: setIsAtEnd,
     skills: selectedProviderSkills,
     onCiteAssistantText: canCiteAssistantText ? handleCiteAssistantText : undefined,
+    onAskAssistantTextInSideChat:
+      props.canOperateThread && !isProviderSubagent
+        ? props.onAskAssistantTextInSideChat
+        : undefined,
     onAttachPreviewFile:
       props.canOperateThread &&
       !isProviderSubagent &&
@@ -1937,6 +1966,7 @@ function ThreadDetailBody(
                 : "absolute inset-0 bg-screen"
             }
           />
+          <ChatBackground />
           <RenderErrorBoundary
             key={selectedThreadKey}
             resetKeys={[props.threadCwd]}
@@ -2352,7 +2382,16 @@ function ThreadDetailBody(
                             : gt`Ask anything`
                         }
                         contentMaxWidth={contentMaxWidth}
-                        draftControls={props.draftMode?.controls}
+                        draftControls={
+                          props.draftMode ? (
+                            props.draftMode.controls
+                          ) : interfaceTuning.persistComposerContextStrip ? (
+                            <ThreadComposerContextStrip
+                              branch={props.selectedThread.branch}
+                              worktreePath={props.selectedThread.worktreePath}
+                            />
+                          ) : undefined
+                        }
                         commandMenuStyle={commandMenuStyle}
                         connectionState={props.connectionStateLabel}
                         environmentLabel={props.environmentLabel}
@@ -2422,6 +2461,9 @@ function ThreadDetailBody(
                         onStopThread={props.onStopThread}
                         onResumeQueue={props.onResumeQueue}
                         onSendMessage={handleSendMessage}
+                        {...(props.planAdvanceToNextThread && !props.draftMode
+                          ? { planAdvanceToNextThread: props.planAdvanceToNextThread }
+                          : {})}
                         onShowUsageLimits={showUsageLimits}
                         canSwitchProvider={props.canSwitchThreadProvider}
                         onHeightChange={handleComposerHeightChange}

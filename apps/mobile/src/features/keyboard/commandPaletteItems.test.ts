@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { filterCommandPaletteItems, type CommandPaletteItem } from "./commandPaletteItems";
+import {
+  filterCommandPaletteItems,
+  workflowsReachable,
+  type CommandPaletteItem,
+} from "./commandPaletteItems";
 
 const NOW = Date.UTC(2026, 9, 23);
 
@@ -51,5 +55,18 @@ describe("filterCommandPaletteItems", () => {
       { ...item("shop", "acme/shop", "project", ["shop", "store"]), names: ["shop", "store"] },
     ];
     expect(keys(filterCommandPaletteItems(listed, "shop", [], NOW))).toEqual(["shop", "newThread"]);
+  });
+});
+
+describe("workflowsReachable", () => {
+  const configs = new Map([
+    ["on", { settings: { workflowsEnabled: true } }],
+    ["off", { settings: { workflowsEnabled: false } }],
+  ]);
+
+  it("needs a connected environment with Workflows turned on", () => {
+    expect(workflowsReachable(["off", "on"], configs)).toBe(true);
+    expect(workflowsReachable(["off", "unknown"], configs)).toBe(false);
+    expect(workflowsReachable([], configs)).toBe(false);
   });
 });

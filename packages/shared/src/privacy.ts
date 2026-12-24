@@ -39,3 +39,19 @@ export function allowsDirectMedia(
     return false;
   }
 }
+
+/**
+ * Only the switches the draft changes, or null when it changes none. Saving just these keeps
+ * another client's newer change to a different switch, such as an opt-out.
+ */
+export function privacyChanges(
+  saved: PrivacyPreferences,
+  draft: Partial<PrivacyPreferences>,
+): Partial<PrivacyPreferences> | null {
+  const changes = Object.fromEntries(
+    Object.entries(draft).filter(
+      ([key, value]) => saved[key as keyof PrivacyPreferences] !== value,
+    ),
+  ) as Partial<PrivacyPreferences>;
+  return Object.keys(changes).length > 0 ? changes : null;
+}

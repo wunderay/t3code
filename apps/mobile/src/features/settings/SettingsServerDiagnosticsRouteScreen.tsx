@@ -45,6 +45,7 @@ import {
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { PrivacySection } from "./PrivacySection";
 import { SettingsError, useProviderEnvironment } from "./ProviderSettingsPage";
 import {
   DIAGNOSTICS_HISTORY_WINDOWS,
@@ -97,13 +98,17 @@ function ServerDiagnostics(props: { readonly environmentId: EnvironmentId }) {
             <T>Connect this environment to see its diagnostics.</T>
           </Note>
         ) : !canRead ? (
-          <Note>
-            {denied
-              ? gt`This connection does not have access to diagnostics.`
-              : gt`Checking diagnostics access…`}
-          </Note>
+          <>
+            <PrivacySection environment={environment} />
+            <Note>
+              {denied
+                ? gt`This connection does not have access to diagnostics.`
+                : gt`Checking diagnostics access…`}
+            </Note>
+          </>
         ) : (
           <>
+            <PrivacySection environment={environment} />
             <View className="flex-row flex-wrap gap-2 px-2">
               {DIAGNOSTICS_HISTORY_WINDOWS.map((option) => (
                 <HistoryWindowChip

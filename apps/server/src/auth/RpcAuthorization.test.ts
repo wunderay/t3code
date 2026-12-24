@@ -49,6 +49,18 @@ describe("RPC authorization scopes", () => {
       AuthOrchestrationReadScope,
     );
   });
+  it("keeps a person's synced settings and background behind settings authority", () => {
+    for (const method of [
+      WS_METHODS.serverPutSyncedBackgroundImage,
+      WS_METHODS.serverGetSyncedBackgroundImage,
+      WS_METHODS.serverHasSyncedBackgroundImage,
+      WS_METHODS.serverPutSyncedClientSettings,
+      WS_METHODS.serverSetSettingsSyncMember,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthSettingsWriteScope);
+    }
+  });
+
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });

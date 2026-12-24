@@ -23,6 +23,7 @@ import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { openThreadFind } from "./threadFind";
+import { openThreadUsageLimits, useThreadUsageLimitsAvailable } from "./threadUsageLimits";
 
 /** The thread bar's menu of actions on the thread itself. */
 export function useThreadActionsMenu(props: {
@@ -46,6 +47,8 @@ export function useThreadActionsMenu(props: {
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
+  const threadKey = scopedThreadKey(props.environmentId, props.threadId);
+  const usageLimitsAvailable = useThreadUsageLimitsAvailable(threadKey);
   if (!thread) return null;
 
   // Skills, plugins and MCP servers load when a session starts, so a restart picks up new ones.
@@ -109,8 +112,18 @@ export function useThreadActionsMenu(props: {
       id: "thread-find",
       title: gt`Find in thread`,
       icon: "magnifyingglass",
-      onPress: () => openThreadFind(scopedThreadKey(props.environmentId, props.threadId)),
+      onPress: () => openThreadFind(threadKey),
     },
+    ...(usageLimitsAvailable
+      ? [
+          {
+            id: "thread-usage-limits",
+            title: gt`Usage limits`,
+            icon: "chart.bar.xaxis",
+            onPress: () => openThreadUsageLimits(threadKey),
+          } satisfies AppBarMenuItem,
+        ]
+      : []),
     {
       id: "thread-family",
       title: gt`Thread family`,

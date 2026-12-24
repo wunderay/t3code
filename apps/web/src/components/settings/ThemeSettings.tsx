@@ -38,7 +38,9 @@ import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ThemeImportDialog } from "./ThemeImportDialog";
+import { DeviceOnlyToggle } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { SYNCED_SETTING_ROWS } from "./syncedSettingRows";
 import { useThemeEditorStore } from "./themeEditorStore";
 import {
   STANDARD_THEME_CARDS,
@@ -872,8 +874,11 @@ export function ThemeLibrary({
         {setting("color-scheme").title}
       </h3>
       {renderModeTiles()}
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-3 px-3 pt-5 sm:px-4">
-        <h3 className="text-base font-semibold text-foreground">{setting("theme").title}</h3>
+      <div className="group/settings-row flex min-h-8 flex-wrap items-center justify-between gap-3 px-3 pt-5 sm:px-4">
+        <div className="flex items-center gap-1.5">
+          <h3 className="text-base font-semibold text-foreground">{setting("theme").title}</h3>
+          <DeviceOnlyToggle keys={SYNCED_SETTING_ROWS.theme ?? []} />
+        </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button
             size="xs"

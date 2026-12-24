@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   EMPTY_INCOMING_SHARE_PRESENTATION_STATE,
+  incomingShareEntry,
   transitionIncomingSharePresentation,
 } from "./incoming-share-presentation";
 
@@ -31,5 +32,12 @@ describe("incoming share presentation", () => {
         pendingShareId: "share-1",
       }),
     ).toEqual({ state: dismissed.state, shareIdToPresent: null });
+  });
+
+  it("resumes a share reserved for a project and offers a choice for any other", () => {
+    expect(incomingShareEntry({ destination: { environmentId: "env", projectId: "p" } })).toBe(
+      "newTask",
+    );
+    expect(incomingShareEntry({})).toBe("destinationChoice");
   });
 });

@@ -463,6 +463,9 @@ import {
   BillingPriorityStatus,
   ServerSettings,
   ServerSettingsError,
+  SyncedBackgroundImageError,
+  SyncedBackgroundImageHash,
+  SyncedClientSetting,
   ServerSettingsUpdateResult,
   ClientServerSettingsPatch,
   ListTextGeneratorModelsInput,
@@ -704,6 +707,11 @@ export const WS_METHODS = {
   serverGetSettings: "server.getSettings",
   serverBillingPriorityStatus: "server.billingPriorityStatus",
   serverUpdateSettings: "server.updateSettings",
+  serverPutSyncedBackgroundImage: "server.putSyncedBackgroundImage",
+  serverGetSyncedBackgroundImage: "server.getSyncedBackgroundImage",
+  serverHasSyncedBackgroundImage: "server.hasSyncedBackgroundImage",
+  serverPutSyncedClientSettings: "server.putSyncedClientSettings",
+  serverSetSettingsSyncMember: "server.setSettingsSyncMember",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
@@ -1236,6 +1244,45 @@ const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, 
 const WsServerGetSettingsRpc = Rpc.make(WS_METHODS.serverGetSettings, {
   payload: Schema.Struct({}),
   success: ServerSettings,
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+/** Stores the background image devices sync with this host; replies with its content hash. */
+const WsServerPutSyncedBackgroundImageRpc = Rpc.make(WS_METHODS.serverPutSyncedBackgroundImage, {
+  payload: Schema.Struct({ image: Schema.String }),
+  success: Schema.Struct({ hash: Schema.String }),
+  error: Schema.Union([SyncedBackgroundImageError, EnvironmentAuthorizationError]),
+});
+
+/** The synced background image, or null when the host holds a different one. */
+const WsServerGetSyncedBackgroundImageRpc = Rpc.make(WS_METHODS.serverGetSyncedBackgroundImage, {
+  payload: Schema.Struct({ hash: SyncedBackgroundImageHash }),
+  success: Schema.NullOr(Schema.Struct({ image: Schema.String })),
+  error: Schema.Union([SyncedBackgroundImageError, EnvironmentAuthorizationError]),
+});
+
+/** Whether the host holds the synced background image with this hash, so it need not be sent. */
+const WsServerHasSyncedBackgroundImageRpc = Rpc.make(WS_METHODS.serverHasSyncedBackgroundImage, {
+  payload: Schema.Struct({ hash: SyncedBackgroundImageHash }),
+  success: Schema.Boolean,
+  error: Schema.Union([SyncedBackgroundImageError, EnvironmentAuthorizationError]),
+});
+
+/** Merges a device's synced setting choices; replies with nothing, as the settings stream carries them. */
+const WsServerPutSyncedClientSettingsRpc = Rpc.make(WS_METHODS.serverPutSyncedClientSettings, {
+  payload: Schema.Struct({ entries: Schema.Record(Schema.String, SyncedClientSetting) }),
+  success: Schema.Struct({}),
+  error: Schema.Union([
+    ServerSettingsError,
+    SyncedBackgroundImageError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+/** A member of the host's settings sync group adds another session to it, or takes one out. */
+const WsServerSetSettingsSyncMemberRpc = Rpc.make(WS_METHODS.serverSetSettingsSyncMember, {
+  payload: Schema.Struct({ sessionId: Schema.String, included: Schema.Boolean }),
+  success: Schema.Struct({}),
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
@@ -2638,6 +2685,8 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
     sparseSettings: Schema.optional(Schema.Boolean),
     /** Compiled digest of client default `ServerSettings`; mismatches fall back to full settings. */
     settingsDefaultsDigest: Schema.optional(TrimmedNonEmptyString),
+    /** With `sparseSettings`: `settingsPatched` carries only changed `syncedClientSettings` entries. */
+    syncedSettingsDeltas: Schema.optional(Schema.Boolean),
     /** Opt-in protects older clients that reject unknown theme event types. */
     environmentThemes: Schema.optional(Schema.Boolean),
     usageLimitSources: Schema.optional(Schema.Boolean),
@@ -2972,6 +3021,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerAnswerLiveBuildRpc,
   WsServerRollbackLiveBuildRpc,
   WsServerUpdateSettingsRpc,
+  WsServerPutSyncedBackgroundImageRpc,
+  WsServerGetSyncedBackgroundImageRpc,
+  WsServerHasSyncedBackgroundImageRpc,
+  WsServerPutSyncedClientSettingsRpc,
+  WsServerSetSettingsSyncMemberRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
   WsThreadHandoffOptionsRpc,

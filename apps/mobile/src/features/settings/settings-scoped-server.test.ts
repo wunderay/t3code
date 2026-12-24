@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { SettingsTarget } from "./settings-environment-filter";
 import {
+  machineBetaLockReason,
   managedSettingReason,
   planMobileScopedSettingsClear,
   planMobileScopedSettingsPatch,
@@ -182,5 +183,35 @@ describe("managed settings across environments", () => {
     );
     expect(managedSettingReason(targets, ["defaultAutoPull"])).toBeUndefined();
     expect(managedSettingReason(targets.slice(0, 1), ["storageCleanup"])).toBeUndefined();
+  });
+});
+
+describe("machineBetaLockReason", () => {
+  const noConnect = {
+    organization: "Example Corp",
+    lockedSettings: [],
+    limits: { connect: false },
+  };
+  const connectAllowed = { organization: "Example Corp", lockedSettings: [] };
+  const connectDenied = "Example Corp's policy does not allow T3 Connect.";
+
+  it("blocks turning guest links on while the policy turns T3 Connect off", () => {
+    expect(machineBetaLockReason(noConnect, "guestSharingEnabled", false)).toBe(connectDenied);
+    // Turning them off still works.
+    expect(machineBetaLockReason(noConnect, "guestSharingEnabled", true)).toBeUndefined();
+    expect(machineBetaLockReason(connectAllowed, "guestSharingEnabled", false)).toBeUndefined();
+    expect(machineBetaLockReason(undefined, "guestSharingEnabled", false)).toBeUndefined();
+  });
+
+  it("leaves other switches alone when only T3 Connect is denied", () => {
+    expect(machineBetaLockReason(noConnect, "mcpGatewayEnabled", false)).toBeUndefined();
+  });
+
+  it("names the organization when the policy locks the setting itself", () => {
+    const locked = { organization: "Example Corp", lockedSettings: ["guestSharingEnabled"] };
+    expect(machineBetaLockReason(locked, "guestSharingEnabled", true)).toBe(
+      "Managed by Example Corp.",
+    );
+    expect(machineBetaLockReason(locked, "mcpGatewayEnabled", false)).toBeUndefined();
   });
 });

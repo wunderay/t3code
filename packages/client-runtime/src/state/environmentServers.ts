@@ -276,6 +276,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
         ? {
             sparseSettings: true,
             settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST,
+            syncedSettingsDeltas: true,
           }
         : {}),
       ...(environmentThemes ? { environmentThemes: true } : {}),

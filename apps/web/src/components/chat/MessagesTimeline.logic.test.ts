@@ -2794,7 +2794,6 @@ describe("linked timeline resources", () => {
           child("d"),
         ],
         expandedRunIds: new Set([runId]),
-        expandedWorkGroupIds: new Set([`agents:${runId}`]),
       });
       if (status === "completed") {
         expect(rows.find((row) => row.id === "a")).toMatchObject({
@@ -4074,6 +4073,15 @@ describe("live subagents after their parent turn settles", () => {
     expect(rows.map((row) => row.id)).toEqual(["user", `turn-fold:${runId}`, "done", "assistant"]);
     expect(rows.find((row) => row.id === "done")).toMatchObject({
       subagents: [{ item: { id: "done" } }, { item: { id: "live" } }],
+    });
+  });
+
+  it("keeps a live batch of more than three in one card", () => {
+    const ids = ["a", "b", "c", "d"];
+    const rows = rowsFor(ids.map((id, index) => child(id, 3 + index, "running")));
+    expect(rows.map((row) => row.id)).toEqual(["user", `turn-fold:${runId}`, "a", "assistant"]);
+    expect(rows.find((row) => row.id === "a")).toMatchObject({
+      subagents: ids.map((id) => ({ item: { id } })),
     });
   });
 });

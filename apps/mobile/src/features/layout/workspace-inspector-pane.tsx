@@ -11,12 +11,12 @@ import Animated, {
 } from "react-native-reanimated";
 
 import type { WorkspacePaneLayout } from "../../lib/layout";
-import { WORKSPACE_PANE_TIMING } from "./workspace-pane-animation";
+import { useWorkspacePaneTiming } from "./workspace-pane-animation";
 import { WorkspacePaneDivider } from "./workspace-pane-divider";
 import { InspectorPanes } from "./inspector-host";
 import type { InspectorContent } from "./inspector-panes";
 
-// CSS form of WORKSPACE_PANE_TIMING's Easing.inOut(Easing.cubic).
+// CSS form of the pane timing's Easing.inOut(Easing.cubic).
 const PANE_EASING = cubicBezier(0.65, 0, 0.35, 1);
 
 /** Pass layout props to avoid an import cycle with AdaptiveWorkspaceLayout. */
@@ -41,26 +41,26 @@ export function WorkspaceInspectorPane(props: {
   const inspectorProgress = useSharedValue(inspectorVisible ? 1 : 0);
   const { renderedInspectorWidth } = props;
   const reduceMotion = useReducedMotion();
+  const paneTiming = useWorkspacePaneTiming();
 
   const onClosed = props.onClosed;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates the Reanimated inspector progress and width shared values when visibility or width changes
   useEffect(() => {
     inspectorProgress.set(
-      withTiming(inspectorVisible ? 1 : 0, WORKSPACE_PANE_TIMING, (finished) => {
+      withTiming(inspectorVisible ? 1 : 0, paneTiming, (finished) => {
         if (finished === true && !inspectorVisible && onClosed !== undefined) {
           runOnJS(onClosed)();
         }
       }),
     );
     const targetWidth = inspectorVisible ? (inspectorWidth ?? 0) : 0;
-    renderedInspectorWidth.set(
-      resizing ? targetWidth : withTiming(targetWidth, WORKSPACE_PANE_TIMING),
-    );
+    renderedInspectorWidth.set(resizing ? targetWidth : withTiming(targetWidth, paneTiming));
   }, [
     inspectorProgress,
     inspectorVisible,
     inspectorWidth,
     onClosed,
+    paneTiming,
     renderedInspectorWidth,
     resizing,
   ]);
@@ -77,8 +77,7 @@ export function WorkspaceInspectorPane(props: {
   const inspectorContentStyle = {
     width: inspectorWidth ?? 0,
     transitionProperty: "width",
-    transitionDuration:
-      !inspectorVisible || resizing || reduceMotion ? 0 : WORKSPACE_PANE_TIMING.duration,
+    transitionDuration: !inspectorVisible || resizing || reduceMotion ? 0 : paneTiming.duration,
     transitionTimingFunction: PANE_EASING,
   } as const;
   const beginResize = () => {

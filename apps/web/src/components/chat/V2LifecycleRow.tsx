@@ -301,6 +301,7 @@ function SubagentAvatar({
       )}
       {status ? (
         <span
+          data-subagent-status={status}
           className={cn(
             "absolute -right-px size-2 rounded-full ring-2 ring-background",
             anyInstanceBadge ? "-top-px" : "-bottom-px",

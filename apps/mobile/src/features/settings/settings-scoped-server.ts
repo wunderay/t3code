@@ -1,6 +1,8 @@
+import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import {
   isManagedSettingPath,
   isNullableProjectSettingsOverride,
+  type ManagedPolicySummary,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type EnvironmentId,
   type ProjectId,
@@ -40,6 +42,24 @@ export function managedSettingReason(
   return policy === undefined
     ? undefined
     : resolve(msg`Managed by ${{ organization: policy.organization }}.`);
+}
+
+/**
+ * Why one machine's Labs switch is locked, or undefined. Guests arrive through T3 Connect, so a
+ * policy that turns Connect off locks guest links while they are off; turning them off still works.
+ */
+export function machineBetaLockReason(
+  policy: ManagedPolicySummary | undefined,
+  setting: string,
+  on: boolean,
+  resolve: MessageResolver = mSource,
+): string | undefined {
+  if (policy !== undefined && isManagedSettingPath(policy, setting)) {
+    return resolve(msg`Managed by ${{ organization: policy.organization }}.`);
+  }
+  return setting === "guestSharingEnabled" && !on
+    ? managedCapabilityDenial(policy, "connect", resolve)
+    : undefined;
 }
 
 export function resolveMobileSettingsTargets(

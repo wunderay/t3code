@@ -90,6 +90,13 @@ export function withInstanceField(
   return trimmed ? { ...rest, [key]: trimmed } : rest;
 }
 
+/** A typed accent colour as web stores it, `#rrggbb`; the `#` is optional. Null when invalid. */
+export function parseAccentColorDraft(draft: string): string | null {
+  const trimmed = draft.trim().toLowerCase();
+  const hex = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+  return /^#[0-9a-f]{6}$/u.test(hex) ? hex : null;
+}
+
 /**
  * Turning off the instance that writes titles and other short text moves that work back to the
  * default model, as on web; a disabled instance would leave it with nothing to run on. A session

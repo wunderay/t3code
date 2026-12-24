@@ -1,13 +1,15 @@
 import { Atom, type AtomRegistry } from "effect/reactivity";
-import { type M, getMessages, msg, plural, part } from "gt-react-native";
+import { type M, getMessages, msg } from "gt-react-native";
 
 import type { DraftComposerAttachment } from "../../lib/composerImages";
 import type { ComposerDraft } from "../../state/use-composer-drafts";
-import type {
-  IncomingShareDestination,
-  IncomingShareDraft,
-  selectIncomingShareAttachmentsForServer,
+import {
+  skippedShareAttachmentsWarning,
+  type IncomingShareDestination,
+  type IncomingShareDraft,
+  type selectIncomingShareAttachmentsForServer,
 } from "../sharing/incoming-share-model";
+import { persistHolderThenConsume } from "../sharing/share-holder";
 
 export type ShareImportPhase =
   | "idle"
@@ -76,6 +78,8 @@ export interface ShareImportDeps {
   readonly release: (shareId: string, destination: IncomingShareDestination) => Promise<void>;
   readonly consume: (shareId: string) => Promise<void>;
   readonly readDraft: (draftKey: string) => ComposerDraft;
+  /** The saved draft carrying the share's import receipt, if any. */
+  readonly findDraftHoldingShare: (shareId: string) => Promise<string | null>;
   /**
    * Restores `snapshot` if the draft still equals `merged`; otherwise removes only
    * what the merge added, keeping later edits.
@@ -106,6 +110,8 @@ export interface ShareImportDeps {
   readonly onCancelFailure: (target: ShareImportTarget, error: unknown) => void;
   /** Leaves the draft route once its import is cancelled. */
   readonly leave: (target: ShareImportTarget) => void;
+  /** Another draft already held the share, so the import only finished its cleanup. */
+  readonly onHeldElsewhere: (target: ShareImportTarget, draftKey: string) => void;
 }
 
 interface Entry {
@@ -206,6 +212,12 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
       return true;
     };
     try {
+      const heldBy = await deps.findDraftHoldingShare(shareId);
+      if (stopped()) return;
+      if (heldBy !== null && heldBy !== draftKey) {
+        await finishHeldElsewhere(key, entry, heldBy);
+        return;
+      }
       await deps.reserve(shareId, destination);
       entry.reservedFor = destination;
       // The durable reservation makes an interrupted transfer resume only in
@@ -233,17 +245,10 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
       }
       if (stopped()) return;
       advance(entry, "attached");
-      await deps.consume(shareId);
+      // Also releases files that never made it into the draft (unsupported
+      // server, oversize, limit skips), even when the route left meanwhile.
+      await persistHolderThenConsume(deps, share, draftKey);
       entry.consumed = true;
-      // The consumed inbox draft was the last owner of files that never made
-      // it into the composer draft (unsupported server, oversize, limit
-      // skips). Release them even when the route left meanwhile.
-      const retainedIds = new Set(
-        deps.readDraft(draftKey).attachments.map((attachment) => attachment.id),
-      );
-      deps.releaseUnusedAttachments(
-        share.attachments.filter((attachment) => !retainedIds.has(attachment.id)),
-      );
       deps.registry.set(importedAtom, [
         ...deps.registry.get(importedAtom),
         { flowKey: entry.target.flowKey, shareId },
@@ -254,17 +259,7 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
       if (stopped()) return;
       const warnings = [...share.warnings, ...selected.warnings];
       if (skippedAttachmentCount > 0) {
-        warnings.push(
-          m(
-            msg`${plural(
-              { count: skippedAttachmentCount },
-              {
-                one: part`${{ count: skippedAttachmentCount }} shared file was skipped because this draft reached the attachment limit.`,
-                other: part`${{ count: skippedAttachmentCount }} shared files were skipped because this draft reached the attachment limit.`,
-              },
-            )}`,
-          ),
-        );
+        warnings.push(skippedShareAttachmentsWarning(skippedAttachmentCount, m));
       }
       if (warnings.length > 0) deps.onWarnings(warnings);
     } catch (error) {
@@ -272,6 +267,23 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
       advance(entry, "failed");
       deps.onImportFailure(entry.target, error);
     }
+  }
+
+  // Another route wrote the share and its cleanup failed: finish that, never copy it.
+  async function finishHeldElsewhere(key: string, entry: Entry, heldBy: string): Promise<void> {
+    const { shareId } = entry.target;
+    const share = deps.getShare(shareId);
+    if (share) {
+      await persistHolderThenConsume(deps, share, heldBy);
+      entry.consumed = true;
+    }
+    advance(entry, "reserved");
+    advance(entry, "attached");
+    advance(entry, "consumed");
+    entry.backup = null;
+    settle(key, entry);
+    if (entry.controller.signal.aborted) return;
+    deps.onHeldElsewhere(entry.target, heldBy);
   }
 
   function begin(key: string, entry: Entry): void {

@@ -91,16 +91,36 @@ export function configuredLoopbackUrls(scripts: readonly Pick<ProjectScript, "pr
   return [...urls.values()];
 }
 
+/** Started by the thread's terminals or agent. */
+export function isThreadServer(server: DiscoveredLocalServer, threadId: ThreadId) {
+  return server.terminal?.threadId === threadId || server.agent?.threadId === threadId;
+}
+
 export function canStopThreadServer(
   server: DiscoveredLocalServer,
   threadId: ThreadId,
   supportsStop: boolean | undefined,
 ) {
-  return (
-    supportsStop === true &&
-    server.pid !== null &&
-    (server.terminal?.threadId === threadId || server.agent?.threadId === threadId)
-  );
+  return supportsStop === true && server.pid !== null && isThreadServer(server, threadId);
+}
+
+/** Thread screens read the server list only while focused and in front: the server polls ports for every reader. */
+export function watchesThreadServers(state: {
+  readonly enabled: boolean;
+  readonly focused: boolean;
+  readonly foreground: boolean;
+}) {
+  return state.enabled && state.focused && state.foreground;
+}
+
+/** Opens on this device through the preview tunnel where it can, else in the server browser. */
+export function threadServerOpening(
+  serverUrl: string,
+  options: { readonly tunnelOff: boolean; readonly serverBrowser: boolean },
+): { readonly on: "device" | "browser"; readonly url: string } | null {
+  const local = options.tunnelOff ? null : loopbackUrlForDevice(serverUrl);
+  if (local !== null) return { on: "device", url: local };
+  return options.serverBrowser ? { on: "browser", url: serverUrl } : null;
 }
 
 export function latestBrowserTab(tabs: ReadonlyArray<PreviewSessionSnapshot>) {

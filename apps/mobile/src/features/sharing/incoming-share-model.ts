@@ -200,6 +200,19 @@ export function selectIncomingShareAttachmentsForServer(
   };
 }
 
+/** For shared attachments a draft could not take because it reached the attachment limit. */
+export function skippedShareAttachmentsWarning(count: number, m: M = mSource): string {
+  return m(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} shared file was skipped because this draft reached the attachment limit.`,
+        other: part`${{ count }} shared files were skipped because this draft reached the attachment limit.`,
+      },
+    )}`,
+  );
+}
+
 function sharedText(payloads: ReadonlyArray<SharePayload>): string {
   const seen = new Set<string>();
   const values: string[] = [];

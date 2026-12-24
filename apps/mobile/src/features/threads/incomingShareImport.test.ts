@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { DraftComposerAttachment } from "../../lib/composerImages";
 import type { IncomingShareDraft } from "../sharing/incoming-share-model";
-import { undoComposerDraftMergeState, type ComposerDraft } from "../../state/use-composer-drafts";
+import {
+  mergeComposerDraftContentState,
+  undoComposerDraftMergeState,
+  type ComposerDraft,
+} from "../../state/use-composer-drafts";
+import { importIncomingShareIntoThread } from "../sharing/incoming-share-thread";
 import {
   makeIncomingShareImports,
   type ShareImportDeps,
@@ -33,6 +38,8 @@ function mergeInto(
     readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   },
 ): void {
+  // Like the store, merging nothing leaves the draft as it is.
+  if (content.text === "" && content.attachments.length === 0) return;
   const existing = drafts.get(draftKey) ?? { text: "", attachments: [] };
   drafts.set(draftKey, {
     text: `${existing.text}\n${content.text}`,
@@ -91,6 +98,8 @@ function setup(overrides: Partial<ShareImportDeps> = {}) {
       calls.push("consume");
     }),
     readDraft: (draftKey) => drafts.get(draftKey) ?? { text: "", attachments: [] },
+    findDraftHoldingShare: async (shareId) =>
+      [...drafts].find(([, draft]) => draft.importedShareIds?.includes(shareId))?.[0] ?? null,
     undoMerge: vi.fn(async (draftKey, snapshot, merged) => {
       calls.push("undo");
       undoInto(drafts, draftKey, snapshot, merged);
@@ -110,6 +119,7 @@ function setup(overrides: Partial<ShareImportDeps> = {}) {
     onImportFailure: vi.fn(),
     onCancelFailure: vi.fn(),
     leave: vi.fn(),
+    onHeldElsewhere: vi.fn(),
     ...overrides,
   };
   const imports = makeIncomingShareImports(deps);
@@ -122,7 +132,123 @@ function setup(overrides: Partial<ShareImportDeps> = {}) {
   return { imports, deps, drafts, inbox, calls, watch, registry };
 }
 
+/** A draft store whose saves can fail after the merge already shows, like the real one. */
+function savingStore(drafts: () => Map<string, ComposerDraft>, calls: Array<string>) {
+  let failingSaves = 0;
+  return {
+    failNextSaves: (count: number) => {
+      failingSaves = count;
+    },
+    mergeIntoDraft: async (
+      draftKey: string,
+      content: Parameters<ShareImportDeps["mergeIntoDraft"]>[1],
+    ) => {
+      calls.push(`merge ${draftKey}`);
+      const next = mergeComposerDraftContentState(Object.fromEntries(drafts()), draftKey, content);
+      for (const [key, draft] of Object.entries(next)) drafts().set(key, draft);
+      if (failingSaves > 0) {
+        failingSaves -= 1;
+        throw new Error("save failed");
+      }
+      return { skippedAttachmentCount: 0 };
+    },
+  };
+}
+
+describe("a share whose first draft save failed", () => {
+  const threadA = { shareId: "share-1", environmentId: "env-1", draftKey: "env-1:thread-a" };
+
+  function failedThreadImport() {
+    const calls: Array<string> = [];
+    let drafts = new Map<string, ComposerDraft>();
+    const store = savingStore(() => drafts, calls);
+    const context = setup({
+      mergeIntoDraft: store.mergeIntoDraft,
+      consume: async (shareId) => {
+        calls.push("consume");
+        context.inbox.delete(shareId);
+      },
+    });
+    drafts = context.drafts;
+    return { ...context, calls, store };
+  }
+
+  it("keeps the inbox entry when New task finds it until the holder really saves", async () => {
+    const attachment = fileAttachment("log");
+    const run = failedThreadImport();
+    run.inbox.set("share-1", share([attachment]));
+    run.store.failNextSaves(1);
+    await expect(importIncomingShareIntoThread(run.deps, threadA)).rejects.toThrow("save failed");
+
+    run.store.failNextSaves(1);
+    const target = importTarget();
+    const watched = run.watch(target);
+    await run.imports.settled(target);
+    expect(watched.phase()).toBe("failed");
+    expect(run.inbox.has("share-1")).toBe(true);
+
+    run.imports.retry(target);
+    await run.imports.settled(target);
+    expect(watched.phase()).toBe("done");
+    expect(run.inbox.has("share-1")).toBe(false);
+    expect(run.drafts.get("draft-a")).toEqual({ text: "mine", attachments: [] });
+    expect(run.drafts.get(threadA.draftKey)?.attachments).toEqual([attachment]);
+  });
+
+  it("keeps the inbox entry when another thread is chosen until the holder really saves", async () => {
+    const run = failedThreadImport();
+    run.store.failNextSaves(1);
+    await expect(importIncomingShareIntoThread(run.deps, threadA)).rejects.toThrow("save failed");
+
+    const threadB = { ...threadA, draftKey: "env-1:thread-b" };
+    run.store.failNextSaves(1);
+    await expect(importIncomingShareIntoThread(run.deps, threadB)).rejects.toThrow("save failed");
+    expect(run.inbox.has("share-1")).toBe(true);
+
+    const result = await importIncomingShareIntoThread(run.deps, threadB);
+    expect(result).toMatchObject({ status: "imported", draftKey: threadA.draftKey });
+    expect(run.inbox.has("share-1")).toBe(false);
+    expect(run.drafts.has(threadB.draftKey)).toBe(false);
+  });
+});
+
 describe("incoming share imports", () => {
+  it("finishes a share a thread already holds instead of copying it into the new task", async () => {
+    const attachment = fileAttachment("log");
+    const { deps, calls, drafts, inbox, imports, watch } = setup();
+    inbox.set("share-1", share([attachment]));
+    const threadKey = "env-1:thread-a";
+    const threadImport = importIncomingShareIntoThread(
+      {
+        ...deps,
+        mergeIntoDraft: async (draftKey, content) => {
+          const next = mergeComposerDraftContentState(
+            Object.fromEntries(drafts),
+            draftKey,
+            content,
+          );
+          for (const [key, draft] of Object.entries(next)) drafts.set(key, draft);
+          return { skippedAttachmentCount: 0 };
+        },
+        consume: async () => {
+          throw new Error("disk full");
+        },
+      },
+      { shareId: "share-1", environmentId: "env-1", draftKey: threadKey },
+    );
+    await expect(threadImport).rejects.toThrow("disk full");
+
+    const target = importTarget();
+    const watched = watch(target);
+    await imports.settled(target);
+
+    expect(watched.phase()).toBe("done");
+    expect(calls).toEqual(["merge", "consume"]);
+    expect(drafts.get("draft-a")).toEqual({ text: "mine", attachments: [] });
+    expect(drafts.get(threadKey)?.attachments).toEqual([attachment]);
+    expect(deps.onHeldElsewhere).toHaveBeenCalledWith(target, threadKey);
+  });
+
   it("reserves, attaches and consumes once, releasing files the draft did not keep", async () => {
     const kept = fileAttachment("kept");
     const skipped = fileAttachment("skipped");
@@ -137,7 +263,7 @@ describe("incoming share imports", () => {
     await imports.settled(target);
     expect(watched.phase()).toBe("done");
 
-    expect(calls).toEqual(["reserve", "merge", "consume"]);
+    expect(calls).toEqual(["reserve", "merge", "merge", "consume"]);
     expect(drafts.get("draft-a")?.attachments).toEqual([kept]);
     expect(deps.releaseUnusedAttachments).toHaveBeenCalledWith([skipped]);
     expect(deps.onWarnings).toHaveBeenCalledWith(["too big"]);
@@ -181,7 +307,7 @@ describe("incoming share imports", () => {
     await imports.cancel(target);
 
     expect(watched.phase()).toBe("cancelled");
-    expect(calls).toEqual(["reserve", "merge", "undo", "release"]);
+    expect(calls).toEqual(["reserve", "merge", "merge", "undo", "release"]);
     expect(drafts.get("draft-a")).toEqual({ text: "mine", attachments: [] });
     // Unconsumed: the inbox still owns the files.
     expect(deps.releaseUnusedAttachments).not.toHaveBeenCalled();

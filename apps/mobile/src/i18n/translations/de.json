@@ -937,6 +937,7 @@
   "0e3278a840d97202": "Thread-Zeilen",
   "03bc8a7318d5c286": "Umgebungen verwalten",
   "c1d65ff684515b18": "Geplante Aufgaben",
+  "c4a57796810f295b": "Workflows öffnen",
   "66029954dc3532cb": "MCP-Server",
   "6c6f3fe0e66aed59": "Nutzung",
   "3ef2f40a87c9dfca": "Archivierte Threads",
@@ -2827,6 +2828,8 @@
   "87116d3aa4641da2": "Standardberechtigungen",
   "6e01051c277edcf0": "Antwort-Streaming",
   "ab8c13ed56c1c28b": "Nächsten Prompt vorschlagen",
+  "8d64869059ad6f90": "Gastlinks",
+  "5dda4048ff52157d": "Teile einen Thread mit einem Gast, der ihn live im Browser verfolgt und Nachrichten sendet, die du genehmigst. Erfordert T3 Connect auf diesem Rechner. Ausschalten beendet alle Gastlinks.",
   "8c876bf61f962449": "Nach einer Runde eine vorhergesagte nächste Nachricht im leeren Eingabefeld anzeigen, sofern der Anbieter das unterstützt. Im Web und auf dem Desktop übernimmt Tab sie, auf Mobilgeräten die Leertaste. Jede ist eine zusätzliche gecachte Anfrage in deinem Tarif. Offene Threads übernehmen eine Änderung eventuell erst nach einem Neustart.",
   "080216bcb7953282": "Vorschau-Browser",
   "cc274ca68179cb42": "Browserzugriff für Agenten",
@@ -10737,6 +10740,7 @@
   "e16a5f04ad34bea6": "Geplante Aufgabe bearbeiten",
   "fc4d22d805be5987": "Konto",
   "62a91d7d9601d676": "UI-Komponenten",
+  "e68c35f7780bc6b1": "Teilen mit",
   "2fbd421139ce3c29": "Zurück",
   "515074fe681f38bb": "Zur Startseite",
   "ca91bde751481f6e": "Route nicht gefunden",
@@ -10928,6 +10932,7 @@
   "9b718218125680d9": "Modellreferenz teilen",
   "9fe5d463353fda2c": "Gedanken kopieren",
   "a4551afb9f8ca5db": "Zitieren",
+  "b6b373dd217d8ca9": "Im Nebenchat fragen",
   "121f65863c7ba81c": "Kopieren",
   "7e1af7e45a4afe12": "Code kopieren",
   "d10c9348f818220f": "Der Diagramm-Renderer konnte nicht geladen werden.",
@@ -12290,6 +12295,9 @@
   ],
   "97dc8d17b7903d75": "Aktualisieren",
   "29ae57a173db626e": "Noch keine neuere Version verfügbar.",
+  "fd5f65c117d3fffa": "Gespeichert. Beende T3 Code auf diesem Computer und öffne es erneut, um es anzuwenden.",
+  "9ed536f756cdcd15": "Datenschutz und Datenfreigabe",
+  "2d7f4c93778e1f96": "Optionale Anfragen an Dritte sind standardmäßig aus. Modell-Prompts, Code-Kontext und Anfragen an Coding-Dienste gehen weiterhin an die Anbieter, die du nutzt. Gespeicherte Änderungen gelten, nachdem T3 Code auf diesem Computer beendet und erneut geöffnet wurde.",
   "4e75e24839ff0af8": [["name"], " aus dem Projekt entfernen"],
   "37e80263a4e725ab": "Entfernen",
   "fb3e47fd490abb12": "Thread-Suche leeren",
@@ -12552,6 +12560,8 @@
   "1c86fec6cd534e04": [["item"], " nach hinten verschieben"],
   "7a9aecbb0df4bf6b": [["item"], " nach ", ["line"], " verschieben"],
   "2c1b72057929c0eb": [["item"], " entfernen"],
+  "6601877529f4e924": "Zweizeilige Ordnerzeilen",
+  "3604f809949f617a": "Ordner-Threads in zwei Zeilen anzeigen: der Titel, darunter die Elemente, die du unter „Darstellung > Thread-Zeilen“ auf der Thread-Karte platzierst.",
   "70f92bc521d1a73b": "Ziehe eine Schaltfläche am Griff, um sie zu verschieben, in die Leiste zu setzen oder herauszunehmen. Halte den Griff gedrückt, um dasselbe über ein Menü zu tun.",
   "c8c52fccfab3ed12": "Inaktive Tage",
   "bd1801b4c1402c9f": "Standards für automatisches Erledigen unterscheiden sich",
@@ -12599,6 +12609,22 @@
   ],
   "fd5639b545281ae6": "Es konnte nicht nach Updates gesucht werden.",
   "caa740edef55246a": "Zeitüberschreitung bei der Suche nach Updates. Versuch es erneut.",
+  "3484d82b65f2022d": "Produktanalyse",
+  "9ba179e07e49e8ac": "Erlaube T3/PostHog, Installations- und Nutzungsmetadaten zu Funktionen zu empfangen. Prompts und Code gehören nicht zu diesen Analysen.",
+  "34ac011be1f9ada0": "Diagnoseexporte",
+  "e435501dddced097": "Erlaube konfigurierten Diensten, Traces, Metriken und Logs zu empfangen, die Pfade und Fehler enthalten können. Lokale Diagnosedateien bleiben verfügbar, wenn dies aus ist.",
+  "02e1b594e2acb6ed": "T3 Connect",
+  "0b531eeea060a91e": "Erlaube Connect-Anmeldung, Aktivierung und Wiederherstellung des Remote-Tunnels. Anbieter-Anmeldung und lokales Programmieren bleiben verfügbar, wenn dies aus ist.",
+  "68fe8357934526c3": "Aktivitätsfreigabe",
+  "7d9b5ea36e3d419e": "Erlaube, dass Projekt-/Thread-Titel, Modell und Aktivitätsstatus das Connect-Relay erreichen. Erfordert Connect und seine Veröffentlichungseinstellung.",
+  "c65df705621a054f": "Externe Symbole",
+  "91442c457b008c9c": "Erlaube Symbolanfragen an Google, Websites und Registry-CDNs, wenn Links oder Anbieter angezeigt werden.",
+  "f36c136800769d4a": "Entfernte Bilder und Videos",
+  "8a4ee3b1c2001360": "Erlaube angezeigten entfernten Medien, automatisch externe Websites zu kontaktieren. Lokale Screenshots und Anhänge bleiben verfügbar, wenn dies aus ist.",
+  "a1c68c7f0275d92c": "Optionale Berichte von Codex",
+  "d6eee83538026037": "Erlaube die normalen Analyse-, Feedback- und Diagnoseexport-Einstellungen von Codex. Erforderliche Modellanfragen laufen in jedem Fall weiter.",
+  "ffe88830a8239afb": "Optionale Berichte von Claude",
+  "a12ae156b3a1a62c": "Erlaube die normale Telemetrie, Fehlerberichte und Feedback-Umfragen von Claude. Erforderliche Modellanfragen laufen in jedem Fall weiter.",
   "843add799b088347": "schriftgröße",
   "96cc94129a2d07b1": "code",
   "6478d64cbee44450": "diffs",
@@ -12636,8 +12662,11 @@
   "4fa5f8de74277060": "thread-verhalten",
   "71f9ecae9e2b676f": "co-autoren",
   "b97458947ebf9019": "in host-ordner klonen",
+  "2e6121fbebc26e43": "zweizeilige Ordnerzeilen",
   "a9030c9eba6d00fd": "rechner verknüpfen",
   "1760c55a7a195c2c": "klon-cache",
+  "d0e4230674735cd9": "Gastlinks",
+  "469fbeff6ab3b1a9": "MCP-Gateway",
   "356b52cd742988fa": "komprimierung im hintergrund",
   "e35396ecf826c594": "Geteilte Inhalte konnten nicht importiert werden",
   "e081de9587c0d7b0": "Die geteilten Inhalte konnten nicht gespeichert werden.",
@@ -12646,6 +12675,8 @@
   "801f4cb6cb615722": "Die geteilten Inhalte konnten nicht sicher wiederhergestellt werden.",
   "96b19f9f77cdd2a1": "Import wiederholen",
   "3e57ed46943fa383": "Abbrechen wiederholen",
+  "3c4fd7b995e778ca": "Konnte nicht zum Thread hinzugefügt werden",
+  "e87905c5f304f86a": "Verbinde dich mit dem Rechner des Threads, um geteilte Dateien hinzuzufügen, und versuche es dann erneut.",
   "9d9ddc35066f316b": "Die geteilten Inhalte werden vom Eingabefeld nicht unterstützt.",
   "0fc91263aa1e4422": "Die geteilten Inhalte sind nicht mehr verfügbar.",
   "d24ff457f6193230": "Die geteilten Inhalte sind bereits für einen anderen Projektentwurf reserviert.",
@@ -13814,6 +13845,24 @@
   "562eeedc0de805fe": "Keine weiteren Repositorys",
   "e290137d462c8040": "Victor jagt zwölf Boxkämpfer quer über den großen Sylter Deich.",
   "db6e935f737ae3c0": "Nachrichten, Labels und Überschriften skalieren mit dieser Größe.",
+  "fa19d6dfe885a810": "Komfortabel",
+  "82489df317cb56f7": "Breit",
+  "238e97d628be7d44": "Voll",
+  "6e884c1f8bd20472": "Wort",
+  "355a2fee28a2a337": "Balken",
+  "ae718f151c87307e": "Oberfläche",
+  "8f3d078ad0b3d58a": "Kontrast",
+  "da40b3b52a1803dc": [["percent"], " %"],
+  "0652b727552bc684": "Glas-Deckkraft",
+  "32c32aa9d218981f": "Chatbreite",
+  "ed11c79aa6b8865d": "Aufwandsanzeige",
+  "d4b42150730ee0c9": "Animationsgeschwindigkeit",
+  "d8ad5a3e2b66e065": "Aus",
+  "2ab07cf04980ba97": [["duration"], " ms"],
+  "736c115ef8e0df5f": "Umgebungskennzeichen",
+  "6b796deeb9053e9a": ["Das Abzeichen ", ["stage"], " neben dem Titel T3 Code anzeigen."],
+  "a46c9cefdf90689d": "Kontext am Eingabefeld behalten",
+  "340caf62fe9fc213": "Checkout und Branch auch nach dem Start eines Threads über dem Eingabefeld anzeigen.",
   "742e09370bcf1022": "Formeln darstellen",
   "9ff87c5ddac074d5": "Legt nur die helle Darstellung fest",
   "c27acfb3ef5aa68c": "Legt nur die dunkle Darstellung fest",
@@ -13823,6 +13872,70 @@
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
   "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "3de1d908e2199c18": "Mit deinen anderen Geräten synchronisieren",
+  "c20088633cae8f6c": "Diese Einstellungen folgen dir auf jedes Gerät, das mit denselben Hosts synchronisiert. Schalte eine aus, um den eigenen Wert dieses Geräts zu behalten.",
+  "db0456155fd8ddc4": "Meine Einstellungen mit diesen Hosts synchronisieren",
+  "260bea7c91f25b15": "Aus meiner Einstellungssynchronisierung entfernen",
+  "470aaeaa9f379068": "In meine Einstellungssynchronisierung aufnehmen",
+  "3accb9f51b419e09": "Die Einstellungssynchronisierung konnte nicht geändert werden.",
+  "9fffdab2bbae3c07": "Nur die Einstellungssynchronisierungsgruppe des Hosts erhält diese Einstellungen: seine eigene App, Geräte des Kontos, mit dem er verknüpft ist, und Clients, die ein Mitglied hinzufügt. Wenn du einen Host ausschaltest, endet die Synchronisierung; die Kopien auf diesem Host und auf deinen anderen Geräten werden nicht gelöscht.",
+  "4a66bc0d577d406f": "Dieses Bild ist zu detailreich zum Speichern.",
+  "c7d44b81a30a1d2a": "Dieses Bild konnte nicht gelesen werden.",
+  "25ac5759154f44e1": "Diesen Hintergrund mit deinen anderen Geräten synchronisieren?",
+  "f5da4e677091dfc7": [
+    "Diesen Hintergrund mit deinen anderen Geräten synchronisieren? (",
+    ["size"],
+    " MB)"
+  ],
+  "5974950ee8d12b32": "Neuer Hintergrund von einem anderen Gerät. Herunterladen?",
+  "30680ae25c76c80c": [
+    "Neuer Hintergrund von einem anderen Gerät (",
+    ["size"],
+    " MB). Herunterladen?"
+  ],
+  "84878821b7716552": "Deine anderen Geräte fragen, bevor sie ihn herunterladen.",
+  "cbd99f5ca7c077b9": "Bis du ihn herunterlädst, behält dieses Gerät seinen aktuellen Hintergrund.",
+  "8274ccf6c4d2d7e2": "Auf diesem Gerät behalten",
+  "2591ec94cfa8ee25": "Immer synchronisieren",
+  "1642eef4690eb934": "Immer herunterladen",
+  "368eb73a01ecd1b4": "Synchronisieren",
+  "a2574f8f3909bcee": "Herunterladen",
+  "726e44c1a56e4a44": "Hintergrund",
+  "061b2664606d9b8c": "Füllen",
+  "39ffa14cd2534f52": "Einpassen",
+  "1e053317c1eca5a7": "Strecken",
+  "a98b6d6cf534e928": "Horizontale Position",
+  "9e032ca9ce49872f": "Vertikale Position",
+  "12867cfe2031f14f": "Deckkraft",
+  "2ab5f8b81a1fa373": "Unschärfe",
+  "b1d88c478af31f6c": "Wird hinter dem Chat angezeigt. Helligkeit, Kontrast, Sättigung und Kachelung, die im Web eingestellt sind, wirken nur dort.",
+  "293e307053f4be76": "Hintergrund auswählen",
+  "a6b0adac2624bee0": "Hintergrund ändern",
+  "1138997c1ac3d6bf": "Hintergrund entfernen",
+  "19cf530acb8c9503": "Vor dem Übertragen von Hintergründen wieder fragen",
+  "7398f711ddfa4c47": "Hintergründe werden ohne Nachfrage übertragen.",
+  "a030cae10a315eb6": "Entwicklungsserver",
+  "7e061a21f32d4640": "Agent",
+  "96dbbbeda9fe9308": "Terminal",
+  "435d00256ca16f9e": "Wird geöffnet...",
+  "0cd65deb55aac586": [["address"], " öffnen"],
+  "9280baf3e54f17fa": [["address"], " stoppen"],
+  "e27c3cb211880df1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Entwicklungsserver läuft"],
+        "other": [["count"], " Entwicklungsserver laufen"]
+      }
+    ]
+  ],
+  "3ffb76512b2935db": "Prompt",
+  "4fcf12ad277e7e77": "Schriftart",
+  "f5e714f5e7c7bc2d": "Textschrift",
+  "387ea5fb85d906c3": "Monospace-Schrift",
+  "9b8fe2a22c30c389": "Behebe den instabilen Login-Test und führe dann die ganze Suite aus.",
+  "0071f709ee4bcb66": "Eigene Hex-Farbe",
   "206e7ded56e57bd0": "In Fotos gesichert",
   "3ddbe29369a0f958": "Video ist zu groß, um es als Datei zu teilen",
   "83eb023509d8d7e6": "Videos über 50 MB können nicht direkt geteilt werden. Sichere es stattdessen in Fotos oder teile einen temporären Link (Empfänger müssen diesen Server erreichen können).",
@@ -16252,7 +16365,7 @@
   "a075d846d0c9faef": "Ordner, in dem neue Worktrees erstellt werden, auf einem beliebigen Laufwerk, etwa D:\\worktrees oder ~/worktrees. Bestehende Worktrees bleiben, wo sie sind. Leer lassen, um den T3-Home-Ordner zu verwenden.",
   "6fa11b856d8f549e": "Konsolenfenster von Agenten ausblenden",
   "ca80797f56d1afc9": "Unter Windows öffnen Befehle von Agenten keine Konsolenfenster. Wirkt nach einem Neustart von T3 Code.",
-  "766ac15111ded565": "Prozesse, Ressourcennutzung, Traces und Telemetrie-Export, jeweils für eine Umgebung.",
+  "d147b883512d647c": "Datenschutz, Prozesse, Ressourcennutzung, Traces und Telemetrie-Export, jeweils für eine Umgebung.",
   "487917a81bc6728b": "Diagnose anzeigen",
   "22c957b2e2915779": "Wähle mit dem Filter oben eine verbundene Umgebung aus.",
   "3bd03a26daa6efd5": "Diese Verbindung hat keinen Zugriff auf die Diagnose.",
@@ -16346,6 +16459,7 @@
     ["environment"],
     " zu ändern."
   ],
+  "8a06bff30185bcee": "Datenschutzeinstellungen speichern",
   "c57f169335ea63cd": "Test",
   "6ff3ada1d0775bdc": ["Aktiv: ", ["url"], " aus ", ["variable"]],
   "a76cebf7a5f13501": ["Aktiv: Deaktiviert durch ", ["variable"]],
@@ -16803,6 +16917,78 @@
   "484ceaf108455dc3": "Meinen Tailnet-Geräten vertrauen",
   "63ddff3d9ad477cc": "Deine anderen Geräte in diesem Tailnet, die mit deinem Konto bei Tailscale angemeldet sind, verbinden sich ohne Kopplungscode. Getaggte Geräte und Geräte anderer Personen brauchen weiterhin einen.",
   "9fbddd4a55d83071": "Tailnet-Vertrauen konnte nicht geändert werden.",
+  "d20b3699ebfdc534": "Umgebungskarte",
+  "f72516a40690ca9b": "Verknüpfungen werden geladen…",
+  "ff52b2b875909a63": [
+    [
+      "machines",
+      "plural",
+      {
+        "one": [0, " Rechner"],
+        "other": [0, " Rechner"]
+      }
+    ],
+    ", ",
+    [
+      "links",
+      "plural",
+      {
+        "=0": "keine Verknüpfungen",
+        "one": [0, " Verknüpfung"],
+        "other": [0, " Verknüpfungen"]
+      }
+    ]
+  ],
+  "eec4e084a65c44de": [
+    [
+      "machines",
+      "plural",
+      {
+        "one": [0, " Rechner"],
+        "other": [0, " Rechner"]
+      }
+    ]
+  ],
+  "3f8d665962f5a2a4": "Nicht hinzugefügt",
+  "129078f5268de503": "Relay online",
+  "05ef30f104d234b1": "Relay offline",
+  "d0ffdce542456c62": "Relay-Status wird geprüft…",
+  "0ed43d49be8a8631": "Relay-Status nicht verfügbar",
+  "d3f32dede5097df3": "Verknüpfungen konnten nicht geladen werden",
+  "f35cf967407cad8c": "Verknüpfte Umgebungen sind aus",
+  "106b99257587dee9": "Verknüpfungen von hier nicht lesbar",
+  "eea985e0ba09609c": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Keine ausgehenden Verknüpfungen",
+        "one": [0, " ausgehende Verknüpfung"],
+        "other": [0, " ausgehende Verknüpfungen"]
+      }
+    ]
+  ],
+  "af62f47adc48f93d": "Öffentlich",
+  "34592a8c83a457e2": "Bereit",
+  "81637e5d81ca080e": "Verbinde",
+  "ac1779e153e2402e": "Nicht in Verwendung",
+  "b3f75956c0383b83": "Abgelaufen",
+  "515e51144f464bb3": "Antwortet nicht",
+  "64cb46f72002c126": "Fehlerhaft",
+  "2786de6f143eba15": [
+    [
+      "days",
+      "plural",
+      {
+        "one": ["Läuft in ", ["days"], " Tag ab"],
+        "other": ["Läuft in ", ["days"], " Tagen ab"]
+      }
+    ]
+  ],
+  "61f6d6b3d5470ca7": "Aus",
+  "de31b25d7bf54a18": "Gib einen absoluten Pfad ein.",
+  "8b5bbdb65a618ede": "Ordner hinzufügen",
+  "db732a05921a1d69": "Verfolge ein Repository oder einen Ordner an beliebiger Stelle auf dem Rechner dieses Projekts.",
   "abf30d2b57772b3b": "Niedrig",
   "bba997742bff6876": "Mittel",
   "822b2e379e3b5146": "Hoch",
@@ -16856,6 +17042,43 @@
   "80dda7d46d5390cd": "Auswahl hinzufügen",
   "5e38f7b8074332c7": ["Option ", ["number"], " entfernen"],
   "7cbfe11c63a03593": [["model"], " bearbeiten"],
+  "1cb25be99bf1762f": "Senden und zum nächsten Thread",
+  "3aea77293f8d6d99": "Danach den nächsten Thread deiner Liste öffnen",
+  "7d63b633f9abbc41": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["closed"], " von ", ["total"], " Pull Request geschlossen"],
+        "other": [["closed"], " von ", ["total"], " Pull Requests geschlossen"]
+      }
+    ]
+  ],
+  "dd96928d63e4771d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Pull Request schließen"],
+        "other": [["count"], " Pull Requests schließen"]
+      }
+    ]
+  ],
+  "3e2fb6d97ffb01e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Pull Request schließen?"],
+        "other": [["count"], " Pull Requests schließen?"]
+      }
+    ]
+  ],
+  "9d2f588d3e6ffaba": "Sie werden geschlossen, ohne ihre Änderungen zu mergen.",
+  "dea15fa21080d913": "Pull Requests zum Schließen auswählen",
+  "dec3f36d43b4e6f4": "Auswählen",
+  "0d7d948a192eb2c5": "Hebt die Auswahl dieses Pull Requests auf.",
+  "afe81667de20267e": "Wählt diesen Pull Request zum Schließen aus.",
   "a18ad75272919742": "Letzte Threads: Nächster",
   "ce5ca2a15e248983": "Letzte Threads: Vorheriger",
   "b81f5fc9003057ee": "Thread: Vorherige Runde",

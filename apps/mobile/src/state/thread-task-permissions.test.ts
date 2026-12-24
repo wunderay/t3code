@@ -24,6 +24,7 @@ import type { DraftComposerImageAttachment } from "../lib/composerImages";
 import type { QueuedRunEdit } from "./queued-run-edit";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { sendApprovalFeedback } from "@t3tools/client-runtime/state/thread-requests";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { DateTime } from "effect";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -472,15 +473,40 @@ describe("mobile task permissions", () => {
     expect(startSideChat).toHaveBeenCalledExactlyOnceWith(
       { environmentId: "secondary", threadId: "thread" },
       {
-        text: "why does this fail?",
-        attachments: [],
-        draftAttachments: [],
-        titleSeed: "why does this fail?",
+        message: {
+          text: "why does this fail?",
+          attachments: [],
+          draftAttachments: [],
+          titleSeed: "why does this fail?",
+        },
       },
       { runtimeMode: "approval-required", modelSelection: selection },
     );
     expect(state.enqueue).not.toHaveBeenCalled();
     expect(state.clearDraft).toHaveBeenCalled();
+
+    // Ask in side chat leaves the cited passage unsent there, with the same settings; this
+    // thread's draft stays as it is.
+    vi.clearAllMocks();
+    const citation = {
+      version: 1,
+      environmentId: EnvironmentId.make("secondary"),
+      threadId: ThreadId.make("thread"),
+      messageId: MessageId.make("reply"),
+      text: "it fails",
+      start: 4,
+      end: 12,
+      prefix: "Why ",
+      suffix: ".",
+    } as const;
+    await useThreadComposerState({ startSideChat }).onAskInSideChat(citation);
+    expect(startSideChat).toHaveBeenCalledExactlyOnceWith(
+      { environmentId: "secondary", threadId: "thread" },
+      { draft: `${serializeAssistantCitation(citation)} ` },
+      { runtimeMode: "approval-required", modelSelection: selection },
+    );
+    expect(state.clearDraft).not.toHaveBeenCalled();
+    expect(state.enqueue).not.toHaveBeenCalled();
 
     // Attachments and context go to the side chat, bound to their uploaded ids.
     vi.clearAllMocks();
@@ -505,12 +531,14 @@ describe("mobile task permissions", () => {
     expect(await useThreadComposerState({ startSideChat }).onSendMessage()).toBeNull();
     expect(startSideChat).toHaveBeenCalledExactlyOnceWith(
       { environmentId: "secondary", threadId: "thread" },
-      expect.objectContaining({
-        text: "what is this?",
-        attachments: [expect.objectContaining({ id: "uploaded-shot" })],
-        draftAttachments: [expect.objectContaining({ id: "shot" })],
-        context: { version: 1, records: [{ ...imageRecord, attachmentId: "uploaded-shot" }] },
-      }),
+      {
+        message: expect.objectContaining({
+          text: "what is this?",
+          attachments: [expect.objectContaining({ id: "uploaded-shot" })],
+          draftAttachments: [expect.objectContaining({ id: "shot" })],
+          context: { version: 1, records: [{ ...imageRecord, attachmentId: "uploaded-shot" }] },
+        }),
+      },
       expect.anything(),
     );
     expect(state.clearDraft).toHaveBeenCalled();
@@ -551,8 +579,9 @@ describe("mobile task permissions", () => {
     } as unknown as ServerConfig;
     state.draft = { ...state.draft, attachments: [] };
     expect(await useThreadComposerState({ startSideChat }).onSendMessage()).toBeNull();
+    await useThreadComposerState({ startSideChat }).onAskInSideChat(citation);
     expect(startSideChat).not.toHaveBeenCalled();
-    expect(Alert.alert).toHaveBeenCalledOnce();
+    expect(Alert.alert).toHaveBeenCalledTimes(2);
   });
 
   it("rechecks a retained send callback before clearing or queueing the draft", async () => {

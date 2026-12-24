@@ -10,7 +10,10 @@ import {
 } from "./providerInstance.ts";
 import {
   ClientSettingsSchema,
+  SYNCED_CLIENT_SETTING_KEYS,
+  SYNCED_SETTING_KEYS,
   ClaudeSettings,
+  ClientServerSettingsPatch,
   CodexSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
@@ -37,6 +40,7 @@ const decodeStringOnlyEnvironment = Schema.decodeUnknownSync(
   ),
 );
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
+const decodeClientServerSettingsPatch = Schema.decodeUnknownExit(ClientServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
@@ -486,3 +490,126 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+describe("synced client settings", () => {
+  it("syncs exactly these settings, so a new one is a deliberate choice", () => {
+    // A device-bound setting (a microphone, a path, a token) belongs in UNSYNCED_CLIENT_SETTING_KEYS.
+    expect([...SYNCED_CLIENT_SETTING_KEYS].toSorted()).toEqual(
+      [
+        "inAppNotificationsEnabled",
+        "hostRequestNotificationsEnabled",
+        "notificationsOnlyWhenNeeded",
+        "openThreadsAtLastUserMessage",
+        "sharedPanelWidth",
+        "diffColorScheme",
+        "chatWidth",
+        "htmlPreviewWidth",
+        "usageLimitsShowUsed",
+        "effortDisplay",
+        "loadBalancingEnabled",
+        "loadBalancingWeights",
+        "appearanceContrast",
+        "panelAnimationDurationMs",
+        "browserDefaultViewport",
+        "browserDefaultZoomFactor",
+        "browserDefaultAppearance",
+        "browserRecordingFrameRate",
+        "browserRecordingShowKeyPresses",
+        "browserRecordingShowMousePresses",
+        "browserLinkTarget",
+        "browserSearchEngine",
+        "browserAutoShowFloatingPreview",
+        "confirmQuit",
+        "confirmThreadArchive",
+        "confirmTerminalClose",
+        "confirmThreadDelete",
+        "confirmThreadUnpin",
+        "diffFilesCollapsed",
+        "diffIgnoreWhitespace",
+        "diffLayout",
+        "environmentIdentificationMode",
+        "glassOpacity",
+        "fontSizeInterface",
+        "fontSizePrompt",
+        "fontSizeCode",
+        "fontSizeTerminal",
+        "fontFamilyCode",
+        "fontFamilyComposer",
+        "fontFamilySans",
+        "fontFamilyTerminal",
+        "fontSmoothing",
+        "persistComposerContextStrip",
+        "pullRequestLinksOpenInApp",
+        "composerRichTextEnabled",
+        "sendShortcut",
+        "followUpBehavior",
+        "sideThreadOpenTarget",
+        "proactivePanelsEnabled",
+        "showSkillsInSlashMenu",
+        "boringSidebarEnabled",
+        "boringSidebarMultilineRows",
+        "threadPopoutWindowsEnabled",
+        "toolCallVisibility",
+        "screenReaderAnnouncements",
+        "screenReaderWindowTitle",
+        "threadDetailsItems",
+        "threadDetailsOrder",
+        "sidebarRowLayout",
+        "sidebarRowLayoutSetAt",
+        "sidebarThreadGroupTint",
+        "sidebarWorkingShelfEnabled",
+        "sidebarProjectGroupingMode",
+        "sidebarProjectGroupingOverrides",
+        "sidebarProjectSortOrder",
+        "sidebarThreadSortOrder",
+        "timestampFormat",
+        "voiceShortcutMode",
+        "readAloud",
+        "speechLanguage",
+        "speechTranslateToEnglish",
+        "speechCustomWords",
+        "speechSilenceFiltering",
+        "speechStreaming",
+        "speechRemoveFillerWords",
+        "speechPostProcessingPrompt",
+        "speechCorrectionWord",
+        "language",
+        "snapShotEnabled",
+        "snapShotIncludeAccessibility",
+        "snapShotShortcut",
+        "snapShotPlaySound",
+        "snapShotSound",
+        "snapShotFlash",
+        "snapShotAnimations",
+        "wordWrap",
+        "mathRenderingEnabled",
+        "notificationMode",
+      ].toSorted(),
+    );
+  });
+
+  it("syncs the theme and background beside them", () => {
+    expect(
+      SYNCED_SETTING_KEYS.filter((key) => !SYNCED_CLIENT_SETTING_KEYS.includes(key as never)),
+    ).toEqual([
+      "theme",
+      "themeAppearanceMode",
+      "themeFollowSystem",
+      "themeHalves",
+      "customThemes",
+      "backgroundImage",
+    ]);
+  });
+});
+
+describe("ClientServerSettingsPatch", () => {
+  it("refuses synced preferences, naming the call that takes them", () => {
+    const synced = decodeClientServerSettingsPatch({
+      defaultAutoPull: true,
+      syncedClientSettings: { theme: { value: "dark", updatedAt: 1 } },
+    });
+    expect(synced._tag).toBe("Failure");
+    expect(String(synced)).toContain("server.putSyncedClientSettings");
+    expect(decodeClientServerSettingsPatch({ defaultAutoPull: true })._tag).toBe("Success");
+  });
+});

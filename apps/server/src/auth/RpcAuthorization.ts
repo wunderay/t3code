@@ -127,6 +127,12 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverUpdateSettings]: AuthSettingsWriteScope,
+  // The synced image is one of the person's preferences, which only these sessions see.
+  [WS_METHODS.serverPutSyncedBackgroundImage]: AuthSettingsWriteScope,
+  [WS_METHODS.serverGetSyncedBackgroundImage]: AuthSettingsWriteScope,
+  [WS_METHODS.serverHasSyncedBackgroundImage]: AuthSettingsWriteScope,
+  [WS_METHODS.serverPutSyncedClientSettings]: AuthSettingsWriteScope,
+  [WS_METHODS.serverSetSettingsSyncMember]: AuthSettingsWriteScope,
   [WS_METHODS.serverSearchAcpRegistry]: AuthOrchestrationReadScope,
   [WS_METHODS.serverPrepareAcpRegistryAgent]: AuthProvidersManageScope,
   [WS_METHODS.serverUninstallAcpRegistryManagedBinary]: AuthProvidersManageScope,

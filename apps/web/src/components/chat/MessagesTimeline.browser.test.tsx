@@ -850,11 +850,8 @@ describe("MessagesTimeline work rows", () => {
     );
     await using screen = await renderElement(timeline(parent));
     const work = screen.getByRole("button", { name: /Working/ });
-    await vi.waitFor(() => expect(screen.buttons("Open Subagent")).toHaveLength(3));
-    await screen.getByRole("button", { name: "Show 1 more" }).click();
+    await screen.getByRole("button", { name: "4 subagents", exact: true }).click();
     await vi.waitFor(() => expect(screen.buttons("Open Subagent")).toHaveLength(4));
-    await screen.getByRole("button", { name: "Show less" }).click();
-    await vi.waitFor(() => expect(screen.buttons("Open Subagent")).toHaveLength(3));
     await work.click();
     await expect.element(work).toHaveAttribute("aria-expanded", "false");
     await vi.waitFor(() => {
@@ -867,6 +864,90 @@ describe("MessagesTimeline work rows", () => {
 
     await screen.rerender(timeline(parent));
     await expect.element(work).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("shows each subagent batch as a card, a single agent included", async () => {
+    setup();
+    using _threadAtom = vi
+      .spyOn(environmentThreadDetails, "threadAtom")
+      .mockReturnValue(Atom.make({ projection: { subagents: [] } }) as never);
+    const subagent = (id: string, status: string) =>
+      ({
+        id,
+        kind: "event",
+        createdAt: CREATED_AT,
+        projectedItem: v2Item("subagent", {
+          id,
+          status,
+          subagentId: id,
+          origin: "app_owned",
+          driver: "codex",
+          providerInstanceId: "codex",
+          childThreadId: `${id}-thread`,
+          title: `Task ${id}`,
+          prompt: `Inspect ${id}`,
+          result: null,
+        }),
+      }) as Entry;
+    const running = { isWorking: true, runningRunId: RunId.make("run-1") };
+    const statusLine = (card: { element: () => Element }, text: string) =>
+      [...card.element().querySelectorAll("span")].find((span) => span.textContent === text)!;
+    const statusDots = (card: { element: () => Element }) =>
+      [...card.element().querySelectorAll("[data-subagent-status]")].map((dot) =>
+        dot.getAttribute("data-subagent-status"),
+      );
+    const onOpenThread = vi.fn();
+    const listRef = createRef<LegendListRef | null>();
+    await using single = await renderTimeline([subagent("solo", "failed")], {
+      ...running,
+      onOpenThread,
+      listRef,
+    });
+    const one = single.getByRole("button", { name: "1 subagent", exact: true });
+    await expect.element(one).toHaveAttribute("aria-expanded", "false");
+    await expect.element(one).toHaveAttribute("aria-description", "1 failed");
+    expect(statusLine(one, "1 failed").classList).toContain("text-destructive");
+    // Only a lone agent's avatar carries its status dot.
+    expect(statusDots(one)).toEqual(["failed"]);
+    expect(single.buttons("Open Task solo")).toHaveLength(0);
+    // Opening keeps the card in place rather than following the end.
+    const anchor = vi.spyOn(listRef.current!, "anchorVisibleContent");
+    await one.click();
+    expect(anchor).toHaveBeenCalledWith({ key: "solo" });
+    await click(single.button("Open Task solo"));
+    expect(onOpenThread).toHaveBeenCalledWith("solo-thread", undefined, "primary");
+
+    const props = baseProps();
+    const agents = ["a", "b", "c", "d"] as const;
+    const statuses = { a: "running", b: "completed", c: "failed", d: "completed" };
+    const group = (routeThreadKey: string, ids: ReadonlyArray<string> = agents) => (
+      <MessagesTimeline
+        {...props}
+        {...running}
+        routeThreadKey={routeThreadKey}
+        timelineEntries={ids.map((id) => subagent(id, statuses[id as keyof typeof statuses]))}
+      />
+    );
+    await using screen = await renderElement(group(props.routeThreadKey));
+    const card = screen.getByRole("button", { name: "4 subagents", exact: true });
+    const status = "1 working · 2 done · 1 failed";
+    await expect.element(card).toHaveAttribute("aria-description", status);
+    expect(statusLine(card, status).classList).toContain("text-info");
+    const strip = card.element().querySelector("[data-subagent-avatars]")!;
+    const overflow = strip.querySelectorAll(":scope > [data-subagent-avatar-overflow]");
+    expect(strip.children.length - overflow.length).toBe(3);
+    expect([...overflow].map((more) => more.textContent)).toEqual(["+1"]);
+    expect(statusDots(card)).toEqual([]);
+    expect(screen.buttons(/^Open Task /)).toHaveLength(0);
+    await card.click();
+    await vi.waitFor(() => expect(screen.buttons(/^Open Task /)).toHaveLength(4));
+    // The thread remembers an open card when its rows mount again.
+    await screen.rerender(group(`${props.routeThreadKey}-other`, []));
+    await vi.waitFor(() => expect(screen.buttons(/^Open Task /)).toHaveLength(0));
+    await screen.rerender(group(props.routeThreadKey));
+    await vi.waitFor(() => expect(screen.buttons(/^Open Task /)).toHaveLength(4));
+    await card.click();
+    await vi.waitFor(() => expect(screen.buttons(/^Open Task /)).toHaveLength(0));
   });
 
   it("wraps fetched file reads and highlights more lines as they scroll into view", async () => {

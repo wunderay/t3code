@@ -5,19 +5,23 @@ import {
   linkedEnvironmentNames,
   offersLinkedEnvironments,
 } from "@t3tools/client-runtime/link-request";
+import { clientFleetGraph } from "@t3tools/client-runtime/fleet-graph";
 import {
   createPeerLinkEnvironmentAtoms,
   linkThroughRoutes,
 } from "@t3tools/client-runtime/state/peerLinks";
 import {
+  AuthAccessReadScope,
   AuthAccessWriteScope,
   type EnvironmentId,
   type AuthMcpClientAccess,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import type { MessageResolver } from "../i18n/messages";
 import { useNowMinuteMs } from "../lib/clock";
-import { useEnvironmentsWithScope } from "./session";
+import { environmentSession, useEnvironmentsWithScope } from "./session";
 import { useContext, useEffect, useEffectEvent, useMemo } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -28,7 +32,7 @@ import {
   environmentPresentations,
 } from "./presentation";
 import { relayEnvironmentDiscovery } from "./relay";
-import { useEnvironmentQuery } from "./query";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "./query";
 import { useAtomCommand } from "./use-atom-command";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
@@ -222,4 +226,59 @@ export function useLinkableMachines(environmentId: EnvironmentId, enabled: boole
     links: links.data?.links ?? [],
     connect: discovery.environments,
   });
+}
+
+/** The link lists of `hosts` and the route carrying each of `environments`' connections. */
+const environmentsMapSources = Atom.family((key: string) => {
+  const [hosts, environments] = JSON.parse(key) as [EnvironmentId[], EnvironmentId[]];
+  return Atom.make((get) => ({
+    lists: new Map(
+      hosts.map(
+        (environmentId) =>
+          [environmentId, get(peerLinkEnvironment.list({ environmentId, input: {} }))] as const,
+      ),
+    ),
+    activeTargets: environments.map(
+      (environmentId) =>
+        Option.getOrNull(get(environmentSession.preparedConnectionValueAtom(environmentId)))
+          ?.target ?? null,
+    ),
+  })).pipe(Atom.withLabel(`mobile-environments-map:${key}`));
+});
+
+/**
+ * Web's environments map for this device: its saved machines, the routes reaching them, the
+ * links each holds and its T3 Connect machines. `hosts` are the machines whose links it reads.
+ */
+export function useEnvironmentsMap(clientLabel: string, resolve: MessageResolver) {
+  const { environments } = useEnvironments();
+  const connected = environments.filter(
+    (environment) =>
+      environment.connection.phase === "connected" &&
+      offersLinkedEnvironments(environment.serverConfig),
+  );
+  const readable = useEnvironmentsWithScope(connected, AuthAccessReadScope);
+  const hosts = connected
+    .filter((environment) => readable.has(environment.environmentId))
+    .map((environment) => environment.environmentId);
+  const sources = useAtomValue(
+    environmentsMapSources(
+      JSON.stringify([hosts, environments.map((environment) => environment.environmentId)]),
+    ),
+  );
+  const writable = useEnvironmentsWithScope(environments, AuthAccessWriteScope);
+  const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
+  const now = useNowMinuteMs();
+  const graph = clientFleetGraph({
+    clientLabel,
+    environments,
+    activeTargets: sources.activeTargets,
+    lists: sources.lists,
+    writable,
+    connect: discovery.environments,
+    errorMessage: (cause) => formatEnvironmentQueryError(cause, resolve),
+    now: DateTime.makeUnsafe(now),
+    resolve,
+  });
+  return { graph, hosts, discovery };
 }

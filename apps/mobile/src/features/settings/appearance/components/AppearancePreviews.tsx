@@ -5,6 +5,7 @@ import { AppText as Text } from "../../../../components/ui/AppText";
 import {
   resolveMarkdownFontSizes,
   resolveMobileCodeSurface,
+  resolveScaledTextRole,
 } from "../../../../lib/appearancePreferences";
 import { getMobileTerminalTheme } from "../../../terminal/terminalTheme";
 import { useAppearancePreferences } from "../AppearancePreferencesProvider";
@@ -29,6 +30,19 @@ export function TextAppearancePreview(props: { readonly fontSize: number }) {
         style={{ fontSize: sizes.s, lineHeight: Math.round(sizes.s * 1.4) }}
       >
         <T>Messages, labels, and headings scale with this size.</T>
+      </Text>
+    </View>
+  );
+}
+
+export function PromptAppearancePreview(props: { readonly fontSize: number }) {
+  const { promptFontFamily } = useAppearancePreferences();
+  const role = resolveScaledTextRole("body", props.fontSize);
+
+  return (
+    <View className="p-4">
+      <Text className="text-foreground" style={{ fontFamily: promptFontFamily, ...role }}>
+        <T>Fix the flaky login test, then run the whole suite.</T>
       </Text>
     </View>
   );

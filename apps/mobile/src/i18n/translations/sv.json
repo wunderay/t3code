@@ -916,6 +916,7 @@
   "0e3278a840d97202": "Trådrader",
   "03bc8a7318d5c286": "Hantera miljöer",
   "c1d65ff684515b18": "Schemalagda uppgifter",
+  "c4a57796810f295b": "Öppna arbetsflöden",
   "66029954dc3532cb": "MCP-servrar",
   "6c6f3fe0e66aed59": "Användning",
   "3ef2f40a87c9dfca": "Arkiverade trådar",
@@ -2831,6 +2832,8 @@
   "87116d3aa4641da2": "Standardbehörigheter",
   "6e01051c277edcf0": "Strömning av svar",
   "ab8c13ed56c1c28b": "Föreslå nästa prompt",
+  "8d64869059ad6f90": "Gästlänkar",
+  "5dda4048ff52157d": "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Kräver T3 Connect på den datorn. Om du stänger av det slutar alla gästlänkar att fungera.",
   "8c876bf61f962449": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång, för leverantörer som stöder det. Tab använder det på webben och datorn, mellanslag i mobilen. Varje förslag är en extra cachad begäran i ditt abonnemang. Öppna trådar kan behöva startas om för att ta in en ändring.",
   "080216bcb7953282": "Förhandsvisningswebbläsare",
   "cc274ca68179cb42": "Agenters webbläsaråtkomst",
@@ -10616,6 +10619,7 @@
   "e16a5f04ad34bea6": "Redigera schemalagd uppgift",
   "fc4d22d805be5987": "Konto",
   "62a91d7d9601d676": "UI-komponenter",
+  "e68c35f7780bc6b1": "Dela till",
   "2fbd421139ce3c29": "Gå tillbaka",
   "515074fe681f38bb": "Gå till start",
   "ca91bde751481f6e": "Sidan hittades inte",
@@ -10804,6 +10808,7 @@
   "9b718218125680d9": "Dela modellreferens",
   "9fe5d463353fda2c": "Kopiera tanke",
   "a4551afb9f8ca5db": "Citera",
+  "b6b373dd217d8ca9": "Fråga i sidochatt",
   "121f65863c7ba81c": "Kopiera",
   "7e1af7e45a4afe12": "Kopiera kod",
   "d10c9348f818220f": "Diagramrenderaren kunde inte läsas in.",
@@ -12149,6 +12154,9 @@
   ],
   "97dc8d17b7903d75": "Uppdatera",
   "29ae57a173db626e": "Ingen nyare version är tillgänglig än.",
+  "fd5f65c117d3fffa": "Sparat. Avsluta T3 Code på den datorn och öppna det igen för att tillämpa.",
+  "9ed536f756cdcd15": "Sekretess och datadelning",
+  "2d7f4c93778e1f96": "Valfria begäranden till tredje part är av som standard. Modellpromptar, kodkontext och begäranden till kodningstjänster går fortfarande till de leverantörer du använder. Sparade ändringar tillämpas efter att T3 Code på den datorn avslutats och öppnats igen.",
   "4e75e24839ff0af8": ["Ta bort ", ["name"], " från projektet"],
   "37e80263a4e725ab": "Ta bort",
   "fb3e47fd490abb12": "Rensa trådsökningen",
@@ -12413,6 +12421,8 @@
   "1c86fec6cd534e04": ["Flytta ", ["item"], " senare"],
   "7a9aecbb0df4bf6b": ["Flytta ", ["item"], " till ", ["line"]],
   "2c1b72057929c0eb": ["Ta bort ", ["item"]],
+  "6601877529f4e924": "Mapprader på två rader",
+  "3604f809949f617a": "Visa trådar i mappar på två rader: rubriken och därunder de objekt du placerar på trådkortet under Utseende > Trådrader.",
   "70f92bc521d1a73b": "Dra en knapp i handtaget för att flytta den, lägga den i fältet eller ta bort den. Håll ned handtaget för att göra samma sak från en meny.",
   "c8c52fccfab3ed12": "Inaktiva dagar",
   "bd1801b4c1402c9f": "Standardvärdena för automatisk markering som klar skiljer sig åt",
@@ -12456,6 +12466,22 @@
   "ac6e291d0364e865": ["Kunde inte kontrollera versioner (", ["status"], "). Försök igen."],
   "fd5639b545281ae6": "Kunde inte söka efter uppdateringar.",
   "caa740edef55246a": "Tidsgränsen överskreds vid sökning efter uppdateringar. Försök igen.",
+  "3484d82b65f2022d": "Produktanalys",
+  "9ba179e07e49e8ac": "Låt T3/PostHog ta emot metadata om installation och funktionsanvändning. Promptar och kod ingår inte i denna analys.",
+  "34ac011be1f9ada0": "Diagnostikexporter",
+  "e435501dddced097": "Låt konfigurerade tjänster ta emot spårningar, mätvärden och loggar, som kan innehålla sökvägar och fel. Lokala diagnostikfiler finns kvar när detta är av.",
+  "02e1b594e2acb6ed": "T3 Connect",
+  "0b531eeea060a91e": "Tillåt Connect-inloggning, fjäraktivering av tunnel och återställning. Leverantörsinloggning och lokal kodning finns kvar när detta är av.",
+  "68fe8357934526c3": "Aktivitetsdelning",
+  "7d9b5ea36e3d419e": "Låt projekt-/trådtitlar, modell och aktivitetsstatus nå Connect-reläet. Kräver Connect och dess publiceringsinställning.",
+  "c65df705621a054f": "Externa ikoner",
+  "91442c457b008c9c": "Tillåt ikonbegäranden till Google, webbplatser och register-CDN när länkar eller leverantörer visas.",
+  "f36c136800769d4a": "Fjärrbilder och fjärrvideor",
+  "8a4ee3b1c2001360": "Låt visade fjärrmedia kontakta externa webbplatser automatiskt. Lokala skärmbilder och bilagor finns kvar när detta är av.",
+  "a1c68c7f0275d92c": "Valfri rapportering från Codex",
+  "d6eee83538026037": "Tillåt Codex normala inställningar för analys, feedback och diagnostikexport. Nödvändiga modellbegäranden fortsätter i vilket fall.",
+  "ffe88830a8239afb": "Valfri rapportering från Claude",
+  "a12ae156b3a1a62c": "Tillåt Claudes normala telemetri, felrapportering och feedbackenkäter. Nödvändiga modellbegäranden fortsätter i vilket fall.",
   "843add799b088347": "teckenstorlek",
   "96cc94129a2d07b1": "kod",
   "6478d64cbee44450": "diffar",
@@ -12493,8 +12519,11 @@
   "4fa5f8de74277060": "trådbeteende",
   "71f9ecae9e2b676f": "medförfattare",
   "b97458947ebf9019": "klona till värdmappar",
+  "2e6121fbebc26e43": "mapprader på två rader",
   "a9030c9eba6d00fd": "länka dator",
   "1760c55a7a195c2c": "klonings-cache",
+  "d0e4230674735cd9": "gästlänkar",
+  "469fbeff6ab3b1a9": "MCP-gateway",
   "356b52cd742988fa": "komprimering i bakgrunden",
   "e35396ecf826c594": "Kunde inte importera delat innehåll",
   "e081de9587c0d7b0": "Det delade innehållet kunde inte sparas.",
@@ -12503,6 +12532,8 @@
   "801f4cb6cb615722": "Det delade innehållet kunde inte återställas säkert.",
   "96b19f9f77cdd2a1": "Försök importera igen",
   "3e57ed46943fa383": "Försök avbryta igen",
+  "3c4fd7b995e778ca": "Det gick inte att lägga till i tråden",
+  "e87905c5f304f86a": "Anslut till trådens dator för att lägga till delade filer och försök sedan igen.",
   "9d9ddc35066f316b": "Det delade innehållet stöds inte av inmatningsfältet.",
   "0fc91263aa1e4422": "Det delade innehållet är inte längre tillgängligt.",
   "d24ff457f6193230": "Det delade innehållet är redan reserverat för ett annat projektutkast.",
@@ -13641,6 +13672,24 @@
   "562eeedc0de805fe": "Inga andra repon",
   "e290137d462c8040": "Flygande bäckasiner söka hwila på mjuka tuvor.",
   "db6e935f737ae3c0": "Meddelanden, etiketter och rubriker skalas med den här storleken.",
+  "fa19d6dfe885a810": "Bekväm",
+  "82489df317cb56f7": "Bred",
+  "238e97d628be7d44": "Full",
+  "6e884c1f8bd20472": "Ord",
+  "355a2fee28a2a337": "Staplar",
+  "ae718f151c87307e": "Gränssnitt",
+  "8f3d078ad0b3d58a": "Kontrast",
+  "da40b3b52a1803dc": [["percent"], " %"],
+  "0652b727552bc684": "Glasopacitet",
+  "32c32aa9d218981f": "Chattbredd",
+  "ed11c79aa6b8865d": "Visning av ansträngning",
+  "d4b42150730ee0c9": "Animationshastighet",
+  "d8ad5a3e2b66e065": "Av",
+  "2ab07cf04980ba97": [["duration"], " ms"],
+  "736c115ef8e0df5f": "Miljöetiketter",
+  "6b796deeb9053e9a": ["Visa märket ", ["stage"], " bredvid rubriken T3 Code."],
+  "a46c9cefdf90689d": "Behåll kontexten vid inmatningsfältet",
+  "340caf62fe9fc213": "Visa utcheckning och gren ovanför inmatningsfältet efter att en tråd har startat.",
   "742e09370bcf1022": "Rendera matematik",
   "9ff87c5ddac074d5": "Anger bara det ljusa utseendet",
   "c27acfb3ef5aa68c": "Anger bara det mörka utseendet",
@@ -13650,6 +13699,62 @@
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
   "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "3de1d908e2199c18": "Synka med dina andra enheter",
+  "c20088633cae8f6c": "De här inställningarna följer med till varje enhet som synkar med samma värdar. Stäng av en för att behålla den här enhetens eget värde.",
+  "db0456155fd8ddc4": "Synka mina inställningar med de här värdarna",
+  "260bea7c91f25b15": "Ta bort från min inställningssynk",
+  "470aaeaa9f379068": "Ta med i min inställningssynk",
+  "3accb9f51b419e09": "Det gick inte att ändra inställningssynken.",
+  "9fffdab2bbae3c07": "Bara värdens grupp för inställningssynk får de här inställningarna: värdens egen app, enheter för kontot den är länkad till och klienter som en medlem lägger till. Att stänga av en värd stoppar synken; det raderar inte kopiorna som redan finns på värden eller på dina andra enheter.",
+  "4a66bc0d577d406f": "Bilden är för detaljerad för att sparas.",
+  "c7d44b81a30a1d2a": "Det gick inte att läsa bilden.",
+  "25ac5759154f44e1": "Synka den här bakgrunden med dina andra enheter?",
+  "f5da4e677091dfc7": ["Synka den här bakgrunden med dina andra enheter? (", ["size"], " MB)"],
+  "5974950ee8d12b32": "Ny bakgrund från en annan enhet. Ladda ned?",
+  "30680ae25c76c80c": ["Ny bakgrund från en annan enhet (", ["size"], " MB). Ladda ned?"],
+  "84878821b7716552": "Dina andra enheter frågar innan de laddar ned den.",
+  "cbd99f5ca7c077b9": "Tills du laddar ned den behåller den här enheten sin nuvarande bakgrund.",
+  "8274ccf6c4d2d7e2": "Behåll på den här enheten",
+  "2591ec94cfa8ee25": "Synka alltid",
+  "1642eef4690eb934": "Ladda alltid ned",
+  "368eb73a01ecd1b4": "Synka",
+  "a2574f8f3909bcee": "Ladda ned",
+  "726e44c1a56e4a44": "Bakgrund",
+  "061b2664606d9b8c": "Fyll",
+  "39ffa14cd2534f52": "Anpassa",
+  "1e053317c1eca5a7": "Sträck ut",
+  "a98b6d6cf534e928": "Horisontell position",
+  "9e032ca9ce49872f": "Vertikal position",
+  "12867cfe2031f14f": "Opacitet",
+  "2ab5f8b81a1fa373": "Oskärpa",
+  "b1d88c478af31f6c": "Visas bakom chatten. Ljusstyrka, kontrast, mättnad och sida vid sida som ställts in på webben syns bara där.",
+  "293e307053f4be76": "Välj bakgrund",
+  "a6b0adac2624bee0": "Byt bakgrund",
+  "1138997c1ac3d6bf": "Ta bort bakgrund",
+  "19cf530acb8c9503": "Fråga igen innan bakgrunder flyttas",
+  "7398f711ddfa4c47": "Bakgrunder flyttas utan att fråga.",
+  "a030cae10a315eb6": "Utvecklingsserver",
+  "7e061a21f32d4640": "Agent",
+  "96dbbbeda9fe9308": "Terminal",
+  "435d00256ca16f9e": "Öppnar...",
+  "0cd65deb55aac586": ["Öppna ", ["address"]],
+  "9280baf3e54f17fa": ["Stoppa ", ["address"]],
+  "e27c3cb211880df1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Kör ", ["count"], " utvecklingsserver"],
+        "other": ["Kör ", ["count"], " utvecklingsservrar"]
+      }
+    ]
+  ],
+  "3ffb76512b2935db": "Prompt",
+  "4fcf12ad277e7e77": "Typsnitt",
+  "f5e714f5e7c7bc2d": "Typsnitt för text",
+  "387ea5fb85d906c3": "Teckensnitt med fast bredd",
+  "9b8fe2a22c30c389": "Fixa det instabila inloggningstestet och kör sedan hela sviten.",
+  "0071f709ee4bcb66": "Egen hexfärg",
   "206e7ded56e57bd0": "Sparat i Bilder",
   "3ddbe29369a0f958": "Videon är för stor för att delas som fil",
   "83eb023509d8d7e6": "Videor över 50 MB kan inte delas direkt. Spara den i Bilder i stället eller dela en tillfällig länk (mottagarna måste kunna nå den här servern).",
@@ -16027,7 +16132,7 @@
   "a075d846d0c9faef": "Mapp där nya worktrees skapas, på valfri enhet, till exempel D:\\worktrees eller ~/worktrees. Befintliga worktrees ligger kvar där de är. Lämna tomt för att använda T3-hemmappen.",
   "6fa11b856d8f549e": "Dölj agenters konsolfönster",
   "ca80797f56d1afc9": "I Windows öppnar kommandon som agenter kör inga konsolfönster. Gäller när T3 Code startas om.",
-  "766ac15111ded565": "Processer, resursanvändning, spårningar och telemetriexport, en miljö i taget.",
+  "d147b883512d647c": "Integritet, processer, resursanvändning, spårningar och telemetriexport, en miljö i taget.",
   "487917a81bc6728b": "Visa diagnostik",
   "22c957b2e2915779": "Använd filtret ovan för att välja en ansluten miljö.",
   "3bd03a26daa6efd5": "Den här anslutningen har inte åtkomst till diagnostiken.",
@@ -16115,6 +16220,7 @@
     ["environment"],
     "."
   ],
+  "8a06bff30185bcee": "Spara sekretessinställningar",
   "c57f169335ea63cd": "Testa",
   "6ff3ada1d0775bdc": ["Körs: ", ["url"], " från ", ["variable"]],
   "a76cebf7a5f13501": ["Körs: inaktiverat av ", ["variable"]],
@@ -16568,6 +16674,78 @@
   "484ceaf108455dc3": "Lita på mina enheter i tailnetet",
   "63ddff3d9ad477cc": "Dina andra enheter i det här tailnetet, inloggade i Tailscale som du, ansluter utan parkopplingskod. Taggade enheter och andras enheter behöver fortfarande en.",
   "9fbddd4a55d83071": "Det gick inte att ändra förtroendet för tailnetet.",
+  "d20b3699ebfdc534": "Miljökarta",
+  "f72516a40690ca9b": "Läser in länkar…",
+  "ff52b2b875909a63": [
+    [
+      "machines",
+      "plural",
+      {
+        "one": [0, " dator"],
+        "other": [0, " datorer"]
+      }
+    ],
+    ", ",
+    [
+      "links",
+      "plural",
+      {
+        "=0": "inga länkar",
+        "one": [0, " länk"],
+        "other": [0, " länkar"]
+      }
+    ]
+  ],
+  "eec4e084a65c44de": [
+    [
+      "machines",
+      "plural",
+      {
+        "one": [0, " maskin"],
+        "other": [0, " maskiner"]
+      }
+    ]
+  ],
+  "3f8d665962f5a2a4": "Inte tillagd",
+  "129078f5268de503": "Reläet är online",
+  "05ef30f104d234b1": "Reläet är offline",
+  "d0ffdce542456c62": "Kontrollerar reläets status…",
+  "0ed43d49be8a8631": "Reläets status är inte tillgänglig",
+  "d3f32dede5097df3": "Länkarna kunde inte läsas in",
+  "f35cf967407cad8c": "Länkade miljöer är avstängt",
+  "106b99257587dee9": "Länkarna kan inte läsas härifrån",
+  "eea985e0ba09609c": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Inga utgående länkar",
+        "one": [0, " utgående länk"],
+        "other": [0, " utgående länkar"]
+      }
+    ]
+  ],
+  "af62f47adc48f93d": "Publik",
+  "34592a8c83a457e2": "Reserv",
+  "81637e5d81ca080e": "Ansluter",
+  "ac1779e153e2402e": "Används inte",
+  "b3f75956c0383b83": "Har gått ut",
+  "515e51144f464bb3": "Svarar inte",
+  "64cb46f72002c126": "Fungerar inte",
+  "2786de6f143eba15": [
+    [
+      "days",
+      "plural",
+      {
+        "one": ["Går ut om ", ["days"], " dag"],
+        "other": ["Går ut om ", ["days"], " dagar"]
+      }
+    ]
+  ],
+  "61f6d6b3d5470ca7": "Av",
+  "de31b25d7bf54a18": "Ange en absolut sökväg.",
+  "8b5bbdb65a618ede": "Lägg till mapp",
+  "db732a05921a1d69": "Spåra ett repo eller en mapp var som helst på projektets dator.",
   "abf30d2b57772b3b": "Låg",
   "bba997742bff6876": "Medel",
   "822b2e379e3b5146": "Hög",
@@ -16621,6 +16799,43 @@
   "80dda7d46d5390cd": "Lägg till val",
   "5e38f7b8074332c7": ["Ta bort alternativ ", ["number"]],
   "7cbfe11c63a03593": ["Redigera ", ["model"]],
+  "1cb25be99bf1762f": "Skicka och gå till nästa tråd",
+  "3aea77293f8d6d99": "Öppna sedan nästa tråd i din lista",
+  "7d63b633f9abbc41": [
+    [
+      "total",
+      "plural",
+      {
+        "one": ["Stängde ", ["closed"], " av ", ["total"], " pull request"],
+        "other": ["Stängde ", ["closed"], " av ", ["total"], " pull requests"]
+      }
+    ]
+  ],
+  "dd96928d63e4771d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stäng ", ["count"], " pull request"],
+        "other": ["Stäng ", ["count"], " pull requests"]
+      }
+    ]
+  ],
+  "3e2fb6d97ffb01e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stäng ", ["count"], " pull request?"],
+        "other": ["Stäng ", ["count"], " pull requests?"]
+      }
+    ]
+  ],
+  "9d2f588d3e6ffaba": "De stängs utan att deras ändringar slås ihop.",
+  "dea15fa21080d913": "Markera pull requests att stänga",
+  "dec3f36d43b4e6f4": "Markera",
+  "0d7d948a192eb2c5": "Avmarkerar denna pull request.",
+  "afe81667de20267e": "Markerar denna pull request för stängning.",
   "a18ad75272919742": "Senaste trådar: nästa",
   "ce5ca2a15e248983": "Senaste trådar: föregående",
   "b81f5fc9003057ee": "Tråd: föregående omgång",

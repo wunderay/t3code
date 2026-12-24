@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { ModelSelection, ProviderDriverKind, RuntimeMode } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import {
@@ -6,6 +7,8 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
+import { resolveComposerEffortBars } from "../lib/interfaceTuning";
+import { interfaceTuningAtom } from "../state/preferences";
 import { AppText as Text } from "./ui/AppText";
 import { Pressable, View } from "react-native";
 import { SymbolView } from "./ui/AppSymbol";
@@ -30,15 +33,20 @@ export function ComposerModelControl(props: {
     selections: props.selection?.options,
   });
   const promptTraits = getPromptControlledTraits(descriptors, props.prompt);
+  const traitsInput = {
+    descriptors,
+    primarySelectDescriptorId: promptTraits.primarySelectDescriptor?.id ?? null,
+    ultrathinkPromptControlled: promptTraits.ultrathinkPromptControlled,
+    modelSelection: props.selection,
+    reportedModelSelection: props.reportedSelection,
+  };
+  const effortBars =
+    useAtomValue(interfaceTuningAtom).effortDisplay === "bars" && props.provider
+      ? resolveComposerEffortBars(traitsInput)
+      : null;
   const summary = props.provider
     ? buildTraitsTriggerDisplay(
-        {
-          descriptors,
-          primarySelectDescriptorId: promptTraits.primarySelectDescriptor?.id ?? null,
-          ultrathinkPromptControlled: promptTraits.ultrathinkPromptControlled,
-          modelSelection: props.selection,
-          reportedModelSelection: props.reportedSelection,
-        },
+        { ...traitsInput, descriptors: effortBars?.descriptors ?? descriptors },
         m,
       ).label
     : "";
@@ -55,7 +63,9 @@ export function ComposerModelControl(props: {
   const shortLabel = props.modelOption?.shortName ?? label;
   const size = props.size === "large" ? 22 : 18;
   const runtime = RUNTIME_MODE_CHOICES.find((choice) => choice.mode === props.runtimeMode);
-  const settings = [summary, runtime ? m(runtime.label) : null].filter(Boolean).join(" · ");
+  const settings = [effortBars?.label, summary, runtime ? m(runtime.label) : null]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Pressable
       accessibilityLabel={[
@@ -105,23 +115,54 @@ export function ComposerModelControl(props: {
           <SymbolView name="chevron.down" size={10} tintColorClassName="accent-icon-muted" />
         </View>
         {settings ? (
-          <Text className="text-xs text-foreground-muted" numberOfLines={2}>
-            {summary}
-            {summary && runtime ? " · " : null}
-            {runtime ? (
-              <Text
-                className={
-                  props.runtimeMode === "full-access"
-                    ? "text-xs text-warning-foreground"
-                    : "text-xs text-foreground-muted"
-                }
-              >
-                {m(runtime.label)}
+          <View className="flex-row items-center gap-1.5">
+            {effortBars ? <EffortBars count={effortBars.count} filled={effortBars.filled} /> : null}
+            {summary || runtime ? (
+              <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={2}>
+                {summary}
+                {summary && runtime ? " · " : null}
+                {runtime ? (
+                  <Text
+                    className={
+                      props.runtimeMode === "full-access"
+                        ? "text-xs text-warning-foreground"
+                        : "text-xs text-foreground-muted"
+                    }
+                  >
+                    {m(runtime.label)}
+                  </Text>
+                ) : null}
               </Text>
             ) : null}
-          </Text>
+          </View>
         ) : null}
       </View>
     </Pressable>
+  );
+}
+
+/** Rising bars on whole pixels, filled up to the current level; the web composer's glyph. */
+function EffortBars(props: { readonly count: number; readonly filled: number }) {
+  const maxBar = 10;
+  const step = Math.max(1, Math.round(maxBar / 2 / Math.max(props.count - 1, 1)));
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="flex-row items-end"
+      style={{ height: maxBar, gap: 2 }}
+    >
+      {Array.from({ length: props.count }, (_, index) => (
+        <View
+          key={index}
+          className="bg-foreground-muted"
+          style={{
+            width: 2,
+            height: maxBar - (props.count - 1 - index) * step,
+            opacity: index < props.filled ? 1 : 0.4,
+          }}
+        />
+      ))}
+    </View>
   );
 }

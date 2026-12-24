@@ -1,0 +1,39 @@
+import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
+import type { ModelSelection, ScopedThreadRef } from "@t3tools/contracts";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import type {
+  captureComposerDraftInsertion,
+  insertComposerDraftText,
+  updateComposerDraftSettings,
+} from "../../state/use-composer-drafts";
+
+export type SideChatMessage = Pick<
+  StartThreadTurnInput["message"],
+  "text" | "attachments" | "context"
+> & {
+  readonly titleSeed: string;
+  readonly draftAttachments: ReadonlyArray<{ readonly id: string }>;
+};
+
+/** What a side chat starts with: a message it sends, or a prompt left unsent in its composer. */
+export type SideChatStart =
+  | { readonly message: SideChatMessage; readonly draft?: undefined }
+  | { readonly draft: string; readonly message?: undefined };
+
+export interface ComposerDrafts {
+  readonly captureComposerDraftInsertion: typeof captureComposerDraftInsertion;
+  readonly insertComposerDraftText: typeof insertComposerDraftText;
+  readonly updateComposerDraftSettings: typeof updateComposerDraftSettings;
+}
+
+/** Leaves `draft` unsent in the side chat's own composer, never the parent's. */
+export function leaveSideChatDraft(
+  drafts: ComposerDrafts,
+  sideChat: ScopedThreadRef,
+  draft: string,
+  modelSelection: ModelSelection,
+) {
+  const key = scopedThreadKey(sideChat.environmentId, sideChat.threadId);
+  drafts.updateComposerDraftSettings(key, { modelSelection });
+  drafts.insertComposerDraftText(key, draft, drafts.captureComposerDraftInsertion(key));
+}

@@ -1,17 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import {
-  type ConnectionRouteKind,
-  connectionRouteId,
-  connectionRouteKind,
-  connectionRouteLabelText,
-  connectionRoutes,
-  routeHttpBaseUrl,
-} from "@t3tools/client-runtime/connection";
-import {
-  ANOTHER_ADDRESS,
-  linkableMachines,
-  offersLinkedEnvironments,
-} from "@t3tools/client-runtime/link-request";
+import type { ConnectionRouteKind } from "@t3tools/client-runtime/connection";
+import { clientFleetGraph } from "@t3tools/client-runtime/fleet-graph";
+import { ANOTHER_ADDRESS } from "@t3tools/client-runtime/link-request";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { PeerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
 import { AuthAccessWriteScope, type EnvironmentId } from "@t3tools/contracts";
@@ -76,7 +66,6 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group"
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
-  buildFleetGraph,
   anchorFleetView,
   fitFleetLayout,
   fleetCanvasHeight,
@@ -98,7 +87,6 @@ import {
   type FleetArrow,
   type FleetColumn,
   type FleetDirection,
-  type FleetEnvironmentInput,
   type FleetEnvironmentNode,
   type FleetFocus,
   type FleetFoldGroup,
@@ -296,60 +284,21 @@ function useFleetGraph() {
   );
   const writable = useEnvironmentsWithScope(environments, AuthAccessWriteScope);
   const { machines: connect, problem: connectProblem } = useConnectMachines();
-  const machines = linkableMachines({
-    environments,
-    threadEnvironmentId: null,
-    links: [],
-    connect,
-  });
-  const machineById = new Map(machines.map((machine) => [machine.environmentId, machine]));
-  const listByHost = new Map(hosts.map((host, index) => [host.environmentId, lists[index]]));
-  const inputs = environments.map((environment, index): FleetEnvironmentInput => {
-    const list = listByHost.get(environment.environmentId);
-    const connected = environment.connection.phase === "connected";
-    const active = connected ? Option.getOrNull(prepared[index] ?? Option.none()) : null;
-    const offersLinks = offersLinkedEnvironments(environment.serverConfig);
-    return {
-      environmentId: environment.environmentId,
-      label: environment.label,
-      machine: machineById.get(environment.environmentId)?.machine ?? null,
-      phase: environment.connection.phase,
-      enabled: environment.entry.enabled,
-      routes: connectionRoutes(environment.entry).map((route) => ({
-        id: connectionRouteId(route.target),
-        kind: connectionRouteKind(route),
-        ...(connectionRouteKind(route) === "tailnet" &&
-        routeHttpBaseUrl(route)?.startsWith("https:") === true
-          ? { label: connectionRouteLabelText(route, m) }
-          : {}),
-      })),
-      activeRouteId: active === null ? null : connectionRouteId(active.target),
-      refusedRouteIds: environment.refusedRouteIds,
-      offersLinks,
-      canWriteAccess: writable.has(environment.environmentId),
-      hasLinkAddress: (machineById.get(environment.environmentId)?.urls.length ?? 0) > 0,
-      outgoing:
-        list === undefined
-          ? { state: connected && !offersLinks ? "off" : "unknown" }
-          : list._tag === "Success"
-            ? { state: "loaded", links: list.value.links }
-            : list._tag === "Failure"
-              ? { state: "error", message: formatEnvironmentQueryError(list.cause, m) }
-              : { state: "loading" },
-    };
-  });
-  const graph = buildFleetGraph({
+  const graph = clientFleetGraph({
     clientLabel: isElectron ? gt`This device` : gt`This browser`,
-    environments: inputs,
-    connectMachines: machines
-      .filter((machine) => machine.connectOnly)
-      .map((machine) => ({
-        environmentId: machine.environmentId,
-        label: machine.label,
-        machine: machine.machine,
-        availability: connect.get(machine.environmentId)?.availability ?? "checking",
-      })),
+    environments,
+    activeTargets: prepared.map((connection) => Option.getOrNull(connection)?.target ?? null),
+    lists: new Map(
+      hosts.flatMap((host, index) => {
+        const list = lists[index];
+        return list === undefined ? [] : [[host.environmentId, list] as const];
+      }),
+    ),
+    writable,
+    connect,
+    errorMessage: (cause) => formatEnvironmentQueryError(cause, m),
     now: DateTime.makeUnsafe(nowMinute),
+    resolve: m,
   });
   return { graph, environments, connectProblem };
 }
