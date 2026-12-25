@@ -108,6 +108,14 @@ export class DesktopShellEnvironment extends Context.Service<
   }
 >()("@t3tools/desktop/shell/DesktopShellEnvironment") {}
 
+// The launcher can allow operator diagnostics while keeping product analytics off.
+export const TELEMETRY_ENV_NAMES = [
+  "T3CODE_ANALYTICS_ENABLED",
+  "T3CODE_TELEMETRY_ENABLED",
+  "T3CODE_TELEMETRY_TIER",
+  "DO_NOT_TRACK",
+] as const satisfies ReadonlyArray<keyof ShellEnvironmentPatch>;
+
 const LOGIN_SHELL_ENV_NAMES = [
   "PATH",
   "ANDROID_HOME",
@@ -131,9 +139,7 @@ const LOGIN_SHELL_ENV_NAMES = [
   "SSL_CERT_FILE",
   "SSL_CERT_DIR",
   "NODE_EXTRA_CA_CERTS",
-  "T3CODE_TELEMETRY_ENABLED",
-  "T3CODE_TELEMETRY_TIER",
-  "DO_NOT_TRACK",
+  ...TELEMETRY_ENV_NAMES,
   "T3CODE_FEATURE_FLAGS",
   "T3CODE_RELEASE_BASE_URL",
   "__MISE_DIFF",
@@ -147,9 +153,7 @@ const WINDOWS_PROFILE_ENV_NAMES = [
   "PATH",
   "FNM_DIR",
   "FNM_MULTISHELL_PATH",
-  "T3CODE_TELEMETRY_ENABLED",
-  "T3CODE_TELEMETRY_TIER",
-  "DO_NOT_TRACK",
+  ...TELEMETRY_ENV_NAMES,
 ] as const;
 const LOCALE_ENV_NAMES = ["LANG", "LC_ALL", "LC_CTYPE"] as const;
 const ANDROID_SDK_ENV_NAMES = ["ANDROID_HOME", "ANDROID_SDK_ROOT"] as const;
@@ -519,11 +523,7 @@ const installWindowsEnvironment = Effect.fn("desktop.shellEnvironment.installWin
     if (!config.env.FNM_MULTISHELL_PATH && profile.FNM_MULTISHELL_PATH) {
       config.env.FNM_MULTISHELL_PATH = profile.FNM_MULTISHELL_PATH;
     }
-    for (const name of [
-      "T3CODE_TELEMETRY_ENABLED",
-      "T3CODE_TELEMETRY_TIER",
-      "DO_NOT_TRACK",
-    ] as const) {
+    for (const name of TELEMETRY_ENV_NAMES) {
       if (!config.env[name] && profile[name]) {
         config.env[name] = profile[name];
       }
@@ -631,9 +631,7 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
       "AZURE_CONFIG_DIR",
       "GH_CONFIG_DIR",
       "GLAB_CONFIG_DIR",
-      "T3CODE_TELEMETRY_ENABLED",
-      "T3CODE_TELEMETRY_TIER",
-      "DO_NOT_TRACK",
+      ...TELEMETRY_ENV_NAMES,
       "T3CODE_FEATURE_FLAGS",
       "T3CODE_RELEASE_BASE_URL",
     ] as const) {
@@ -750,9 +748,7 @@ const CACHED_ENV_NAMES = [
   "SSL_CERT_FILE",
   "SSL_CERT_DIR",
   "NODE_EXTRA_CA_CERTS",
-  "T3CODE_TELEMETRY_ENABLED",
-  "T3CODE_TELEMETRY_TIER",
-  "DO_NOT_TRACK",
+  ...TELEMETRY_ENV_NAMES,
   // The server reads its flags once at start, before discovery can finish.
   "T3CODE_FEATURE_FLAGS",
 ] as const;
@@ -785,6 +781,15 @@ export const make = Effect.gen(function* () {
   };
   stripAppImagePaths(env);
   const inherited = { ...env };
+  // A plain copy loses Windows' case-insensitive lookup. Keep launcher opt-outs ahead of the profile.
+  if (environment.platform === "win32") {
+    for (const key of Object.keys(inherited)) {
+      const name = key.toUpperCase();
+      if (key === name || !TELEMETRY_ENV_NAMES.some((entry) => entry === name)) continue;
+      inherited[name] ??= inherited[key];
+      delete inherited[key];
+    }
+  }
   const key = encodeCacheKey([
     environment.platform,
     environment.homeDirectory,

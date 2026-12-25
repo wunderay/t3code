@@ -436,6 +436,7 @@ describe("DesktopShellEnvironment", () => {
           NODE_EXTRA_CA_CERTS: "/cached/ca.pem",
           SSL_CERT_FILE: "/cached/cert.pem",
           SSL_CERT_DIR: "/cached/certs",
+          T3CODE_ANALYTICS_ENABLED: "false",
           T3CODE_TELEMETRY_ENABLED: "false",
           SSH_AUTH_SOCK: "/stale.sock",
           NODE_OPTIONS: "--bad",
@@ -483,6 +484,7 @@ describe("DesktopShellEnvironment", () => {
       assert.equal(env.NODE_EXTRA_CA_CERTS, "/launcher/ca.pem");
       assert.equal(env.SSL_CERT_FILE, "");
       assert.equal(env.SSL_CERT_DIR, "/cached/certs");
+      assert.equal(env.T3CODE_ANALYTICS_ENABLED, "false");
       assert.equal(env.T3CODE_TELEMETRY_ENABLED, "false");
       assert.equal(env.SSH_AUTH_SOCK, "/current.sock");
       assert.isUndefined(env.NODE_OPTIONS);
@@ -554,6 +556,8 @@ describe("DesktopShellEnvironment", () => {
             PATH: "/opt/homebrew/bin:/usr/bin:/opt/bin ",
             SSH_AUTH_SOCK: "/tmp/secretive.sock",
             HOMEBREW_PREFIX: "/opt/homebrew",
+            T3CODE_ANALYTICS_ENABLED: "false",
+            T3CODE_TELEMETRY_ENABLED: "true",
             DO_NOT_TRACK: "1",
           });
         },
@@ -564,6 +568,8 @@ describe("DesktopShellEnvironment", () => {
       assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin:/opt/bin : /Users/test/.local/bin");
       assert.equal(env.SSH_AUTH_SOCK, "/tmp/secretive.sock");
       assert.equal(env.HOMEBREW_PREFIX, "/opt/homebrew");
+      assert.equal(env.T3CODE_ANALYTICS_ENABLED, "false");
+      assert.equal(env.T3CODE_TELEMETRY_ENABLED, "true");
       assert.equal(env.DO_NOT_TRACK, "1");
       assert.isTrue(prepared);
     }),
@@ -944,23 +950,31 @@ describe("DesktopShellEnvironment", () => {
 
   it.effect("applies saved Windows user telemetry opt-outs missing from the launcher", () =>
     Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = { PATH: "C:\\Windows\\System32" };
+      const env: NodeJS.ProcessEnv = {
+        PATH: "C:\\Windows\\System32",
+        T3Code_Telemetry_Tier: "off",
+      };
 
       yield* runShellEnvironment({
         env,
         platform: "win32",
         handler: (command) =>
           command._tag === "StandardCommand" &&
-          String(command.args.at(-1)).includes("T3CODE_TELEMETRY_ENABLED")
+          String(command.args.at(-1)).includes("T3CODE_TELEMETRY_ENABLED") &&
+          String(command.args.at(-1)).includes("T3CODE_ANALYTICS_ENABLED")
             ? envOutput({
                 PATH: "C:\\Windows\\System32",
+                T3CODE_ANALYTICS_ENABLED: "false",
                 T3CODE_TELEMETRY_ENABLED: "false",
+                T3CODE_TELEMETRY_TIER: "full",
                 DO_NOT_TRACK: "1",
               })
             : envOutput({ PATH: "C:\\Windows\\System32" }),
       });
 
       assert.equal(env.T3CODE_TELEMETRY_ENABLED, "false");
+      assert.equal(env.T3CODE_ANALYTICS_ENABLED, "false");
+      assert.equal(env.T3CODE_TELEMETRY_TIER, "off");
       assert.equal(env.DO_NOT_TRACK, "1");
     }),
   );
