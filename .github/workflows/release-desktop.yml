@@ -306,42 +306,6 @@ jobs:
         shell: bash
         run: cargo ${{ inputs.platform == 'win' && 'xwin build' || 'build' }} --locked --release --manifest-path native/coordinator/Cargo.toml --target "${{ inputs.rust_target }}"
 
-      # Only the target's own Electron can generate the prepared server cache,
-      # and this host cannot run Windows Electron. Package the app once without
-      # an installer for the compile_cache job to run on Windows; the installer
-      # build below waits for the archive it makes.
-      - name: Package app for the compile cache
-        if: inputs.platform == 'win' && inputs.verify_runner != '' && !inputs.untrusted_bundle
-        shell: bash
-        env:
-          pnpm_config_cache_dir: ${{ steps.stage_pnpm.outputs.dir }}/cache
-          pnpm_config_store_dir: ${{ steps.stage_pnpm.outputs.dir }}/store
-          pnpm_config_prefer_offline: "true"
-          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: true
-          T3CODE_DESKTOP_REUSE_COORDINATOR: true
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/compile-cache-app"
-          vp run dist:desktop:artifact --platform win --target dir --arch "${{ inputs.arch }}" \
-            --build-version "${{ inputs.version }}" --skip-build --output-dir "$out"
-          mkdir -p compile-cache-input
-          tar -C "$out" -cf compile-cache-input/unpacked.tar "$UNPACKED_DIR"
-          # @electron/asar is ESM and calls createRequire(import.meta.url), which a CJS bundle leaves undefined.
-          scripts/node_modules/.bin/esbuild scripts/prepare-server-compile-cache.cjs --bundle \
-            --platform=node --format=cjs --define:import.meta.url=__importMetaUrl \
-            --banner:js="const __importMetaUrl=require('node:url').pathToFileURL(__filename).href;" \
-            --outfile=compile-cache-input/prepare-server-compile-cache.cjs
-
-      - name: Upload compile cache input
-        if: inputs.platform == 'win' && inputs.verify_runner != '' && !inputs.untrusted_bundle
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: compile-cache-input-${{ inputs.platform }}-${{ inputs.arch }}
-          path: compile-cache-input/*
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 1
-
       # Off Windows, scripts/lib/windows-jsign.ts signs through jsign instead of
       # the TrustedSigning PowerShell module.
       - name: Install jsign
@@ -471,6 +435,43 @@ jobs:
             mkdir -p "$client/.vite"
             mv "$client/vite-manifest.release.json" "$client/.vite/manifest.json"
           fi
+
+      # Both --skip-build invocations need the downloaded JS and restored manifest.
+      # Only the target's own Electron can generate the prepared server cache,
+      # and this host cannot run Windows Electron. Package the app once without
+      # an installer for the compile_cache job to run on Windows; the installer
+      # build below waits for the archive it makes.
+      - name: Package app for the compile cache
+        if: inputs.platform == 'win' && inputs.verify_runner != '' && !inputs.untrusted_bundle
+        shell: bash
+        env:
+          pnpm_config_cache_dir: ${{ steps.stage_pnpm.outputs.dir }}/cache
+          pnpm_config_store_dir: ${{ steps.stage_pnpm.outputs.dir }}/store
+          pnpm_config_prefer_offline: "true"
+          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: true
+          T3CODE_DESKTOP_REUSE_COORDINATOR: true
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/compile-cache-app"
+          vp run dist:desktop:artifact --platform win --target dir --arch "${{ inputs.arch }}" \
+            --build-version "${{ inputs.version }}" --skip-build --output-dir "$out"
+          mkdir -p compile-cache-input
+          tar -C "$out" -cf compile-cache-input/unpacked.tar "$UNPACKED_DIR"
+          # @electron/asar is ESM and calls createRequire(import.meta.url), which a CJS bundle leaves undefined.
+          scripts/node_modules/.bin/esbuild scripts/prepare-server-compile-cache.cjs --bundle \
+            --platform=node --format=cjs --define:import.meta.url=__importMetaUrl \
+            --banner:js="const __importMetaUrl=require('node:url').pathToFileURL(__filename).href;" \
+            --outfile=compile-cache-input/prepare-server-compile-cache.cjs
+
+      - name: Upload compile cache input
+        if: inputs.platform == 'win' && inputs.verify_runner != '' && !inputs.untrusted_bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compile-cache-input-${{ inputs.platform }}-${{ inputs.arch }}
+          path: compile-cache-input/*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
 
       # The desktop build applies the same branding to apps/server/dist/client
       # (resolveDesktopWebAssetBrand in scripts/build-desktop-artifact.ts); the
