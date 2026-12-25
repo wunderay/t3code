@@ -1656,6 +1656,7 @@ evals/coordinator-live/run.test.ts
 evals/coordinator-live/run.ts
 evals/coordinator-live/scripted.ts
 evals/mcp-tool-use/README.md
+evals/mcp-tool-use/backgroundWait.ts
 evals/mcp-tool-use/cases/coordinator.ndjson
 evals/mcp-tool-use/cases/orchestration.ndjson
 evals/mcp-tool-use/run.ts
