@@ -1809,6 +1809,12 @@ describe("CursorAdapter", () => {
       const workspace = path.join(home, "repo");
       const rules = path.join(home, ".cursor", "rules");
       yield* fileSystem.makeDirectory(workspace);
+      // The SDK also scans the process cwd. Scanning the whole checkout can outlive this home.
+      const previous = process.cwd();
+      yield* Effect.acquireRelease(
+        Effect.sync(() => process.chdir(workspace)),
+        () => Effect.sync(() => process.chdir(previous)),
+      );
       yield* fileSystem.makeDirectory(rules, { recursive: true });
       yield* fileSystem.writeFileString(path.join(home, "AGENTS.md"), "Ancestor markdown fixture.");
       yield* fileSystem.writeFileString(
@@ -1835,9 +1841,8 @@ describe("CursorAdapter", () => {
         "cursor-ancestor-rules-thread",
         "full-access",
       );
-      const agent = yield* Effect.acquireRelease(
+      const agent = yield* Effect.acquireDisposable(
         Effect.promise(() => Agent.create({ ...options, local: { ...options.local, store } })),
-        (agent) => Effect.sync(() => agent.close()),
       );
       yield* Effect.promise(() => agent.send("What is 17 + 25?"));
 
