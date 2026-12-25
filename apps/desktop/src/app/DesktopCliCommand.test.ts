@@ -345,10 +345,13 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         const home = yield* fs.makeTempDirectoryScoped();
         const linuxHome = yield* fs.makeTempDirectoryScoped();
         const aliasDir = `${linuxHome}/alias`;
-        const distroPath = `${aliasDir}:${linuxHome}/.local/bin:/usr/bin:/bin`;
-        const distroEnv = { HOME: linuxHome, PATH: distroPath, WSL_DISTRO_NAME: "Ubuntu" };
+        const distroEnv = { HOME: linuxHome, PATH: "/usr/bin:/bin", WSL_DISTRO_NAME: "Ubuntu" };
+        // A login shell can reset the inherited PATH in /etc/profile, as Debian does.
         for (const profile of [".profile", ".zprofile"]) {
-          yield* fs.writeFileString(path.join(linuxHome, profile), "echo 'Welcome to Ubuntu'\n");
+          yield* fs.writeFileString(
+            path.join(linuxHome, profile),
+            'echo "Welcome to Ubuntu"\nexport PATH="$HOME/alias:$HOME/.local/bin:/usr/bin:/bin"\n',
+          );
         }
         // Stands in for wsl.exe: the script runs in a real shell, and nothing else may be spawned.
         const real = yield* ChildProcessSpawner.ChildProcessSpawner;

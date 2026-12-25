@@ -58,6 +58,7 @@ apps/desktop/src/app/CodexAuthCallback.test.ts
 apps/desktop/src/app/DesktopApp.test.ts
 apps/desktop/src/app/DesktopApp.ts
 apps/desktop/src/app/DesktopAppIdentity.test.ts
+apps/desktop/src/app/DesktopCliCommand.test.ts
 apps/desktop/src/app/DesktopEnvironment.test.ts
 apps/desktop/src/app/DesktopEnvironment.ts
 apps/desktop/src/app/DesktopExitChildren.ts
