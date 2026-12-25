@@ -2,12 +2,14 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSetTelemetryTierInput, ServerTelemetryStatus } from "@t3tools/contracts/server";
 import { DEFAULT_SERVER_SETTINGS, type TelemetryTier } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
+import { BearerConnectionTarget } from "./connection/model.ts";
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import type { ServerConfigProjection } from "./state/serverConfigProjection.ts";
 import { createHostTelemetry, telemetryOptions, type TelemetryReview } from "./telemetry.ts";
@@ -52,9 +54,19 @@ function setup(returnedTier?: TelemetryTier) {
   const live = Atom.make(projection("off"));
   const writable = Atom.make(true);
   const presentation = Atom.make<EnvironmentPresentation | null>({
-    connection: { phase: "connected" },
-    entry: { enabled: true, target: { environmentId: id, label: "Studio" } },
-  } as EnvironmentPresentation);
+    connection: { phase: "connected", error: null, traceId: null },
+    entry: {
+      enabled: true,
+      target: new BearerConnectionTarget({
+        environmentId: id,
+        label: "Studio",
+        connectionId: "lab",
+      }),
+      profile: Option.none(),
+    },
+    serverConfig: null,
+    refusedRouteIds: [],
+  });
   const writes: {
     readonly environmentId: EnvironmentId;
     readonly input: ServerSetTelemetryTierInput;
