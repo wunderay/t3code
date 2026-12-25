@@ -1329,6 +1329,7 @@ apps/web/src/components/cloudSessions/CloudSessionsPage.tsx
 apps/web/src/components/diffs/AnnotatableCodeView.browser.test.tsx
 apps/web/src/components/diffs/AnnotatableCodeView.tsx
 apps/web/src/components/diffs/useCodeViewScrollRestore.ts
+apps/web/src/components/files/BrowserDocumentFrame.tsx
 apps/web/src/components/files/FileBrowserPanel.tsx
 apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
 apps/web/src/components/files/projectFilesQueryState.ts
