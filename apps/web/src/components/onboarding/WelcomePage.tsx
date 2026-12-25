@@ -111,10 +111,10 @@ import {
   withProviderEnabled,
 } from "@t3tools/client-runtime/provider-instance-settings";
 import { getProviderSummary } from "@t3tools/client-runtime/provider-status";
-import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
+import { lazyPanel } from "../../lib/lazyPanel";
+import { SpinnerArea } from "../LoadingGhosts";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { useTelemetryLockedOffMessage } from "~/hooks/useTelemetryNotice";
-import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   AgentRowLayout,
@@ -137,6 +137,13 @@ import { cn } from "../../lib/utils";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
+const AddProviderInstanceDialog = lazyPanel(async () => ({
+  default: (await import("../settings/AddProviderInstanceDialog")).AddProviderInstanceDialog,
+}));
+const SetupTerminal = lazyPanel(async () => ({
+  default: (await import("../ThreadTerminalDrawer")).TerminalViewport,
+}));
+const TerminalViewport = SetupTerminal.withFallback(SpinnerArea);
 const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
 const SCAN_LIMIT_MESSAGE = msg(
   "Scan limit reached. Some projects or conversations may be missing.",
@@ -650,6 +657,7 @@ function AgentsSection({
     ) {
       return;
     }
+    SetupTerminal.preload();
     setTerminalSession({
       environmentId,
       providerInstanceId: provider.instanceId,
@@ -909,6 +917,8 @@ function AgentsSection({
                     size="xs"
                     variant="outline"
                     disabled={!canManageProviders}
+                    onFocus={AddProviderInstanceDialog.preload}
+                    onPointerEnter={AddProviderInstanceDialog.preload}
                     onClick={() => setAddingProvider(true)}
                   >
                     <T>Browse</T>
