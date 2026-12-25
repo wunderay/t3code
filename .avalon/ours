@@ -1881,6 +1881,7 @@ packages/provider-core/src/server/orchestrationInstructions.ts
 packages/provider-core/src/server/providerAuthFlow.ts
 packages/provider-core/src/server/snapshot.ts
 packages/provider-core/src/server/textGenerationUtils.ts
+packages/provider-cursor/src/server/adapter.test.ts
 packages/provider-muse/src/server/adapter.test.ts
 packages/provider-muse/src/server/adapter.ts
 packages/provider-muse/src/server/sdk.ts
