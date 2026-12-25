@@ -915,6 +915,7 @@ apps/server/src/observability/EventLoopMonitor.ts
 apps/server/src/observability/Observability.ts
 apps/server/src/observability/RpcInstrumentation.ts
 apps/server/src/optionalEgress.ts
+apps/server/src/orchestration-v2/Adapters/AntigravityAdapter.test.ts
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapterSupport.ts
