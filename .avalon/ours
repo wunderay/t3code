@@ -249,6 +249,8 @@ apps/mobile/modules/t3-native-controls/android/src/main/res/drawable/t3_more.xml
 apps/mobile/modules/t3-native-controls/ios/T3LayoutMetricsView.swift
 apps/mobile/modules/t3-native-controls/ios/T3SidebarTabBarView.swift
 apps/mobile/modules/t3-native-controls/ios/T3WorkspaceOrientationSubscriber.swift
+apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/libghostty-vt-fat.a
+apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/libghostty-vt-fat.a
 apps/mobile/plugins/withAndroidTabletOrientation.cjs
 apps/mobile/scripts/generate-highlights.mts
 apps/mobile/scripts/generate-highlights.test.ts
