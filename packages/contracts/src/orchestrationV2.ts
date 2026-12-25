@@ -1804,6 +1804,19 @@ export type OrchestrationV2IdleCompaction = typeof OrchestrationV2IdleCompaction
 export const OrchestrationV2MessageMediaSizes = Schema.Record(Schema.String, AssetImageDimensions);
 export type OrchestrationV2MessageMediaSizes = typeof OrchestrationV2MessageMediaSizes.Type;
 
+/** The message that starts a moved thread's first turn where it landed. */
+export const threadMoveMessageId = (threadId: ThreadId) => MessageId.make(`${threadId}:continue`);
+
+/**
+ * Whether a user message is the one a move started the thread with. It names the thread it
+ * came from as its sender, and clients draw it as a divider instead of a message.
+ */
+export const isThreadMoveMessage = (message: {
+  readonly id: string;
+  readonly linkedSender?: unknown;
+}): boolean =>
+  message.linkedSender !== undefined && /^thread:import:[0-9a-f]+:continue$/.test(message.id);
+
 export const OrchestrationV2ConversationMessage = Schema.Struct({
   notification: Schema.optional(OrchestrationV2Notification),
   ...OrchestrationV2CreationFields,

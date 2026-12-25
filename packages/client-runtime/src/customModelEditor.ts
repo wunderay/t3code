@@ -5,6 +5,7 @@ import type { ServerProviderModel } from "@t3tools/contracts/server";
 import {
   type CustomModelDefinition,
   createModelCapabilities,
+  MAX_CUSTOM_MODEL_LENGTH,
   normalizeCustomModelSlug,
   readCustomModelEntries,
   toCustomModelSetting,
@@ -300,8 +301,6 @@ export function definitionFromDraft(draft: CustomModelDraft): CustomModelDefinit
       descriptors.length > 0 ? createModelCapabilities({ optionDescriptors: descriptors }) : null,
   };
 }
-
-export const MAX_CUSTOM_MODEL_LENGTH = 256;
 
 const CUSTOM_MODEL_PLACEHOLDER_BY_KIND: Partial<Record<ProviderDriverKind, string>> = {
   [ProviderDriverKind.make("codex")]: "gpt-6.7-codex-ultra-preview",

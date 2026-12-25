@@ -13,10 +13,11 @@ import {
 } from "~/lib/telemetryFleet.logic";
 import type { TelemetryTier } from "@t3tools/contracts/settings";
 import { getPrivacyPreferences } from "@t3tools/shared/privacy";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 
 import { useClientSettingsHydrationStatus } from "~/hooks/useSettings";
+import { ANALYTICS_DISABLED, useTelemetryHostNote } from "~/hooks/useTelemetryNotice";
 import { primaryTelemetryLockAtom, telemetryFleet } from "~/lib/telemetryFleet";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import {
@@ -43,45 +44,9 @@ function useLocalTelemetryTier(): TelemetryTier | null {
   );
 }
 
-/** Why a host keeps its level, in a few words. */
-function useHostNote() {
-  const gt = useGT();
-  return (host: TelemetryHost): string | null => {
-    switch (host.state) {
-      case "locked":
-        return host.status?.lockDetail === undefined
-          ? gt`Locked`
-          : gt`Locked by ${{ source: host.status.lockDetail }}`;
-      case "read_only":
-        return gt`Read-only`;
-      case "offline":
-        return gt`Offline`;
-      case "unsupported":
-        return gt`Older version`;
-      case "editable":
-        return host.status?.paused ? gt`Paused until its login shell answers` : null;
-    }
-  };
-}
-
-const ANALYTICS_DISABLED = msg(
-  "Product analytics is off on this device. Connected hosts follow their own privacy settings.",
-);
-
-/** A host lock or this device's privacy choice replaces the usual product analytics notice. */
-export function useTelemetryLockedOffMessage(): string | undefined {
-  const gt = useGT();
-  const note = useHostNote();
-  const lock = useAtomValue(primaryTelemetryLockAtom);
-  const m = useMessages();
-  if (lock?.status.effectiveTier === "off")
-    return `${gt`Telemetry is off on this computer.`} ${note(lock)}.`;
-  return getPrivacyPreferences().productAnalytics ? undefined : m(ANALYTICS_DISABLED);
-}
-
 function HostList({ hosts }: { readonly hosts: ReadonlyArray<TelemetryHost> }) {
   const m = useMessages();
-  const note = useHostNote();
+  const note = useTelemetryHostNote();
   return (
     <ul className="w-full text-xs">
       {hosts.map((host) => (
@@ -122,7 +87,7 @@ function TelemetryChangeDialog({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const note = useHostNote();
+  const note = useTelemetryHostNote();
   const failedNames = useFailedNames();
   const local = useLocalTelemetryTier();
   const hosts = useAtomValue(telemetryFleet.hostsAtom);
@@ -221,7 +186,7 @@ export function TelemetrySettings() {
   // A lock on this device's own computer decides the level here. The control shows it and
   // cannot change it.
   const lock = useAtomValue(primaryTelemetryLockAtom);
-  const note = useHostNote();
+  const note = useTelemetryHostNote();
   const tier = lock?.status.effectiveTier ?? loaded ?? (unreadable ? "off" : null);
   const hosts = useAtomValue(telemetryFleet.hostsAtom);
   const [confirming, setConfirming] = useState<TelemetryTier | null>(null);

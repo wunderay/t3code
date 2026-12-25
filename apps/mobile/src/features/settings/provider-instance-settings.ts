@@ -28,6 +28,7 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts/settings";
 import {
+  MAX_CUSTOM_MODEL_LENGTH,
   normalizeCustomModelSlug,
   readCustomModelEntries,
   toCustomModelSetting,
@@ -142,8 +143,6 @@ export function withCustomModels(
     config: { ...configRecord(instance), customModels: models.map(toCustomModelSetting) },
   };
 }
-
-export const MAX_CUSTOM_MODEL_LENGTH = 256;
 
 export type AddCustomModelResult =
   | { readonly models: ReadonlyArray<CustomModelDefinition> }

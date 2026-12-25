@@ -62,6 +62,20 @@ export function isModelSelectionProviderEnabled(
   return resolveTextGenerationSelectionEnabled(settings, null, selection.instanceId);
 }
 
+/** The enabled, available provider that writes text such as titles: the chosen one, else the first. */
+export function resolveTextGenerationProvider(
+  instanceId: ProviderInstanceId,
+  providers: ReadonlyArray<ServerProvider>,
+): ServerProvider | undefined {
+  const usable = providers.filter(
+    (provider) =>
+      provider.supportsTextGeneration !== false &&
+      provider.enabled &&
+      provider.availability !== "unavailable",
+  );
+  return usable.find((provider) => provider.instanceId === instanceId) ?? usable[0];
+}
+
 const TEXT_GENERATION_FALLBACK_DRIVERS = [
   "codex",
   "claudeAgent",

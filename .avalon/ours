@@ -967,6 +967,8 @@ apps/server/src/orchestration-v2/RuntimeRequestService.ts
 apps/server/src/orchestration-v2/ShellChangeLog.ts
 apps/server/src/orchestration-v2/ThreadCommandExecutor.ts
 apps/server/src/orchestration-v2/ThreadDeletion.ts
+apps/server/src/orchestration-v2/ThreadImportService.test.ts
+apps/server/src/orchestration-v2/ThreadImportService.ts
 apps/server/src/orchestration-v2/ThreadLaunchService.test.ts
 apps/server/src/orchestration-v2/ThreadLaunchService.ts
 apps/server/src/orchestration-v2/ThreadManagementService.ts
@@ -1277,6 +1279,7 @@ apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx
 apps/web/src/components/chat/ThreadRelationshipsControl.tsx
 apps/web/src/components/chat/ThreadRepositorySections.tsx
 apps/web/src/components/chat/TimelineToolActivityIcon.tsx
+apps/web/src/components/chat/TimelineUserMessageRow.tsx
 apps/web/src/components/chat/TimelineV2EventRow.tsx
 apps/web/src/components/chat/TimelineWorkEntryRow.tsx
 apps/web/src/components/chat/UsageLimitRecoveryBanner.tsx
@@ -1401,6 +1404,7 @@ apps/web/src/components/settings/ProjectSettingsPanel.tsx
 apps/web/src/components/settings/ProjectsSettings.tsx
 apps/web/src/components/settings/ProviderAuthenticationSection.tsx
 apps/web/src/components/settings/ProviderInstanceCard.tsx
+apps/web/src/components/settings/ProviderSettingsForm.tsx
 apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx
 apps/web/src/components/settings/ProviderSettingsPanel.tsx
 apps/web/src/components/settings/ProviderSignInLink.logic.test.ts
@@ -1499,6 +1503,7 @@ apps/web/src/hooks/useRemoveProjectMembers.ts
 apps/web/src/hooks/useSettings.test.ts
 apps/web/src/hooks/useSettings.ts
 apps/web/src/hooks/useSidebarProjectGroups.ts
+apps/web/src/hooks/useTelemetryNotice.ts
 apps/web/src/hooks/useTheme.ts
 apps/web/src/hooks/useThreadActionMenu.test.ts
 apps/web/src/hooks/useThreadActionMenu.ts
@@ -1547,6 +1552,7 @@ apps/web/src/lib/seedDraftModelSelection.ts
 apps/web/src/lib/servedClient.ts
 apps/web/src/lib/terminalFocus.ts
 apps/web/src/main.test.ts
+apps/web/src/modelSelection.ts
 apps/web/src/privacyBootstrap.test.ts
 apps/web/src/privacyBootstrap.ts
 apps/web/src/projectScripts.test.ts
@@ -1686,6 +1692,7 @@ packages/client-runtime/src/connection/routes.ts
 packages/client-runtime/src/connection/supervisor.ts
 packages/client-runtime/src/contractLabels.ts
 packages/client-runtime/src/customModelEditor.test.ts
+packages/client-runtime/src/customModelEditor.ts
 packages/client-runtime/src/diagnostics.test.ts
 packages/client-runtime/src/diagnostics.ts
 packages/client-runtime/src/fleetGraph.ts
@@ -1705,7 +1712,11 @@ packages/client-runtime/src/projectProviderOverrides.ts
 packages/client-runtime/src/providerAccounts.test.ts
 packages/client-runtime/src/providerAccounts.ts
 packages/client-runtime/src/providerClients.ts
+packages/client-runtime/src/providerInstall.ts
+packages/client-runtime/src/providerInstanceDraft.ts
+packages/client-runtime/src/providerInstanceSettings.ts
 packages/client-runtime/src/providerSettingsForm.ts
+packages/client-runtime/src/providerStatus.ts
 packages/client-runtime/src/pullRequestList.ts
 packages/client-runtime/src/pullRequestProjectFilter.ts
 packages/client-runtime/src/rpc/client.test.ts
@@ -1818,6 +1829,7 @@ packages/contracts/src/managedPolicy.ts
 packages/contracts/src/orchestrationV2.ts
 packages/contracts/src/orchestratorMcp.ts
 packages/contracts/src/project.test.ts
+packages/contracts/src/providerInstance.ts
 packages/contracts/src/providerSetup.ts
 packages/contracts/src/providerUsageLimits.ts
 packages/contracts/src/pullRequest.ts
@@ -1887,6 +1899,7 @@ packages/shared/src/keybindings.ts
 packages/shared/src/markdownLinks.ts
 packages/shared/src/mobileTheme.test.ts
 packages/shared/src/mobileTheme.ts
+packages/shared/src/model.ts
 packages/shared/src/nodeSqliteClient.ts
 packages/shared/src/otelEnvironment.test.ts
 packages/shared/src/otelEnvironment.ts

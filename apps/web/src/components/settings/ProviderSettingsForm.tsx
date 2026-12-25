@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type ArgumentRow, commandArgumentsEqual } from "@t3tools/client-runtime/argument-rows";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { readProviderConfigString } from "@t3tools/contracts/providerInstance";
 import { isSecretReference } from "@t3tools/contracts/settingsSecretValue";
 import {
   configuredCommandArgs,
@@ -8,7 +9,6 @@ import {
   nextProviderConfigWithFieldValue,
   type ProviderSettingsFieldModel,
   readProviderConfigBoolean,
-  readProviderConfigString,
   readSelectValue,
   reconcileRowsDraft,
   seedRowsDraft,

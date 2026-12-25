@@ -13,8 +13,10 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
-import type { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrationV2";
-import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
+import {
+  isThreadMoveMessage,
+  type OrchestrationV2LinkedSender,
+} from "@t3tools/contracts/orchestrationV2";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import {
   resolveUserMessageDelivery,

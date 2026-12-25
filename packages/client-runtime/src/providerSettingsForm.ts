@@ -1,5 +1,6 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { readProviderConfigString } from "@t3tools/contracts/providerInstance";
 import type { SecretReference } from "@t3tools/contracts/secretReference";
 import {
   isSecretSetting,
@@ -469,12 +470,6 @@ export function configuredCommandArgs(value: unknown) {
   return Array.isArray(configured)
     ? configured.filter((argument): argument is string => typeof argument === "string")
     : [];
-}
-
-export function readProviderConfigString(config: unknown, key: string): string {
-  if (config === null || typeof config !== "object") return "";
-  const value = (config as Record<string, unknown>)[key];
-  return typeof value === "string" ? value : "";
 }
 
 export function readProviderConfigBoolean(

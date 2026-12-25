@@ -56,9 +56,9 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   idleCompactionOf,
   isOrchestrationV2WorkActive,
+  isThreadMoveMessage,
   type OrchestrationV2ProjectedTurnItem,
 } from "@t3tools/contracts/orchestrationV2";
-import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { useVisibleSecondClock } from "./use-visible-second-clock";

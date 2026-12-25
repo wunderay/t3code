@@ -1,4 +1,7 @@
-import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
+import {
+  readProviderConfigString,
+  type ProviderInstanceConfig,
+} from "@t3tools/contracts/providerInstance";
 
 import { type ArgumentRow, commandArgumentsEqual } from "./argumentRows.ts";
 import {
@@ -7,11 +10,7 @@ import {
   withProviderConfig,
   withProviderDisplayName,
 } from "./providerInstanceSettings.ts";
-import {
-  configuredCommandArgs,
-  nextProviderConfigWithFieldValue,
-  readProviderConfigString,
-} from "./providerSettingsForm.ts";
+import { configuredCommandArgs, nextProviderConfigWithFieldValue } from "./providerSettingsForm.ts";
 import { normalizeProviderAccentColor } from "./state/providerInstanceDisplay.ts";
 
 const HEX_COLOR = /^#[\da-f]{6}$/i;

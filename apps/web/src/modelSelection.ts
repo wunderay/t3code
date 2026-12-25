@@ -1,4 +1,3 @@
-import { resolveTextGenerationProvider } from "@t3tools/client-runtime/provider-instance-settings";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -19,12 +18,16 @@ import {
 import {
   type CustomModelDefinition,
   createModelSelection,
+  MAX_CUSTOM_MODEL_LENGTH,
   normalizeCustomModelSlug,
   readCustomModelEntries,
   resolveSelectableModel,
 } from "@t3tools/shared/model";
 import { getComposerProviderState } from "./components/chat/composerProviderState";
-import { resolveModelPreferences } from "@t3tools/shared/serverSettings";
+import {
+  resolveModelPreferences,
+  resolveTextGenerationProvider,
+} from "@t3tools/shared/serverSettings";
 import * as Arr from "effect/Array";
 import * as Equal from "effect/Equal";
 import * as Result from "effect/Result";
@@ -43,7 +46,6 @@ import {
   resolveDefaultProviderModelSelection,
   resolveProjectDefaultProviderModelSelection,
 } from "./providerInstances";
-import { MAX_CUSTOM_MODEL_LENGTH } from "@t3tools/client-runtime/custom-model-editor";
 import { sortModelsForProviderInstance } from "@t3tools/client-runtime/model-ordering";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 

@@ -1,10 +1,10 @@
+import { readProviderConfigString } from "@t3tools/contracts/providerInstance";
 import type { ProviderInstallState } from "@t3tools/contracts/providerSetup";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { type M, mSource, msg, type Msg } from "gt-i18n";
 
 import { providerClients } from "./providerClients.ts";
 import { readCodexSetupMode } from "./providerInstanceSettings.ts";
-import { readProviderConfigString } from "./providerSettingsForm.ts";
 import { isProviderCheckPending } from "./state/providerInstanceDisplay.ts";
 
 export const isProviderInstallActive = (

@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts/managedPolicy";
 import {
   defaultInstanceIdForDriver,
+  readProviderConfigString,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderInstanceConfig,
@@ -28,6 +29,7 @@ import {
   type ServerSettings,
   type ServerSettingsPatch,
 } from "@t3tools/contracts/settings";
+import { resolveTextGenerationProvider } from "@t3tools/shared/serverSettings";
 import { mSource, msg, type M } from "gt-i18n";
 
 import {
@@ -47,13 +49,6 @@ import {
   squashAtomCommandFailure,
 } from "./state/runtime.ts";
 import { normalizeProviderAccentColor } from "./state/providerInstanceDisplay.ts";
-
-export function isProviderSettingsEnvironmentAvailable(input: {
-  readonly connectionPhase: EnvironmentConnectionPhase;
-  readonly hasServerConfig: boolean;
-}): boolean {
-  return input.connectionPhase === "connected" && input.hasServerConfig;
-}
 
 export type ProviderEnvironmentAccess =
   | { readonly kind: "editable" }
@@ -377,9 +372,7 @@ function providerInstanceName(instance: ProviderInstanceConfig): string {
 }
 
 export function readProviderConfigText(config: unknown, key: string): string | null {
-  if (config === null || typeof config !== "object") return null;
-  const value = (config as Record<string, unknown>)[key];
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+  return readProviderConfigString(config, key).trim() || null;
 }
 
 export function readCodexSetupMode(config: unknown): "managed" | "existing" {
@@ -471,20 +464,6 @@ export function withGenericProviderEnvironment(
     ),
     ...environment,
   ]);
-}
-
-/** The enabled, available provider that writes text such as titles: the chosen one, else the first. */
-export function resolveTextGenerationProvider(
-  instanceId: ProviderInstanceId,
-  providers: ReadonlyArray<ServerProvider>,
-): ServerProvider | undefined {
-  const usable = providers.filter(
-    (provider) =>
-      provider.supportsTextGeneration !== false &&
-      provider.enabled &&
-      provider.availability !== "unavailable",
-  );
-  return usable.find((provider) => provider.instanceId === instanceId) ?? usable[0];
 }
 
 type ProviderInstanceUpsert = Extract<ProviderInstanceMutation, { readonly operation: "upsert" }>;
