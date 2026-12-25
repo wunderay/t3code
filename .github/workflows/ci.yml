@@ -605,8 +605,8 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       # Depth 2 brings the base commit the change is diffed against.
-      # Server tests read no source from the apps excluded here. Their manifests and vendored
-      # deps stay: ci-changes and the lockfile check need every workspace package.
+      # Keep workspace manifests and vendored dependencies for ci-changes and the lockfile.
+      # The fork's CLI and live-build tests also import the desktop bundle metadata and hasher.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -627,6 +627,9 @@ jobs:
             /apps/mobile-nitro/Modules/*/package.json
             !/apps/desktop/*
             /apps/desktop/package.json
+            /apps/desktop/gnome-extension/bundle.json
+            /apps/desktop/src/window/liveClient.ts
+            /apps/desktop/src/live/kept.ts
             !/apps/marketing/*
             /apps/marketing/package.json
             !/apps/docs/*
