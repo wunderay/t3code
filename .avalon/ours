@@ -981,6 +981,14 @@ apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.test.ts
 apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.ts
 apps/server/src/orchestration-v2/runtimeLayer.test.ts
 apps/server/src/orchestration-v2/runtimeLayer.ts
+apps/server/src/peer/PeerClientPairing.test.ts
+apps/server/src/peer/PeerClientPairing.ts
+apps/server/src/peer/PeerLinks.test.ts
+apps/server/src/peer/PeerLinks.ts
+apps/server/src/peer/PeerMcpClient.test.ts
+apps/server/src/peer/PeerMcpClient.ts
+apps/server/src/peer/PeerThreadRelay.test.ts
+apps/server/src/peer/PeerThreadRelay.ts
 apps/server/src/peer/RemoteDelegation.test.ts
 apps/server/src/peer/RemoteDelegation.ts
 apps/server/src/peer/handoff/HandoffGit.test.ts

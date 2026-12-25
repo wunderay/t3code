@@ -104,6 +104,8 @@ export class PeerLinks extends Context.Service<
   {
     /** Why links are off here, when a managed policy switches them off; links stay unlinkable. */
     readonly disabled?: string | undefined;
+    /** The same DNS and redirect policy must hold for the actual call as for its probe. */
+    readonly httpClient: HttpClient.HttpClient;
     readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLink, PeerLinkError>;
     /**
      * Links like `link`, except that a machine whose link has not expired is
@@ -283,10 +285,12 @@ const make = Effect.gen(function* () {
     Effect.sync(() => PeerNameLookup.makeFetch(peerNames.lookup)),
     (made) => Effect.promise(() => made.close()),
   );
+  // Use the peer dispatcher as the default transport, retaining explicit fetch overrides.
+  const transport = Context.make(FetchHttpClient.Fetch, peerFetch.fetch);
   const peerHttpClient = HttpClient.transform(httpClient, (response) =>
     response.pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      Effect.provideService(FetchHttpClient.Fetch, peerFetch.fetch),
+      Effect.updateContext((context: Context.Context<never>) => Context.merge(transport, context)),
     ),
   );
 
@@ -872,6 +876,7 @@ const make = Effect.gen(function* () {
 
   return PeerLinks.of({
     disabled,
+    httpClient: peerHttpClient,
     link,
     linkUnlessLinked,
     list,
