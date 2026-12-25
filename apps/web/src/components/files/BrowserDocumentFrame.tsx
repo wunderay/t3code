@@ -466,8 +466,9 @@ export function HtmlRenderDocument(props: {
       htmlRenderShortcutsMessage(shortcuts, blocked),
     );
   };
+  // Queue the bindings before paint so a key pressed as the selection toolbar appears reaches it.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts allowed and blocked shortcuts to the sandboxed iframe's window
-  useEffect(postShortcuts, [blocked, shortcuts]);
+  useLayoutEffect(postShortcuts, [blocked, shortcuts]);
   // Pages can forge key/code pairs; reject pairs matching other bindings and require named keys to match the
   // shortcut.
   const isShortcut = useEffectEvent(
