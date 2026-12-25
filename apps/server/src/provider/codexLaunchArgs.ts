@@ -1,8 +1,8 @@
 import type {
-  CodexSettings,
   ProviderInstanceEnvironment,
   ResolvedProviderInstanceEnvironment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import type { CodexSettings } from "@t3tools/contracts/settings";
 import {
   environmentVariableNameMatcher,
   mergeProviderInstanceEnvironment,

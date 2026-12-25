@@ -1,4 +1,7 @@
-import { isOrchestrationV2WorkActive, type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 /** The card's elapsed time: first start to last finish, open-ended while any agent is live. */

@@ -14,7 +14,8 @@ import {
   isReasoningSelect,
   resolveEffortGlyph,
 } from "@t3tools/client-runtime/model-traits";
-import type { ModelSelection, ProviderOptionDescriptor } from "@t3tools/contracts";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 
 import { ANDROID_READING_MAX_WIDTH, CHAT_CONTENT_MAX_WIDTH } from "./layout";
 import type {

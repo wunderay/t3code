@@ -1,7 +1,8 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { usePreventRemove } from "@react-navigation/native";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ReviewDiffPreviewSource } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ReviewDiffPreviewSource } from "@t3tools/contracts/review";
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

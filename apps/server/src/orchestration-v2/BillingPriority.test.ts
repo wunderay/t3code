@@ -1,15 +1,14 @@
 import { assert, it } from "@effect/vitest";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   BillingPriority,
   DEFAULT_SERVER_SETTINGS,
-  ProjectId,
   resolveProjectProviderInstanceEnabled,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
   type ServerSettings,
-  type UsageTokenTotals,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import type { UsageTokenTotals } from "@t3tools/contracts/usage";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,6 +1,5 @@
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
-import { archiveLoading } from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { useFocusEffect } from "@react-navigation/native";
@@ -17,6 +16,7 @@ import {
   refreshArchivedThreadsForEnvironment,
   useArchivedThreadSnapshots,
 } from "./useArchivedThreadSnapshots";
+import { archiveLoading } from "@t3tools/client-runtime/state/threads";
 
 export function ArchivedThreadsRouteScreen() {
   const { environments: allEnvironments } = useEnvironments();

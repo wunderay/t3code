@@ -6,7 +6,8 @@ import {
   createEnvironmentSnapshotAtom,
   createShellLoadStepAtom,
 } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { createMcpFailuresAtom } from "@t3tools/client-runtime/tools-settings";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
@@ -20,6 +21,8 @@ export const environmentPresentations = createEnvironmentPresentationAtoms({
   stateAtom: environmentCatalog.stateAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
 });
+
+export const mcpFailuresByEnvironmentAtom = createMcpFailuresAtom(environmentPresentations);
 
 const shells = createEnvironmentShellAtoms(connectionAtomRuntime);
 export const environmentShell = {

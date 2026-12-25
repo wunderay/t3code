@@ -10,7 +10,7 @@ import {
   type LiveBuildChange,
   LiveBuildError,
   type LiveBuildStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/liveBuilds";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";

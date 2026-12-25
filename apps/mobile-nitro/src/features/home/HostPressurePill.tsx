@@ -13,17 +13,16 @@ import {
 } from "@t3tools/client-runtime/host-pressure-dismissals";
 import { hostReportsMoveBlockers, threadCanMoveNow } from "@t3tools/client-runtime/state/peerLinks";
 import { isAtomCommandInterrupted, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, RunId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   HOST_PRESSURE_KINDS,
+  hostPressureRanking,
   type HostPressure,
   type HostPressureAgent,
   type HostPressureKind,
-  type RunId,
-  hostPressureRanking,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
 import { formatBytes } from "@t3tools/shared/formatBytes";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { createContext, use, useEffect, useState, useSyncExternalStore } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
@@ -43,18 +42,19 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
-import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useFloatingBottom } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirm } from "../../ui/uikit.ts";
+import { StoreUpdatePill, useOfferedStoreUpdate } from "../appStore/StoreUpdatePill.tsx";
 import { hostPressureAgentUsage } from "./hostPressureAgentUsage.ts";
+import { Button } from "../../ui/Button.tsx";
 
 export type OpenThread = (target: {
   readonly environmentId: EnvironmentId;
-  readonly threadId: import("@t3tools/contracts").ThreadId;
+  readonly threadId: import("@t3tools/contracts/baseSchemas").ThreadId;
   readonly title?: string;
 }) => void;
 
@@ -124,15 +124,17 @@ export function HostPressurePill(props: {
     }
   }
   const visible = loaded && strained.length > 0;
+  // With no machine to warn about, the slot offers a store update.
+  const storeUpdate = useOfferedStoreUpdate();
   const rowHeight = strained.length > 1 ? ROW_WITH_BUTTON_HEIGHT : ROW_HEIGHT;
   // The collapsed pill, its border and the room above it.
-  const clearance = visible ? bottomOffset + rowHeight + 2 + 8 : 0;
+  const clearance = visible || storeUpdate !== null ? bottomOffset + rowHeight + 2 + 8 : 0;
   const { onClearanceChange } = props;
   useEffect(() => {
     onClearanceChange?.(clearance);
   }, [clearance, onClearanceChange]);
 
-  if (!visible) return null;
+  if (!visible) return storeUpdate === null ? null : <StoreUpdatePill update={storeUpdate} />;
 
   const only = strained.length === 1 ? strained[0]! : null;
   const title = m(

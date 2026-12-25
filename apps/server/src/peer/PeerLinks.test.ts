@@ -1,5 +1,6 @@
-import { NodeHttpServer } from "@effect/platform-node";
-import { type ExecutionEnvironmentDescriptor, OrchestratorMcpFailure } from "@t3tools/contracts";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -13,14 +14,13 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import { Tool, Toolkit } from "effect/ai";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpServer,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -227,7 +227,7 @@ const serveRaw = <E, R>(
     ),
   );
 
-it.effect("never follows a peer's redirect with the pairing code", () =>
+it.effect("never follows a peer's redirect during pairing or a linked call", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const b = yield* serveB(box);
@@ -262,6 +262,14 @@ it.effect("never follows a peer's redirect with the pairing code", () =>
         .pipe(Effect.flip);
       expect(yield* Ref.get(received)).toEqual([]);
       expect(yield* a.links.list).toEqual([]);
+
+      // Once paired, a valid descriptor still cannot redirect an authenticated MCP request.
+      const direct = yield* b.auth.issuePairingCredential();
+      yield* a.links.link({ url: b.url, pairingCode: direct.credential, access: "auto" });
+      yield* a.sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify([front])}`;
+      const refused = yield* probe(a).pipe(Effect.flip);
+      expect(refused.message).toContain("HTTP 307");
+      expect(yield* Ref.get(received)).toEqual([]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -316,8 +324,8 @@ it.effect("lists a peer asleep at every address as unreachable within one probe 
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-/** The served peer's address under a host name that is not this machine's own `localhost`. */
-const byHostName = (peer: ServedPeer) => peer.url.replace("127.0.0.1", "localhost.");
+/** Only the peer resolver knows this name, including during the MCP handshake and call. */
+const byHostName = (peer: ServedPeer) => peer.url.replace("127.0.0.1", "linked-peer.invalid");
 
 const LOOPBACK = [{ address: "127.0.0.1", family: 4 }];
 
@@ -416,7 +424,7 @@ it.effect("reaches a peer by host name while unseen slow names are held and more
       yield* Deferred.await(stalled);
       // The sleepers hold two of the three slots; the calls to Box queue for the third.
       expect((yield* probe(a)).caller).toContain("Laptop");
-      expect(lookedUp).toEqual(expect.arrayContaining([...aliases, "localhost."]));
+      expect(lookedUp).toEqual(expect.arrayContaining([...aliases, "linked-peer.invalid"]));
       for (const resolve of release) resolve(LOOPBACK);
       const listed = yield* Fiber.join(listing);
       expect(listed.map((link) => link.status)).toEqual([

@@ -1,4 +1,5 @@
-import { DEFAULT_SERVER_SETTINGS, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";

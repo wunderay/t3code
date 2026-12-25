@@ -1,10 +1,11 @@
-import { projectCopyPlace } from "@t3tools/client-runtime/state/project-grouping";
-import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { projectCopyPlace } from "@t3tools/client-runtime/state/project-grouping";
 
 export function ProjectEnvironmentBadge(props: {
   readonly group: Pick<SidebarProjectSnapshot, "memberProjects">;

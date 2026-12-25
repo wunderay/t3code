@@ -1,6 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a deliverable's digest is SHA-256 over its exact text.
 import * as NodeCrypto from "node:crypto";
-import { CoordinatorDeliverableChunk, CoordinatorError } from "@t3tools/contracts";
+import { CoordinatorDeliverableChunk, CoordinatorError } from "@t3tools/contracts/coordinator";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

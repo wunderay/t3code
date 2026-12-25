@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
-import { OrchestrationMessageContext } from "@t3tools/contracts";
+import { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { defaults, personalize, learn, scopeKey, type Preferences } from "./personalization";
 

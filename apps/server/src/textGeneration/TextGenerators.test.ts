@@ -1,13 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import {
-  type ManagedPolicySummary,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  TextGeneratorConfig,
-} from "@t3tools/contracts";
-import * as ConfigProvider from "effect/ConfigProvider";
+import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { TextGeneratorConfig } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -17,6 +13,7 @@ import { expect, vi } from "vite-plus/test";
 import * as ServerSettings from "../serverSettings.ts";
 import { SECRET_REDACTED } from "../settingsSecrets.ts";
 import * as TextGenerators from "./TextGenerators.ts";
+import * as ConfigProvider from "effect/ConfigProvider";
 
 const ID = ProviderInstanceId.make("router");
 

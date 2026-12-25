@@ -1,3 +1,4 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorCard,
   CoordinatorError,
@@ -7,9 +8,8 @@ import {
   type CoordinatorPlanResult,
   CoordinatorSnapshot,
   type CoordinatorStatusPage,
-  type RuntimeMode,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

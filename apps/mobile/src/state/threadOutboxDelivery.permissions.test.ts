@@ -1,15 +1,16 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
   CommandId,
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Cause from "effect/Cause";
-import { AsyncResult, type Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -71,7 +72,7 @@ vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
 vi.mock("../components/ui/Dialog", () => ({ alert: vi.fn(), confirm: state.pendingTaskConfirm }));
 vi.mock("./shell", () => ({ environmentShell: {} }));
 vi.mock("./session", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   const { appAtomRegistry } = await import("./atom-registry");
   // A session's state is reduced to whether it grants the operate scope.
   const sessionStateAtom = Atom.family((_id: string) => Atom.make(false).pipe(Atom.keepAlive));
@@ -85,11 +86,11 @@ vi.mock("./session", async () => {
   };
 });
 vi.mock("./projects", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return { environmentProjects: { projectsAtom: Atom.make([]) } };
 });
 vi.mock("./workspace", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     workspaceConnections: {
       environmentsAtom: Atom.make([{ environmentId: "secondary", connectionState: "connected" }]),
@@ -97,7 +98,7 @@ vi.mock("./workspace", async () => {
   };
 });
 vi.mock("./server", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     serverEnvironment: {
       updateSettings: state.command(await import("effect/Effect"), state.saveIsolation),
@@ -107,7 +108,8 @@ vi.mock("./server", async () => {
   };
 });
 vi.mock("./threads", async () => {
-  const { Atom, AsyncResult } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
+  const AsyncResult = await import("effect/reactivity/AsyncResult");
   const Effect = await import("effect/Effect");
   state.threadShells = Atom.make<ReadonlyArray<unknown>>([state.thread]).pipe(Atom.keepAlive);
   return {
@@ -157,14 +159,14 @@ vi.mock("./thread-outbox", async () => {
   };
 });
 vi.mock("./use-thread-outbox", async (importOriginal) => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     ...(await importOriginal<typeof import("./use-thread-outbox")>()),
     threadOutboxShellStatusesAtom: Atom.make(new Map([["secondary", "live"]])),
   };
 });
 vi.mock("./use-composer-drafts", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     composerDraftsAtom: Atom.make({}),
     removeDeliveredCloudQueuedMessage: async () => {},

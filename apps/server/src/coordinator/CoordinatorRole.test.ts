@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { CoordinatorError, type CoordinatorSnapshot, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError, type CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";

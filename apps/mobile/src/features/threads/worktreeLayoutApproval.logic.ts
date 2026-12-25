@@ -1,4 +1,4 @@
-import type { WorktreeLayoutCommand } from "@t3tools/contracts";
+import type { WorktreeLayoutCommand } from "@t3tools/contracts/workspaceFolders";
 
 export type WorktreeLayoutApprovalStep =
   | { readonly step: "proceed" }

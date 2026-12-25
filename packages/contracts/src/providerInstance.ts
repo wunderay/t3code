@@ -87,6 +87,12 @@ export const ProviderInstanceConfig = Schema.Struct({
 });
 export type ProviderInstanceConfig = typeof ProviderInstanceConfig.Type;
 
+export function readProviderConfigString(config: unknown, key: string): string {
+  if (config === null || typeof config !== "object") return "";
+  const value = (config as Record<string, unknown>)[key];
+  return typeof value === "string" ? value : "";
+}
+
 /** The user's answer recorded on an instance; a default instance with no entry gets one. */
 export const withProviderUsageAccess = (
   instance: ProviderInstanceConfig | undefined,

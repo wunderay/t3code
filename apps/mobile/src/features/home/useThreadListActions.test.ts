@@ -1,19 +1,13 @@
 import { makeThreadShellFixture } from "../../test-fixtures";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type ServerSettings,
-  type ThreadTitleRegenerationOutcome,
-  DEFAULT_SERVER_SETTINGS,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ThreadTitleRegenerationOutcome } from "@t3tools/contracts/threadTitle";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { type ServerSettings, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 
 const state = vi.hoisted(() => ({
   connectedEnvironmentIds: [] as EnvironmentId[],
@@ -98,7 +92,7 @@ vi.mock("../../state/server", () => ({
   environmentServerConfigsAtom: "server-configs",
 }));
 vi.mock("../../state/atom-registry", async () => {
-  const registry = (await import("effect/reactivity")).AtomRegistry.make();
+  const registry = (await import("effect/reactivity/AtomRegistry")).make();
   const stub = {
     set: (_atom: string, value: boolean) => {
       state.dropBusy = value;

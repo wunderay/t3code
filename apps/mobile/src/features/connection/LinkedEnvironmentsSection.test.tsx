@@ -4,8 +4,8 @@ import {
   type NavigationProp,
   type ParamListBase,
 } from "@react-navigation/native";
-import { EnvironmentId } from "@t3tools/contracts";
-import { AtomRegistry } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -56,7 +56,7 @@ vi.mock("../../state/entities", () => ({
 }));
 vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
 vi.mock("../../state/peerLinks", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   const EffectModule = await import("effect/Effect");
   // Waits for the gate, as a list waits on its slowest linked machine.
   const list = Atom.make(

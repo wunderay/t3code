@@ -5,7 +5,7 @@
 import { T3_CODE_COORDINATOR_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Tool } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
 import { COORDINATOR_PLAYBOOK } from "../../apps/server/src/coordinator/playbook.ts";
 import { type DigestThread, quoted, wakeText } from "../../apps/server/src/coordinator/wake.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";

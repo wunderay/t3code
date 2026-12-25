@@ -15,17 +15,19 @@ import * as NodeURL from "node:url";
 
 import type { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import {
-  DEFAULT_SHARED_PORTS,
-  type ProviderDriverKind,
   isManagedSettingPath,
   isThreadIsolationRequired,
   type ManagedPolicySummary,
+} from "@t3tools/contracts/managedPolicy";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ThreadIsolationStatus } from "@t3tools/contracts/server";
+import {
+  DEFAULT_SHARED_PORTS,
   type ThreadIsolationBackendChoice,
   type ThreadIsolationGroup,
   type ThreadIsolationOverride,
   type ThreadIsolationPolicy,
-  type ThreadIsolationStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { checkDrives, driveRoots } from "@t3tools/shared/windowsDriveProtection";
 import {
@@ -49,7 +51,7 @@ import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { HttpServer } from "effect/http";
+import * as HttpServer from "effect/http/HttpServer";
 import { parse as parseToml } from "smol-toml";
 
 import * as ServerConfig from "../config.ts";
@@ -2110,6 +2112,8 @@ export interface ThreadIsolationShape {
     readonly driver: string;
     readonly thread: string;
   }) => Effect.Effect<boolean>;
+  /** Older hosts cannot attest that a command is safe to start outside the provider. */
+  readonly canRelayCommands?: (thread: string) => Effect.Effect<boolean>;
   /** The isolated launch of a provider process; undefined while the setting is off. */
   readonly wrap: (
     input: WrapInput,
@@ -5041,6 +5045,21 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const canRelayCommands = Effect.fn("ThreadIsolation.canRelayCommands")(function* (
+    thread: string,
+  ) {
+    const stored = yield* settings.getSettings.pipe(Effect.option);
+    if (Option.isNone(stored)) return false;
+    // A busy session keeps its sandbox until it can restart under the new settings.
+    for (const launch of launches.values()) {
+      if (launch.thread === thread) return false;
+    }
+    if (!stored.value.threadIsolation) return true;
+    return (
+      !isolationRequired && effectivePolicy(stored.value, threadsOf(thread)).own?.disabled === true
+    );
+  });
+
   const wrap: ThreadIsolationShape["wrap"] = Effect.fn("ThreadIsolation.wrap")(function* (input) {
     // One read of the settings gives both the switch and this thread's policy.
     const current_ = yield* settings.getSettings.pipe(Effect.option);
@@ -6495,6 +6514,7 @@ const make = Effect.gen(function* () {
     check,
     outgrown,
     isolates,
+    canRelayCommands,
     wrap,
     validatePreparedWorkspace: (key, cwd) =>
       launches.get(keyOf(key))?.validateWorkspace?.(cwd) ?? Effect.succeed(false),

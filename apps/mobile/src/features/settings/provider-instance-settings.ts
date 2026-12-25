@@ -5,23 +5,30 @@ import {
   deriveInstanceId,
 } from "@t3tools/client-runtime/provider-instance-ids";
 import {
-  DEFAULT_SERVER_SETTINGS,
+  resolveOfficialAcpRegistryIconUrl,
+  type AcpRegistrySearchAgent,
+} from "@t3tools/contracts/acpRegistry";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import {
   isManagedDriverAllowed,
+  type ManagedPolicySummary,
+} from "@t3tools/contracts/managedPolicy";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
   ProviderDriverKind,
   ProviderInstanceId,
-  resolveOfficialAcpRegistryIconUrl,
+  type ProviderInstanceConfig,
+} from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import {
+  DEFAULT_SERVER_SETTINGS,
   resolveProjectProviderInstanceEnabled,
-  type AcpRegistrySearchAgent,
-  type ManagedPolicySummary,
-  type ProjectId,
   type ServerSettingsPatch,
   type ModelPreferences,
-  type ModelSelection,
-  type ProviderInstanceConfig,
-  type ServerProvider,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import {
+  MAX_CUSTOM_MODEL_LENGTH,
   normalizeCustomModelSlug,
   readCustomModelEntries,
   toCustomModelSetting,
@@ -136,8 +143,6 @@ export function withCustomModels(
     config: { ...configRecord(instance), customModels: models.map(toCustomModelSetting) },
   };
 }
-
-export const MAX_CUSTOM_MODEL_LENGTH = 256;
 
 export type AddCustomModelResult =
   | { readonly models: ReadonlyArray<CustomModelDefinition> }

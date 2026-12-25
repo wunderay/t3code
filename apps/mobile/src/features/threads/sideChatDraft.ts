@@ -1,5 +1,6 @@
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
-import type { ModelSelection, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import type {
   captureComposerDraftInsertion,

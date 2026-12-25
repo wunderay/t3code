@@ -9,7 +9,7 @@ import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type { CoordinatorSnapshot } from "@t3tools/contracts";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import { chromium, type Browser } from "playwright-core";
 
 // A snapshot from an older build on purpose: the packaged server must migrate it forward, as it
@@ -104,8 +104,12 @@ try {
       actor: "user",
       enabled: false,
       coordinatorPaused: true,
-      coordinatorThreadId: "coordinator-ui-check",
+      coordinatorProjectId: "launch-check-project",
+      coordinatorThreadId: "launch-check-other",
+      coordinatorProvider: "codex",
+      coordinatorModel: "gpt-5.4",
     });
+    nativeRequest("pause", { actor: "user" });
     nativeRequest("overrides.set", {
       actor: "user",
       override: {
@@ -149,12 +153,18 @@ try {
   const page =
     context.pages()[0] ?? (await context.waitForEvent("page", { timeout: STEP_TIMEOUT_MS }));
   try {
-    step = "expanding the settled fixture chats";
-    const settled = page.getByTestId("sidebar-settled-shelf-toggle");
-    await settled.waitFor({ timeout: STEP_TIMEOUT_MS });
-    if ((await settled.getAttribute("aria-expanded")) === "false") await settled.click();
     step = `finding "${THREAD_TITLE}" in the sidebar`;
     const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
+    // The fixture can still be active. An empty Settled shelf has no toggle.
+    const settled = page.getByTestId("sidebar-settled-shelf-toggle");
+    await thread
+      .or(settled)
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout: STEP_TIMEOUT_MS });
+    if (!(await thread.isVisible()) && (await settled.getAttribute("aria-expanded")) === "false") {
+      await settled.click();
+    }
     await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
     step = "opening the thread";
     await thread.click();
@@ -179,13 +189,32 @@ try {
     const route = new URL(settings.hash.slice(1) || "/", settings);
     const environmentId = route.pathname.split("/").filter(Boolean)[0];
     if (!environmentId) throw new Error("The seeded thread route has no environment ID.");
-    route.pathname = "/settings/maintenance";
+    route.pathname = "/settings/coordinator";
     route.search = new URLSearchParams({
       machine: decodeURIComponent(environmentId),
     }).toString();
     route.hash = "coordinator";
     settings.hash = `${route.pathname}${route.search}${route.hash}`;
     await page.goto(settings.href);
+    // Only the switch may start a disabled store. Keep the lead and all work paused during edits.
+    const toggle = (checked: boolean) =>
+      page.locator("#coordinator").getByRole("switch", { name: /^Enable /, checked });
+    const switchStore = async (enabled: boolean) => {
+      await toggle(!enabled).click({ timeout: STEP_TIMEOUT_MS });
+      await toggle(enabled).waitFor({ timeout: STEP_TIMEOUT_MS });
+      const snapshot = nativeRequest("snapshot", {}) as Pick<
+        CoordinatorSnapshot,
+        "configuration" | "overrides" | "pause"
+      >;
+      if (
+        snapshot.configuration.enabled !== enabled ||
+        !snapshot.configuration.coordinatorPaused ||
+        !snapshot.pause.active
+      )
+        throw new Error("Coordinator switch or pause state changed unexpectedly.");
+      return snapshot;
+    };
+    await switchStore(true);
     const guidance = page.locator("#coordinator details").filter({
       has: page.locator("summary", { hasText: "Custom prompt and memory" }),
     });
@@ -235,13 +264,12 @@ try {
       overrides: CoordinatorSnapshot["overrides"];
       effectiveModel: string | null;
     }> = [];
-    const checkOverrides = (stage: string, expected: Record<string, string>, model: string) => {
-      const snapshot = nativeRequest("snapshot", {}) as Pick<
-        CoordinatorSnapshot,
-        "configuration" | "overrides"
-      >;
-      if (snapshot.configuration.enabled || !snapshot.configuration.coordinatorPaused)
-        throw new Error("Scoped override check unexpectedly enabled coordination.");
+    const checkOverrides = async (
+      stage: string,
+      expected: Record<string, string>,
+      model: string,
+    ) => {
+      const snapshot = await switchStore(false);
       if (
         snapshot.overrides.length !== Object.keys(expected).length ||
         snapshot.overrides.some(
@@ -281,19 +309,20 @@ try {
     await overrides.getByRole("button", { name: "Apply override", exact: true }).click();
     await settingsSaved.waitFor({ timeout: STEP_TIMEOUT_MS });
     await page.reload();
-    checkOverrides(
+    await checkOverrides(
       "project saved after reload",
       { ...globalPin, [`project:${targetId}`]: "ui-project-model" },
       "ui-project-model",
     );
     step = "saving an assignment override with the same target ID";
+    await switchStore(true);
     await selectOverrideScope("assignment");
     await overrides.getByLabel("Model").fill("ui-assignment-model");
     await overrides.getByRole("button", { name: "Apply override", exact: true }).click();
     await settingsSaved.waitFor({ timeout: STEP_TIMEOUT_MS });
     await overrides.screenshot({ path: NodePath.join(artifactsDir, "overrides-saved.png") });
     await page.reload();
-    checkOverrides(
+    await checkOverrides(
       "assignment saved after reload",
       {
         ...globalPin,
@@ -303,21 +332,23 @@ try {
       "ui-assignment-model",
     );
     step = "clearing only the assignment override through the app";
+    await switchStore(true);
     await selectOverrideScope("assignment");
     await overrides.getByRole("button", { name: "Return to automatic", exact: true }).click();
     await settingsSaved.waitFor({ timeout: STEP_TIMEOUT_MS });
     await page.reload();
-    checkOverrides(
+    await checkOverrides(
       "assignment cleared after reload",
       { ...globalPin, [`project:${targetId}`]: "ui-project-model" },
       "ui-project-model",
     );
     step = "clearing only the project override through the app";
+    await switchStore(true);
     await selectOverrideScope("project");
     await overrides.getByRole("button", { name: "Return to automatic", exact: true }).click();
     await settingsSaved.waitFor({ timeout: STEP_TIMEOUT_MS });
     await page.reload();
-    checkOverrides("project cleared after reload", globalPin, "ui-global-model");
+    await checkOverrides("project cleared after reload", globalPin, "ui-global-model");
     await selectOverrideScope("project");
     await overrides.screenshot({ path: NodePath.join(artifactsDir, "overrides-cleared.png") });
     NodeFS.writeFileSync(

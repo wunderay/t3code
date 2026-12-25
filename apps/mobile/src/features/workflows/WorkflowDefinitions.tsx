@@ -6,11 +6,11 @@ import {
   usePreventRemove,
   type StaticScreenProps,
 } from "@react-navigation/native";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   WorkflowDefinitionChangeResult,
   WorkflowDefinitionProblem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workflow";
 import { useGT } from "gt-react-native";
 import { useState, useRef } from "react";
 import { Pressable, View } from "react-native";

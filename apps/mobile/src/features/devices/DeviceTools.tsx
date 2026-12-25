@@ -1,10 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type DeviceActionInput,
-  type DeviceDetail,
-  type DevicePermission,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DeviceActionInput, DeviceDetail, DevicePermission } from "@t3tools/contracts/device";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";

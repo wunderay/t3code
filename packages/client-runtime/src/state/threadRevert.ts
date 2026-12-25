@@ -1,12 +1,11 @@
+import type { RunAttemptId, RunId } from "@t3tools/contracts/baseSchemas";
 import {
   findProviderHandoffAtRewindBoundary,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ProviderTurn,
-  type RunAttemptId,
-  type RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
-import type { ThreadStructure } from "./shell.ts";
+import type { ThreadOutline, ThreadStructure } from "./models.ts";
 import { findRevertCheckpoint } from "./threadCheckpoints.ts";
 
 export { findRevertCheckpoint };
@@ -35,7 +34,7 @@ export function hasThreadStartCheckpoint(
 }
 
 /** A visible predecessor pins a rewind through its provider turn or the first destination handoff. */
-export function deriveAvailableRevertTurnCounts(projection: ThreadStructure | null) {
+export function deriveAvailableRevertTurnCounts(projection: ThreadOutline | null) {
   const available = new Map<RunId | null, number>();
   const providerThread = projection?.providerThreads.find(
     (candidate) => candidate.id === projection.thread.activeProviderThreadId,

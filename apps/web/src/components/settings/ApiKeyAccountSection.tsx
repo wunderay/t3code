@@ -1,12 +1,12 @@
 import { planApiKeyAccount } from "@t3tools/client-runtime/provider-accounts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceConfig,
   ProviderInstanceId,
-  ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -16,7 +16,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { ClaudeApiKeyRow } from "./ClaudeApiKeyRow";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
-import { getProviderSummary } from "./providerStatus";
+import { getProviderSummary } from "@t3tools/client-runtime/provider-status";
 import { SettingsRow } from "./settingsLayout";
 
 /**

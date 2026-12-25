@@ -1,17 +1,18 @@
-import { derivePhysicalProjectKey } from "@t3tools/client-runtime/state/project-grouping";
-import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 import {
   buildPhysicalToLogicalProjectKeyMap,
   buildSidebarProjectPickerEntries,
   buildSidebarProjectSnapshots,
   filterSidebarProjectScopeKeysByEnvironment,
+  resolveSidebarProjectScope,
   buildSettingsProjectGroups,
   projectSettingsKey,
   sidebarProjectSettingsKey,
-  resolveSidebarProjectScope,
 } from "./sidebarProjectGrouping";
 import type { Project } from "./types";
+import { derivePhysicalProjectKey } from "@t3tools/client-runtime/state/project-grouping";
 
 const primaryEnvironmentId = EnvironmentId.make("env-primary");
 const remoteEnvironmentId = EnvironmentId.make("env-remote");

@@ -2,12 +2,10 @@ import {
   AuthFilesystemReadScope,
   AuthSettingsWriteScope,
   AuthOrchestrationOperateScope,
-  isManagedSettingPath,
-  T3_PROJECT_FILE_NAME,
-  type ProjectScript,
-  type T3ProjectFileScript,
-  type ProjectReadFileResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ProjectScript, ProjectReadFileResult } from "@t3tools/contracts/project";
+import { T3_PROJECT_FILE_NAME, type T3ProjectFileScript } from "@t3tools/contracts/t3ProjectFile";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { clearProjectSettingsOverrides } from "@t3tools/shared/projectSettings";
 import {

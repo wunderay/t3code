@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import {
-  isManagedSettingPath,
-  resolveProviderInstanceEnabled,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { isManagedDriverAllowed, isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { resolveProviderInstanceEnabled } from "@t3tools/contracts/settings";
+import { useState } from "react";
+import { ACCOUNT_DRIVERS } from "@t3tools/client-runtime/provider-accounts";
 import { useGT } from "gt-react-native";
 import { Platform } from "react-native";
 
@@ -14,7 +14,11 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { serverEnvironment } from "../../state/server";
 import { AgentSessionImport } from "./AgentSessionImport";
 import { useBillingPriorityAccess } from "./BillingPriorityEditor";
-import { useProviderInstanceMutation } from "./ClaudeAccounts";
+import {
+  AddProviderAccount,
+  SettingsOnlyAccount,
+  useProviderInstanceMutation,
+} from "./ClaudeAccounts";
 import { SettingsProviderRow } from "./components/SettingsProviderRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsError } from "./ProviderSettingsPage";
@@ -23,17 +27,41 @@ import {
   providerInstanceRows,
   type ProviderInstanceRow,
 } from "./provider-instance-settings";
+import { pushSettingsPage } from "./settings-navigation";
 import type { SettingsTarget } from "./settings-environment-filter";
 
-/** Every provider on an environment with its switch and page, and the environment's model setup. */
-export function EnvironmentProviderSetup({
-  environment,
-  providers,
-}: {
+interface EnvironmentProviderSetupProps {
   readonly environment: SettingsTarget;
   readonly providers: ReadonlyArray<ServerProvider>;
-}) {
+}
+
+/** Keep subscriptions to billing and provider changes scoped to expanded environments. */
+export function EnvironmentProviderSetup(props: EnvironmentProviderSetupProps) {
   const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <SettingsSection title={props.environment.label}>
+        <ListActionRow
+          icon={expanded ? "chevron.up" : "chevron.down"}
+          label={gt`All providers`}
+          description={gt`Default, fallback, and text generation models.`}
+          onPress={() => setExpanded(!expanded)}
+        />
+      </SettingsSection>
+      {expanded ? <EnvironmentProviderDetails {...props} /> : null}
+    </>
+  );
+}
+
+function EnvironmentProviderDetails({ environment, providers }: EnvironmentProviderSetupProps) {
+  const gt = useGT();
+  const accounts = providers.filter((provider) =>
+    ACCOUNT_DRIVERS.some((account) => account.driver === provider.driver),
+  );
+  const addable = ACCOUNT_DRIVERS.filter(({ driver }) =>
+    isManagedDriverAllowed(environment.serverConfig.managedPolicy, driver),
+  );
   const navigation = useNavigation();
   const mutation = useProviderInstanceMutation(environment);
   const { environmentId } = environment;
@@ -55,6 +83,24 @@ export function EnvironmentProviderSetup({
   };
   return (
     <>
+      <SettingsSection title={gt`Account`}>
+        {accounts.map((provider, index) => (
+          <SettingsOnlyAccount
+            key={provider.instanceId}
+            environment={environment}
+            provider={provider}
+            divider={index > 0}
+          />
+        ))}
+        {addable.map((account) => (
+          <AddProviderAccount
+            key={account.driver}
+            environment={environment}
+            driver={account.driver}
+            label={account.label}
+          />
+        ))}
+      </SettingsSection>
       <SettingsSection
         title={gt`All providers`}
         footer={gt`A provider turned off leaves the model picker on ${{ environment: environment.label }}.`}
@@ -87,7 +133,7 @@ export function EnvironmentProviderSetup({
               ready={enabled && row.provider?.status === "ready"}
               separated={index > 0}
               onPress={() =>
-                navigation.navigate("SettingsProviderInstance", {
+                pushSettingsPage(navigation, "SettingsProvider", {
                   environmentId,
                   instanceId: row.instanceId,
                 })
@@ -113,12 +159,6 @@ export function EnvironmentProviderSetup({
       </SettingsSection>
       <SettingsSection>
         <ListActionRow
-          icon="plus"
-          label={gt`Add provider`}
-          description={gt`Built-in agents, the ACP Registry, or a managed Codex install.`}
-          onPress={() => navigation.navigate("SettingsProviderAdd", { environmentId })}
-        />
-        <ListActionRow
           icon="brain"
           label={gt`Models`}
           description={gt`Default, fallback, and text generation models.`}
@@ -133,12 +173,6 @@ export function EnvironmentProviderSetup({
             onPress={() => navigation.navigate("SettingsBillingPriority", { environmentId })}
           />
         ) : null}
-        <ListActionRow
-          icon="chart.bar.xaxis"
-          label={gt`Usage sources`}
-          description={gt`Hubs and HTTP sources the Usage tab reads limits from.`}
-          onPress={() => navigation.navigate("SettingsProviderUsage", { environmentId })}
-        />
         <ListActionRow
           icon="server.rack"
           label={gt`MCP servers`}

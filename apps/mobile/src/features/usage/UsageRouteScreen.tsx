@@ -1,8 +1,9 @@
+import { useEnvironmentSymbol } from "../../state/environmentSymbol";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
-import { AddEnvironmentEmptyState } from "../connection/AddEnvironmentEmptyState";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts/usage";
 import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
 import { toggleUsageProvider } from "@t3tools/client-runtime/state/usage";
 import {
@@ -52,7 +53,6 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { useReduceMotionEnabled } from "../../lib/appState";
 import { AppText as Text } from "../../components/ui/AppText";
-import { LoadingLine } from "../../components/ui/Loading";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { cn } from "../../lib/cn";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -62,8 +62,8 @@ import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-con
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
-import { UsageAccessCard, type UsageAccessPrompt } from "./UsageAccessCard";
-import { UsagePrices } from "./UsagePrices";
+import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
+import { UsageAccessCard } from "./UsageAccessCard";
 import { UsageDailyChart } from "./UsageDailyChart";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
@@ -75,6 +75,9 @@ import {
   useProviderColors,
   useUsageMixColors,
 } from "./usageProviders";
+import { AddEnvironmentEmptyState } from "../connection/AddEnvironmentEmptyState";
+import { LoadingLine } from "../../components/ui/Loading";
+import { UsagePrices } from "./UsagePrices";
 
 type UsageView = UsageChartMetric | "limits";
 const VIEW_OPTIONS = [
@@ -268,6 +271,7 @@ function UsageScreen(props: {
       onPress: () => setHiddenProviders((hidden) => toggleUsageProvider(hidden, provider)),
     })),
   };
+  const symbolOf = useEnvironmentSymbol();
   const filterMenu = {
     title: showingLimits ? gt`Filter usage environments` : gt`Filters`,
     icon:
@@ -284,6 +288,7 @@ function UsageScreen(props: {
       ...environments.map((environment) => ({
         id: `environment:${environment.environmentId}`,
         title: environment.label,
+        icon: symbolOf(environment.environmentId),
         subtitle: usageEnvironmentStatus(environment, refreshingUsage, m),
         selected:
           selectedEnvironmentIds === null || selectedEnvironmentIds.has(environment.environmentId),

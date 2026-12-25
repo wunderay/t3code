@@ -1,4 +1,4 @@
-import type { AuthTailnetPeer } from "@t3tools/contracts";
+import type { AuthTailnetPeer } from "@t3tools/contracts/environmentHttp";
 import {
   formatHostForUrl,
   isSharedAddressSpaceHost,

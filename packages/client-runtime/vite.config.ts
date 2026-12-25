@@ -1,8 +1,24 @@
 import "vite-plus/test/config";
 import { defineConfig } from "vite-plus";
 
+import { testWorkerLimit } from "../shared/src/testing/workerLimit.ts";
+
 export default defineConfig({
+  run: {
+    tasks: {
+      test: {
+        command: "vp test run",
+        cache: {
+          // Vitest reads and rewrites these caches while running otherwise unchanged tests.
+          input: [{ auto: true }, "!**/node_modules/.vite/**", "!**/node_modules/.vitest-cache/**"],
+          output: [],
+          untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
+        },
+      },
+    },
+  },
   test: {
+    ...testWorkerLimit(),
     environment: "node",
     // Benchmarks take about a second on an idle machine and passed the default 5 s in a busy
     // gate. As apps/mobile's ceiling.

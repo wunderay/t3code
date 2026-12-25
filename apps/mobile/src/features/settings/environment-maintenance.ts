@@ -2,16 +2,15 @@ import {
   AuthEnvironmentMaintainScope,
   sessionGrantsScope,
   type AuthSessionState,
-  type ExecutionEnvironmentCapabilities,
-  type ServerConfig,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
+import type { ServerProvider, ServerConfig } from "@t3tools/contracts/server";
 import {
   CLI_RELEASES_PAGE_URL,
   cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
-  desktopUpdateChannelOf,
   newestCliReleaseVersion,
+  desktopUpdateChannelOf,
   resolveFleetTargetVersion,
 } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";

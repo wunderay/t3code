@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { liveBuildQuestion } from "@t3tools/client-runtime/state/liveBuilds";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { AuthTerminalOperateScope, type EnvironmentId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 import { useEffect, useEffectEvent } from "react";
 

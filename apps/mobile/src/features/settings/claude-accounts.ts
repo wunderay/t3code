@@ -1,14 +1,13 @@
 import { withClaudeApiKey } from "@t3tools/client-runtime/provider-accounts";
 import { type M, mSource, msg } from "gt-react-native";
+import { isManagedSettingPath, type ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import {
-  isManagedSettingPath,
   ProviderDriverKind,
-  type ManagedPolicySummary,
   type ProviderInstanceId,
   type ProviderInstanceConfig,
   type ProviderInstanceMutation,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 
 export const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 

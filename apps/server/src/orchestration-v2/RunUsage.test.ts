@@ -1,11 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import {
-  ProviderInstanceId,
-  ProviderDriverKind,
-  RunId,
-  ThreadId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import * as Schema from "effect/Schema";

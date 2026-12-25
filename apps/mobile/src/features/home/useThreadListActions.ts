@@ -1,11 +1,16 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import type { ThreadMoveDestination } from "../threads/threadOrder";
+import {
+  type ThreadMoveDestination,
+  createPendingThreadOrder,
+  createThreadMovePlanner,
+  threadDropLifecycle,
+} from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/thread-list";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
-import { offerWorktreeRemoval } from "./offerWorktreeRemoval";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
 import { type M, useMessages, msg, part, plural } from "gt-react-native";
@@ -15,7 +20,6 @@ import { withThreadDismissal } from "./thread-dismissal";
 import * as Dialog from "../../components/ui/Dialog";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThreadSnapshots";
-import { worktreeDeletion } from "@t3tools/client-runtime/worktree-deletion";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentServerConfigsAtom } from "../../state/server";
@@ -36,15 +40,11 @@ import {
   getPendingThreadOrder,
   threadDropBusyAtom,
 } from "../../state/thread-order";
-import {
-  createPendingThreadOrder,
-  createThreadMovePlanner,
-  threadDropLifecycle,
-} from "../threads/threadOrder";
-import { getThreadListOrderedSection } from "../threads/threadList";
 import { threadCanArchive } from "./threadArchive";
 import { resolveThreadTitleRename } from "../threads/thread-title-rename";
 import { useStableCallback } from "../../lib/useStableCallback";
+import { offerWorktreeRemoval } from "./offerWorktreeRemoval";
+import { worktreeDeletion } from "@t3tools/client-runtime/worktree-deletion";
 
 function environmentConfigLoaded(environmentId: EnvironmentThreadShell["environmentId"]) {
   return appAtomRegistry.get(environmentServerConfigsAtom).has(environmentId);
@@ -394,9 +394,6 @@ export function useThreadListActions(): {
             return true;
           }
           case "snooze": {
-            if (Date.parse(step.snoozedUntil) <= Date.now()) {
-              return action === "Snoozed" ? unsnoozeThread(thread) : true;
-            }
             const failureTitle =
               action === "Snoozed"
                 ? m(msg("Could not restore snooze"))
@@ -404,15 +401,16 @@ export function useThreadListActions(): {
                   ? m(msg("Could not undo unpin"))
                   : m(msg("Could not undo settle"));
             if (!checkThreadOperationPermission(m, thread, failureTitle, true)) return false;
-            const result = await snoozeMutation({
-              environmentId: thread.environmentId,
-              input: { threadId: thread.id, snoozedUntil: step.snoozedUntil },
-            });
+            const result = await ThreadUndo.restoreSnooze(plan, step, () =>
+              snoozeMutation({
+                environmentId: thread.environmentId,
+                input: { threadId: thread.id, snoozedUntil: step.snoozedUntil },
+              }),
+            );
+            if (result === "wake") return unsnoozeThread(thread);
+            if (result === "skip") return true;
             if (result._tag === "Failure") {
               const error = Cause.squash(result.cause);
-              if (ThreadUndo.isExpiredSnoozeRestoreFailure(error, step.snoozedUntil)) {
-                return action === "Snoozed" ? unsnoozeThread(thread) : true;
-              }
               Dialog.alert(
                 m(msg("Could not restore snooze")),
                 error instanceof Error

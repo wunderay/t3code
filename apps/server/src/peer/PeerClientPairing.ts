@@ -1,16 +1,15 @@
+import { type AuthEnvironmentScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import {
-  type AuthEnvironmentScope,
-  type AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentHttpApi,
-  managedCapabilityDenial,
   type PeerLinkClientPairingCredential,
   type PeerLinkClientPairingInput,
   type PeerLinkClientPairingRequest,
   type PeerLinkClientPairingResult,
-  PeerLinkError,
   type PeerLinkLinkPairingInput,
-} from "@t3tools/contracts";
+  PeerLinkError,
+} from "@t3tools/contracts/peerLink";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -157,7 +156,6 @@ export const layerIssuer = Layer.effect(PeerClientPairingIssuer, makeIssuer);
 const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
-  const httpClient = yield* HttpClient.HttpClient;
 
   /** What this environment's Connections calls the client that asked. */
   const clientLabelOf = (sessionId: AuthSessionId) =>
@@ -217,7 +215,7 @@ const make = Effect.gen(function* () {
       return unsupported("version", peer.link.label);
     }
     const api = yield* HttpApiClient.make(ClientPairingApi, { baseUrl: peer.url }).pipe(
-      Effect.provideService(HttpClient.HttpClient, httpClient),
+      Effect.provideService(HttpClient.HttpClient, links.httpClient),
     );
     return yield* api.peerLink
       .clientPairing({

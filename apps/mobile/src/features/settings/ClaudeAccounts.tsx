@@ -10,15 +10,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
   defaultInstanceIdForDriver,
-  type ServerSettingsPatch,
-  isManagedSettingPath,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderInstanceMutation,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 
@@ -76,7 +76,7 @@ export function useProviderInstanceMutation(environment: Pick<SettingsTarget, "e
   return { run, pending, error, setError };
 }
 
-/** An account row without in-app sign-in: the provider is unavailable or its environment holds a key. */
+/** An account’s folder, credentials and display name on this environment. */
 export function SettingsOnlyAccount({
   environment,
   provider,
@@ -92,10 +92,9 @@ export function SettingsOnlyAccount({
   const instance = environment.serverConfig.settings.providerInstances[provider.instanceId];
   const isClaude = provider.driver === CLAUDE_DRIVER;
   const configDir = isClaude ? claudeConfigDir(instance) || gt`Default config folder` : null;
-  const name =
-    provider.displayName ??
-    ACCOUNT_DRIVERS.find((account) => account.driver === provider.driver)?.label ??
-    provider.driver;
+  const driverName =
+    ACCOUNT_DRIVERS.find((account) => account.driver === provider.driver)?.label ?? provider.driver;
+  const name = provider.displayName ?? driverName;
   const status = !provider.enabled
     ? gt`Turned off`
     : provider.auth.status === "authenticated"
@@ -105,12 +104,11 @@ export function SettingsOnlyAccount({
         : !provider.installed
           ? gt`Not installed`
           : null;
-  const removable =
-    provider.instanceId !== defaultInstanceIdForDriver(provider.driver) &&
-    !isManagedSettingPath(
-      environment.serverConfig.managedPolicy,
-      `providerInstances.${provider.instanceId}`,
-    );
+  const managed = isManagedSettingPath(
+    environment.serverConfig.managedPolicy,
+    `providerInstances.${provider.instanceId}`,
+  );
+  const removable = !managed && provider.instanceId !== defaultInstanceIdForDriver(provider.driver);
   const actions: MenuAction[] = [
     { id: "edit", title: gt`Edit`, image: "pencil" },
     ...(removable
@@ -149,10 +147,12 @@ export function SettingsOnlyAccount({
             {name}
           </Text>
           <Text textRole="footnote" className="text-foreground-muted" numberOfLines={2}>
-            {[name === "Claude" ? null : "Claude", status, configDir].filter(Boolean).join(" · ")}
+            {[name === driverName ? null : driverName, status, configDir]
+              .filter(Boolean)
+              .join(" · ")}
           </Text>
         </View>
-        {editing ? null : (
+        {editing || managed ? null : (
           <Menu
             accessible
             accessibilityRole="button"
@@ -162,7 +162,7 @@ export function SettingsOnlyAccount({
             onPressAction={({ nativeEvent }) => {
               if (pending) return;
               if (nativeEvent.event === "edit") setEditing(true);
-              else if (nativeEvent.event === "remove") remove();
+              else if (nativeEvent.event === "remove" && removable) remove();
             }}
           >
             <ControlPill
@@ -173,7 +173,7 @@ export function SettingsOnlyAccount({
           </Menu>
         )}
       </View>
-      {editing ? (
+      {editing && !managed ? (
         <AccountForm
           environment={environment}
           instanceId={provider.instanceId}

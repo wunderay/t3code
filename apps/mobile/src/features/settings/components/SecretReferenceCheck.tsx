@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, SecretReference } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SecretReference } from "@t3tools/contracts/secretReference";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

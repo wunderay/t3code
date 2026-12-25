@@ -1,14 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  DEFAULT_UNIFIED_SETTINGS,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderAuthState,
-  type ServerProvider,
-  type UnifiedSettings,
-} from "@t3tools/contracts";
-import { AsyncResult, type Atom } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -40,7 +37,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   const providers = Atom.make<ReadonlyArray<ServerProvider>>([]).pipe(Atom.keepAlive);
   state.providers = providers;
   const config = Atom.make(null);
@@ -257,6 +254,22 @@ describe("EnvironmentProviderSettings routing", () => {
       .element(page.getByText("This provider instance is no longer available on this device."))
       .toBeVisible();
     expect(state.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("opens a linked API key on its parent account's settings row", async () => {
+    await setup();
+    const keyId = ProviderInstanceId.make("codex_work_api");
+    const driver = ProviderDriverKind.make("codex");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [customId]: { driver, enabled: true, displayName: "Work" },
+        [keyId]: { driver, enabled: true, displayName: "Work API key" },
+      },
+    };
+    await using _screen = await render(panel({ targetInstanceId: keyId }));
+    await expect.element(page.getByText("Work API key", { exact: true })).toBeVisible();
+    expect(state.mutateProviderInstance).not.toHaveBeenCalled();
   });
 
   it("updates one provider instance without sending a stale whole map", async () => {

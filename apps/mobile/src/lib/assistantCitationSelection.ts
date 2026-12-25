@@ -2,8 +2,8 @@ import { type M, mSource } from "gt-react-native";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   type AssistantCitation,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/assistantCitations";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { markdownMathRanges } from "@t3tools/shared/markdownMath";
 import { createAssistantTextSelector } from "@t3tools/shared/assistantCitations";
 import {

@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -162,6 +162,7 @@ describe("newTaskDestination", () => {
         projectId: options.filtered.id,
       },
       lastProject: options.last,
+      onReadyMachine: (project) => project,
     });
   }
 
@@ -204,6 +205,7 @@ describe("newTaskDestination", () => {
       lastProject,
       useLastProject: true,
       environmentFilter: null,
+      onReadyMachine: (project: EnvironmentProject) => project,
     };
     expect(newTaskDestination(options).draft).toMatchObject({
       ...lastProject,
@@ -216,6 +218,34 @@ describe("newTaskDestination", () => {
     expect(
       newTaskDestination({ ...options, currentProject: lastProject }).draft.allowLoadBalancing,
     ).toBeUndefined();
+  });
+
+  it("moves an inferred project to a ready machine without moving a pinned checkout", () => {
+    const north = makeProject("north-repo", "north", { repositoryKey: "example/team" });
+    const south = makeProject("south-repo", "south", { repositoryKey: "example/team" });
+    const lastProject = { environmentId: north.environmentId, projectId: north.id };
+    const options = {
+      projects: [north, south],
+      requestId: "next",
+      currentProject: undefined,
+      filteredProject: undefined,
+      lastProject,
+      useLastProject: true,
+      environmentFilter: null,
+      onReadyMachine: () => south,
+    };
+    expect(newTaskDestination(options).draft).toMatchObject({
+      environmentId: south.environmentId,
+      projectId: south.id,
+      allowLoadBalancing: true,
+    });
+    expect(
+      newTaskDestination({ ...options, environmentFilter: north.environmentId }).draft,
+    ).toEqual({ requestId: "next", ...lastProject });
+    expect(newTaskDestination({ ...options, currentProject: lastProject }).draft).toEqual({
+      requestId: "next",
+      ...lastProject,
+    });
   });
 
   it("always opens the picker when the preference is off", () => {

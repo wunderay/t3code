@@ -1,4 +1,5 @@
-import { EnvironmentId, IssueTrackerKind } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { describe, expect, it } from "vite-plus/test";
 
 import { issueLinkCandidates } from "./issueThreadLinks.logic";

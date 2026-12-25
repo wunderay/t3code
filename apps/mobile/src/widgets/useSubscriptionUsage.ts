@@ -1,7 +1,6 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { FAILED } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../connection/catalog";
 import { isAppActive, subscribeAppState } from "../lib/appState";
@@ -11,6 +10,7 @@ import { serverEnvironment } from "../state/server";
 import { environmentShell } from "../state/shell";
 import { installGatedSubscriptionUsageRefresh } from "./subscriptionUsageWidgetGate";
 import { subscriptionUsageWidgetPresence } from "./subscriptionUsageWidgetPresence";
+import { FAILED } from "@t3tools/client-runtime/state/shell";
 
 // A shell that keeps failing never goes live, and its environment still needs fresh quotas.
 const shellSettledAtom = Atom.family((environmentId: EnvironmentId) =>

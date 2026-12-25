@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { SavedToolbars } from "@t3tools/client-runtime/toolbars";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { arrangeHomeToolbar, makeHomeBar, toolbarsFromNavigationTabs } from "./navigationTabs.ts";
 

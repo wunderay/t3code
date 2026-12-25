@@ -5,16 +5,13 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthTerminalOperateScope,
-  type DesktopBridge,
-  type EnvironmentId,
-  type LiveBuildAnswerInput,
-  type LiveBuildStatus,
-} from "@t3tools/contracts";
+import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
+import type { LiveBuildAnswerInput, LiveBuildStatus } from "@t3tools/contracts/liveBuilds";
 import { useAtomValue } from "@effect/atom-react";
 import * as Equal from "effect/Equal";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 

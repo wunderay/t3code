@@ -1,4 +1,4 @@
-import { type ThreadIsolationPolicy, type ThreadIsolationOverride } from "@t3tools/contracts";
+import type { ThreadIsolationPolicy, ThreadIsolationOverride } from "@t3tools/contracts/settings";
 import { VARIABLES_DESCRIPTION } from "@t3tools/client-runtime/threadIsolation";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";

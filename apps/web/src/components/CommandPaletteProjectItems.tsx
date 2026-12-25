@@ -1,12 +1,11 @@
-import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import {
   groupIconFallbacks,
   isPickableProjectMember,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { projectSearchPathTerm } from "@t3tools/shared/paletteSearch";
 import { T, useGT } from "gt-react";
-
-import { projectPlace } from "../lib/newThreadProject";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
 import {
   buildProjectActionItems,
@@ -18,6 +17,8 @@ import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { COMMAND_PALETTE_META_ICON_CLASS, CommandPaletteMetaDot } from "./ThreadCommandSubtitle";
 import { textDirection } from "~/textDirection";
+
+import { projectPlace } from "../lib/newThreadProject";
 
 export interface CommandPaletteProjectLocation {
   readonly kind: "local" | "remote";

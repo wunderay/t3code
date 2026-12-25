@@ -1,4 +1,6 @@
-import type { EnvironmentId, McpStartupFailure, ProviderInstanceId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { McpStartupFailure } from "@t3tools/contracts/server";
 import * as Schema from "effect/Schema";
 
 /** One MCP server's sign-in or start failure, hidden on this device. */

@@ -1,11 +1,7 @@
 import { resolveSidebarRowLayout, type SidebarRowLayout } from "../threadRowLayout.ts";
-import type {
-  EnvironmentId,
-  ProjectIconColor,
-  ProjectId,
-  ScopedProjectRef,
-  ThreadGroup,
-} from "@t3tools/contracts";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import type { ProjectIconColor } from "@t3tools/contracts/project";
+import { foldSearchText } from "@t3tools/shared/path";
 import {
   legacyThreadPullRequestKey,
   resolveThreadCurrentPullRequestLink,
@@ -14,6 +10,8 @@ import {
 } from "../threadPullRequests.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import type { ThreadListSection } from "./threadList.ts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 
 type Grouped = { readonly group?: ThreadGroup | null | undefined };
 
@@ -139,6 +137,8 @@ export interface GroupDifferences {
   readonly layout: SidebarRowLayout;
 }
 
+const DIFFERENCES_WITH_SUBAGENTS = new WeakMap<GroupDifferences, SidebarRowLayout>();
+
 // One shared object for each combination, so a row re-renders only when its traits change.
 const DIFFERENCES: readonly GroupDifferences[] = Array.from({ length: 16 }, (_, mask) => {
   const [environment, model, pullRequest, project] = [1, 2, 4, 8].map((bit) => (mask & bit) !== 0);
@@ -148,15 +148,14 @@ const DIFFERENCES: readonly GroupDifferences[] = Array.from({ length: 16 }, (_, 
     "title",
     ...(pullRequest ? ["pullRequest"] : []),
   ];
-  const detail = [...(environment ? ["environment:wide"] : []), ...(model ? ["agents"] : [])];
-  return {
-    environment: environment!,
-    model: model!,
-    pullRequest: pullRequest!,
-    project: project!,
-    multiline,
+  const layoutFor = (subagents: boolean) => {
+    const detail = [
+      ...(environment ? ["environment:wide"] : []),
+      ...(subagents ? ["subagents"] : []),
+      ...(model ? ["agents"] : []),
+    ];
     // An item takes its first place, so a trait placed above is not hidden.
-    layout: resolveSidebarRowLayout({
+    return resolveSidebarRowLayout({
       top: multiline ? top : [...top, ...detail],
       bottom: multiline ? detail : [],
       keep: multiline ? ["bottom"] : [],
@@ -172,9 +171,28 @@ const DIFFERENCES: readonly GroupDifferences[] = Array.from({ length: 16 }, (_, 
         "agents",
         "time",
       ],
-    }),
+    });
   };
+  const differences: GroupDifferences = {
+    environment: environment!,
+    model: model!,
+    pullRequest: pullRequest!,
+    project: project!,
+    multiline,
+    layout: layoutFor(false),
+  };
+  DIFFERENCES_WITH_SUBAGENTS.set(differences, layoutFor(true));
+  return differences;
 });
+
+export function threadGroupRowLayout(
+  differences: GroupDifferences,
+  rowLayout: SidebarRowLayout,
+): SidebarRowLayout {
+  return rowLayout.hidden.some((token) => token.id === "subagents")
+    ? differences.layout
+    : (DIFFERENCES_WITH_SUBAGENTS.get(differences) ?? differences.layout);
+}
 
 function groupDifferences<T extends GroupMember>(
   members: readonly T[],
@@ -381,4 +399,28 @@ export function threadGroupDestinations(input: {
     environmentLabel:
       machines.size > 1 ? input.environmentLabel(destination.projectRef.environmentId) : null,
   }));
+}
+
+/** Groups with their names prepared for `threadGroupSearch`, so typing does not fold them again. */
+export function searchableThreadGroups(groups: readonly ThreadGroup[]) {
+  return groups.map((group) => {
+    const lowercaseName = group.name.toLowerCase();
+    const foldedName = foldSearchText(group.name);
+    // Null when folding changes nothing, so most names need only one search.
+    return { group, lowercaseName, foldedName: foldedName === lowercaseName ? null : foldedName };
+  });
+}
+
+/** Whether a group's name contains `query`, as typed or without Latin accents, ignoring case. */
+export function threadGroupSearch(query: string) {
+  const lowercaseQuery = query.toLowerCase();
+  const foldedQuery = foldSearchText(query);
+  return ({
+    lowercaseName,
+    foldedName,
+  }: ReturnType<typeof searchableThreadGroups>[number]): boolean =>
+    foldedName === null
+      ? lowercaseName.includes(foldedQuery)
+      : // Folding composes か + U+3099 into が, which alone would hide it from か.
+        lowercaseName.includes(lowercaseQuery) || foldedName.includes(foldedQuery);
 }

@@ -1,9 +1,6 @@
 import { MAX_THREAD_TITLE_CHARS } from "@t3tools/provider-core/server/textGenerationUtils";
-import type {
-  CoordinatorAssignment,
-  CoordinatorCard,
-  OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+import type { CoordinatorAssignment, CoordinatorCard } from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 
 type Assignment = typeof CoordinatorAssignment.Type;
 type Card = typeof CoordinatorCard.Type;

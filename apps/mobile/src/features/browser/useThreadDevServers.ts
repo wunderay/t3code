@@ -1,5 +1,6 @@
 import { useIsFocused } from "@react-navigation/native";
-import type { DiscoveredLocalServer, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
 
 import { useAppForeground } from "../../lib/appState";
 import { threadDevServersAtom } from "../../state/preview";

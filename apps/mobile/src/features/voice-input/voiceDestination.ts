@@ -1,15 +1,15 @@
 import { translatableMessage } from "@t3tools/client-runtime/errors";
 import { msg } from "gt-react-native";
 
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { VoiceTranscriptionDestination } from "@t3tools/contracts/settings";
 import {
-  AuthOrchestrationOperateScope,
   type CloudSpeechModelId,
   type CloudSpeechProvider,
-  type EnvironmentId,
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   type SpeechTranscriptionOptions,
-  type VoiceTranscriptionDestination,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/speech";
 import {
   getEnvironmentSpeechModels,
   getCloudSpeechKeys,
@@ -21,20 +21,20 @@ import {
   transcribeEnvironmentPcm,
   VoiceTranscriptionError,
 } from "@t3tools/client-runtime/voice-input";
-import { FetchHttpClient, type HttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import type * as HttpClient from "effect/http/HttpClient";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
-import type { VoiceInputTarget } from "./voiceInputSession";
-import type { Preferences } from "../../persistence/mobile-preferences";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
+  voiceM4aMode,
   effectiveSpeechLanguage,
   resolveSpeechVocabulary,
   cloudSpeechLanguages,
-  voiceM4aMode,
 } from "@t3tools/shared/speech";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { requireOptionalNativeModule } from "expo";
 import { File } from "expo-file-system";
 import { fetch as expoFetch } from "expo/fetch";
@@ -46,6 +46,9 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { uuidv4 } from "../../lib/uuid";
 import { createEnvironmentTranscriber } from "./environmentTranscriber";
 import { readVoiceGrant, writeVoiceGrant, type VoiceGrant } from "./voiceGrantStorage";
+import type { VoiceInputTarget } from "./voiceInputSession";
+import type { Preferences } from "../../persistence/mobile-preferences";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 const storedGrant = Atom.make(Effect.promise(readVoiceGrant)).pipe(Atom.keepAlive);
 const choice = Atom.make<VoiceGrant | null | undefined>(undefined).pipe(Atom.keepAlive);

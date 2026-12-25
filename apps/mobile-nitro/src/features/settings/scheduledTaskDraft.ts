@@ -1,25 +1,23 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
   scheduledTaskThreadMode,
-  type EnvironmentId,
-  type ModelSelection,
-  type ProjectId,
-  type ProviderInstanceId,
-  type RuntimeMode,
   type ScheduledTask,
   type ScheduledTaskSendMode,
   type ScheduledTaskThreadMode,
-  type ServerProviderModel,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { watchedThreadId } from "@t3tools/client-runtime/scheduled-task-thread-event";
+} from "@t3tools/contracts/scheduledTask";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { webhookFilterDraftsChanged } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { withImplicitFastModeDefault } from "@t3tools/shared/model";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 
 import type { MessageResolver } from "../../i18n/messages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { DEFAULT_SCHEDULE, scheduleDraftForTask, type ScheduleDraft } from "./scheduledTaskForm.ts";
+import { watchedThreadId } from "@t3tools/client-runtime/scheduled-task-thread-event";
 
 export type ScheduledTaskWorkspace = "worktree" | "root" | "existing_worktree";
 

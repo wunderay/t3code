@@ -1,5 +1,3 @@
-import type { NewTaskDraftRouteParams } from "./thread-route-state";
-import type { ComposerDraft } from "../../state/use-composer-drafts";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import {
@@ -8,11 +6,14 @@ import {
   isSameRepository,
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ServerConfig } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { foldLatinDiacritics } from "@t3tools/shared/path";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import type { HomeProjectScope } from "../home/homeThreadList";
+import type { NewTaskDraftRouteParams } from "./thread-route-state";
+import type { ComposerDraft } from "../../state/use-composer-drafts";
 
 type ProjectRef = { readonly environmentId: string; readonly projectId: string };
 
@@ -160,6 +161,8 @@ export function newTaskDestination(options: {
   readonly currentProject: ProjectRef | undefined;
   readonly filteredProject: ProjectRef | undefined;
   readonly lastProject: ProjectRef | undefined;
+  /** Moves the pick off a machine that cannot run a thread. */
+  readonly onReadyMachine: (project: EnvironmentProject) => EnvironmentProject;
 }): { draft: NewTaskDraftRouteParams } {
   const find = (ref: ProjectRef | undefined) =>
     ref &&
@@ -168,17 +171,21 @@ export function newTaskDestination(options: {
     );
   // A remembered project that was archived since opens the picker; the current one still wins.
   const last = find(options.lastProject);
-  const project =
+  const picked =
     options.useLastProject === false
       ? undefined
       : (find(options.currentProject) ??
         find(options.filteredProject) ??
         (last?.archivedAt == null ? last : undefined));
+  // Only inferred projects may move to another machine. Respect an explicit
+  // environment filter or the checkout of the currently open thread.
+  const pinned = options.environmentFilter != null || options.currentProject !== undefined;
+  const project = picked && !pinned ? options.onReadyMachine(picked) : picked;
   return project
     ? {
         draft: {
           requestId: options.requestId,
-          ...(options.environmentFilter === null && !options.currentProject
+          ...(options.environmentFilter === null && !pinned
             ? { allowLoadBalancing: true as const }
             : {}),
           environmentId: String(project.environmentId),

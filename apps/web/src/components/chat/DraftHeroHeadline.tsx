@@ -1,31 +1,22 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
-import type { DraftId } from "~/composerDraftStore";
-import { useComposerDraftStore } from "~/composerDraftStore";
-import {
-  resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ResolvedKeybindingsConfig,
-  type ScopedProjectRef,
-} from "@t3tools/contracts";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind, ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { T, useGT, Var } from "gt-react";
 import {
+  FolderPlusIcon,
+  ListTreeIcon,
   CheckIcon,
   ChevronDownIcon,
-  FolderPlusIcon,
   FolderXIcon,
-  ListTreeIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { createContext, use, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "@tanstack/react-router";
-import { MiddleTruncate } from "../ui/middle-truncate";
-import {
-  captureDraftProjectSelection,
-  invalidateDraftProjectSelection,
-} from "~/lib/draftProjectSelection";
+import { useRef, useState, createContext, use, type ReactNode } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
 import { shortcutLabelForCommand } from "~/keybindings";
@@ -33,7 +24,7 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { moveDraftToProject } from "~/lib/moveDraftToProject";
-import { projectPlace, readNewThreadProject } from "~/lib/newThreadProject";
+import { readNewThreadGroupProject, projectPlace } from "~/lib/newThreadProject";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { textDirection } from "~/textDirection";
@@ -70,6 +61,12 @@ import { InlineButton } from "../ui/button";
 import { DraftProjectName } from "./DraftProjectName";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
 import { TriageDraftHero } from "./TriageDraftHero";
+import { useRouter } from "@tanstack/react-router";
+import { MiddleTruncate } from "../ui/middle-truncate";
+import {
+  captureDraftProjectSelection,
+  invalidateDraftProjectSelection,
+} from "~/lib/draftProjectSelection";
 
 const ADD_PROJECT_VALUE = "add-project";
 const NO_PROJECT_VALUE = "no-project";
@@ -328,7 +325,7 @@ function DraftHeroProjectPicker({
   readonly environmentMachineById: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly scratchWorkspaceRootFor: (environmentId: EnvironmentId) => string | null;
-  readonly onSelectProject: (project: ReturnType<typeof useProjects>[number]) => void;
+  readonly onSelectProject: (project: EnvironmentProject) => void;
   readonly onOpenAddProject: () => void;
 }) {
   const gt = useGT();
@@ -426,7 +423,7 @@ function DraftHeroProjectPicker({
       return;
     }
     const entry = projectEntryByKey.get(key);
-    const project = entry && readNewThreadProject(entry.group, activeProjectRef);
+    const project = entry && readNewThreadGroupProject(entry.group, activeProjectRef);
     if (project) onSelectProject(project);
   };
 

@@ -1,7 +1,7 @@
-import { CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon } from "lucide-react";
 import { msg, T, useGT } from "gt-react";
 
-import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -18,32 +18,30 @@ export function CopySignInLinkButton({
   readonly onError: () => void;
 }) {
   const gt = useGT();
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: {
+      target: "Provider sign-in link",
+      unavailableMessage: msg("Clipboard API is unavailable while copying Provider sign-in link."),
+      failureMessage: msg("Failed to copy Provider sign-in link to the clipboard."),
+    },
+    onCopy: () => void onCopied?.().catch(onError),
+    onError,
+  });
+  const label = isCopied ? gt`Copied` : gt`Copy sign-in link`;
   return (
     <SharedTooltipTrigger
       render={
         <Button
-          aria-label={gt`Copy sign-in link`}
+          aria-label={label}
           size="icon-sm"
           variant="ghost-muted"
           disabled={disabled}
-          onClick={() => {
-            const copied = writeTextToClipboard(url, {
-              target: "Provider sign-in link",
-              unavailableMessage: msg(
-                "Clipboard API is unavailable while copying Provider sign-in link.",
-              ),
-              failureMessage: msg("Failed to copy Provider sign-in link to the clipboard."),
-            });
-            void (async () => {
-              await copied;
-              await onCopied?.();
-            })().catch(onError);
-          }}
+          onClick={() => copyToClipboard(url, undefined)}
         >
-          <CopyIcon />
+          {isCopied ? <CheckIcon /> : <CopyIcon />}
         </Button>
       }
-      label={<T>Copy sign-in link</T>}
+      label={label}
     />
   );
 }

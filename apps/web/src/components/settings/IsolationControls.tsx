@@ -1,8 +1,5 @@
-import type {
-  EnvironmentId,
-  ThreadIsolationOverride,
-  ThreadIsolationPolicy,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadIsolationOverride, ThreadIsolationPolicy } from "@t3tools/contracts/settings";
 import { VARIABLES_DESCRIPTION } from "@t3tools/client-runtime/threadIsolation";
 import { msg, useGT, useMessages } from "gt-react";
 import {

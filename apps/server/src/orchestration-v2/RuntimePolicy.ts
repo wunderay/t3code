@@ -1,29 +1,25 @@
-import {
-  isRuntimeModeAbove,
-  managedRuntimeModeCeilingMessage,
-  ModelSelection,
-  OrchestrationV2AppThread,
-  ProjectId,
-  ProviderInstanceId,
-  RuntimeMode,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { managedRuntimeModeCeilingMessage } from "@t3tools/contracts/managedPolicy";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { isRuntimeModeAbove, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import * as ThreadIsolation from "../provider/threadIsolation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as ThreadIsolation from "../provider/threadIsolation.ts";
+import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 
 export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
   "RuntimePolicyResolveError",
@@ -263,7 +259,7 @@ export const layerFromProjectStore: Layer.Layer<
             ),
           );
         // The turn can still run in its own cwd, as a single-folder thread does.
-        const workspace = yield* workspaceFolders
+        const readWorkspace = workspaceFolders
           .forThread({
             projectId: input.thread.projectId,
             worktreePath: input.thread.worktreePath,
@@ -275,6 +271,30 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
+        // A GitHub token set on the provider instance itself names who that agent is.
+        const hasToken = serverSettings.getSettings.pipe(
+          Effect.map((settings) =>
+            (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).some(
+              (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
+            ),
+          ),
+          Effect.orElseSucceed(() => false),
+        );
+        // Resolve the effective working folder before looking up its credentials.
+        // An isolated thread gets only the credentials its policy granted.
+        const [workspace, instanceSetsToken, isolated] = yield* Effect.all(
+          [
+            readWorkspace,
+            hasToken,
+            instance === undefined
+              ? Effect.succeed(false)
+              : (threadIsolation.isolates?.({
+                  driver: instance.driverKind,
+                  thread: input.thread.id,
+                }) ?? Effect.succeed(false)),
+          ],
+          { concurrency: 3 },
+        );
         // A thread limited to one folder of one repository works there, as in a package. With
         // several, none is the obvious one, so it stays in its own folder.
         const limited = workspace?.folders.filter((folder) => folder.folder !== undefined) ?? [];
@@ -304,24 +324,6 @@ export const layerFromProjectStore: Layer.Layer<
                 folders: workspace?.folders ?? [],
                 extraRoots: [...new Set([worktree!, ...(workspace?.extraRoots ?? [])])],
               };
-        // A GitHub token set on the provider instance itself names who that agent is.
-        const instanceSetsToken = yield* serverSettings.getSettings.pipe(
-          Effect.map((settings) =>
-            (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).some(
-              (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
-            ),
-          ),
-          Effect.orElseSucceed(() => false),
-        );
-        // A sandboxed thread gets no credential its isolation settings did not grant.
-        const isolated =
-          instance !== undefined &&
-          (yield* (
-            threadIsolation.isolates?.({
-              driver: instance.driverKind,
-              thread: input.thread.id,
-            }) ?? Effect.succeed(false)
-          ));
         const environment =
           instanceSetsToken || isolated ? {} : yield* agentEnvironment.forCheckout(cwd);
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({

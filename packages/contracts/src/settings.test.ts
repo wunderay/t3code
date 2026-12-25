@@ -544,6 +544,7 @@ describe("synced client settings", () => {
         "sendShortcut",
         "followUpBehavior",
         "sideThreadOpenTarget",
+        "fileLinkOpenTarget",
         "proactivePanelsEnabled",
         "showSkillsInSlashMenu",
         "boringSidebarEnabled",

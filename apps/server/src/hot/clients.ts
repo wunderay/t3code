@@ -3,7 +3,7 @@
  * to that generation. The app gets the answers it waits for first, so that a push or a commit is
  * not cut off.
  */
-import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

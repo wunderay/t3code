@@ -1,8 +1,10 @@
+import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { useAtomValue } from "@effect/atom-react";
 import { projectCopiesAcrossMachines } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { readRefExists } from "@t3tools/client-runtime/state/vcs";
-import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { useNavigation } from "nitro-ui-navigation";
@@ -20,7 +22,6 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { ENVIRONMENT_MACHINE_SYMBOLS } from "../home/ThreadListRow.tsx";
 import {
   ConnectionDiagnosisDetails,
   reconnectEnvironment,
@@ -32,7 +33,7 @@ import {
   environmentStatusText,
   phaseColor,
 } from "../settings/environmentStatus.ts";
-import { middleEllipsis } from "./NewChatProjectScreen.tsx";
+import { middleEllipsis } from "../../ui/middleEllipsis.ts";
 import { useNewChatContext } from "./newChatContext.ts";
 
 function EnvironmentRow(props: {
@@ -79,9 +80,7 @@ function EnvironmentRow(props: {
         >
           <Icon
             name={
-              ENVIRONMENT_MACHINE_SYMBOLS[
-                resolveEnvironmentMachineKind(presentation?.serverConfig ?? null)
-              ]
+              MACHINE_SYMBOLS[resolveEnvironmentMachineKind(presentation?.serverConfig ?? null)]
             }
             size={20}
             color={theme.iconMuted}
@@ -104,7 +103,7 @@ function EnvironmentRow(props: {
                 iosRenderer="label"
                 ellipsizeMode="tail"
               >
-                {middleEllipsis(props.folder)}
+                {middleEllipsis(props.folder, 40)}
               </Text>
             )}
             <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -124,12 +123,22 @@ function EnvironmentRow(props: {
         </Pressable>
         <Pressable
           onPress={() => setEnvironmentPinned(props.environmentId, !props.pinned)}
+          accessibilityTitle={
+            props.pinned
+              ? m(msg`Unpin ${{ title: props.title }}`)
+              : m(msg`Pin ${{ title: props.title }}`)
+          }
           layout={{ width: 40, minHeight: 44, alignItems: "center", justifyContent: "center" }}
         >
           <Icon name="pin" size={14} color={props.pinned ? theme.foreground : theme.iconMuted} />
         </Pressable>
         <Pressable
           onPress={() => setExpanded(!expanded)}
+          accessibilityTitle={
+            expanded
+              ? m(msg`Collapse details for ${{ environment: props.title }}`)
+              : m(msg`Expand details for ${{ environment: props.title }}`)
+          }
           layout={{ width: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
         >
           <Icon name={expanded ? "chevron.up" : "chevron.down"} size={13} color={theme.iconMuted} />

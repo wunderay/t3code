@@ -1,24 +1,24 @@
 import { expect, it } from "@effect/vitest";
 import {
-  CommandId,
   EnvironmentId,
-  EventId,
   ProjectId,
-  ProviderInstanceId,
+  CommandId,
+  EventId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
-import { makeRun, makeThread } from "../../testkit/PersistenceFixtures.ts";
-import * as EventSink from "../orchestration-v2/EventSink.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
-import * as ProjectService from "../project/ProjectService.ts";
 import * as Schedules from "../scheduledTasks/ScheduledTaskService.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import * as Mcp from "./OrchestratorMcpService.ts";
+import * as DateTime from "effect/DateTime";
+import { makeRun, makeThread } from "../../testkit/PersistenceFixtures.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 
 const environment = descriptorOf("schedule-test", "Schedule test");
 

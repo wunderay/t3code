@@ -1,4 +1,5 @@
-import { DEFAULT_CLIENT_SETTINGS, type MaintenanceAgentConfig } from "@t3tools/contracts";
+import type { MaintenanceAgentConfig } from "@t3tools/contracts/ipc";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import "~/index.css";

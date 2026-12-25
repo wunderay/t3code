@@ -40,7 +40,7 @@ import { useMessages } from "../../i18n/messages.ts";
 import { useSelectedSplitDetail } from "../../navigation/rootNavigation.ts";
 import { useIsSplitExpanded, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { awaitsForgeEnvironmentAtom, forgeEnvironmentsAtom } from "../../state/forge.ts";
+import { forgeEnvironmentsAtom, awaitsForgeEnvironmentAtom } from "../../state/forge.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentProjects } from "../../state/threads.ts";
 import { ContextMenu } from "../../ui/ContextMenu.tsx";
@@ -50,9 +50,9 @@ import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import {
-  FORGE_LIST_SKELETON,
   ForgeListMoreRow,
   ForgeListNotice,
+  FORGE_LIST_SKELETON,
   ForgeListSkeleton,
 } from "../forge/ForgeListRow.tsx";
 import { ListMessage } from "../forge/ForgeUI.tsx";
@@ -373,6 +373,8 @@ export function PullRequestsScreen() {
       serving.length,
     ],
   );
+  // The notices name the projects that refused the search, so an empty list is not "No results".
+  const searchFailed = query !== "" && connectedIds.size > 0 && (listing?.errors.length ?? 0) > 0;
   const notices = useMemo(
     () =>
       pullRequestListNotices(
@@ -397,7 +399,9 @@ export function PullRequestsScreen() {
       ...(entries.length === 0
         ? emptyMessage === null
           ? [FORGE_LIST_SKELETON]
-          : [{ type: "message" as const, key: "message", data: emptyMessage }]
+          : searchFailed
+            ? []
+            : [{ type: "message" as const, key: "message", data: emptyMessage }]
         : entries.map((entry) => ({
             type: "pullRequest" as const,
             key: `${entry.environmentId}:${pullRequestListKey(entry)}`,
@@ -443,6 +447,7 @@ export function PullRequestsScreen() {
     listing,
     notices,
     rows,
+    searchFailed,
     selectedPrKey,
   ]);
 

@@ -1,9 +1,6 @@
-import {
-  AuthFilesystemReadScope,
-  AuthFilesystemWriteScope,
-  type EnvironmentId,
-  type ScopedProjectRef,
-} from "@t3tools/contracts";
+import { AuthFilesystemReadScope, AuthFilesystemWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

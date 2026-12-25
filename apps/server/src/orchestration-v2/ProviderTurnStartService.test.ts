@@ -12,15 +12,11 @@ import {
   CommandId,
   ContextHandoffId,
   ContextTransferId,
-  GitCommandError,
   MessageId,
   NodeId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSetupError,
   RunAttemptId,
   RunId,
   ScheduledTaskId,
@@ -28,14 +24,19 @@ import {
   TurnItemId,
   ProjectId,
   EnvironmentId,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+} from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
+import { GitCommandError } from "@t3tools/contracts/git";
+import {
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   OrchestrationV2DomainEvent,
   WORKSPACE_MISSING_ERROR_CODE,
   missingWorkspaceMessage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -1524,9 +1525,23 @@ function makeLocalCommandHarness(input: {
   const createWorktree = vi.fn<GitWorkflow.GitWorkflowService["Service"]["createWorktree"]>(() =>
     Effect.succeed({} as never),
   );
-  const getThreadRecords = vi.fn<ProjectionStore.ProjectionStoreV2Shape["getThreadRecords"]>((id) =>
-    Effect.succeed(id === parentThreadId ? parentRecords : projection),
+  const getThreadRecords = vi.fn<ProjectionStore.ProjectionStoreV2Shape["getThreadRecords"]>(
+    (id, _fields, filter) => {
+      if (id !== parentThreadId) return Effect.succeed(projection);
+      // The store excludes the later rolled-back turn from a fork source read.
+      return Effect.succeed(
+        filter?.forkSource?.withLaterWork
+          ? { ...parentRecords, providerTurns: [parentTurns[0]!.turn] }
+          : parentRecords,
+      );
+    },
   );
+  const getHandoffItems: ProjectionStore.ProjectionStoreV2Shape["getHandoffItems"] = (id, runIds) =>
+    getThreadRecords(id, ["turnItems"]).pipe(
+      Effect.map(({ turnItems }) =>
+        turnItems.filter((item) => runIds === undefined || runIds.includes(item.runId)),
+      ),
+    );
   const prepareProviderHandoff = vi.fn<
     ContextHandoffService.ContextHandoffServiceV2["Service"]["prepareProviderHandoff"]
   >((handoff) =>
@@ -1681,12 +1696,9 @@ function makeLocalCommandHarness(input: {
             ),
           getRuntimeRecoveryProjection,
           getRun,
-          getHandoffItems: (id, runIds) =>
-            getThreadRecords(id, ["turnItems"]).pipe(
-              Effect.map(({ turnItems }) =>
-                turnItems.filter((item) => runIds === undefined || runIds.includes(item.runId)),
-              ),
-            ),
+          getHandoffItems,
+          getBoundedHandoffItems: getHandoffItems,
+          getProviderSwitchHistory: getHandoffItems,
           getTurnStartHistory: () =>
             input.sideChat !== undefined || input.previousTurn !== undefined
               ? Effect.succeed([])

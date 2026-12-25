@@ -2,7 +2,7 @@ import {
   type ServerSettings,
   type SyncedClientSetting,
   SyncedBackgroundImageError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import {
   syncedBackgroundImageHash,

@@ -1,4 +1,5 @@
-import { ComposerContextRecord, ForwardCompatibleArray } from "@t3tools/contracts";
+import { ForwardCompatibleArray } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextRecord } from "@t3tools/contracts/composerContext";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

@@ -1,8 +1,10 @@
-import type { CloudEnvironment } from "@t3tools/contracts";
+import type { CloudEnvironment } from "@t3tools/contracts/cloudSession";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 const MAX_BODY = 4 * 1024 * 1024;
 const MAX_FILE = 1024 * 1024;

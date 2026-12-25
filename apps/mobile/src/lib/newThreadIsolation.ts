@@ -1,4 +1,5 @@
-import { ThreadIsolationOverride, ThreadId, type EnvironmentId } from "@t3tools/contracts";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ThreadIsolationOverride } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 export const NewThreadIsolation = Schema.Record(
   Schema.String,

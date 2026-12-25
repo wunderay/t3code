@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { DesktopBridge } from "@t3tools/contracts";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 
 export type RepairStatus = Awaited<ReturnType<NonNullable<DesktopBridge["repairAgent"]>>>;
 export type RepairAction = Exclude<

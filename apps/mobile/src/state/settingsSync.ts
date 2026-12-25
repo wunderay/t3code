@@ -9,8 +9,9 @@ import {
   syncedImageHash,
 } from "@t3tools/client-runtime/state/settings-sync";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { getMessages } from "gt-react-native";
 
 import { environmentCatalog } from "../connection/catalog";

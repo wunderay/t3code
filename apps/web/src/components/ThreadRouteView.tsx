@@ -6,17 +6,15 @@ import {
   type ThreadSyncError,
   visibilityParentKey,
 } from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
 import { Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
-import { CoordinatorThreadBoundary } from "./settings/CoordinatorBoundary";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
-import { LoadingThread, UnreachableEnvironmentState } from "./chat/LoadingThread";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
@@ -36,6 +34,9 @@ import {
   type ThreadRouteRenderState,
   type ThreadRouteTarget,
 } from "../threadRoutes";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorThreadBoundary } from "./settings/CoordinatorBoundary";
+import { LoadingThread, UnreachableEnvironmentState } from "./chat/LoadingThread";
 
 /**
  * Keeps the family of an open thread the shell leaves out (an older settled thread) in the shell
@@ -250,7 +251,7 @@ export function ThreadRouteView({
     } else {
       redirect = <Navigate to="/" replace />;
     }
-  } else if (renderState === "unreachable") {
+  } else if (renderState === "unreachable" || (offShellBlocked && environmentUnreachable)) {
     view = <UnreachableEnvironmentState />;
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;

@@ -1,15 +1,12 @@
-import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath, type ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import {
-  isManagedSettingPath,
   isNullableProjectSettingsOverride,
-  type ManagedPolicySummary,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type EnvironmentId,
-  type ProjectId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import {
   clearProjectSettingsOverrides,
   resolveProjectSettings,
@@ -19,6 +16,7 @@ import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
 import type { SettingsTarget } from "./settings-environment-filter";
+import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 
 export interface ScopedMobileSettingsTarget {
   readonly environment: SettingsTarget;

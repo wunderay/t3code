@@ -13,15 +13,14 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, describe, expect, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   DEFAULT_SERVER_SETTINGS,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
   type ThreadIsolationBackendChoice,
   type ThreadIsolationGroup,
   type ThreadIsolationOverride,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -33,8 +32,9 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import type * as Scope from "effect/Scope";
-import { HttpServer, HttpServerResponse } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import { localMcpAuthority } from "../mcp/localMcpAuthority.ts";
@@ -1232,6 +1232,7 @@ it.effect(
           reason: "it runs elsewhere",
         });
         assert.include((yield* Effect.flip(check)).message, "it runs elsewhere");
+        assert.isFalse(yield* service.canRelayCommands!("thread-1"));
       }),
     ),
 );
@@ -4477,7 +4478,10 @@ it.effect("leaves no Windows access to a session closed after isolation was turn
       const { start, service, settings, recorded } = yield* windowsClaude();
       yield* start("first", "thread-1");
       yield* settings.updateSettings({ threadIsolation: false });
+      assert.isFalse(yield* service.canRelayCommands!("thread-1"));
+      assert.isTrue(yield* service.canRelayCommands!("thread-2"));
       yield* service.release("first");
+      assert.isTrue(yield* service.canRelayCommands!("thread-1"));
       assert.strictEqual(holderCommands(recorded).at(-1)?.kind, "revoke");
     }),
   ),

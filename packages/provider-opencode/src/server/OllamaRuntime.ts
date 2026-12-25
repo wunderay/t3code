@@ -1,11 +1,11 @@
 import { AgentStartup } from "@t3tools/shared/AgentScope";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   type LocalModel,
   type LocalModelsState,
   type LocalModelStopInput,
-  type ProviderInstanceId,
   ProviderSetupError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerSetup";
 import { isCommandMissingCause } from "@t3tools/provider-core/server/snapshotProbe";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as HostProcess from "@t3tools/shared/HostProcess";

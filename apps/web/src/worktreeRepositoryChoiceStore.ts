@@ -1,12 +1,12 @@
-import {
-  resolveWorktreeRepositorySelection,
-  type WorktreeRepositoryChoice,
-} from "@t3tools/client-runtime/state/thread-repositories";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { resolveStorage } from "./lib/storage";
+import {
+  resolveWorktreeRepositorySelection,
+  type WorktreeRepositoryChoice,
+} from "@t3tools/client-runtime/state/thread-repositories";
 
 interface WorktreeRepositoryChoiceStore {
   /** Per project, the repositories last chosen for a new worktree thread. */

@@ -1,15 +1,15 @@
+import { worstHostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
 import {
   applyServerProviderCheckStamps,
   applyServerProviderDeltas,
-  applyServerSettingsWirePatch,
   applyUsageLimitSourceCheckStamps,
   expandCompactServerConfig,
   expandProviderModelCapabilities,
-  worstHostPressureLevel,
   type ServerConfig,
-  type ServerConfigSettingsUpdatedPayload,
   type ServerConfigStreamEvent,
-} from "@t3tools/contracts";
+  type ServerConfigSettingsUpdatedPayload,
+} from "@t3tools/contracts/server";
+import { applyServerSettingsWirePatch } from "@t3tools/contracts/settings";
 import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -192,8 +192,9 @@ export function expandServerConfigStreamEvent(
           };
     }
     case "settingsPatched": {
-      if (!currentConfig) return event;
-      const settings = applyServerSettingsWirePatch(currentConfig.settings, event.payload);
+      if (currentConfig === undefined) return event;
+      const { telemetry, relayTracingAllowed, ...patch } = event.payload;
+      const settings = applyServerSettingsWirePatch(currentConfig.settings, patch);
       // Older hosts omitted status from patches. Only carry it across uninterrupted isolation.
       const threadIsolation =
         event.threadIsolation ??
@@ -203,7 +204,12 @@ export function expandServerConfigStreamEvent(
       return {
         version: 1,
         type: "settingsUpdated",
-        payload: { settings, ...(threadIsolation === undefined ? {} : { threadIsolation }) },
+        payload: {
+          settings,
+          ...(telemetry === undefined ? {} : { telemetry }),
+          ...(relayTracingAllowed === undefined ? {} : { relayTracingAllowed }),
+          ...(threadIsolation === undefined ? {} : { threadIsolation }),
+        },
       };
     }
     default:
@@ -278,19 +284,29 @@ export function applyServerConfigProjection(
       });
     case "settingsUpdated":
       return Option.map(current, (projection) => {
+        const { telemetry, relayTracingAllowed } = event.payload;
         const settings = reuseUnchanged(projection.config.settings, event.payload.settings);
         const { threadIsolation: previous, ...rest } = projection.config;
         const threadIsolation =
           event.payload.threadIsolation === undefined
             ? undefined
             : reuseUnchanged(previous, event.payload.threadIsolation);
+        // A host sends its telemetry status with the push when the status changed.
+        const observability = reuseUnchanged(projection.config.observability, {
+          ...projection.config.observability,
+          ...(telemetry === undefined ? {} : { telemetry }),
+          ...(relayTracingAllowed === undefined ? {} : { relayTracingAllowed }),
+        });
         return {
           config:
-            settings === projection.config.settings && threadIsolation === previous
+            settings === projection.config.settings &&
+            observability === projection.config.observability &&
+            threadIsolation === previous
               ? projection.config
               : {
                   ...rest,
                   settings,
+                  observability,
                   ...(threadIsolation === undefined ? {} : { threadIsolation }),
                 },
           latestEvent: event,

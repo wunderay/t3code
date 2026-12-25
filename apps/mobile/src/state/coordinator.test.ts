@@ -1,4 +1,5 @@
-import { DEFAULT_COORDINATOR_LABELS, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_COORDINATOR_LABELS } from "@t3tools/contracts/coordinator";
 import { expect, it, vi } from "vite-plus/test";
 
 const { snapshot } = vi.hoisted(() => ({ snapshot: vi.fn() }));

@@ -1,12 +1,14 @@
 import {
-  billingAliasId,
-  isBillingAccountId,
   ProviderDriverKind,
   type ProviderInstanceId,
-  type BillingPriorityEntry,
   type ProviderInstanceConfig,
+} from "@t3tools/contracts/providerInstance";
+import {
+  billingAliasId,
+  isBillingAccountId,
+  type BillingPriorityEntry,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 export const isBillingInstance = isBillingAccountId;
 
 export function billingSource(

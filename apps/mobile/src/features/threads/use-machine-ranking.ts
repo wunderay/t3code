@@ -4,8 +4,8 @@ import {
   chooseLoadBalancedEnvironment,
   isHostBusy,
 } from "@t3tools/client-runtime/load-balancing";
-import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { buildModelOptions } from "../../lib/modelOptions";
 import { mobilePreferencesAtom } from "../../state/preferences";

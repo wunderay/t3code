@@ -3,7 +3,7 @@
  * beside the old one, takes over between two recorded events, and gives the work back when it fails
  * within a minute. The old one finishes what it began, on its own code, and then closes.
  */
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import type * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

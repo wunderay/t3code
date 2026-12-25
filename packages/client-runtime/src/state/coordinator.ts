@@ -4,15 +4,15 @@ import {
   type CoordinatorBoard,
   type CoordinatorCommand,
   type CoordinatorSnapshot,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,

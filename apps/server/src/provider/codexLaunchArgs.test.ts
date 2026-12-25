@@ -1,19 +1,20 @@
 import * as NodeAssert from "node:assert/strict";
 
-import { it as effectIt } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Effect from "effect/Effect";
-import { CodexSettings } from "@t3tools/contracts";
+import { CodexSettings } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import { describe, it } from "vite-plus/test";
 
 import {
-  applyCodexCredential,
   codexAppServerArgs,
-  mergeCodexProcessEnvironment,
   codexExecLaunchArgs,
   resolveCodexLaunchArgs,
+  applyCodexCredential,
+  mergeCodexProcessEnvironment,
 } from "./codexLaunchArgs.ts";
+
+import { it as effectIt } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
 
 it("privacy mode disables optional Codex exports while preserving coding configuration", () => {
   const args = codexAppServerArgs(

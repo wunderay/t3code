@@ -8,7 +8,9 @@ import {
   type ThreadGroupDestination,
 } from "@t3tools/client-runtime/state/thread-groups";
 import type { ThreadListGroupHeading } from "@t3tools/client-runtime/state/thread-list";
-import type { EnvironmentId, ScopedProjectRef, ThreadGroup } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { useState } from "react";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";

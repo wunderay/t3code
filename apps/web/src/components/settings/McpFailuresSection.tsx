@@ -3,7 +3,7 @@ import {
   isMcpFailureDismissed,
   type McpFailure,
 } from "@t3tools/client-runtime/mcp-failure-dismissals";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 

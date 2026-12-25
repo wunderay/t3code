@@ -6,13 +6,10 @@ import {
   ensureBrowseDirectoryPath,
   isWindowsPlatform,
 } from "@t3tools/client-runtime/state/projects";
-import {
-  AuthFilesystemReadScope,
-  AuthProvidersManageScope,
-  isManagedSettingPath,
-  type ScopedThreadRef,
-  type ThreadIsolationOverride,
-} from "@t3tools/contracts";
+import { AuthFilesystemReadScope, AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ThreadIsolationOverride } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

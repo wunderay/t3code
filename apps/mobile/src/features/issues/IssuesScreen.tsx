@@ -8,25 +8,26 @@ import {
   issueOrder,
   issueProjectChoiceKey,
   issueProjectChoices,
-  issueProjectEnvironments,
-  issueProjectTargets,
   createIssuePageRereader,
-  selectedIssueProject,
   type EnvironmentIssueEntry,
   type HeldIssuePage,
+  issueProjectEnvironments,
+  issueProjectTargets,
+  selectedIssueProject,
   type IssueProjectFilter,
 } from "@t3tools/client-runtime/issue-list";
 import { issueTrackerDetailText } from "@t3tools/client-runtime/state/issue-trackers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   IssueInvolvement,
   IssueListCursors,
   IssueListInput,
   IssueListSort,
   IssueListState,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@t3tools/contracts/issue";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Keyboard, Platform, ScrollView, View } from "react-native";
@@ -41,7 +42,6 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { usePaneRole } from "../../components/ui/Pane";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useContentTopInset } from "../../components/ui/useBarInset";
-import { SkeletonRows } from "../../components/ui/Loading";
 import { type MessageResolver } from "../../i18n/messages";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
@@ -53,7 +53,6 @@ import { environmentPresentations } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useWorkspaceState } from "../../state/workspace";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
-import { awaitsEnvironment } from "@t3tools/client-runtime/state/workspace";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -68,6 +67,8 @@ import { issueListFiltersAtom, issueProjectFilterAtom, issueSearchQuery } from "
 import { issueViewMatches, type IssueSavedViewScope } from "./issueSavedViews";
 import { SavedViewsMenu } from "../layout/workspace/SavedViewsMenu";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { SkeletonRows } from "../../components/ui/Loading";
+import { awaitsEnvironment } from "@t3tools/client-runtime/state/workspace";
 
 const DEFAULT_ISSUE_LIST_INPUT = { state: "open", involvement: "all", limit: 50 } as const;
 const STATES = {
@@ -412,7 +413,7 @@ export function IssuesScreen(
         onEndReachedThreshold={0.5}
         refreshControl={
           <RefreshControl
-            refreshing={list.isPending && list.answers.length > 0}
+            refreshing={list.isPending && (list.answers.length > 0 || !list.awaitingFirstAnswer)}
             onRefresh={list.refresh}
             // The list already accounts for the navigation header in its content inset.
             progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
@@ -606,7 +607,7 @@ export function IssuesScreen(
           ) : undefined
         }
         ListEmptyComponent={
-          list.awaited ||
+          (list.awaitingFirstAnswer && list.answers.length === 0) ||
           (scopedConnected.length === 0 &&
             awaitsEnvironment(environments, configs, project?.environmentId)) ? (
             <SkeletonRows

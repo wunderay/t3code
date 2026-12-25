@@ -1,46 +1,37 @@
-import { createMemoryHistory } from "@tanstack/react-router";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { ProjectId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+// The draft route loads ChatView lazily; importing it here keeps its first transform out of the test's timeout.
+import "~/components/ChatView";
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import {
+  ENVIRONMENT_ID,
+  PROJECT_ID,
+  answerRpc,
+  installFakeEnvironment,
+  type FakeDriver,
+  type FakeMachine,
+} from "../../../test/fakeEnvironment";
+import { openApp } from "../../../test/openApp";
 import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionRegistration,
   BearerConnectionTarget,
 } from "@t3tools/client-runtime/connection";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  WS_METHODS,
-  type RepositoryIdentity,
-} from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import * as Effect from "effect/Effect";
-import type * as Context from "effect/Context";
-import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
-
-import { AppRoot } from "~/AppRoot";
-// The draft route loads ChatView lazily; importing it here keeps its first transform out of the test's timeout.
-import "~/components/ChatView";
 import "~/index.css";
-import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { environmentCatalog } from "~/connection/catalog";
-import { __setClientSettingsForTests } from "~/hooks/useSettings";
-import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useUiStateStore } from "~/uiStateStore";
-import {
-  answerRpc,
-  ENVIRONMENT_ID,
-  PROJECT_ID,
-  installFakeEnvironment,
-  type FakeDriver,
-  type FakeMachine,
-} from "../../../test/fakeEnvironment";
 import { openCommandPalette } from "~/commandPaletteBus";
-import { render } from "../../../test/render";
 
 // The socket is the only fake layer.
 vi.mock(
@@ -63,11 +54,6 @@ it("the header and hero project pickers preserve draft input and follow sidebar 
       { id: ProjectId.make("project-beta"), title: "beta" },
     ],
   });
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-    sidebarProjectSortOrder: "manual",
-  });
   useUiStateStore.setState({
     projectOrder: [
       `${ENVIRONMENT_ID}:/workspace/beta`,
@@ -82,11 +68,8 @@ it("the header and hero project pickers preserve draft input and follow sidebar 
     .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId);
   useComposerDraftStore.getState().setPrompt(draftId, "Keep this plan when switching projects");
 
-  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
+  await using app = await openApp(`/draft/${draftId}`, undefined, {
+    sidebarProjectSortOrder: "manual",
   });
   const trigger = await vi.waitFor(() => {
     const header = document.querySelector<HTMLElement>('[data-draft-project-trigger="header"]');
@@ -122,7 +105,7 @@ it("the header and hero project pickers preserve draft input and follow sidebar 
       "Keep this plan when switching projects",
     );
   });
-  expect(router.latestLocation.pathname).toBe(`/draft/${draftId}`);
+  expect(app.router.latestLocation.pathname).toBe(`/draft/${draftId}`);
 
   await userEvent.click(page.elementLocator(trigger));
   await page.getByRole("option", { name: /^No project/ }).click();
@@ -158,22 +141,13 @@ it("starting without a project moves focus to the newly mounted No project trigg
   using _scratchRpc = answerRpc(WS_METHODS.projectsEnsureScratch, () =>
     Effect.succeed({ projectId: scratchProjectId }),
   );
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
 
   const emptyDraft = DraftId.make("draft-scratch-focus-empty");
   useComposerDraftStore
     .getState()
     .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), emptyDraft);
 
-  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${emptyDraft}`] }));
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
+  await using _app = await openApp(`/draft/${emptyDraft}`);
 
   const startScratchButton = page.getByRole("button", { name: "or start without a project" });
   await expect.element(startScratchButton).toBeVisible();
@@ -202,19 +176,13 @@ it("lays a right-to-left project name out right to left in the project tooltip",
   using _environment = installFakeEnvironment([], {
     extraProjects: [{ id: rtlProjectId, title: projectTitle }],
   });
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
 
   const draftId = DraftId.make("draft-rtl-project-tooltip");
   useComposerDraftStore
     .getState()
     .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, rtlProjectId), draftId);
 
-  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await using _app = await openApp(`/draft/${draftId}`);
 
   // The header picker shares the name "Choose project".
   const heroTrigger = await vi.waitFor(() => {
@@ -308,11 +276,6 @@ it.each(["repository", "repository_path", "separate"] as const)(
         exists: false,
       }),
     );
-    __setClientSettingsForTests({
-      ...DEFAULT_CLIENT_SETTINGS,
-      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-      sidebarProjectGroupingMode,
-    });
     const draftId = DraftId.make(`draft-${sidebarProjectGroupingMode}`);
     const drafts = useComposerDraftStore.getState();
     drafts.setLogicalProjectDraftThreadId(
@@ -322,9 +285,9 @@ it.each(["repository", "repository_path", "separate"] as const)(
       { threadId: ThreadId.make(`thread-${sidebarProjectGroupingMode}`) },
     );
     drafts.setPrompt(draftId, "Fix the checkout page");
-    const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
-    await router.load();
-    await using _app = await render(<AppRoot router={router} />, { router: false });
+    await using _app = await openApp(`/draft/${draftId}`, undefined, {
+      sidebarProjectGroupingMode,
+    });
     await register(WORKSTATION);
 
     // The choices sit above the prompt, in order; Permissions sit below it alone.

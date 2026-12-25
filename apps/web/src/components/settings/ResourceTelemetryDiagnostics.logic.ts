@@ -1,10 +1,10 @@
-import { processIdentityKey } from "@t3tools/client-runtime/diagnostics";
-import type { ResourceTelemetryProcess } from "@t3tools/contracts";
+import type { ResourceTelemetryProcess } from "@t3tools/contracts/resourceTelemetry";
 import { mSource, msg, plural, part } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 import { getFormattingLocale } from "../../i18n/runtime";
 import { formatFixed } from "../../lib/formatBytes";
+import { processIdentityKey } from "@t3tools/client-runtime/diagnostics";
 
 export function visibleResourceTelemetryProcesses(
   processes: ReadonlyArray<ResourceTelemetryProcess>,

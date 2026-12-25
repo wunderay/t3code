@@ -3,7 +3,7 @@
  * events, claims queued work and starts what is due. The others only finish what they began.
  * Without a `Duty` (tests, CLI commands) everything here behaves as if always on duty.
  */
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

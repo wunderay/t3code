@@ -1,15 +1,9 @@
 import {
   type PreviewSessionSnapshot,
-  type ScopedProjectRef,
-  INCOGNITO_BROWSER_PROFILE_ID,
-  type ProjectScript,
   type DiscoveredLocalServer,
-  type ThreadId,
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
   PREVIEW_URL_MAX_LENGTH,
-} from "@t3tools/contracts";
-import { DEFAULT_BROWSER_SEARCH_ENGINE } from "@t3tools/contracts/settings";
-import type { Preferences } from "../../persistence/mobile-preferences";
+} from "@t3tools/contracts/preview";
 import {
   isLoopbackHost,
   normalizeHistoryUrl,
@@ -22,6 +16,12 @@ import {
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts/browserProfile";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ProjectScript } from "@t3tools/contracts/project";
+import { DEFAULT_BROWSER_SEARCH_ENGINE } from "@t3tools/contracts/settings";
+import type { Preferences } from "../../persistence/mobile-preferences";
 
 type Recents = NonNullable<Preferences["browserRecents"]>;
 

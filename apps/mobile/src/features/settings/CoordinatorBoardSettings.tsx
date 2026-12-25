@@ -3,13 +3,13 @@ import {
   coordinatorAmountText,
   wholeOrNone,
 } from "@t3tools/client-runtime/state/coordinator";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   COORDINATOR_PERMISSION_CATEGORIES,
   type CoordinatorBoard,
   type CoordinatorCommand,
   type CoordinatorDangerRule,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";

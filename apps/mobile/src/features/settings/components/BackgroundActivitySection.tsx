@@ -3,7 +3,7 @@ import {
   type BackgroundActivityOverrides,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import {
   normalizeServerBackgroundActivitySettings,
   resolveServerBackgroundActivitySettings,

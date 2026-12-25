@@ -1,5 +1,5 @@
 import { classify } from "./repairReason.ts";
-import type { RepairActivity } from "@t3tools/contracts";
+import type { RepairActivity } from "@t3tools/contracts/ipc";
 import type * as NodeSqlite from "node:sqlite";
 const targets = ["renderer", "session", "codex", "claude", "provider", "backend"] as const;
 const reasons =

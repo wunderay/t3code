@@ -2,7 +2,7 @@ import {
   COORDINATOR_PERMISSION_CATEGORIES,
   coordinatorInText,
   describeCoordinatorGrant,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import {
   coordinatorFailure,
   coordinatorManages,
@@ -11,11 +11,8 @@ import {
 } from "@t3tools/client-runtime/state/coordinator";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
-import {
-  EnvironmentId,
-  type CoordinatorCommand,
-  type CoordinatorSnapshot,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorCommand, CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";

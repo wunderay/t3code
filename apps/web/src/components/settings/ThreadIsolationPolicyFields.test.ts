@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ThreadIsolationStatus } from "@t3tools/contracts";
+import type { ThreadIsolationStatus } from "@t3tools/contracts/server";
 
 import {
   pendingEdits,

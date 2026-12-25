@@ -1,4 +1,4 @@
-import { CoordinatorError } from "@t3tools/contracts";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Deferred from "effect/Deferred";
@@ -7,7 +7,9 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as ProcessRunner from "../../processRunner.ts";
 import { type CloudDriver, type RemoteRun, git, withWorktree } from "./CloudDriver.ts";
 

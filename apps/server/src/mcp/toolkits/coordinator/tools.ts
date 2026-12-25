@@ -1,3 +1,4 @@
+import { RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorDeliverableChunk,
   CoordinatorDeliverableRead,
@@ -12,15 +13,15 @@ import {
   CoordinatorPlanInput,
   CoordinatorPlanResult,
   CoordinatorStatusPage,
-  OrchestrationV2DispatchCommandResult,
-  OrchestratorMcpFailure,
-  ProviderUserInputAnswers,
-  RuntimeRequestId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import { OrchestrationV2DispatchCommandResult } from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";

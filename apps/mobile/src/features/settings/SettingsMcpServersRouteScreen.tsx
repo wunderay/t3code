@@ -6,7 +6,10 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { AgentMcpServer, EnvironmentId, McpGatewayServer } from "@t3tools/contracts";
+import { GATEWAY_OFF_MESSAGES } from "@t3tools/client-runtime/tools-settings";
+import type { AgentMcpServer } from "@t3tools/contracts/agentTools";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { McpGatewayServer } from "@t3tools/contracts/provider";
 import { fileDisplayName } from "@t3tools/shared/path";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -135,7 +138,7 @@ export function SettingsMcpServersRouteScreen({
         title={environment.label}
         footer={
           gatewayOff
-            ? gt`The MCP gateway is off. Turn it on in Labs to use sign-ins here.`
+            ? m(GATEWAY_OFF_MESSAGES["sign-in"])
             : gt`Every agent in this environment gets these servers. T3 Code holds their sign-ins.`
         }
       >

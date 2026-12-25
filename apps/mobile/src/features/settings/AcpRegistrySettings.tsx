@@ -4,10 +4,9 @@ import {
   type AcpRegistryConfigurableProvider,
   type AcpRegistryListSessionsResult,
   type AcpRegistrySession,
-  type EnvironmentId,
-  type ProjectId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/acpRegistry";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
@@ -19,7 +18,6 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { Menu } from "../../components/ui/Menu";
-import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useProjects } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -44,114 +42,48 @@ export function AcpRegistrySettings({
   const projects = useProjects().filter((project) => project.environmentId === environmentId);
   const [selected, setSelected] = useState<ProjectId>();
   const project = projects.find((item) => item.id === selected) ?? projects[0];
-  const [generation, setGeneration] = useState(0);
-  const action = useSettingsAction();
-  const accept = useAtomCommand(serverEnvironment.acceptAcpRegistryUrlAuth, settingsActionOptions);
-  const logout = useAtomCommand(serverEnvironment.logoutAcpRegistry, settingsActionOptions);
-  const canLogout = useAtomValue(serverEnvironment.logoutAcpRegistry.permissionAtom(environmentId));
-  const canAccept = useAtomValue(
-    serverEnvironment.acceptAcpRegistryUrlAuth.permissionAtom(environmentId),
-  );
   // Refresh can withdraw the entire provider snapshot before the write returns.
   const [writing, setWriting] = useState<ServerProvider>();
   const provider = writing ?? current;
-  if (!provider) return null;
-  const auth = provider.auth.action;
-  const instanceId = provider.instanceId;
-  const showLogout = provider.auth.canLogout && !provider.setup?.canAuthenticate;
+  if (!provider?.configurableProviders) return null;
   const changingProvider = writing !== undefined;
-  const showProjects = provider.nativeSessions?.canList || provider.configurableProviders;
-  if (!auth && !showLogout && !showProjects) return null;
-  const signIn = async () => {
-    const url = auth?.url;
-    if (!auth || !url) return;
-    if (!/^https?:\/\//i.test(url)) {
-      action.setError(gt`Could not open the sign-in page.`);
-      return;
-    }
-    const result = await action.run(() =>
-      accept({ environmentId, input: { instanceId, elicitationId: auth.elicitationId } }),
-    );
-    if (!result) return;
-    if (!result.accepted || !(await tryOpenExternalUrl(url, "provider-auth")))
-      action.setError(gt`Could not open the sign-in page.`);
-  };
   return (
     <SettingsSection title={gt`ACP Registry`}>
-      {auth ? (
+      {project ? (
         <>
-          <Text selectable className="px-4 py-2 text-foreground-muted">
-            {auth.message}
-            {"\n"}
-            {auth.url}
-          </Text>
-          <ListActionRow
-            label={gt`Open sign-in page`}
-            disabled={disabled || action.pending || !canAccept}
-            onPress={() => void signIn()}
+          <Menu
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={project.title}
+            title={gt`Projects`}
+            actions={projects.map((item) => ({
+              id: item.id,
+              title: item.title,
+              subtitle: item.workspaceRoot,
+              attributes: { disabled: changingProvider },
+            }))}
+            onPressAction={({ nativeEvent }) =>
+              setSelected(projects.find((item) => item.id === nativeEvent.event)?.id)
+            }
+          >
+            <ListRowLayout
+              label={project.title}
+              description={project.workspaceRoot}
+              accessory={<ControlPill label={gt`Change`} variant="pill" />}
+            />
+          </Menu>
+          <ProjectAcp
+            key={JSON.stringify([project.id, project.workspaceRoot])}
+            environmentId={environmentId}
+            provider={provider}
+            disabled={disabled}
+            projectId={project.id}
+            setChangingProvider={(pending) => setWriting(pending ? provider : undefined)}
           />
         </>
-      ) : null}
-      {showLogout ? (
-        <ListActionRow
-          label={gt`Sign out`}
-          tone="danger"
-          disabled={disabled || changingProvider || action.pending || !canLogout}
-          onPress={() =>
-            Dialog.alert(gt`Sign out?`, provider.displayName ?? provider.driver, [
-              { text: gt`Cancel`, style: "cancel" },
-              {
-                text: gt`Sign out`,
-                style: "destructive",
-                onPress: () =>
-                  void action
-                    .run(() => logout({ environmentId, input: { instanceId } }))
-                    .then((result) => {
-                      if (result) setGeneration((value) => value + 1);
-                    }),
-              },
-            ])
-          }
-        />
-      ) : null}
-      <SettingsError message={action.error} />
-      {showProjects ? (
-        project ? (
-          <>
-            <Menu
-              accessible
-              accessibilityRole="button"
-              accessibilityLabel={project.title}
-              title={gt`Projects`}
-              actions={projects.map((item) => ({
-                id: item.id,
-                title: item.title,
-                subtitle: item.workspaceRoot,
-                attributes: { disabled: changingProvider },
-              }))}
-              onPressAction={({ nativeEvent }) =>
-                setSelected(projects.find((item) => item.id === nativeEvent.event)?.id)
-              }
-            >
-              <ListRowLayout
-                label={project.title}
-                description={project.workspaceRoot}
-                accessory={<ControlPill label={gt`Change`} variant="pill" />}
-              />
-            </Menu>
-            <ProjectAcp
-              key={JSON.stringify([project.id, project.workspaceRoot, generation])}
-              environmentId={environmentId}
-              provider={provider}
-              disabled={disabled || action.pending}
-              projectId={project.id}
-              setChangingProvider={(pending) => setWriting(pending ? provider : undefined)}
-            />
-          </>
-        ) : (
-          <Text className="px-4 py-3 text-foreground-muted">{gt`Add a project before importing sessions.`}</Text>
-        )
-      ) : null}
+      ) : (
+        <Text className="px-4 py-3 text-foreground-muted">{gt`Add a project before importing sessions.`}</Text>
+      )}
     </SettingsSection>
   );
 }

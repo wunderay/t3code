@@ -5,17 +5,19 @@ import {
   pullRequestPendingEditsAtom,
   pullRequestPendingEditsFor,
 } from "@t3tools/client-runtime/state/pull-requests";
-import { awaitsFirstAnswer } from "@t3tools/client-runtime/state/shell";
 import { RegistryContext, useAtomMount, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
 import {
   executeAtomQuery,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestDiffStat, PullRequestListInput } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestDiffStat, PullRequestListInput } from "@t3tools/contracts/pullRequest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { type M, getMessages, msg, useMessages } from "gt-react-native";
 import { use, useMemo, useState } from "react";
 import { environmentCatalog } from "../../connection/catalog";
@@ -25,7 +27,6 @@ import {
   pullRequestListPagesKey,
   pullRequestListStatsFamily,
 } from "../../state/pull-requests";
-import { environmentPresentations } from "../../state/presentation";
 import {
   appendPullRequestListPage,
   mergeEnvironmentPullRequestPages,
@@ -39,6 +40,8 @@ import {
   type EnvironmentPullRequestListEntry,
   type PullRequestListPages,
 } from "./pullRequestList";
+import { awaitsFirstAnswer } from "@t3tools/client-runtime/state/shell";
+import { environmentPresentations } from "../../state/presentation";
 
 type ListTarget = { readonly environmentId: EnvironmentId; readonly input: PullRequestListInput };
 type Read = <A>(atom: Atom.Atom<A>) => A;
@@ -70,10 +73,12 @@ const sourcesFamily = Atom.family((key: string) => {
       return {
         target,
         result,
-        awaited: awaitsFirstAnswer(
-          result,
-          get(environmentPresentations.connectionPhaseAtom(target.environmentId)) === "connected",
-        ),
+        awaited:
+          result._tag !== "Failure" &&
+          awaitsFirstAnswer(
+            result,
+            get(environmentPresentations.connectionPhaseAtom(target.environmentId)) === "connected",
+          ),
         pages:
           pages === null
             ? null

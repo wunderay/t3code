@@ -1,4 +1,5 @@
-import type { EnvironmentId, ProjectId, ServerConfig, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";

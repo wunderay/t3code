@@ -1,4 +1,4 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -154,12 +154,15 @@ describe("API key accounts", () => {
       codex_api: { driver: codex },
       claudeAgent_x_api: { driver: claude },
       codex_lone_api: { driver: codex },
+      custom: { driver: ProviderDriverKind.make("custom") },
+      custom_api: { driver: ProviderDriverKind.make("custom") },
     };
     expect(apiKeyAccountParentId("codex_solenne_api", instances)).toBe("codex_solenne");
     // The default slot may have no entry of its own.
     expect(apiKeyAccountParentId("codex_api", instances)).toBe("codex");
     expect(apiKeyAccountParentId("claudeAgent_x_api", instances)).toBeUndefined();
     expect(apiKeyAccountParentId("codex_lone_api", instances)).toBeUndefined();
+    expect(apiKeyAccountParentId("custom_api", instances)).toBeUndefined();
     expect(apiKeyAccountParentId("codex_solenne", instances)).toBeUndefined();
   });
 });

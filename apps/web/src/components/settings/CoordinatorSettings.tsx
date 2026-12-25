@@ -10,7 +10,7 @@ import {
   coordinatorInText,
   coordinatorName,
   describeCoordinatorGrant,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import {
   capitalizedLabel,
   coordinatorAvailabilityLine,
@@ -21,12 +21,8 @@ import {
   coordinatorRefusal,
 } from "@t3tools/client-runtime/state/coordinator";
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  CoordinatorCommand,
-  CoordinatorSnapshot,
-  ProjectId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorCommand, CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { Link } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";

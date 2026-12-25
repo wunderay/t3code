@@ -64,6 +64,8 @@ export function claudeProviderCard(message: SDKMessage) {
         message.level === "warning" ? "warning" : "info",
       );
     case "notification":
+      // The speed notice accounts for later Fast replies and only announces a refusal once.
+      if (message.key === "fast-mode-overage-rejected") return;
       return card(
         "Claude Code",
         message.text,

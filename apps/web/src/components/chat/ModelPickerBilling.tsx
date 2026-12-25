@@ -1,11 +1,10 @@
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
-  type EnvironmentId,
+  readProviderConfigString,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
-} from "@t3tools/contracts";
-import { readProviderConfigString } from "@t3tools/client-runtime/provider-settings-fields";
+} from "@t3tools/contracts/providerInstance";
 import { T, useGT } from "gt-react";
 import { ListOrderedIcon } from "lucide-react";
 import { useState } from "react";

@@ -5,23 +5,12 @@ import {
   linkedEnvironmentNames,
   offersLinkedEnvironments,
 } from "@t3tools/client-runtime/link-request";
-import { clientFleetGraph } from "@t3tools/client-runtime/fleet-graph";
 import {
   createPeerLinkEnvironmentAtoms,
   linkThroughRoutes,
 } from "@t3tools/client-runtime/state/peerLinks";
-import {
-  AuthAccessReadScope,
-  AuthAccessWriteScope,
-  type EnvironmentId,
-  type AuthMcpClientAccess,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
-import * as DateTime from "effect/DateTime";
-import * as Option from "effect/Option";
-import type { MessageResolver } from "../i18n/messages";
-import { useNowMinuteMs } from "../lib/clock";
-import { environmentSession, useEnvironmentsWithScope } from "./session";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { useContext, useEffect, useEffectEvent, useMemo } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -32,8 +21,19 @@ import {
   environmentPresentations,
 } from "./presentation";
 import { relayEnvironmentDiscovery } from "./relay";
-import { formatEnvironmentQueryError, useEnvironmentQuery } from "./query";
+import { useEnvironmentQuery, formatEnvironmentQueryError } from "./query";
 import { useAtomCommand } from "./use-atom-command";
+import { clientFleetGraph } from "@t3tools/client-runtime/fleet-graph";
+import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
+  type AuthMcpClientAccess,
+} from "@t3tools/contracts/auth";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import type { MessageResolver } from "../i18n/messages";
+import { useNowMinuteMs } from "../lib/clock";
+import { environmentSession, useEnvironmentsWithScope } from "./session";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
 

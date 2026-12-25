@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { CoordinatorReviewSubject, CoordinatorSupersession } from "@t3tools/contracts";
+import { CoordinatorReviewSubject, CoordinatorSupersession } from "@t3tools/contracts/coordinator";
 
 const Evidence = Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(32));
 export const ReviewReport = Schema.Struct({

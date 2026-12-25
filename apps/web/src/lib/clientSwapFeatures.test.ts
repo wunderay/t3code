@@ -1,10 +1,6 @@
-import {
-  EnvironmentId,
-  MessageId,
-  ProviderInstanceId,
-  ThreadId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { CLIENT_SWAP_EVENT } from "@t3tools/shared/clientSwap";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -42,6 +38,7 @@ async function openPage() {
     diffs: await import("../components/diffs/useCodeViewScrollRestore"),
     panels: (await import("../rightPanelStore")).useRightPanelStore,
     terminals: await import("./terminalFocus"),
+    drawers: (await import("../terminalUiStateStore")).useTerminalUiStateStore,
     typing: await import("../components/chat/composerFocusRedirect"),
   };
   vi.stubGlobal("document", { activeElement: null, querySelector: () => null });
@@ -218,6 +215,29 @@ describe("client swap features", () => {
     expect(typesToComposer(page) || opensOnComposer(page)).toBe(false);
     window.dispatchEvent(new Event("focusin"));
     expect(typesToComposer(page) && opensOnComposer(page)).toBe(true);
+  });
+
+  it("restores the main composer over an open terminal drawer after a build change", async () => {
+    const doc = Object.assign(new EventTarget(), { activeElement: null as unknown });
+    const root = { ownerDocument: doc, contains: () => true } as unknown as HTMLElement;
+    const leave = page.terminals.restoreFocusOnThreadEnter(threadRef, {
+      root,
+      focusComposer: vi.fn(),
+    });
+    doc.activeElement = {
+      closest: (selector: string) => (selector === '[data-workspace-area="composer"]' ? {} : null),
+    };
+    doc.dispatchEvent(new Event("focusin"));
+    leave();
+
+    expect(askToSwap()).toBe(true);
+    page = await openPage();
+    page.drawers.getState().ensureTerminal(threadRef, "drawer", { open: true, active: true });
+    const focusComposer = vi.fn();
+    const close = page.terminals.restoreFocusOnThreadEnter(threadRef, { root, focusComposer });
+    expect(focusComposer).toHaveBeenCalledOnce();
+    close();
+    page.drawers.getState().setTerminalOpen(threadRef, false);
   });
 
   it("carries positions, answers and the terminal you were in over to the next page", async () => {

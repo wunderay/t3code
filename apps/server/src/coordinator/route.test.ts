@@ -3,8 +3,8 @@ import * as Option from "effect/Option";
 import {
   DEFAULT_COORDINATOR_LABELS,
   type CoordinatorConfiguration,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   allowances,
   holdReason,

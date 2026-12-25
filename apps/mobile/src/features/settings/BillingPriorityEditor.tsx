@@ -6,16 +6,12 @@ import {
   parseBillingLimit,
   type BillingChoice,
 } from "@t3tools/client-runtime/billing-priority";
-import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
-  isManagedSettingPath,
-  type BillingPriority,
-  type BillingPriorityEntry,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { BillingPriority, BillingPriorityEntry } from "@t3tools/contracts/settings";
 import { formatUsd } from "@t3tools/shared/usageFormat";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useLocale } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

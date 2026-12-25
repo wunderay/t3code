@@ -1,18 +1,21 @@
 import { RegistryContext } from "@effect/atom-react";
+import type { AccessClientSession } from "@t3tools/client-runtime/environment-access";
+import { AuthSettingsWriteScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthStandardClientScopes,
-  EnvironmentId,
   managedCapabilityDenial,
   type ManagedPolicySummary,
-} from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/managedPolicy";
+import type * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { serverEnvironment } from "../../state/server";
+import { SettingsSyncMemberSwitch } from "./SettingsSyncMemberSwitch";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { render } from "../../../test/render";
-import { AuthorizedClientsHeaderAction, PairingClientsList } from "./AuthorizedClientsSettings";
+import { CreatePairingLink, PairingLinkListRow } from "./AuthorizedClientsSettings";
 
 const localId = EnvironmentId.make("local");
 const serviceId = EnvironmentId.make("service");
@@ -21,6 +24,7 @@ const state = vi.hoisted(() => ({
   primaryEnvironmentId: null as string | null,
   policiesAtom: null as unknown,
   createPairingCredential: vi.fn(),
+  setMember: vi.fn(),
 }));
 
 vi.mock(import("../../state/environments"), async (original) => ({
@@ -28,13 +32,19 @@ vi.mock(import("../../state/environments"), async (original) => ({
   usePrimaryEnvironmentId: (() => state.primaryEnvironmentId) as never,
 }));
 vi.mock(import("../../state/server"), async (original) => {
-  const [actual, { Atom }] = await Promise.all([original(), import("effect/reactivity")]);
+  const [actual, Atom] = await Promise.all([original(), import("effect/reactivity/Atom")]);
   const policiesAtom = Atom.make<ReadonlyMap<string, ManagedPolicySummary>>(new Map());
   state.policiesAtom = policiesAtom;
   return {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      setSettingsSyncMember: {
+        ...actual.serverEnvironment.setSettingsSyncMember,
+        permissionAtom: Atom.family((environmentId: EnvironmentId | null) =>
+          Atom.make(environmentId === localId),
+        ),
+      },
       configValueAtom: Atom.family((environmentId: EnvironmentId) =>
         Atom.make((get) => {
           const managedPolicy = get(policiesAtom).get(environmentId);
@@ -46,7 +56,10 @@ vi.mock(import("../../state/server"), async (original) => {
 });
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: (() => state.createPairingCredential) as never,
+  useAtomCommand: ((command: unknown) =>
+    command === serverEnvironment.setSettingsSyncMember
+      ? state.setMember
+      : state.createPairingCredential) as never,
 }));
 vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
@@ -70,18 +83,15 @@ function setup(policies: ReadonlyArray<readonly [EnvironmentId, ManagedPolicySum
 const renderHeader = (environmentId: EnvironmentId) =>
   render(
     <RegistryContext.Provider value={appAtomRegistry}>
-      <AuthorizedClientsHeaderAction
+      <CreatePairingLink
         environmentId={environmentId}
         onPairingLinkCreated={() => {}}
-        clientSessions={null}
-        isRevokingOtherClients={false}
-        onRevokeOtherClients={() => {}}
         delegatableScopes={[]}
       />
     </RegistryContext.Provider>,
   );
 
-describe("AuthorizedClientsHeaderAction", () => {
+describe("CreatePairingLink", () => {
   const denial = managedCapabilityDenial(remoteClientsOff, "remoteClients")!;
 
   it("follows the selected service's policy, not the primary's", async () => {
@@ -98,12 +108,9 @@ describe("AuthorizedClientsHeaderAction", () => {
     state.createPairingCredential.mockReturnValue(new Promise(() => {}));
     await using screen = await render(
       <RegistryContext.Provider value={appAtomRegistry}>
-        <AuthorizedClientsHeaderAction
+        <CreatePairingLink
           environmentId={localId}
           onPairingLinkCreated={() => {}}
-          clientSessions={null}
-          isRevokingOtherClients={false}
-          onRevokeOtherClients={() => {}}
           delegatableScopes={[...AuthStandardClientScopes]}
         />
       </RegistryContext.Provider>,
@@ -120,7 +127,7 @@ describe("AuthorizedClientsHeaderAction", () => {
   });
 });
 
-describe("PairingClientsList", () => {
+describe("PairingLinkListRow", () => {
   const pairingLink = {
     id: "link-1",
     scopes: [...AuthStandardClientScopes],
@@ -130,30 +137,27 @@ describe("PairingClientsList", () => {
     expiresAt: "2999-01-01T00:00:00.000Z",
   };
 
-  const list = (options: { endpointUrl: string | null; shareOpen: boolean }) => (
-    <PairingClientsList
+  const row = (options: { endpointUrl: string | null; shareOpen: boolean }) => (
+    <PairingLinkListRow
+      environmentId={localId}
       servedByEnvironment={false}
       endpointUrl={options.endpointUrl}
       endpoints={[]}
       defaultEndpointKey={null}
-      isLoading={false}
-      pairingLinks={[pairingLink]}
-      createdPairingCredentials={new Map([[pairingLink.id, "PAIRCODE"]])}
-      sharedPairingLinkId={options.shareOpen ? pairingLink.id : null}
-      clientSessions={[]}
+      pairingLink={pairingLink}
+      credential="PAIRCODE"
+      defaultShareOpen={options.shareOpen}
       revokingPairingLinkId={null}
-      revokingClientSessionId={null}
-      onRevokePairingLink={() => {}}
-      onRevokeClientSession={() => {}}
+      onRevoke={() => {}}
       canRevoke
     />
   );
-  const renderList = (options: { endpointUrl: string | null; shareOpen: boolean }) =>
-    render(list(options));
+  const renderRow = (options: { endpointUrl: string | null; shareOpen: boolean }) =>
+    render(row(options));
 
   it("confirms a copied pairing code on the button", async () => {
     using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-    await using screen = await renderList({ endpointUrl: null, shareOpen: false });
+    await using screen = await renderRow({ endpointUrl: null, shareOpen: false });
 
     await screen.getByRole("button", { name: "Copy code" }).click();
 
@@ -163,7 +167,7 @@ describe("PairingClientsList", () => {
 
   it("confirms only the button whose value was copied", async () => {
     using _write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-    await using screen = await renderList({
+    await using screen = await renderRow({
       endpointUrl: "http://192.168.1.5:3773",
       shareOpen: true,
     });
@@ -180,13 +184,82 @@ describe("PairingClientsList", () => {
       .mockRejectedValue(new DOMException("Denied", "NotAllowedError"));
     using execCommand = vi.spyOn(document, "execCommand").mockReturnValue(true);
     const options = { endpointUrl: "http://192.168.1.5:3773", shareOpen: false };
-    await using screen = await renderList(options);
+    await using screen = await renderRow(options);
     await expect.element(screen.getByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
 
-    await screen.rerender(list({ ...options, shareOpen: true }));
+    await screen.rerender(row({ ...options, shareOpen: true }));
     await screen.getByRole("button", { name: "Copy link" }).click();
 
     await expect.element(screen.getByRole("button", { name: "Copied" })).toBeVisible();
     expect(execCommand).toHaveBeenCalledWith("copy");
   });
+});
+
+const issuedAt = "2026-01-01T00:00:00.000Z";
+const clientSession: AccessClientSession = {
+  sessionId: AuthSessionId.make("client"),
+  subject: "client",
+  scopes: [AuthSettingsWriteScope],
+  method: "bearer-access-token",
+  client: { label: "Browser", deviceType: "desktop" },
+  issuedAt,
+  expiresAt: "2027-01-01T00:00:00.000Z",
+  lastConnectedAt: null,
+  connected: false,
+  current: false,
+};
+const viewer: AccessClientSession = {
+  ...clientSession,
+  sessionId: AuthSessionId.make("viewer"),
+  current: true,
+  subject: "desktop-bootstrap",
+};
+
+it("identifies separate sessions of a device and adds the selected one to settings sync", async () => {
+  const later = { ...clientSession, sessionId: AuthSessionId.make("later") };
+  const props = { environmentId: localId, viewer };
+  await using screen = await render(
+    <>
+      <SettingsSyncMemberSwitch {...props} clientSession={clientSession} pairedAt="Jan 1" />
+      <SettingsSyncMemberSwitch {...props} clientSession={later} pairedAt="Jan 2" />
+    </>,
+  );
+  const toggle = screen.getByRole("switch", { name: /Include in my settings sync.*Jan 2/ });
+  await expect.element(toggle).not.toBeChecked();
+  await toggle.click();
+  expect(state.setMember).toHaveBeenCalledExactlyOnceWith({
+    environmentId: localId,
+    input: { sessionId: later.sessionId, included: true },
+  });
+});
+
+it("hides membership controls from nonmembers and read-only sessions", async () => {
+  const props = { environmentId: localId, viewer, clientSession };
+  await using screen = await render(
+    <>
+      <SettingsSyncMemberSwitch {...props} viewer={{ ...viewer, subject: "client" }} />
+      <SettingsSyncMemberSwitch {...props} environmentId={serviceId} />
+      <SettingsSyncMemberSwitch {...props} clientSession={{ ...clientSession, scopes: [] }} />
+    </>,
+  );
+  await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
+});
+
+it("keeps default members and the current session in sync", async () => {
+  const props = { environmentId: localId, viewer };
+  await using screen = await render(
+    <>
+      <SettingsSyncMemberSwitch {...props} clientSession={viewer} pairedAt="Jan 1" />
+      <SettingsSyncMemberSwitch
+        {...props}
+        clientSession={{ ...clientSession, subject: "cloud-connect" }}
+        pairedAt="Jan 2"
+      />
+    </>,
+  );
+  for (const name of [/Jan 1/, /Jan 2/]) {
+    const toggle = screen.getByRole("switch", { name });
+    await expect.element(toggle).toBeChecked();
+    await expect.element(toggle).toBeDisabled();
+  }
 });

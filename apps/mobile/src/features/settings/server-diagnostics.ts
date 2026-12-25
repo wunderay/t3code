@@ -2,7 +2,7 @@ import type {
   OtlpEndpointCheckResult,
   ServerObservability,
   ServerSignalProcessResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 import { mSource, msg } from "gt-react-native";
 

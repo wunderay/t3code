@@ -9,7 +9,6 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
-  CheckCheckIcon,
   CircleAlertIcon,
   ArchiveIcon,
   FlaskConicalIcon,
@@ -23,7 +22,6 @@ import {
   GlobeIcon,
   InfoIcon,
   MessageSquareTextIcon,
-  SpeechIcon,
   MessagesSquareIcon,
   PanelsTopLeftIcon,
   KeyboardIcon,
@@ -35,17 +33,16 @@ import {
   Settings2Icon,
   ShieldCheckIcon,
   SmartphoneIcon,
-  WaypointsIcon,
   WrenchIcon,
   XIcon,
+  CheckCheckIcon,
+  SpeechIcon,
+  WaypointsIcon,
 } from "lucide-react";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages, part, plural } from "gt-react";
-
-import { shownMcpFailuresByEnvironmentAtom } from "../../state/mcpFailureDismissals";
-import { dismissAllAttention } from "../sidebar/dismissAllAttention";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -67,18 +64,20 @@ import {
   revealSettingsSearchTarget,
   settingsNavGroups,
   SETTINGS_NAV_LABELS,
-  settingsSectionLabel,
   type SettingsPath,
   type SettingsSearchItem,
+  settingsSectionLabel,
 } from "./settingsSearch";
 import {
   useAvailableSettingsSearchItems,
-  useHasMcpGatewayEnvironment,
   useHasSecretProvidersEnvironment,
 } from "./useAvailableSettingsSearchItems";
-import { useCoordinatorLabels } from "./CoordinatorBoundary";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
+
+import { shownMcpFailuresByEnvironmentAtom } from "../../state/mcpFailureDismissals";
+import { dismissAllAttention } from "../sidebar/dismissAllAttention";
+import { useCoordinatorLabels } from "./CoordinatorBoundary";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -168,10 +167,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const mcpIssues = useAtomValue(shownMcpFailuresByEnvironmentAtom);
   const searchableItems = useAvailableSettingsSearchItems();
   const coordinatorLabel = useCoordinatorLabels().coordinatorSingular;
-  const navGroups = settingsNavGroups(
-    useHasSecretProvidersEnvironment(),
-    useHasMcpGatewayEnvironment(),
-  );
+  const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;

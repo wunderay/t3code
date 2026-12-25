@@ -1,4 +1,4 @@
-import { SYNCED_APPEARANCE_SETTING_KEYS } from "@t3tools/contracts";
+import { SYNCED_APPEARANCE_SETTING_KEYS } from "@t3tools/contracts/settings";
 import {
   syncedBackgroundImageBytes,
   syncedBackgroundImageHash,

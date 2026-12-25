@@ -1,4 +1,7 @@
-import type { ResourceTelemetryProcess, ResourceTelemetrySourceStatus } from "@t3tools/contracts";
+import type {
+  ResourceTelemetryProcess,
+  ResourceTelemetrySourceStatus,
+} from "@t3tools/contracts/resourceTelemetry";
 
 export function formatDiagnosticsDuration(value: number): string {
   const milliseconds = Math.round(value);

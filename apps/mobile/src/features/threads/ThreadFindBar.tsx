@@ -1,4 +1,4 @@
-import { type EnvironmentId, MessageId, type ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { searchableMessageSegments } from "@t3tools/shared/threadFindText";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { useGT } from "gt-react-native";
@@ -11,7 +11,7 @@ import { SearchField } from "../../components/ui/SearchField";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useDebouncedValue } from "../../state/queries";
 import { useEnvironmentQuery } from "../../state/query";
-import { useThreadVisibleTurnItems } from "../../state/use-thread-detail";
+import { useTimelineVisibleTurnItems } from "../../state/use-thread-detail";
 import type { SelectableMarkdownSkill } from "../../native/SelectableMarkdownText.types";
 import {
   closeThreadFind,
@@ -19,12 +19,12 @@ import {
   INITIAL_THREAD_FIND_CURSOR,
   stepThreadFindCursor,
 } from "./threadFind";
-import { requestThreadMessageJump } from "./threadMessageJump";
+import { requestThreadMessageJump } from "@t3tools/client-runtime/thread-message-jump";
 
 const MAX_QUERY_LENGTH = 200;
 
 function findMessage(
-  items: ReturnType<typeof useThreadVisibleTurnItems>,
+  items: ReturnType<typeof useTimelineVisibleTurnItems>,
   messageId: string,
 ): Parameters<typeof searchableMessageSegments>[0] | null {
   for (const { item } of items) {
@@ -91,7 +91,7 @@ export function ThreadFindBar(props: {
   const activeIndex = shown?.activeIndex ?? 0;
 
   const entryId = match?.entryId ?? null;
-  const items = useThreadVisibleTurnItems(props);
+  const items = useTimelineVisibleTurnItems(props);
   const message = match ? findMessage(items, match.entryId) : null;
   const excerpt =
     match && message

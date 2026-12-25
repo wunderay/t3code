@@ -1,10 +1,10 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { webhookDeliveryLabel } from "@t3tools/client-runtime/scheduled-task-webhook";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   ScheduledTask,
   ScheduledTaskWebhookDeliverySummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/scheduledTask";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

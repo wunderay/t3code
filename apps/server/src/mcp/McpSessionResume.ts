@@ -1,6 +1,9 @@
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
-import { Headers, HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Headers from "effect/http/Headers";
+import * as HttpEffect from "effect/http/HttpEffect";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { kept } from "../hot/Generation.ts";
 

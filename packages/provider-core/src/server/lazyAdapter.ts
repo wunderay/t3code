@@ -1,10 +1,6 @@
-import {
-  type OrchestrationV2ProviderCapabilities,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  TextGenerationError,
-} from "@t3tools/contracts";
-import { AgentIsolation } from "@t3tools/shared/AgentIsolation";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import type { OrchestrationV2ProviderCapabilities } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -23,6 +19,7 @@ import type {
   ProviderSelectionTransitionPlan,
 } from "./selectionTransition.ts";
 import type { ProviderTextGeneration } from "./textGeneration.ts";
+import { AgentIsolation } from "@t3tools/shared/AgentIsolation";
 
 const isTextGenerationError = Schema.is(TextGenerationError);
 

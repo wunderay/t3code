@@ -9,16 +9,11 @@ import {
   FALLBACK_DESCRIPTION,
   threadIsolationStatusText,
 } from "@t3tools/client-runtime/threadIsolation";
-import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ThreadId,
-  type ThreadIsolationOverride,
-  isManagedSettingPath,
-  isThreadIsolationRequired,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath, isThreadIsolationRequired } from "@t3tools/contracts/managedPolicy";
+import type { ThreadIsolationOverride } from "@t3tools/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

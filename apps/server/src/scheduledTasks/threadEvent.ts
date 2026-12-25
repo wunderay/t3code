@@ -1,4 +1,5 @@
-import type { OrchestrationV2ThreadShell, ScheduledTaskThreadEvent } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { ScheduledTaskThreadEvent } from "@t3tools/contracts/scheduledTask";
 import {
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,

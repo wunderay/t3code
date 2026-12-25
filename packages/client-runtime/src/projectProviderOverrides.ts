@@ -1,9 +1,6 @@
-import type {
-  ProjectId,
-  ProjectSettingsOverrides,
-  ProviderInstanceId,
-  ServerSettings,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProjectSettingsOverrides, ServerSettings } from "@t3tools/contracts/settings";
 
 /** Send providerInstances even when empty; omission preserves the stored map for older clients. */
 export function buildProviderInstanceOverridePatch(

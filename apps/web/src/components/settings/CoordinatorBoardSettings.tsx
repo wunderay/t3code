@@ -4,14 +4,14 @@ import {
   wholeOrNone,
 } from "@t3tools/client-runtime/state/coordinator";
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   COORDINATOR_PERMISSION_CATEGORIES,
   coordinatorInText,
   type CoordinatorBoard,
   type CoordinatorLabels,
   type CoordinatorCommand,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type ReactNode, useState } from "react";

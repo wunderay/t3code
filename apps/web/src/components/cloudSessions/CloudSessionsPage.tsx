@@ -2,14 +2,13 @@ import { SkeletonRows } from "../LoadingGhosts";
 import { useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
   CloudSession,
-  EnvironmentId,
   CloudSessionCloud,
   CloudSessionStatus,
-  ProjectId,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/cloudSession";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { CloudIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";

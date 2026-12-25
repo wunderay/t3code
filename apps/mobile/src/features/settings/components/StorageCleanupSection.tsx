@@ -13,7 +13,11 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { useNowMinuteMs } from "../../../lib/clock";
-import type { ServerSettings, ServerSettingsPatch, WorktreeCleanupRules } from "@t3tools/contracts";
+import type {
+  ServerSettings,
+  ServerSettingsPatch,
+  WorktreeCleanupRules,
+} from "@t3tools/contracts/settings";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { useEnvironmentQuery } from "../../../state/query";

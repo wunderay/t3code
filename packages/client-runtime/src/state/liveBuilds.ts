@@ -1,4 +1,4 @@
-import type { LiveBuild, LiveBuildStatus } from "@t3tools/contracts";
+import type { LiveBuild, LiveBuildStatus } from "@t3tools/contracts/liveBuilds";
 import { type M as MessageResolver, msg } from "gt-i18n";
 
 /** What a person is asked before a build of T3 Code replaces a running server. */

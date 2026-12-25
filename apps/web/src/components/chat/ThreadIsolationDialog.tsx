@@ -1,10 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  isThreadIsolationRequired,
-  type ScopedThreadRef,
-  type ThreadIsolationOverride,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isThreadIsolationRequired } from "@t3tools/contracts/managedPolicy";
+import type { ThreadIsolationOverride } from "@t3tools/contracts/settings";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, Var } from "gt-react";
 import { useRef, useState } from "react";
 

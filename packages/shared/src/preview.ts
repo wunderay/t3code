@@ -1,7 +1,8 @@
-import type { BrowserSearchEngine, DiscoveredLocalServer } from "@t3tools/contracts";
+import type { BrowserSearchEngine } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 
 import { isLocalLoopbackHost, isWildcardHost, normalizeHostname } from "./hostClassification.ts";
+import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
 
 export function previewPdfAssetUrl(rawUrl: string, httpBaseUrl: string | null): string | null {
   if (httpBaseUrl === null) return null;

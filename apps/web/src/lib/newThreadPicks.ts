@@ -1,4 +1,6 @@
-import { RuntimeMode, ThreadIsolationOverride, type ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { ThreadIsolationOverride } from "@t3tools/contracts/settings";
 import type {
   ProjectSettingSource,
   ResolvedProjectSettings,

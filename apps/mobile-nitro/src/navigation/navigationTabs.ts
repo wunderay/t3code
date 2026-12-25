@@ -5,7 +5,8 @@ import {
   type SavedToolbars,
   type ToolbarDefinition,
 } from "@t3tools/client-runtime/toolbars";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg, type Msg } from "gt-i18n";
 
 const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "usage", "issues"] as const;

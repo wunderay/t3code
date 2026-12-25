@@ -1,4 +1,4 @@
-import type { ThreadIsolationOverride, ThreadIsolationPolicy } from "@t3tools/contracts";
+import type { ThreadIsolationOverride, ThreadIsolationPolicy } from "@t3tools/contracts/settings";
 import {
   isWindowsDrivePath,
   isPosixAbsolutePath,

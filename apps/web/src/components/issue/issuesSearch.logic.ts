@@ -1,19 +1,15 @@
-import { nameFilterProjects } from "@t3tools/client-runtime/pull-request-project-filter";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
-import {
-  ACROSS_MACHINES,
-  buildProjectGroups,
-} from "@t3tools/client-runtime/state/project-grouping";
-import {
-  ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
-  type EnvironmentId,
-  type IssueListInput,
-  type ProjectId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ISSUE_LIST_MAX_EXCLUDED_PROJECTS, type IssueListInput } from "@t3tools/contracts/issue";
 import type { IssueListTarget } from "@t3tools/client-runtime/state/issues";
 
 import { boundIssueFilterText } from "./issueListPreferences";
 import type { IssuesSearch } from "./IssuesPage";
+import { nameFilterProjects } from "@t3tools/client-runtime/pull-request-project-filter";
+import {
+  ACROSS_MACHINES,
+  buildProjectGroups,
+} from "@t3tools/client-runtime/state/project-grouping";
 
 // The router reads a bare `key=42` as a number.
 const bounded = (value: unknown): string | undefined => {

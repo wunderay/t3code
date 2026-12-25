@@ -40,7 +40,8 @@ vi.mock("../../state/entities", () => ({
     ]),
 }));
 vi.mock("../../state/preferences", async () => {
-  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const AsyncResult = await import("effect/reactivity/AsyncResult");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     mobilePreferencesAtom: Atom.make(
       AsyncResult.success({ loadBalancing: { enabled: true, weights: { one: 25, two: 100 } } }),

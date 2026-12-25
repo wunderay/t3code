@@ -1,8 +1,5 @@
-import {
-  SCRIPT_RUN_COMMAND_PATTERN,
-  type KeybindingCommand,
-  type ProjectScript,
-} from "@t3tools/contracts";
+import { SCRIPT_RUN_COMMAND_PATTERN, type KeybindingCommand } from "@t3tools/contracts/keybindings";
+import type { ProjectScript } from "@t3tools/contracts/project";
 export {
   type ProjectScriptInput,
   buildProjectScript,

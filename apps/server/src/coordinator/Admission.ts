@@ -2,9 +2,9 @@ import {
   CoordinatorError,
   coordinatorInText,
   CoordinatorSnapshot,
-  type ModelSelection,
-  type RuntimeMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

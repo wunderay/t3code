@@ -14,9 +14,8 @@ import type {
   IssueReaction,
   IssueState,
   IssueSummary,
-} from "@t3tools/contracts";
-import { AuthOrchestrationOperateScope, type ThreadId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+} from "@t3tools/contracts/issue";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages, plural, part } from "gt-react-native";
 import { useContext, useState } from "react";
 import { Platform, Pressable, Share, View } from "react-native";
@@ -31,9 +30,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { IconButton } from "../../components/ui/IconButton";
 import { Menu } from "../../components/ui/Menu";
-import * as Dialog from "../../components/ui/Dialog";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
@@ -51,7 +48,6 @@ import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspace
 import { useDeviceType, useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useEnvironmentServerConfig } from "../../state/entities";
-import { useEnvironmentScope } from "../../state/session";
 import { issueEnvironment, refreshIssueLists } from "../../state/issues";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
@@ -78,6 +74,11 @@ import {
   issueStatus,
   useIssueAccess,
 } from "./issuePresentation";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { IconButton } from "../../components/ui/IconButton";
+import * as Dialog from "../../components/ui/Dialog";
+import { useEnvironmentScope } from "../../state/session";
 
 type IssueAccess = NonNullable<ReturnType<typeof useIssueAccess>>;
 

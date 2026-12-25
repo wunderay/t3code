@@ -8,7 +8,7 @@ import {
   TERMINAL_BRACKETED_PASTE_END,
   TERMINAL_BRACKETED_PASTE_START,
   type TerminalAttachStreamEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/terminal";
 import type { PtyExitEvent, PtyProcess } from "@t3tools/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";

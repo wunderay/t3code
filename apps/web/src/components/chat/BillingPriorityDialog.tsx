@@ -3,7 +3,8 @@ import {
   parseBillingLimit,
   type BillingChoice,
 } from "@t3tools/client-runtime/billing-priority";
-import type { BillingPriorityEntry, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BillingPriorityEntry } from "@t3tools/contracts/settings";
 import { T, useGT, useLocale } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";

@@ -1,9 +1,7 @@
-import {
-  MAX_SCRIPT_ID_LENGTH,
-  type ProjectId,
-  type ProjectScript,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectScript } from "@t3tools/contracts/project";
+import type { ServerSettings } from "@t3tools/contracts/settings";
+import { MAX_SCRIPT_ID_LENGTH } from "@t3tools/contracts/keybindings";
 
 type ProjectScriptSettings = Pick<
   ServerSettings,

@@ -14,6 +14,7 @@ it("keeps lazy Linux imports and worker bundles from executing desktop startup t
   try {
     const workerEntries = [
       "src/app/DesktopKeepAliveWorker.ts",
+      "src/app/DesktopWaylandOutputWorker.ts",
       "src/backend/DesktopBackendRecoveryWorker.ts",
       "src/electron/WindowsForegroundFocusWorker.ts",
       "src/snapShot/GlobalShiftShortcutWorker.ts",

@@ -502,15 +502,33 @@ const migrationEntries = [
     () => import("./Migrations/172_PullRequestWatchCandidateIndex.ts"),
   ],
   [173, "RemoteResultIndex", () => import("./Migrations/173_RemoteResultIndex.ts")],
-  [174, "ScheduledTaskModeLimit", () => import("./Migrations/174_ScheduledTaskModeLimit.ts")],
+  [174, "DeletedThreadIndex", () => import("./Migrations/174_DeletedThreadIndex.ts")],
+  [175, "RunProviderInstanceIndex", () => import("./Migrations/175_RunProviderInstanceIndex.ts")],
+  [176, "WorkflowStepThreadIndexes", () => import("./Migrations/176_WorkflowStepThreadIndexes.ts")],
+  [
+    177,
+    "ProviderAutoUpdateReleases",
+    () => import("./Migrations/177_ProviderAutoUpdateReleases.ts"),
+  ],
+  [178, "ScheduledTaskCreatedFrom", () => import("./Migrations/178_ScheduledTaskCreatedFrom.ts")],
+  [179, "ContextHandoffWindowIndex", () => import("./Migrations/179_ContextHandoffWindowIndex.ts")],
+  [
+    180,
+    "ScopedMessageSearchThreadTriggers",
+    () => import("./Migrations/180_ScopedMessageSearchThreadTriggers.ts"),
+  ],
+  [181, "RefreshEscapeSearchText", () => import("./Migrations/181_RefreshEscapeSearchText.ts")],
+  [182, "WorkflowStepMessage", () => import("./Migrations/182_WorkflowStepMessage.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
+// The fork shipped this column as 174. Keep its live-build contract separate from upstream's ids.
+export const SCHEDULED_TASK_MODE_LIMIT = "ScheduledTaskModeLimit";
 
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 130, 133, 134, 139, 149, 153,
-  161, 163, 165, 168,
+  161, 163, 165, 168, 181,
 ]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on
@@ -612,8 +630,10 @@ export function checkMigrationHistory(
   }
   const latest = history.at(-1)?.id ?? 0;
   const names = new Map(history.map(({ id, name }) => [id, name]));
+  const fork174 = latest === 174 && names.get(174) === SCHEDULED_TASK_MODE_LIMIT;
   for (const [id, name] of migrationManifest) {
     if (id < FIRST_V2_MIGRATION_ID || id > latest || id > throughId) continue;
+    if (fork174 && id === 174) continue;
     const actual = names.get(id);
     if (actual !== name) {
       return {
@@ -621,23 +641,40 @@ export function checkMigrationHistory(
       };
     }
   }
-  return { history, latest, preview: history !== recorded };
+  return { history, latest, preview: history !== recorded, fork174 };
 }
 
-export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
+export const checkMigrations = Effect.fn("checkMigrations")(function* (
+  throughId = BUILD_MIGRATION_HEAD,
+) {
   const sql = yield* SqlClient.SqlClient;
-  const tables = yield* sql`
-    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
+  const [table] = yield* sql<{ readonly mode_limit: number | null }>`
+    SELECT (
+      SELECT type = 'TEXT' AND "notnull" = 0 AND dflt_value IS NULL AND pk = 0
+      FROM pragma_table_info('scheduled_tasks') WHERE name = 'mode_limit_json'
+    ) AS mode_limit
+    FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  if (tables.length === 0) return { latest: 0, preview: false };
-  const recorded = yield* sql<MigrationRow>`
-    SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
-  `;
+  const recorded = table
+    ? yield* sql<MigrationRow>`
+        SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
+      `
+    : [];
   const result = checkMigrationHistory(recorded, throughId);
   if (result.reason !== undefined) {
     return yield* new Migrator.MigrationError({ kind: "BadState", message: result.reason });
   }
+  const fork174 = throughId >= 174 && result.fork174;
+  const addModeLimit = throughId >= 174 && table?.mode_limit !== 1;
+  if (addModeLimit && (fork174 || table?.mode_limit === 0)) {
+    return yield* new Migrator.MigrationError({
+      kind: "BadState",
+      message:
+        "Cannot verify scheduled task mode limits. Restore a backup with the original mode_limit_json column.",
+    });
+  }
   const divergent = result.history.flatMap(({ id, name }) => {
+    if (result.fork174 && id === 174) return [];
     const expected = manifestNames.get(id);
     return expected === name ? [] : [`${id}:${name} (this build: ${expected ?? "unknown"})`];
   });
@@ -646,7 +683,13 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
       "Database migration history diverges from this build; recorded migration ids are skipped, not reconciled by name.",
     ).pipe(Effect.annotateLogs({ divergent }));
   }
-  return { latest: result.latest, preview: result.preview };
+  return {
+    latest: result.latest,
+    preview: result.preview,
+    fork174,
+    addModeLimit,
+    pending: result.preview || result.latest < throughId || fork174 || addModeLimit,
+  };
 });
 
 export const isDatabaseBusy = (cause: unknown) =>
@@ -682,25 +725,26 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
-  const { latest: latestRecordedId, preview } = yield* checkMigrations(toMigrationInclusive);
+  const state = yield* checkMigrations(toMigrationInclusive);
   // The desktop waits past its readiness budget until the finished line follows this one.
-  if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
+  if (state.pending) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   }
-  const previewMigrations = preview ? yield* reconcileV2PreviewMigration() : [];
+  const previewMigrations = state.preview ? yield* reconcileV2PreviewMigration() : [];
   const pending = migrationEntries.filter(
     ([id]) =>
-      id > latestRecordedId && (toMigrationInclusive === undefined || id <= toMigrationInclusive),
+      (id > state.latest || (state.fork174 && id === 174)) &&
+      (toMigrationInclusive === undefined || id <= toMigrationInclusive),
   );
   // One transaction per migration: an index build on a large database can take minutes, and a
   // restart then resumes after the last finished migration instead of rolling all of them back.
   const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
   yield* Effect.gen(function* () {
     const prefetch =
-      latestRecordedId > 0 && pending.some(([id]) => id === 139 || id === 149 || id === 153)
+      state.latest > 0 && pending.some(([id]) => id === 139 || id === 149 || id === 153)
         ? yield* migrationPrefetch()
         : undefined;
-    for (const [index, [id, name]] of pending.entries()) {
+    for (const [index, [id, name, load]] of pending.entries()) {
       const step = {
         current: index + 1,
         total: pending.length,
@@ -709,7 +753,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
       if (Option.isSome(progress)) {
         yield* Ref.set(progress.value.current, step);
       }
-      if (latestRecordedId > 0) {
+      if (state.latest > 0) {
         yield* Effect.log(formatDatabaseMigrationProgress(step)).pipe(
           Effect.annotateLogs({
             migration: `${id}_${name}`,
@@ -718,13 +762,34 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
         );
       }
       if (index === 0 && prefetch) yield* prefetch;
-      executedMigrations.push(...(yield* run({ loader: makeMigrationLoader(id) })));
+      if (state.fork174 && id === 174) {
+        // The migrator skips recorded ids. Only replace the fork's entry if the index commits.
+        const sql = yield* SqlClient.SqlClient;
+        const { default: deletedThreadIndex } = yield* Effect.promise(load);
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* deletedThreadIndex;
+            yield* sql`
+              UPDATE effect_sql_migrations SET name = ${name}
+              WHERE migration_id = ${id} AND name = ${SCHEDULED_TASK_MODE_LIMIT}
+            `;
+          }),
+        );
+        executedMigrations.push([id, name]);
+      } else {
+        executedMigrations.push(...(yield* run({ loader: makeMigrationLoader(id) })));
+      }
+    }
+    if (state.addModeLimit) {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`ALTER TABLE scheduled_tasks ADD COLUMN mode_limit_json TEXT`;
     }
   }).pipe(
     Effect.scoped,
     Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
   );
   const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
+  if (state.addModeLimit) migrations.push(SCHEDULED_TASK_MODE_LIMIT);
   yield* migrations.length === 0
     ? Effect.logDebug("Database schema is current")
     : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(Effect.annotateLogs({ migrations }));

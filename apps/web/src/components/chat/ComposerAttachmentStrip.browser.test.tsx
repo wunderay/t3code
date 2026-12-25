@@ -1,19 +1,18 @@
-import {
-  DEFAULT_UNIFIED_SETTINGS,
-  EnvironmentId,
-  ThreadId,
-  type ThreadIsolationGroup,
-  type UnifiedSettings,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
+
 import "~/index.css";
-import { page } from "vite-plus/test/browser";
-import { ThreadIsolationSection } from "../settings/ThreadIsolationSettings";
 
 import { render } from "../../../test/render";
-import type { ComposerFileAttachment } from "../../composerDraftStore";
-import { DraftId } from "../../composerDraftStore";
+import { type ComposerFileAttachment, DraftId } from "../../composerDraftStore";
 import { ComposerAttachmentFileList, ComposerPromptActions } from "./ComposerAttachmentStrip";
+import {
+  DEFAULT_UNIFIED_SETTINGS,
+  type ThreadIsolationGroup,
+  type UnifiedSettings,
+} from "@t3tools/contracts/settings";
+import { page } from "vite-plus/test/browser";
+import { ThreadIsolationSection } from "../settings/ThreadIsolationSettings";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { ThreadIsolationDialogHost } from "./ThreadIsolationDialog";
 

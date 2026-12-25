@@ -8,14 +8,15 @@ import {
   sameProjectGroupOrder,
   sortProjectsByGroupOrder,
 } from "@t3tools/client-runtime/state/project-grouping";
-import type { SidebarProjectGroupingMode } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
-import { useMessages } from "gt-react-native";
+import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
+import * as Atom from "effect/reactivity/Atom";
 
-import type { MessageResolver } from "../../i18n/messages";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import { environmentProjects } from "../../state/projects";
 import { environmentThreadShells } from "../../state/threads";
+import { useMessages } from "gt-react-native";
+
+import type { MessageResolver } from "../../i18n/messages";
 
 // Thread shells change on every agent tick, but the sidebar order they decide rarely does. The
 // equality check keeps screens that list projects from re-rendering on each tick.

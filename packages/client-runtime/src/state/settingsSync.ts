@@ -1,8 +1,5 @@
-import {
-  type EnvironmentId,
-  isNewerSyncedClientSetting,
-  type SyncedClientSetting,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isNewerSyncedClientSetting, type SyncedClientSetting } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
