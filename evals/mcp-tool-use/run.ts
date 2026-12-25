@@ -1387,9 +1387,21 @@ const gitStatus = ({ setup }: McpToolUseCase) => {
   ].join("\n");
 };
 
-const findTool = (base: Base, bare: string) =>
-  [...base.nativeTools, ...base.deferred].find((tool) => normalizeToolName(tool.name) === bare) ??
-  (base.codex ? { name: bare } : undefined);
+const findTool = (base: Base, bare: string): ApiTool | undefined => {
+  const tool = [...base.nativeTools, ...base.deferred].find(
+    (tool) => normalizeToolName(tool.name) === bare,
+  );
+  if (tool || base.codex) return tool ?? { name: bare };
+  // The feedback guard replays a Linear failure. The clean Claude template has no Linear server.
+  if (bare === "mcp__linear__get_issue") {
+    return {
+      name: bare,
+      description: "Get a Linear issue by ID.",
+      input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    };
+  }
+  return undefined;
+};
 
 /** Adds deferred schemas to `tools` and returns the ToolSearch result Claude Code sends. */
 const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTool>): Block => {
