@@ -435,8 +435,9 @@ it.effect.each(["Turn off and open", "Quit"])(
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-service-" });
       const stateDir = path.join(baseDir, "userdata");
       yield* fs.makeDirectory(stateDir);
+      const runtime = path.join(stateDir, "server-runtime.json");
       yield* fs.writeFileString(
-        path.join(stateDir, "server-runtime.json"),
+        runtime,
         JSON.stringify({ pid: process.pid, port: 3773, serviceManaged: true }),
       );
       const lock = new NodeSqlite.DatabaseSync(path.join(stateDir, "server-owner.sqlite"));
@@ -444,7 +445,7 @@ it.effect.each(["Turn off and open", "Quit"])(
       lock.exec("BEGIN EXCLUSIVE;");
 
       const events: string[] = [];
-      const ready = yield* Deferred.make<void>();
+      const ownerRead = yield* Deferred.make<void>();
       const app = yield* runStubbedDesktop({
         localEnvironmentEnabled: true,
         answerDialog: ({ buttons = [] }) => {
@@ -452,16 +453,26 @@ it.effect.each(["Turn off and open", "Quit"])(
           return buttons.indexOf(choice);
         },
         environment: { platform: "win32", isPackaged: false, path, baseDir, stateDir },
-        fileSystem: Layer.succeed(FileSystem.FileSystem, fs),
+        fileSystem: Layer.succeed(FileSystem.FileSystem, {
+          ...fs,
+          readFileString: (file, encoding) =>
+            fs
+              .readFileString(file, encoding)
+              .pipe(
+                Effect.tap(() =>
+                  file === runtime ? Deferred.succeed(ownerRead, undefined) : Effect.void,
+                ),
+              ),
+        }),
         record: (event) =>
-          Effect.suspend(() => {
+          Effect.sync(() => {
             events.push(event);
-            return event === "ready" ? Deferred.succeed(ready, undefined) : Effect.void;
           }),
         windowStarted: yield* Deferred.make<void>(),
         registerLinuxUrlHandler: Effect.void,
       });
-      yield* Deferred.await(ready);
+      // Electron can be ready before the ownership check even sets its deadline.
+      yield* Deferred.await(ownerRead);
       yield* TestClock.adjust("1 minute");
       yield* (yield* DesktopShutdown.DesktopShutdown).request;
       yield* Fiber.join(app);
