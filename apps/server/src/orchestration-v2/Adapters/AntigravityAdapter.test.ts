@@ -391,6 +391,7 @@ const openAgyHarness = Effect.fn("openAgyHarness")(function* (options: OpenAgyOp
   const promptCallbacks = yield* Queue.unbounded<void>();
   const inactivityChecks = yield* Queue.unbounded<"done" | "rearm" | "retired">();
   const parkedPollerAsleep = yield* Latch.make(false);
+  const transcriptPolls = yield* Queue.unbounded<void>();
   const controllers: Array<FakeAcpRuntimeController> = [];
   let spawnCount = 0;
 
@@ -478,6 +479,7 @@ const openAgyHarness = Effect.fn("openAgyHarness")(function* (options: OpenAgyOp
           afterPromptSettledWithBackgroundWork: () =>
             Queue.offer(promptSettledWithBackgroundWork, undefined),
           onPromptInactivityCheck: (outcome) => Queue.offer(inactivityChecks, outcome),
+          onSubagentTranscriptPollSleep: () => Queue.offer(transcriptPolls, undefined),
           onParkedSubagentPollSleep: (asleep) =>
             Effect.asVoid(asleep ? parkedPollerAsleep.open : parkedPollerAsleep.close),
         },
@@ -522,6 +524,7 @@ const openAgyHarness = Effect.fn("openAgyHarness")(function* (options: OpenAgyOp
     promptSettledWithBackgroundWork,
     promptCallbacks,
     inactivityChecks,
+    transcriptPolls,
     /** Runs the parked-subagent poller's next read; advancing during a real file read would skip it. */
     pollParkedSubagents: Effect.andThen(parkedPollerAsleep.await, TestClock.adjust("3 seconds")),
     continuation: { createdBy: "agent" as const, creationSource: "provider" as const },
@@ -3031,6 +3034,7 @@ describe("AntigravityAdapter work after the prompt ends", () => {
         yield* Queue.take(agy.offered);
         assert.lengthOf(agy.offers, 2);
         assert.isTrue(Option.isSome(yield* agy.offers[1]!.dispatchIfCurrent!(Effect.void)));
+        yield* Queue.clear(agy.transcriptPolls);
         const wake = yield* agy.thread.startTurn("wake", agy.continuation);
         const revived = yield* agy.harness.awaitEventOf(
           "subagent.updated",
@@ -3045,6 +3049,9 @@ describe("AntigravityAdapter work after the prompt ends", () => {
             e.turnItem.type === "assistant_message" &&
             e.turnItem.text === "Second.",
         );
+        // The reply can arrive while the follower is still reading the working roster.
+        // Let it finish before parking the worker and advancing to the next poll.
+        yield* Queue.take(agy.transcriptPolls);
         yield* Queue.clear(agy.scheduledFinalizes);
         yield* profile.writeMembers("worker-1", "mentions");
         yield* TestClock.adjust("5 seconds");

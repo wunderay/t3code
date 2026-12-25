@@ -1033,6 +1033,8 @@ export interface AcpAdapterOptions {
     readonly onCancelHeld?: () => Effect.Effect<void>;
     readonly afterPromptSettledWithBackgroundWork?: () => Effect.Effect<void>;
     readonly afterPromptCallback?: () => Effect.Effect<void>;
+    /** The active transcript follower finished reconciling and is about to wait for its next read. */
+    readonly onSubagentTranscriptPollSleep?: () => Effect.Effect<void>;
     /** The parked-subagent poller entered (`true`) or left (`false`) its sleep between reads. */
     readonly onParkedSubagentPollSleep?: (asleep: boolean) => Effect.Effect<void>;
   };
@@ -5454,6 +5456,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 : Math.min(idleStep + 1, ACP_SUBAGENT_TRANSCRIPT_POLL_MS.length - 1);
               if (!acpSubagentStatusBlocksTurnSettlement(subagent.task.status)) break;
               const pollMs = ACP_SUBAGENT_TRANSCRIPT_POLL_MS[idleStep] ?? 5_000;
+              if (options.testHooks?.onSubagentTranscriptPollSleep) {
+                yield* options.testHooks.onSubagentTranscriptPollSleep();
+              }
               const stopped = yield* Deferred.await(stop).pipe(
                 Effect.as(true),
                 Effect.timeoutOrElse({
