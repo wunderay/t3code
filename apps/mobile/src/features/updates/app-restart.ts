@@ -1,5 +1,5 @@
 import type { ReloadScreenOptions } from "expo-updates";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { Image } from "react-native";
 
 import { T3_CODE_BRAND_MARK_SOURCE } from "../../components/brandAssets";

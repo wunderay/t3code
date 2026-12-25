@@ -2,20 +2,21 @@
 import * as NodeCrypto from "node:crypto";
 import {
   CommandId,
-  CoordinatorGuildBinding,
   EnvironmentId,
   type NodeId,
-  type OrchestrationV2Subagent,
+  type ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { CoordinatorGuildBinding } from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
+import {
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpCloud,
   type OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpFailure,
   type OrchestratorMcpTaskCancelResult,
-  type ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

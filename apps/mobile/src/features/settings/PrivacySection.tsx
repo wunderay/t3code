@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { PrivacyPreferences } from "@t3tools/contracts";
+import type { PrivacyPreferences } from "@t3tools/contracts/settings";
 import { privacyChanges } from "@t3tools/shared/privacy";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";

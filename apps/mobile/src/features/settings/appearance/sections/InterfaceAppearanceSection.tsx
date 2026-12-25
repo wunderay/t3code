@@ -12,7 +12,7 @@ import {
 } from "@t3tools/contracts/settings";
 import Constants from "expo-constants";
 import { msg, useGT, useMessages, type Msg } from "gt-react-native";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Platform, useWindowDimensions } from "react-native";
 
 import { Menu } from "../../../../components/ui/Menu";

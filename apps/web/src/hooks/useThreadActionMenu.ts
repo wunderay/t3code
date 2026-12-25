@@ -8,7 +8,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
-import { openThreadIsolationDialog } from "../components/chat/ThreadIsolationDialog";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -16,13 +15,10 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  AuthOrchestrationOperateScope,
-  AuthProvidersManageScope,
-  type ScopedThreadRef,
-  type ThreadId,
-  type ContextMenuSource,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { useRouter } from "@tanstack/react-router";
 import { type M, useMessages, msg } from "gt-react";
 
@@ -49,22 +45,23 @@ import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
 import {
-  readEnvironmentHasThreadIsolation,
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
   readProjects,
   readThreadShell,
+  readEnvironmentHasThreadIsolation,
 } from "../state/entities";
 import { readLocalApi } from "../localApi";
 import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
-import { projectSettingsKey } from "../sidebarProjectGrouping";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+import { openThreadIsolationDialog } from "../components/chat/ThreadIsolationDialog";
+import { projectSettingsKey } from "../sidebarProjectGrouping";
 
 function failureToast(title: string, error: unknown, m: M) {
   toastManager.add(

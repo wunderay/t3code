@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Dialog from "../../components/ui/Dialog";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { browserAddress } from "./browserTabs";

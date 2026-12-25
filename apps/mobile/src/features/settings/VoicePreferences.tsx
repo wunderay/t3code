@@ -1,14 +1,14 @@
 import { speechLanguageLabel } from "@t3tools/client-runtime/speech-model-search";
 import { useAtomValue } from "@effect/atom-react";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import {
-  AuthSettingsWriteScope,
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   SpeechCustomWords,
   type SpeechTranscriptionOptions,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/speech";
 import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@t3tools/shared/speech";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useLocale } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

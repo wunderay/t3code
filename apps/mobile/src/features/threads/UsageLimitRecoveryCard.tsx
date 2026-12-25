@@ -1,12 +1,12 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   limitRecoveryOwnsSnooze,
   threadLimitNoticeResetAt,
 } from "@t3tools/client-runtime/state/thread-execution";
-import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_USAGE_URL,
@@ -26,9 +26,10 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useDeadlinePassed, useNowAfter, useNowMinuteMs } from "../../lib/clock";
 import { notifyClipboardWriteStart } from "../../lib/clipboardWriteObserver";
-import { useEnvironmentServerConfig } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { useEnvironmentServerConfig } from "../../state/entities";
 
 export function UsageLimitRecoveryCard({
   thread,

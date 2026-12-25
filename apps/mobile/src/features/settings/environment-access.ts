@@ -10,7 +10,7 @@ import {
   type AuthConnectDeviceRequest,
   type AuthGrantScope,
   type AuthPairingLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { setPairingTokenOnUrl } from "@t3tools/shared/remote";
 

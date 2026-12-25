@@ -1,16 +1,17 @@
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
-import { Platform, View } from "react-native";
+import { View, Platform } from "react-native";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   threadTitleSnoozes,
   threadTitleActions,
   threadTitleDeadline,
 } from "@t3tools/client-runtime/state/thread-list";
-import { AuthOrchestrationOperateScope, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { serverEnvironment } from "../../state/server";

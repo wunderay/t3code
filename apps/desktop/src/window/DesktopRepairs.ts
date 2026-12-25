@@ -14,7 +14,7 @@ import type * as Path from "effect/Path";
 import * as Electron from "electron";
 import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
-import type { RepairActivity } from "@t3tools/contracts";
+import type { RepairActivity } from "@t3tools/contracts/ipc";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
 import {

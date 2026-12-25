@@ -6,7 +6,7 @@ import {
   type ToolbarDefinition,
   type ToolbarName,
 } from "@t3tools/client-runtime/toolbars";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Platform } from "react-native";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";

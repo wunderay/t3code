@@ -8,13 +8,10 @@ import {
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
-  EnvironmentId,
-  ScheduledTaskId,
-  ThreadId,
-  WS_METHODS,
-  type CoordinatorSnapshot,
-  type PeerLinkSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -33,10 +30,11 @@ import {
   BearerConnectionRegistration,
 } from "../src/connection/catalog.ts";
 import { BearerConnectionTarget } from "../src/connection/model.ts";
-import { createCoordinatorEnvironmentAtoms } from "../src/state/coordinator.ts";
 import * as EnvironmentSessions from "../src/state/environmentSessions.ts";
-import { makeAtomRuntime } from "../testkit/story/Runner.ts";
 import * as Story from "../testkit/story/Story.ts";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
+import { createCoordinatorEnvironmentAtoms } from "../src/state/coordinator.ts";
+import { makeAtomRuntime } from "../testkit/story/Runner.ts";
 
 const { Commands } = Story;
 

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import { DEFAULT_BROWSER_PROFILE_ID, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_BROWSER_PROFILE_ID } from "@t3tools/contracts/browserProfile";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { previewEnvironment } from "../../state/preview";

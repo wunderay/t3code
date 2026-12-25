@@ -1,6 +1,7 @@
-import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
-import { EnvironmentId, ThreadId, ScheduledTaskId, type ScheduledTask } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { expect, it, vi } from "vite-plus/test";
+import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
 
 const state = vi.hoisted(() => ({
   allowed: true,

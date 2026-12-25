@@ -15,8 +15,9 @@ import {
   type UsagePriceTarget,
   type UsagePriceWriteResult,
 } from "@t3tools/client-runtime/state/usage-price-targets";
-import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, useGT, useLocale, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";

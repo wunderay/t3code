@@ -8,7 +8,7 @@ import {
   fleetSummary,
 } from "@t3tools/client-runtime/environments-map";
 import type { PeerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { n, part, plural, useGT, useMessages } from "gt-react-native";
 import { useCallback, useContext, useEffect, useEffectEvent, useState } from "react";
 import { AppState, View } from "react-native";

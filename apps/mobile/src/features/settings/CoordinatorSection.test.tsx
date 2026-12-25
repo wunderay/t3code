@@ -1,4 +1,4 @@
-import { DEFAULT_COORDINATOR_LABELS } from "@t3tools/contracts";
+import { DEFAULT_COORDINATOR_LABELS } from "@t3tools/contracts/coordinator";
 import * as Cause from "effect/Cause";
 import type { ReactNode } from "react";
 import { act } from "react";

@@ -1,11 +1,8 @@
 import { createCoordinatorEnvironmentAtoms } from "@t3tools/client-runtime/state/coordinator";
-import {
-  DEFAULT_COORDINATOR_LABELS,
-  type CoordinatorLabels,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_COORDINATOR_LABELS, type CoordinatorLabels } from "@t3tools/contracts/coordinator";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atom-registry";

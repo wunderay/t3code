@@ -1,4 +1,6 @@
-import { CoordinatorError, type ProjectId, type PullRequestRef } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
+import type { PullRequestRef } from "@t3tools/contracts/pullRequest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

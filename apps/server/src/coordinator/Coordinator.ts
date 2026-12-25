@@ -28,6 +28,13 @@ import { type ReviewReport, reviewBlocker, reviewRejected, reviewReport } from "
 import {
   CommandId,
   EnvironmentId,
+  MessageId,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   CoordinatorBoard,
   CoordinatorError,
   coordinatorInText,
@@ -47,19 +54,14 @@ import {
   DEFAULT_COORDINATOR_LABELS,
   type CoordinatorApprovalInput,
   type CoordinatorCommand,
-  type OrchestrationV2ThreadShell,
   CoordinatorDelegateAction,
-  MessageId,
-  ProjectId,
-  ClaudeSettings,
-  ProviderInstanceId,
-  RunId,
-  RuntimeRequestId,
-  ThreadId,
-  ProviderRequestKind,
-  isProviderAvailable,
-  managedCapabilityDenial,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderRequestKind } from "@t3tools/contracts/providerPolicy";
+import { isProviderAvailable } from "@t3tools/contracts/server";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -4668,7 +4670,8 @@ const make = Effect.gen(function* () {
         break;
       case "thread.settle":
         yield* threads
-          .settleThread({
+          .closeThread({
+            action: "settle",
             threadId: ThreadId.make(input.threadId),
             commandId: CommandId.make(yield* uuid()),
             byOwnAgent: false,

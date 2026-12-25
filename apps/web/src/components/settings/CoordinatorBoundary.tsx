@@ -4,13 +4,12 @@ import {
 } from "@t3tools/client-runtime/state/coordinator";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   coordinatorName,
   DEFAULT_COORDINATOR_LABELS,
-  ThreadId,
   type CoordinatorLabels,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { T, useMessages, Var } from "gt-react";
 import { WaypointsIcon } from "lucide-react";
 import { Navigate } from "@tanstack/react-router";

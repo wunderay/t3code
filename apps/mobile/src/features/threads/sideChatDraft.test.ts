@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ModelSelection } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { expect, it } from "vite-plus/test";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { leaveSideChatDraft, type ComposerDrafts } from "./sideChatDraft";

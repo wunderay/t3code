@@ -1,6 +1,8 @@
 import "vite-plus/test/config";
 import { defineConfig } from "vite-plus";
 
+import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
+
 export default defineConfig({
   run: {
     tasks: {
@@ -15,6 +17,7 @@ export default defineConfig({
     },
   },
   test: {
+    ...testWorkerLimit(),
     environment: "node",
     // A test that imports the app passed the default 5 s on a busy runner. As apps/mobile's ceiling.
     testTimeout: 60_000,

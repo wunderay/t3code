@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as ServerConfig from "../config.ts";
-import { layerServer } from "../server.ts";
+import { layerServer } from "../serverStartup.ts";
 import { answersApps } from "./check.ts";
 import type { DutyRecord } from "./Duty.ts";
 import * as Generation from "./Generation.ts";

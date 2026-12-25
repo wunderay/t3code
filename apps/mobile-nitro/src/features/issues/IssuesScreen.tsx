@@ -9,21 +9,22 @@ import {
   issueOrder,
   issueProjectChoiceKey,
   issueProjectChoices,
+  type IssueProjectFilter,
   issueProjectEnvironments,
   issueProjectTargets,
   selectedIssueProject,
-  type IssueProjectFilter,
 } from "@t3tools/client-runtime/issue-list";
+import { issueKeyIncludesScope } from "@t3tools/client-runtime/issue-presentation";
 import type { MergedIssueList } from "@t3tools/client-runtime/state/issues";
 import { issueTrackerDetailText } from "@t3tools/client-runtime/state/issue-trackers";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   IssueInvolvement,
   IssueListInput,
   IssueListSort,
   IssueListState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 import { msg, type Msg } from "gt-i18n";
 import {
   createContext,
@@ -43,13 +44,13 @@ import { useSelectedSplitDetail } from "../../navigation/rootNavigation.ts";
 import { selectSplitDetail, useIsSplitExpanded, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import {
-  awaitsForgeEnvironmentAtom,
   commandError,
   type ForgeEnvironment,
   forgeEnvironmentsAtom,
   issues,
   formatQueryError,
   mergedIssueLists,
+  awaitsForgeEnvironmentAtom,
 } from "../../state/forge.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentProjects } from "../../state/threads.ts";
@@ -59,10 +60,10 @@ import { filterGroup, NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useForgeListTitle } from "../forge/forgeList.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import {
-  FORGE_LIST_SKELETON,
   ForgeListMoreRow,
   ForgeListNotice,
   ForgeListRow,
+  FORGE_LIST_SKELETON,
   ForgeListSkeleton,
 } from "../forge/ForgeListRow.tsx";
 import { ListMessage } from "../forge/ForgeUI.tsx";
@@ -115,8 +116,7 @@ function IssueRow(props: Rows["issue"]) {
   const splitRole = useSplitRole();
   const { entry } = props;
   const status = issueStatus(entry.state);
-  // A Linear key already names its team; a git host's number needs the repository.
-  const keyNamesScope = entry.displayKey.startsWith(`${entry.scope}-`);
+  const keyNamesScope = issueKeyIncludesScope(entry);
   return (
     <ForgeListRow
       icon={status.icon}
@@ -641,7 +641,7 @@ export function IssuesScreen() {
               selected: selectedIssueKey === `${entry.environmentId}:${entry.scope}:${entry.key}`,
             },
           }))
-        : list.awaited || (targets.length === 0 && awaited)
+        : list.awaitingFirstAnswer || (targets.length === 0 && awaited)
           ? [FORGE_LIST_SKELETON]
           : [{ type: "message" as const, key: "message", data: model.emptyMessage }]),
       ...(model.continuable && model.entries.length > 0

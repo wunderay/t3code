@@ -1,14 +1,16 @@
 import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+} from "@t3tools/contracts/orchestrationV2";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createRemoteTaskThreadsAtom, selectThreadRelationshipShells } from "./entities";
+import { selectThreadRelationshipShells, createRemoteTaskThreadsAtom } from "./entities";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as DateTime from "effect/DateTime";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 const shell = (id: string, parentThreadId: string | null = null) =>
   ({

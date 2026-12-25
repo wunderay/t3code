@@ -3,14 +3,16 @@ import { assert, it } from "@effect/vitest";
 import {
   type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
-  AuthSessionId,
   AuthTerminalOperateScope,
+  mcpClientScopes,
+} from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import {
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
-  LiveBuildError,
-  mcpClientScopes,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
+import { LiveBuildError } from "@t3tools/contracts/liveBuilds";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Etag from "effect/http/Etag";

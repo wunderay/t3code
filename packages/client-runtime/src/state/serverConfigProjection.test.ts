@@ -1,18 +1,19 @@
 import {
-  DEFAULT_SERVER_SETTINGS,
   compactProviderModelCapabilities,
+  type ServerConfig,
+  type ServerConfigStreamEvent,
+} from "@t3tools/contracts/server";
+import {
+  DEFAULT_SERVER_SETTINGS,
   diffServerSettingsWire,
   encodeSparseServerSettings,
   ServerSettings,
-  type ServerConfig,
-  type ServerConfigStreamEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   compileResolvedKeybindingsConfig,
 } from "@t3tools/shared/keybindings";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -20,6 +21,7 @@ import {
   expandServerConfigStreamEvent,
   reuseUnchanged,
 } from "./serverConfigProjection.ts";
+import * as Schema from "effect/Schema";
 
 const encodeSettings = Schema.encodeSync(ServerSettings);
 const decodeSettings = Schema.decodeSync(ServerSettings);
@@ -237,6 +239,7 @@ describe("applyServerConfigProjection compact wire events", () => {
       ...DEFAULT_SERVER_SETTINGS,
       idleCompaction: "onReturn" as const,
       worktreesDirectory: "/worktrees",
+      syncedClientSettings: { theme: { value: "dark", updatedAt: 1 } },
     };
 
     const initial = applyServerConfigProjection(Option.none(), {
@@ -281,15 +284,32 @@ describe("applyServerConfigProjection compact wire events", () => {
       srt: { available: true, detail: "" },
       docker: { available: false, detail: "" },
     } as unknown as NonNullable<ServerConfig["threadIsolation"]>;
+    const syncedClientSettings = {
+      ...nextSettings.syncedClientSettings,
+      timestampFormat: { value: "24-hour", updatedAt: 2 },
+    };
+    const telemetry = { configuredTier: "minimal", effectiveTier: "off" } as const;
     const isolated = Option.getOrThrow(
       applyServerConfigProjection(patched, {
         version: 1,
         type: "settingsPatched",
-        payload: diffServerSettingsWire(nextSettings, nextSettings),
+        payload: {
+          ...diffServerSettingsWire(
+            nextSettings,
+            { ...nextSettings, syncedClientSettings },
+            {
+              syncedDeltas: true,
+            },
+          ),
+          telemetry,
+          relayTracingAllowed: false,
+        },
         threadIsolation: isolation,
       }),
     );
     expect(isolated.config.threadIsolation).toEqual(isolation);
+    expect(isolated.config.settings.syncedClientSettings).toEqual(syncedClientSettings);
+    expect(isolated.config.observability).toMatchObject({ telemetry, relayTracingAllowed: false });
 
     const overrideRule = compileResolvedKeybindingsConfig([
       { key: "mod+alt+y", command: "terminal.toggle" },

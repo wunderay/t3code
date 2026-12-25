@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { CloudSessionCloud, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { CloudSessionCloud } from "@t3tools/contracts/cloudSession";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Linking, View } from "react-native";

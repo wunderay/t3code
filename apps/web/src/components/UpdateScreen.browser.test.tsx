@@ -1,5 +1,6 @@
 import type { ServerUpdateScreen } from "@t3tools/client-runtime/state/updateScreen";
-import { type DesktopUpdateState, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

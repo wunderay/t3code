@@ -1,5 +1,7 @@
-import { EnvironmentId, type LocalModel, ProviderInstanceId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { LocalModel } from "@t3tools/contracts/providerSetup";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";

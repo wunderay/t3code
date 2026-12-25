@@ -1,8 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { FAILED } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useRef } from "react";
 import { Platform } from "nitro-ui-core";
 
@@ -35,6 +34,7 @@ import {
   syncHomeWidgetEdits,
 } from "./homeWidgetsRuntime.ts";
 import { createWidgetTheme } from "./widgetTheme.ts";
+import { FAILED } from "@t3tools/client-runtime/state/shell";
 
 // Defer initial widget IPC/disk work past cold launch (<500ms) and coalesce bursts during hydration.
 const INITIAL_WIDGET_PUBLISH_DELAY_MS = 750;

@@ -1,12 +1,12 @@
-import {
-  PROVIDER_DISPLAY_NAMES,
-  type ProviderDriverKind,
-  type ExecutionEnvironmentPlatformOs,
-  type ThreadIsolationBackendChoice,
-  type ThreadIsolationGroup,
-  type ThreadIsolationNetwork,
-  type ThreadIsolationStatus,
-} from "@t3tools/contracts";
+import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ThreadIsolationStatus } from "@t3tools/contracts/server";
+import type {
+  ThreadIsolationBackendChoice,
+  ThreadIsolationGroup,
+  ThreadIsolationNetwork,
+} from "@t3tools/contracts/settings";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 

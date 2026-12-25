@@ -1,4 +1,4 @@
-import type { CoordinatorCommand } from "@t3tools/contracts";
+import type { CoordinatorCommand } from "@t3tools/contracts/coordinator";
 
 type Override = Extract<CoordinatorCommand, { readonly type: "override.set" }>["override"];
 

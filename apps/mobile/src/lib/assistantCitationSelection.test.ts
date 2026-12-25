@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import {
-  assistantCitationFor,
   collectMobileAssistantTextSelectors,
+  assistantCitationFor,
   locateQuote,
 } from "./assistantCitationSelection";
 import {
@@ -9,12 +9,8 @@ import {
   serializeAssistantCitation,
   expandAssistantCitationsForProvider,
 } from "@t3tools/shared/assistantCitations";
-import {
-  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
-  EnvironmentId,
-  ThreadId,
-  MessageId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, MessageId } from "@t3tools/contracts/baseSchemas";
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
 
 it("offers distinct source choices within a block and maps recursive folds without merging occurrences", () => {
   const paragraph = `${"x".repeat(40)}**quote**${"x".repeat(40)}`;

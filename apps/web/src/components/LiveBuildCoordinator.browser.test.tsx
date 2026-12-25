@@ -1,14 +1,12 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  AuthOrchestrationReadScope,
-  AuthTerminalOperateScope,
-  EnvironmentId,
-  LiveBuildError,
-  type LiveBuildStatus,
-} from "@t3tools/contracts";
+import { AuthOrchestrationReadScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { LiveBuildError, type LiveBuildStatus } from "@t3tools/contracts/liveBuilds";
 import * as Cause from "effect/Cause";
 import * as Equal from "effect/Equal";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

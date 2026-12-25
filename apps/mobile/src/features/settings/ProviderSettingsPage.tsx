@@ -4,11 +4,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthProvidersManageScope,
-  type ServerSettingsPatch,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { TextInput, type TextInputProps } from "react-native";

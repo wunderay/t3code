@@ -1,12 +1,12 @@
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type {
   BillingPriority,
   BillingPriorityEntry,
-  ProviderInstanceId,
-  ServerProvider,
   ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { apiKeyAccountParentId } from "./providerAccounts.ts";
-import { isBillingAccountId } from "@t3tools/contracts";
+import { isBillingAccountId } from "@t3tools/contracts/settings";
 
 export interface BillingChoice {
   readonly instanceId: ProviderInstanceId;

@@ -1,4 +1,4 @@
-import { SYNCED_BACKGROUND_IMAGE_MAX_BYTES } from "@t3tools/contracts";
+import { SYNCED_BACKGROUND_IMAGE_MAX_BYTES } from "@t3tools/contracts/settings";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
 

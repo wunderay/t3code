@@ -1,12 +1,12 @@
 import { keybindingCommandLabel } from "@t3tools/client-runtime/contract-labels";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import {
-  AuthSettingsWriteScope,
   KeybindingCommand,
   MAX_KEYBINDINGS_COUNT,
   STATIC_KEYBINDING_COMMANDS,
   type KeybindingRule,
-  type ServerUpsertKeybindingInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
+import type { ServerUpsertKeybindingInput } from "@t3tools/contracts/server";
 import { projectScriptIdsInEnvironment } from "@t3tools/shared/projectScripts";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react-native";

@@ -1,6 +1,7 @@
 import { LegendList } from "@legendapp/list/react-native";
 
-import { type EnvironmentId, PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH } from "@t3tools/contracts/project";
 import { useGT } from "gt-react-native";
 import { type ReactNode, useState } from "react";
 import { Pressable, View } from "react-native";

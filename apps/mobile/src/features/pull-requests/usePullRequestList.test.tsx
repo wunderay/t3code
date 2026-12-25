@@ -1,10 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  type PullRequestListInput,
-  type PullRequestListResult,
-} from "@t3tools/contracts";
-import { AtomRegistry } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestListInput, PullRequestListResult } from "@t3tools/contracts/pullRequest";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -15,7 +12,7 @@ type ListOverride = (
 const mocks = vi.hoisted(() => ({ failPage: false, onList: null as ListOverride | null }));
 
 vi.mock("../../connection/catalog", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     environmentCatalog: {
       sessionGenerationAtom: Atom.family((_environmentId: string) => Atom.make(0)),
@@ -24,7 +21,7 @@ vi.mock("../../connection/catalog", async () => {
 });
 
 vi.mock("../../state/presentation", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     environmentPresentations: {
       connectionPhaseAtom: Atom.family((environmentId: string) =>
@@ -35,7 +32,8 @@ vi.mock("../../state/presentation", async () => {
 });
 
 vi.mock("../../state/pull-requests", async () => {
-  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const AsyncResult = await import("effect/reactivity/AsyncResult");
+  const Atom = await import("effect/reactivity/Atom");
   const Effect = await import("effect/Effect");
   const Schema = await import("effect/Schema");
   class PullRequestListTestError extends Schema.TaggedError<PullRequestListTestError>()(

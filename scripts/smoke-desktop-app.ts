@@ -9,7 +9,7 @@ import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type { CoordinatorSnapshot } from "@t3tools/contracts";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import { chromium, type Browser } from "playwright-core";
 
 // A snapshot from an older build on purpose: the packaged server must migrate it forward, as it

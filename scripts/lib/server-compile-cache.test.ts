@@ -1,11 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- builds temp bundle layouts and spawns node to exercise the real compile cache
 import * as NodeFS from "node:fs";
-import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { expect, it } from "vite-plus/test";
 import { cacheKey, seedPreparedCache } from "./server-compile-cache.ts";
+import * as NodeModule from "node:module";
 
 it.each([
   { platform: "linux", hostArch: "x64", arch: 3, reason: "unexecutable target linux/arm64" },
@@ -156,7 +156,7 @@ it.each([
     NodeFS.mkdirSync(dist, { recursive: true });
     NodeFS.mkdirSync(NodePath.dirname(helper), { recursive: true });
     NodeFS.writeFileSync(NodePath.join(dist, "binCli-fixture.mjs"), "export const answer = 42;");
-    NodeFS.writeFileSync(NodePath.join(dist, "server-fixture.mjs"), "export const answer = 43;");
+    NodeFS.writeFileSync(NodePath.join(dist, "server.mjs"), "export const answer = 43;");
     NodeFS.writeFileSync(
       helper,
       `module.exports = require(${JSON.stringify(NodeURL.fileURLToPath(new URL("./server-compile-cache.ts", import.meta.url)))});`,
@@ -210,7 +210,7 @@ it.each([
         file: expect.stringMatching(/^[a-f0-9]{8}$/),
       },
       {
-        module: "app.asar/apps/server/dist/server-fixture.mjs",
+        module: "app.asar/apps/server/dist/server.mjs",
         file: expect.stringMatching(/^[a-f0-9]{8}$/),
       },
     ]);
@@ -300,10 +300,10 @@ it.each(["app"])(
       NodeFS.mkdirSync(NodePath.dirname(NodePath.join(producer, relative)), { recursive: true });
       NodeFS.writeFileSync(
         NodePath.join(producer, relative),
-        "export const answer = 42; export const loadServer = () => import('./server-fixture.mjs');",
+        "export const answer = 42; export const loadServer = () => import('./server.mjs');",
       );
       NodeFS.writeFileSync(
-        NodePath.join(producer, `${archive}.asar/apps/server/dist/server-fixture.mjs`),
+        NodePath.join(producer, `${archive}.asar/apps/server/dist/server.mjs`),
         "export { answer } from './server-shared.mjs';",
       );
       NodeFS.writeFileSync(
@@ -323,7 +323,7 @@ it.each(["app"])(
       try {
         const first = consume("first-user");
         expect(first).toMatch(/binCli-fixture\.mjs was accepted/);
-        expect(first).toMatch(/server-fixture\.mjs was accepted/);
+        expect(first).toMatch(/server\.mjs was accepted/);
         expect(first).toMatch(/server-shared\.mjs was accepted/);
 
         const server = NodePath.join(root, "first-user", "server");
@@ -413,9 +413,9 @@ it.runIf(NodeFS.existsSync(electron))(
       NodeFS.mkdirSync(NodePath.dirname(helper), { recursive: true });
       NodeFS.writeFileSync(
         NodePath.join(dist, "binCli-fixture.mjs"),
-        "export const answer = 42; export const loadServer = () => import('./server-fixture.mjs');",
+        "export const answer = 42; export const loadServer = () => import('./server.mjs');",
       );
-      NodeFS.writeFileSync(NodePath.join(dist, "server-fixture.mjs"), "export const answer = 43;");
+      NodeFS.writeFileSync(NodePath.join(dist, "server.mjs"), "export const answer = 43;");
       NodeFS.writeFileSync(helper, `module.exports = require(${JSON.stringify(source)});`);
       const hook = NodeURL.fileURLToPath(
         new URL("../prepare-server-compile-cache.cjs", import.meta.url),
@@ -475,7 +475,7 @@ it.runIf(NodeFS.existsSync(electron))(
       for (const run of ["first", "repeat"]) {
         const log = launch();
         expect(log, run).toMatch(/binCli-fixture\.mjs was accepted/);
-        expect(log, run).toMatch(/server-fixture\.mjs was accepted/);
+        expect(log, run).toMatch(/server\.mjs was accepted/);
         expect(NodeFS.readdirSync(temp), run).toEqual([]);
       }
     } finally {

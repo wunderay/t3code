@@ -1,17 +1,14 @@
 import { expect, it } from "@effect/vitest";
-import {
-  CoordinatorError,
-  EnvironmentId,
-  ProviderInstanceId,
-  RuntimeRequestId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import * as Coordinator from "../../../coordinator/Coordinator.ts";
 import * as CoordinatorRole from "../../../coordinator/CoordinatorRole.ts";

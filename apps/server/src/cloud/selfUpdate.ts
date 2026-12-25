@@ -1,12 +1,12 @@
+import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
+import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment";
 import {
-  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   ServerSelfUpdateError,
-  type ServerSelfUpdateCapability,
   type ServerSelfUpdateInput,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -14,28 +14,24 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 
 import {
   CLI_RELEASE_BASE_URL_ENV,
   cliReleaseChannelOf,
   crossesReleaseTrack,
 } from "@t3tools/shared/cliRelease";
-
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { resolveMirrorVersion, resolveNewestVersion } from "../cli/update.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
-import * as Duty from "../hot/Duty.ts";
-import { installedVersion, kept } from "../hot/Generation.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
@@ -48,6 +44,7 @@ import {
   PinnedRuntimePreflightBlockedError,
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
+import { readAlwaysOn } from "./alwaysOn.ts";
 import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
@@ -56,6 +53,10 @@ import {
   decodeServiceUnit,
   isExactServiceVersion,
 } from "./serviceProtocol.ts";
+import * as Fiber from "effect/Fiber";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as Duty from "../hot/Duty.ts";
+import { installedVersion, kept } from "../hot/Generation.ts";
 
 const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
 
@@ -168,6 +169,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const releaseBaseUrl =
     mirror?.feedUrl ??
     Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option));
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
   // A live build must neither start a second update nor forget to tell clients about this one.
   const { installing, notice } = yield* kept(
     "server update",
@@ -340,6 +342,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     // A refused runtime is deleted, so staging it again would download it every hour.
     let refused: string | undefined;
     const stageLatest = Effect.fn("cloud.server_self_update.stage_latest")(function* () {
+      if ((yield* readAlwaysOn(secrets)) !== true) return;
       if (yield* Ref.get(installing)) return;
       const targetVersion = yield* mirror === undefined
         ? resolveNewestVersion(channel)

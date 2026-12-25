@@ -1,15 +1,17 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   BROWSER_PROFILE_NAME_MAX_LENGTH,
   BROWSER_PROFILE_MAX_COUNT,
-  BROWSER_RECORDING_FRAME_RATES,
   DEFAULT_BROWSER_PROFILE_ID,
-  DEFAULT_BROWSER_RECORDING_FRAME_RATE,
   INCOGNITO_BROWSER_PROFILE_ID,
   resolveBrowserProfiles,
   isBuiltInBrowserProfileId,
-  type EnvironmentId,
+} from "@t3tools/contracts/browserProfile";
+import {
+  BROWSER_RECORDING_FRAME_RATES,
+  DEFAULT_BROWSER_RECORDING_FRAME_RATE,
   type PreviewReportProfilesInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/preview";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

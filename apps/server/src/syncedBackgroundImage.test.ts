@@ -5,7 +5,7 @@ import {
   type ServerSettings,
   SyncedBackgroundImageHash,
   type SyncedClientSetting,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { syncedBackgroundImageHash } from "@t3tools/shared/syncedBackgroundImage";
 import { assert, it } from "@effect/vitest";

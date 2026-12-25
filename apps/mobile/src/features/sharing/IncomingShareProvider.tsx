@@ -2,11 +2,8 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Dialog from "../../components/ui/Dialog";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
-import {
-  EnvironmentId,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
   clearSharedPayloads,
   getResolvedSharedPayloadsAsync,
@@ -15,7 +12,7 @@ import {
   type SharePayload,
 } from "expo-sharing";
 import { type M, getMessages, msg } from "gt-react-native";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import { CommonActions } from "@react-navigation/native";
@@ -29,12 +26,10 @@ import {
 } from "./incoming-share-model";
 import { createIncomingSharePayloadReader } from "./incoming-share-native";
 import { IncomingShareInbox } from "./incoming-share-inbox";
-import { importIncomingShareIntoThread } from "./incoming-share-thread";
 import { persistComposerAttachmentFile } from "../../lib/composerImages";
 import { subscribeAppActive } from "../../lib/appState";
 import { coalescedRun } from "../../lib/coalescedRun";
 import { rootNavigationRef } from "../../lib/rootNavigation";
-import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   selectWorkspaceDetail,
   type WorkspaceDetail,
@@ -45,24 +40,26 @@ import { liveNewTaskFlowKeys, newTaskFlowKey } from "../threads/new-task-flow-st
 import { appAtomRegistry } from "../../state/atom-registry";
 import { loadResizeImageAttachments } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
-import { environmentThreadShells } from "../../state/threads";
 import {
-  findComposerDraftHoldingShare,
   getComposerDraftSnapshot,
   mergeComposerDraftContent,
   scheduleUnusedComposerAttachmentCleanup,
   undoComposerDraftMerge,
+  findComposerDraftHoldingShare,
 } from "../../state/use-composer-drafts";
 import {
   EMPTY_INCOMING_SHARE_PRESENTATION_STATE,
-  incomingShareEntry,
   transitionIncomingSharePresentation,
+  incomingShareEntry,
 } from "./incoming-share-presentation";
 import {
   loadIncomingShareDrafts,
   removeIncomingShareDraft,
   writeIncomingShareDraft,
 } from "./incoming-share-storage";
+import { importIncomingShareIntoThread } from "./incoming-share-thread";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import { environmentThreadShells } from "../../state/threads";
 
 function receiveSharingEnabled(): boolean {
   if (Platform.OS === "android") {
@@ -336,7 +333,9 @@ export function presentPendingIncomingShare(): void {
   if (!transition.shareIdToPresent) return;
   if (snapshot.drafts[0] && incomingShareEntry(snapshot.drafts[0]) === "newTask") {
     rootNavigationRef.dispatch(
-      selectWorkspaceDetail(newTaskShareDetail(transition.shareIdToPresent)),
+      selectWorkspaceDetail(
+        newTaskShareDetail(transition.shareIdToPresent, snapshot.drafts[0].destination),
+      ),
     );
     return;
   }
@@ -346,8 +345,11 @@ export function presentPendingIncomingShare(): void {
 }
 
 /** A new-task draft that imports the share, as sharing to the app always did. */
-export function newTaskShareDetail(shareId: string): WorkspaceDetail {
-  return { name: "Thread", params: { draft: { incomingShareId: shareId } } };
+export function newTaskShareDetail(
+  shareId: string,
+  destination?: IncomingShareDestination,
+): WorkspaceDetail {
+  return { name: "Thread", params: { draft: { ...destination, incomingShareId: shareId } } };
 }
 
 /** App-lifetime: loads the inbox and re-ingests native handoffs on every resume. */

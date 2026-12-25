@@ -1,7 +1,7 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Platform } from "react-native";

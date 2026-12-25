@@ -1,6 +1,7 @@
-import { EnvironmentId, LiveBuildError, type LiveBuildStatus, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { LiveBuildError, type LiveBuildStatus } from "@t3tools/contracts/liveBuilds";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it } from "vite-plus/test";
 
 import "~/index.css";

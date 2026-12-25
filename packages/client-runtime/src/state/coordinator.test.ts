@@ -3,7 +3,7 @@ import {
   type CoordinatorBoard,
   type CoordinatorSnapshot,
   DEFAULT_COORDINATOR_LABELS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import * as DateTime from "effect/DateTime";
 import {
   codexCloudTaskUrl,

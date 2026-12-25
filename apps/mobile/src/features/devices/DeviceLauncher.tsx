@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type DeviceConfigureInput,
-  type DeviceHostConfig,
-  type DeviceServiceState,
-  type DeviceSummary,
-  type EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  DeviceConfigureInput,
+  DeviceHostConfig,
+  DeviceServiceState,
+  DeviceSummary,
+} from "@t3tools/contracts/device";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -18,7 +17,6 @@ import { useHardwareBack } from "../../lib/backHandler";
 import { deviceEnvironment } from "../../state/device";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { type EnvironmentQueryView } from "../../state/query";
-import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PreviewControls, previewSucceeded } from "../browser/PreviewControls";
 import { DeviceHostEditor } from "./DeviceHostEditor";
@@ -42,7 +40,6 @@ export function DeviceLauncher({
   const configure = useAtomCommand(deviceEnvironment.configure, { reportFailure: false });
   const list = useAtomCommand(deviceEnvironment.list, { reportFailure: false });
   const open = useAtomCommand(deviceEnvironment.open, { reportFailure: false });
-  const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const canConfigure = useAtomValue(deviceEnvironment.configure.permissionAtom(environmentId));
   const canOpen = useAtomValue(deviceEnvironment.open.permissionAtom(environmentId));
   const [editing, setEditing] = useState<DeviceHostConfig | DeviceHostConfig["kind"] | null>(null);
@@ -242,27 +239,12 @@ export function DeviceLauncher({
             />
           ) : null}
           {data.supportsSimlockHosts ? (
-            <>
-              <ListToggleRow
-                label={gt`Simlock device hosts`}
-                value={settings.simlockDeviceHostsEnabled}
-                disabled={busy}
-                onValueChange={(simlockDeviceHostsEnabled) => {
-                  setBusy(true);
-                  void update({ environmentId, input: { patch: { simlockDeviceHostsEnabled } } })
-                    .then(previewSucceeded)
-                    .finally(() => setBusy(false));
-                }}
-              />
-              {settings.simlockDeviceHostsEnabled ? (
-                <ListActionRow
-                  label={gt`Simlock pool (alpha)`}
-                  icon="plus"
-                  disabled={busy}
-                  onPress={() => setEditing("simlock")}
-                />
-              ) : null}
-            </>
+            <ListActionRow
+              label={gt`Simlock pool`}
+              icon="plus"
+              disabled={busy}
+              onPress={() => setEditing("simlock")}
+            />
           ) : null}
         </ListSection>
       ) : null}

@@ -2,7 +2,7 @@ import { useGT } from "gt-react-native";
 import { useMemo, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import type {

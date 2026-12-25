@@ -1,10 +1,7 @@
-import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  isManagedSettingPath,
-  type ThreadIsolationGroup,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ThreadIsolationGroup } from "@t3tools/contracts/settings";
 import {
   androidIsolationGroup,
   emptyIsolationGroup,

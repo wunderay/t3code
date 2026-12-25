@@ -1,4 +1,4 @@
-import type { HostResourcesSnapshot } from "@t3tools/contracts";
+import type { HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
 
 /** Wait before reading busy machines again. A server repeats its last reading for 5 seconds. */
 export const BUSY_HOST_REREAD_MS = 5_000;

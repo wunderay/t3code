@@ -1,4 +1,4 @@
-import type { ProviderInstallState } from "@t3tools/contracts";
+import type { ProviderInstallState } from "@t3tools/contracts/providerSetup";
 import * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";
 import * as Semaphore from "effect/Semaphore";

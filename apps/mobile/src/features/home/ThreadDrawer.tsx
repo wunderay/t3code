@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { isThreadIsolationRequired } from "@t3tools/contracts";
+import { isThreadIsolationRequired } from "@t3tools/contracts/managedPolicy";
 import { useGT, useMessages } from "gt-react-native";
 import { useMemo, type ReactNode } from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";

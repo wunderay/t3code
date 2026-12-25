@@ -4,7 +4,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SettingsRow } from "./settingsLayout";
 import { useState } from "react";
 import { useGT } from "gt-react";
-import type { MaintenanceAgentConfig } from "@t3tools/contracts";
+import type { MaintenanceAgentConfig } from "@t3tools/contracts/ipc";
 import {
   runRepairAction,
   useRepairStatus,

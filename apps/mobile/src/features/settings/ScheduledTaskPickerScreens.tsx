@@ -1,13 +1,13 @@
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { LegendList } from "@legendapp/list/react-native";
-import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { scheduledTaskDestinationRows } from "@t3tools/client-runtime/scheduled-task-destination";
 import {
   scheduledTaskBaseBranches,
   scheduledTaskWorktreeBaseRef,
 } from "@t3tools/client-runtime/scheduled-task-worktree";
-import { type ThreadId, trimAsciiWhitespace } from "@t3tools/contracts";
+import { trimAsciiWhitespace, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
 import * as Haptics from "expo-haptics";
 import { useMemo, useState } from "react";

@@ -49,11 +49,11 @@ import {
 } from "@t3tools/client-runtime/state/filesystem";
 import {
   appendBrowsePathSegment,
-  ensureBrowseDirectoryPath,
-  getBrowseParentPath,
   inferProjectTitleFromPath,
   isExplicitRelativeProjectPath,
   isWindowsPlatform,
+  ensureBrowseDirectoryPath,
+  getBrowseParentPath,
   trackedFolderFromPath,
 } from "@t3tools/client-runtime/state/projects";
 import { resolvePastedPath } from "@t3tools/shared/path";
@@ -61,17 +61,20 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
+} from "@t3tools/contracts/auth";
+import {
   CommandId,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
   ProjectId,
-  type ScopedThreadRef,
-  type ScopedProjectRef,
-  type ProjectCloneStartResult,
+  type EnvironmentId,
   type TurnItemId,
-  resolveEnvironmentMachineKind,
-  SourceControlProviderKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  EnvironmentMachineKind,
+  ScopedThreadRef,
+  ScopedProjectRef,
+} from "@t3tools/contracts/environment";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import {
   StackActions,
   useNavigation,
@@ -87,11 +90,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Order from "effect/Order";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { cn } from "../../lib/cn";
 import { useProjects, useServerConfigs, waitForProject } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
-import { useIgnoredFileCopy } from "./useIgnoredFileCopy";
 import { waitForHandoffClone } from "../../state/projectClones";
 import { threadHandoffEnvironment } from "../../state/threadHandoff";
 import { threadHasQueuedMessages } from "../../state/use-thread-outbox";
@@ -124,6 +126,8 @@ import {
   setComposerDraftText,
   waitForComposerDraftsLoaded,
 } from "../../state/use-composer-drafts";
+import type { ProjectCloneStartResult } from "@t3tools/contracts/projectClone";
+import { useIgnoredFileCopy } from "./useIgnoredFileCopy";
 
 interface EnvironmentOption {
   readonly environmentId: EnvironmentId;

@@ -13,9 +13,9 @@ import {
   AuthRelayReadScope,
   AuthRelayConfigureScope,
   AuthRelayWriteScope,
-  type EnvironmentId,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { useGT, useMessages } from "gt-react-native";

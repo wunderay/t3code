@@ -7,18 +7,17 @@ import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connect
 import { workspaceDetailRouter } from "../layout/workspace/workspace-detail-selection";
 import type { NavigationState } from "@react-navigation/native";
 import {
-  AuthFilesystemReadScope,
-  AuthFilesystemWriteScope,
-  EnvironmentId,
-  ProjectId,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-} from "@t3tools/contracts";
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+} from "@t3tools/contracts/auth";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { act, createElement, isValidElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 
 const state = vi.hoisted(() => ({
   scopes: new Set<string>(),

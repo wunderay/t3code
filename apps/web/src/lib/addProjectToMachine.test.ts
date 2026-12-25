@@ -1,5 +1,6 @@
-import { EnvironmentId, ProjectId, type ProjectCloneSnapshot } from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectCloneSnapshot } from "@t3tools/contracts/projectClone";
+import type * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -13,7 +14,7 @@ const { clonesAtom, startReply, startHandled, swapHolds } = vi.hoisted(() => ({
 }));
 
 vi.mock("@t3tools/client-runtime/state/runtime", async () => {
-  const { AsyncResult } = await import("effect/reactivity");
+  const AsyncResult = await import("effect/reactivity/AsyncResult");
   return {
     executeAtomQuery: vi.fn(async () =>
       AsyncResult.success({ contents: "TOKEN=1", byteLength: 7, truncated: false }),
@@ -29,7 +30,7 @@ vi.mock(import("./clientSwap"), async (original) => ({
   holdClientSwapWhile: (isBusy) => void swapHolds.push(isBusy),
 }));
 vi.mock("../state/projectClones", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   clonesAtom.current = Atom.make<ReadonlyArray<ProjectCloneSnapshot>>([]);
   return { environmentProjectClonesAtom: () => clonesAtom.current };
 });

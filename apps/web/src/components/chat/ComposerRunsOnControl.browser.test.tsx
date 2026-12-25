@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import { EnvironmentId, ProjectId, type ProviderDriverKind } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ComponentProps } from "react";
 import "~/index.css";
 import { render } from "../../../test/render";

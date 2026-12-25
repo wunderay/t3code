@@ -1,13 +1,11 @@
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthFilesystemReadScope,
-  AuthTerminalOperateScope,
-  type EnvironmentId,
-  type ProjectId,
-  type WorktreeLayoutCommand,
-  type WorktreeLayoutCommandKind,
-} from "@t3tools/contracts";
+import { AuthFilesystemReadScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  WorktreeLayoutCommand,
+  WorktreeLayoutCommandKind,
+} from "@t3tools/contracts/workspaceFolders";
 import { getMessages, msg, type M } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";

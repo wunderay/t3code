@@ -9,20 +9,11 @@ import {
   sourceControlClients,
   sourceControlProviderSummary,
 } from "@t3tools/client-runtime/source-control-clients";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  SourceControlProviderKind,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useState, type ReactNode } from "react";
-import { SkeletonRows } from "../../components/ui/Loading";
-import * as Dialog from "../../components/ui/Dialog";
-import { ListActionRow } from "../../components/ui/ListActionRow";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { settingsActionOptions, useSettingsAction } from "./useSettingsAction";
-import { SettingsError } from "./ProviderSettingsPage";
+import { type ReactNode, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -45,6 +36,13 @@ import {
 } from "./components/SourceControlProvidersSection";
 import { AppSignInRow } from "./components/SourceControlSignInSection";
 import type { SettingsTarget } from "./settings-environment-filter";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import { SkeletonRows } from "../../components/ui/Loading";
+import * as Dialog from "../../components/ui/Dialog";
+import { ListActionRow } from "../../components/ui/ListActionRow";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { settingsActionOptions, useSettingsAction } from "./useSettingsAction";
+import { SettingsError } from "./ProviderSettingsPage";
 
 /** The environment a detail page edits, once it is connected, and whether this session may. */
 function useDetailEnvironment(environmentId: EnvironmentId) {

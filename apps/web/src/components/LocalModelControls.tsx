@@ -4,7 +4,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, LocalModel, ProviderInstanceId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { LocalModel } from "@t3tools/contracts/providerSetup";
 import { useGT, useMessages } from "gt-react";
 import { PowerIcon, ServerOffIcon } from "lucide-react";
 import { useState } from "react";

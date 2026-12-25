@@ -1,4 +1,5 @@
-import type { CoordinatorGrant, RuntimeMode } from "@t3tools/contracts";
+import type { CoordinatorGrant } from "@t3tools/contracts/coordinator";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 
 /**
  * A delegated thread's mode comes from its grant, never from the thread that launched it. Edits

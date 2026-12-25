@@ -3,7 +3,7 @@
  * opened, on its own code, until the thread's next turn finds it quiet: the generation that starts
  * that turn then takes the thread over and resumes it.
  */
-import type { ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import type { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -68,8 +68,8 @@ export const make = Effect.fnUntraced(function* (own: ProviderSessionManagerV2Sh
     checkCompatible: Effect.fn("GenerationSessions.checkCompatible")(function* (input) {
       return yield* (yield* holding(input.providerSessionId)).checkCompatible(input);
     }),
-    get: Effect.fn("GenerationSessions.get")(function* (id, threadId) {
-      return yield* (yield* holding(id, threadId)).get(id, threadId);
+    get: Effect.fn("GenerationSessions.get")(function* (id, threadId, options) {
+      return yield* (yield* holding(id, threadId)).get(id, threadId, options);
     }),
     isLive: Effect.fn("GenerationSessions.isLive")(function* (id, threadId) {
       return yield* (yield* holding(id, threadId)).isLive(id, threadId);

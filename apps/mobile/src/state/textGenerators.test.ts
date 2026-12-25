@@ -1,11 +1,11 @@
-import { EnvironmentId, ProviderInstanceId, type TextGeneratorConfig } from "@t3tools/contracts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { TextGeneratorConfig } from "@t3tools/contracts/settings";
+import { describe, expect, it } from "vite-plus/test";
 
-import { textGeneratorModelsKey } from "./textGenerators";
+import { enabledTextGeneratorCatalog } from "./textGenerators";
 
-vi.mock("./server", () => ({ serverEnvironment: {} }));
-
-describe("textGeneratorModelsKey", () => {
+describe("enabledTextGeneratorCatalog", () => {
   it("names enabled generators and endpoints, never their API keys", () => {
     const config: TextGeneratorConfig = {
       kind: "openaiCompatible",
@@ -13,17 +13,20 @@ describe("textGeneratorModelsKey", () => {
       apiKey: "sk-secret",
       enabled: true,
     };
-    const key = textGeneratorModelsKey(EnvironmentId.make("env"), [
+    const { key, enabled } = enabledTextGeneratorCatalog(EnvironmentId.make("env"), [
       [ProviderInstanceId.make("openai"), config],
       [ProviderInstanceId.make("local"), { ...config, enabled: false }],
     ]);
-    expect(JSON.parse(key)).toEqual([
-      "env",
-      ["openai"],
-      [
-        ["openaiCompatible", "https://api.openai.com/v1"],
-        ["openaiCompatible", "https://api.openai.com/v1"],
-      ],
+    expect(enabled.map(([id]) => id)).toEqual(["openai"]);
+    expect(key).not.toContain(config.apiKey);
+    expect(key).not.toContain("local");
+    expect(key).toContain(config.baseUrl);
+    expect(key).toContain(config.kind);
+    expect(key).toContain("openai");
+    expect(JSON.parse(key)).toHaveLength(1);
+    const changed = enabledTextGeneratorCatalog(EnvironmentId.make("env"), [
+      [ProviderInstanceId.make("openai"), { ...config, apiKey: "sk-replaced" }],
     ]);
+    expect(changed.key).toEqual(key);
   });
 });

@@ -5,11 +5,10 @@ import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import * as Dialog from "../../components/ui/Dialog";
-import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@t3tools/contracts";
-import { getCloneDirectoryName } from "@t3tools/client-runtime/operations/projects";
-import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
-import { Menu } from "../../components/ui/Menu";
-import { ControlPill } from "../../components/ui/ControlPill";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+} from "@t3tools/contracts/auth";
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import {
   isAtomCommandInterrupted,
@@ -23,7 +22,7 @@ import {
   type EnvironmentProject,
   shellSnapshotSequence,
 } from "@t3tools/client-runtime/state/shell";
-import { StackActions, useNavigation } from "@react-navigation/native";
+import { useNavigation, StackActions } from "@react-navigation/native";
 import { useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -45,21 +44,25 @@ import {
 } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsScreen } from "./components/SettingsScreen";
-import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
-import { ProjectActionsSection } from "./ProjectActionsSection";
-import { ProjectCloudSessions } from "./ProjectCloudSessions";
 import { SettingsSection } from "./components/SettingsSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
-import { ProjectProvidersSection } from "./ProjectProvidersSection";
 import { ProjectRepositoriesSection } from "./ProjectRepositoriesSection";
-import { ProjectWorktreeLayoutSection } from "./ProjectWorktreeLayoutSection";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import { leaveSettingsPage } from "./settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { DEFAULT_SETTINGS_PAGE } from "../layout/workspace/workspace-tab-navigation";
 import { readUnloadedThreadCount } from "../../state/olderSettledShelf";
+import { getCloneDirectoryName } from "@t3tools/client-runtime/operations/projects";
+import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
+import { Menu } from "../../components/ui/Menu";
+import { ControlPill } from "../../components/ui/ControlPill";
+import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
+import { ProjectActionsSection } from "./ProjectActionsSection";
+import { ProjectCloudSessions } from "./ProjectCloudSessions";
+import { ProjectProvidersSection } from "./ProjectProvidersSection";
+import { ProjectWorktreeLayoutSection } from "./ProjectWorktreeLayoutSection";
 
 export function SettingsProjectOverviewRouteScreen() {
   const gt = useGT();

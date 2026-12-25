@@ -1,12 +1,13 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Option from "effect/Option";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
   ShellSyncError,
 } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId } from "@t3tools/contracts";
-import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it, vi } from "vite-plus/test";
 
 const fixture = vi.hoisted(() => ({
   appState: "active",
@@ -41,24 +42,25 @@ vi.mock("react-native", () => ({
 }));
 
 vi.mock("../state/atom-registry", async () => {
-  const { AtomRegistry } = await import("effect/reactivity");
+  const AtomRegistry = await import("effect/reactivity/AtomRegistry");
   return { appAtomRegistry: AtomRegistry.make() };
 });
 
 vi.mock("../connection/catalog", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return { environmentCatalog: { catalogValueAtom: Atom.make({ isReady: false }) } };
 });
 
 vi.mock("../state/presentation", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     environmentPresentations: { presentationsAtom: Atom.make(new Map<string, unknown>()) },
   };
 });
 
 vi.mock("../state/shell", async () => {
-  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const AsyncResult = await import("effect/reactivity/AsyncResult");
+  const Atom = await import("effect/reactivity/Atom");
   const { AVAILABLE_CONNECTION_STATE } = await import("@t3tools/client-runtime/connection");
   const { createShellLoadStepAtom, EMPTY_SHELL_STATE } =
     await import("@t3tools/client-runtime/state/shell");

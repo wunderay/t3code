@@ -1,8 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deviceOnlyChange } from "@t3tools/client-runtime/state/settings-sync";
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import { useGT } from "gt-react-native";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ASK_BEFORE_BACKGROUNDS_MOVE, backgroundsMoveWithoutAsking } from "../../lib/settingsSync";

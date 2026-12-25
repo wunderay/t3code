@@ -1,11 +1,7 @@
-import {
-  CoordinatorError,
-  type CoordinatorDeliverableRead,
-  OrchestratorMcpFailure,
-  ProviderUserInputAnswers,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError, type CoordinatorDeliverableRead } from "@t3tools/contracts/coordinator";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Coordinator from "../../../coordinator/Coordinator.ts";

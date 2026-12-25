@@ -1,9 +1,9 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
   type ServerSettings,
   type SyncedClientSetting,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import {
   syncedBackgroundImageBytes,

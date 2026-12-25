@@ -3,14 +3,12 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import {
-  EventId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2StoredEvent,
-} from "@t3tools/contracts";
+import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2StoredEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -30,7 +28,7 @@ import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 // The server loads it with the first Codex thread; its module state is listed too.
 import "../src/orchestration-v2/Adapters/CodexAdapter.ts";
 import { OrchestrationEventStore } from "../src/persistence/OrchestrationEventStore.ts";
-import { layerServer } from "../src/server.ts";
+import { layerServer } from "../src/serverStartup.ts";
 import * as ServerOwnership from "../src/serverOwnership.ts";
 import { TerminalManager } from "../src/terminal/Manager.ts";
 

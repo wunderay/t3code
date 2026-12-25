@@ -6,12 +6,9 @@ import {
   newIsolationGroupName,
   toggleIsolationGroup,
 } from "@t3tools/client-runtime/threadIsolation";
-import {
-  isManagedSettingPath,
-  type ServerConfig,
-  type ServerSettingsPatch,
-  type ThreadIsolationGroup,
-} from "@t3tools/contracts";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import type { ServerSettingsPatch, ThreadIsolationGroup } from "@t3tools/contracts/settings";
 import { useGT, useMessages } from "gt-react-native";
 import { Fragment, type ReactNode, useState } from "react";
 

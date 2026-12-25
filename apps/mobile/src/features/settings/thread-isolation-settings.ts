@@ -1,4 +1,5 @@
-import type { ServerSettingsPatch, ThreadIsolationStatus } from "@t3tools/contracts";
+import type { ThreadIsolationStatus } from "@t3tools/contracts/server";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 
 /** Web's Off / On: isolation off, or on and refusing threads it cannot sandbox. */
 export type IsolationMode = "off" | "on";

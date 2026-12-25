@@ -6,7 +6,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- one id for the process, made once.
 import * as NodeCrypto from "node:crypto";
 
-import type { TerminalError, TerminalEvent, TerminalSummary } from "@t3tools/contracts";
+import type { TerminalError, TerminalEvent, TerminalSummary } from "@t3tools/contracts/terminal";
 import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import type { QuiescenceController } from "@t3tools/shared/Quiescence";
 import type * as Deferred from "effect/Deferred";

@@ -1,11 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
-  type BillingPriority,
-  type BillingPriorityStatus,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BillingPriority, BillingPriorityStatus } from "@t3tools/contracts/settings";
 import { billingChoices, EMPTY_BILLING_PRIORITY } from "@t3tools/client-runtime/billing-priority";
 import { useState } from "react";
 import { useStableCallback } from "./useStableCallback";

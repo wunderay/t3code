@@ -1,6 +1,7 @@
 import * as NodeSqlite from "node:sqlite";
 import * as Effect from "effect/Effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 
 export function idleDatabase(db: NodeSqlite.DatabaseSync) {

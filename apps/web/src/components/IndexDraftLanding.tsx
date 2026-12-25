@@ -9,6 +9,7 @@ import { HomeLoading } from "./HomeLoading";
 import { NoProjectsHero } from "./NoProjectsHero";
 import { Button } from "./ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { pickHomeProject } from "../homeDraft";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
@@ -80,7 +81,7 @@ export function IndexDraftLanding({ holdDraft }: { readonly holdDraft: boolean }
       return;
     }
     startedAttemptRef.current = attempt;
-    void handleNewThread(projectRef, { replace: true })
+    void handleNewThread(readNewThreadProjectRef(projectRef), { replace: true })
       .then((opened) => {
         if (opened === null) {
           setStartState((state) => ({ ...state, retryRequest: state.retryRequest + 1 }));

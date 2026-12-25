@@ -2,24 +2,22 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/thread-history-merge";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
 import {
   deriveAvailableRevertTurnCounts,
   findRevertCheckpoint,
 } from "@t3tools/client-runtime/state/thread-revert";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  ChatFileAttachment,
   CommandId,
-  type ChatAttachment,
   type EnvironmentId,
   type MessageId,
   type RunId,
-  type ScopedThreadRef,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ChatFileAttachment, type ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Haptics from "expo-haptics";
@@ -161,7 +159,6 @@ export function useThreadRevert(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly detailRef: ScopedThreadRef | null;
-  readonly items: ReadonlyArray<ThreadStructureVisibleTurnItem>;
   readonly hasMoreHistory: boolean;
   readonly historyGaps: ReadonlyArray<ThreadHistoryGapSeam>;
   readonly latestRun: ThreadFeedLatestRun | null;
@@ -173,8 +170,10 @@ export function useThreadRevert(input: {
 }): ThreadRevert {
   const gt = useGT();
   const messages = useMessages();
-  const structure = useQuietThreadStructure(input.detailRef)?.projection ?? null;
   const canOperate = useEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope);
+  const structure =
+    useQuietThreadStructure(input.enabled && canOperate ? input.detailRef : null)?.projection ??
+    null;
   const connection = usePreparedConnection(input.environmentId);
   const httpBaseUrl = Option.isSome(connection) ? connection.value.httpBaseUrl : null;
   const revertCheckpoint = useAtomCommand(threadEnvironment.revertCheckpoint, {
@@ -190,10 +189,10 @@ export function useThreadRevert(input: {
   const [reverting, setReverting] = useState(false);
 
   const availableTargets =
-    structure === null || !input.enabled || !canOperate
+    structure === null
       ? NO_TARGETS
       : deriveRevertTurnCountByUserMessageId({
-          entries: revertFeedEntries(input.items),
+          entries: revertFeedEntries(structure.visibleTurnItems),
           checkpoints: structure.checkpoints,
           historyGaps: input.historyGaps,
           // A paged history window cannot identify the first loaded run as the thread start.

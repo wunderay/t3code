@@ -5,7 +5,7 @@ import {
   ComposerContextId,
   COMPOSER_CONTEXT_MAX_RECORDS,
   type OrchestrationMessageContext,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import {
   readLocalStorageValue,

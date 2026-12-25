@@ -1,55 +1,33 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { thrownErrorMessage, safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { useRef, useSyncExternalStore, use } from "react";
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ProviderInstanceMutation,
+  ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
 import {
   DEFAULT_SERVER_SETTINGS,
-  AuthSettingsWriteScope,
   requiredScopesForServerSettingsPatch,
-  type EnvironmentId,
-  type ProviderInstanceMutation,
-  type ProviderInstanceId,
   ServerSettings,
+  DEFAULT_CLIENT_SETTINGS,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
-import {
   type ClientSettingsPatch,
   type ClientSettings,
-  ClientSettingsSchema,
-  DEFAULT_CLIENT_SETTINGS,
   type EnvironmentIdentificationMode,
+  type UnifiedSettings,
+  ClientSettingsSchema,
   SYNCED_APPEARANCE_SETTING_KEYS,
   SYNCED_CLIENT_SETTING_KEYS,
   SYNCED_SETTING_KEYS,
-  type UnifiedSettings,
 } from "@t3tools/contracts/settings";
-import {
-  deviceOnlyChange,
-  makeImageSyncConsent,
-  makeSettingsSyncRunner,
-  receiveSyncedImage,
-  sendSyncedSettings,
-  SYNCED_IMAGE_SETTING_KEY,
-  syncCallOutcome,
-  syncedImageHash,
-  type SettingsSyncHost,
-  stampSyncedSettingChanges,
-} from "@t3tools/client-runtime/state/settings-sync";
-import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  applySyncedAppearance,
-  isSyncedAppearanceValue,
-  localBackgroundImage,
-  readSyncedAppearance,
-  subscribeToSyncedAppearance,
-  SYNCED_APPEARANCE_DEFAULTS,
-} from "~/appearanceSync";
-import { askBackgroundSync } from "~/backgroundSyncPrompt";
 import { ensureLocalApi } from "~/localApi";
 import { subscribeBrowserClientSettingsWrites } from "~/clientPersistenceStorage";
 import {
@@ -66,8 +44,8 @@ import {
 import * as Equal from "effect/Equal";
 import * as Struct from "effect/Struct";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { toastManager } from "~/components/ui/toast";
 import { isHostedStaticApp } from "~/hostedPairing";
 import { environmentCatalog } from "~/connection/catalog";
@@ -77,12 +55,34 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useTheme } from "./useTheme";
 import { type M, useMessages, msg } from "gt-react";
 import {
-  environmentSession,
   readEnvironmentScope,
-  sessionHasScope,
   useEnvironmentScope,
+  environmentSession,
+  sessionHasScope,
 } from "~/state/session";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import {
+  deviceOnlyChange,
+  makeImageSyncConsent,
+  makeSettingsSyncRunner,
+  receiveSyncedImage,
+  sendSyncedSettings,
+  SYNCED_IMAGE_SETTING_KEY,
+  syncCallOutcome,
+  syncedImageHash,
+  type SettingsSyncHost,
+  stampSyncedSettingChanges,
+} from "@t3tools/client-runtime/state/settings-sync";
+import {
+  applySyncedAppearance,
+  isSyncedAppearanceValue,
+  localBackgroundImage,
+  readSyncedAppearance,
+  subscribeToSyncedAppearance,
+  SYNCED_APPEARANCE_DEFAULTS,
+} from "~/appearanceSync";
+import { askBackgroundSync } from "~/backgroundSyncPrompt";
+import * as Schema from "effect/Schema";
 
 const CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE = "[CLIENT_SETTINGS]";
 

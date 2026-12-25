@@ -1,12 +1,10 @@
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  isDefaultSettingsSyncMember,
-  isSettingsSyncMember,
-} from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isDefaultSettingsSyncMember, isSettingsSyncMember } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 
-import type { ServerClientSessionRecord } from "~/environments/primary";
+import type { AccessClientSession } from "@t3tools/client-runtime/environment-access";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -20,19 +18,25 @@ export function SettingsSyncMemberSwitch({
   environmentId,
   clientSession,
   viewer,
+  pairedAt,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly clientSession: ServerClientSessionRecord;
-  readonly viewer: ServerClientSessionRecord;
+  readonly clientSession: AccessClientSession;
+  readonly viewer: AccessClientSession;
+  readonly pairedAt?: string | undefined;
 }) {
   const gt = useGT();
   const settingsSyncSessionIds = useEnvironmentSettings(
     environmentId,
     (settings) => settings.settingsSyncSessionIds,
   );
+  const canSetMember = useAtomValue(
+    serverEnvironment.setSettingsSyncMember.permissionAtom(environmentId),
+  );
   const setMember = useAtomCommand(serverEnvironment.setSettingsSyncMember);
   const group = { settingsSyncSessionIds };
   if (
+    !canSetMember ||
     !isSettingsSyncMember(viewer, group) ||
     !clientSession.scopes.includes(AuthSettingsWriteScope)
   ) {
@@ -40,7 +44,10 @@ export function SettingsSyncMemberSwitch({
   }
   return (
     <label className="flex items-center gap-2 text-xs text-muted-foreground">
-      {gt`Include in my settings sync`}
+      <span>
+        {gt`Include in my settings sync`}
+        {pairedAt ? <> · {gt`Paired ${{ date: pairedAt }}`}</> : null}
+      </span>
       <Switch
         checked={isSettingsSyncMember(clientSession, group)}
         disabled={isDefaultSettingsSyncMember(clientSession.subject) || clientSession.current}

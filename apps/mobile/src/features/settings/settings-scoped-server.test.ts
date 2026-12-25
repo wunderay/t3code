@@ -1,9 +1,5 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type EnvironmentId,
-  type ProjectId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { SettingsTarget } from "./settings-environment-filter";
@@ -204,7 +200,7 @@ describe("machineBetaLockReason", () => {
   });
 
   it("leaves other switches alone when only T3 Connect is denied", () => {
-    expect(machineBetaLockReason(noConnect, "mcpGatewayEnabled", false)).toBeUndefined();
+    expect(machineBetaLockReason(noConnect, "workflowsEnabled", false)).toBeUndefined();
   });
 
   it("names the organization when the policy locks the setting itself", () => {
@@ -212,6 +208,6 @@ describe("machineBetaLockReason", () => {
     expect(machineBetaLockReason(locked, "guestSharingEnabled", true)).toBe(
       "Managed by Example Corp.",
     );
-    expect(machineBetaLockReason(locked, "mcpGatewayEnabled", false)).toBeUndefined();
+    expect(machineBetaLockReason(locked, "workflowsEnabled", false)).toBeUndefined();
   });
 });

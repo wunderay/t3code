@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { OrchestrationMessageContext } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 
 import { writeFileAtomically } from "../lib/atomic-file";

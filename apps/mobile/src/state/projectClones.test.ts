@@ -1,15 +1,19 @@
-import { EnvironmentId, ProjectId, type ProjectCloneSnapshot } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectCloneSnapshot } from "@t3tools/contracts/projectClone";
 import * as Stream from "effect/Stream";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 
 vi.mock("./atom-registry", async () => {
-  const { AtomRegistry } = await import("effect/reactivity");
+  const AtomRegistry = await import("effect/reactivity/AtomRegistry");
   return { appAtomRegistry: AtomRegistry.make() };
 });
 
 vi.mock("./sourceControl", async () => {
-  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const AsyncResult = await import("effect/reactivity/AsyncResult");
+  const Atom = await import("effect/reactivity/Atom");
   const clones = Atom.family((_id: EnvironmentId) =>
     Atom.make(AsyncResult.success<ReadonlyArray<ProjectCloneSnapshot>>([])),
   );

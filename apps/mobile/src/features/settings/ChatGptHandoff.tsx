@@ -1,11 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthProvidersManageScope,
-  type ProviderAuthMethod,
-  type ProviderInstanceId,
-  type ChatGptHandoffInput,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthMethod, ChatGptHandoffInput } from "@t3tools/contracts/providerSetup";
 import * as Clipboard from "expo-clipboard";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
@@ -31,13 +29,14 @@ export function ChatGptHandoff({
   instanceId,
   methods,
 }: {
-  readonly environment: SettingsTarget;
+  readonly environment: Pick<SettingsTarget, "environmentId" | "label">;
   readonly instanceId: ProviderInstanceId;
   readonly methods: readonly ProviderAuthMethod[];
 }) {
   const gt = useGT();
   const { environmentId } = environment;
   const { availableTargets } = useSettingsEnvironmentFilter();
+  const target = availableTargets.find((item) => item.environmentId === environmentId);
   const allowed = useEnvironmentsWithScope(availableTargets, AuthProvidersManageScope);
   const hosts = availableTargets.filter(
     (host) => host.environmentId !== environmentId && allowed.has(host.environmentId),
@@ -73,7 +72,14 @@ export function ChatGptHandoff({
       method.id === "chatgpt-change-account" ||
       method.id.startsWith("chatgpt-profile:"),
   );
-  if (!canReconnect || !canImport || (!handoff && (!hosts.length || !choices.length))) return null;
+  if (
+    !canReconnect ||
+    !canImport ||
+    !target ||
+    isManagedSettingPath(target.serverConfig.managedPolicy, `providerInstances.${instanceId}`) ||
+    (!handoff && (!hosts.length || !choices.length))
+  )
+    return null;
   const cancel = () => {
     setHandoff(undefined);
     setSource(undefined);

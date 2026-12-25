@@ -1,5 +1,6 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { Atom, AtomRegistry } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 export function watchBrowserProfileSessions(
   registry: AtomRegistry.AtomRegistry,

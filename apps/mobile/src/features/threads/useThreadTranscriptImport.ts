@@ -1,5 +1,6 @@
 import { useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, ServerConfig } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerConfig } from "@t3tools/contracts/server";
 
 import { threadTranscriptImportEnvironments } from "../../lib/threadTranscriptAttachment";
 import { useEnvironments } from "../../state/environments";

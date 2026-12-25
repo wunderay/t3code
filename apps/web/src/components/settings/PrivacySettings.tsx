@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
-import type { PrivacyPreferences } from "@t3tools/contracts";
+import type { PrivacyPreferences } from "@t3tools/contracts/settings";
 import { privacyChanges } from "@t3tools/shared/privacy";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";

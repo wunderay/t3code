@@ -1,19 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
-import { openNewThreadInGroup } from "../threads/threadGroupActions";
-import { use } from "react";
+import { use, useEffect, useMemo, useState, useRef } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
-import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
 
-import type { EnvironmentId } from "@t3tools/contracts";
-import { useEnvironments } from "../../state/environments";
-import { coordinatorEnvironment, rememberCoordinatorLabels } from "../../state/coordinator";
-import { useEnvironmentQuery } from "../../state/query";
-
-import { isConnectionError } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import {
@@ -23,9 +15,9 @@ import {
   type ThreadSelectionState,
 } from "@t3tools/client-runtime/state/thread-selection";
 import { useRememberThreadSearch } from "./useThreadSearchHistory";
-import { ThreadFilterDrawer } from "./ThreadFilterDrawer";
 
 import { useProjects } from "../../state/entities";
+import { readNewThreadProject } from "../../state/new-thread-project";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
   searchThreadShellsAtom,
@@ -38,6 +30,7 @@ import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
+import { reviewPrompt } from "../app-store/reviewPrompt";
 import { HomeScreen } from "./HomeScreen";
 import { useHomeListOptions } from "./home-list-options";
 import {
@@ -62,6 +55,15 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
+import { openNewThreadInGroup } from "../threads/threadGroupActions";
+
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { useEnvironments } from "../../state/environments";
+import { coordinatorEnvironment, rememberCoordinatorLabels } from "../../state/coordinator";
+import { useEnvironmentQuery } from "../../state/query";
+
+import { isConnectionError } from "@t3tools/client-runtime/state/runtime";
+import { ThreadFilterDrawer } from "./ThreadFilterDrawer";
 
 // Startup selection is consumed once per app session, not each time Home regains focus.
 let coordinatorStartupConsumed = false;
@@ -143,6 +145,10 @@ export function HomeRouteScreen() {
   const projects = useProjects();
   // Stop rebuilding the streaming thread list while Thread covers Home.
   const visible = useHomeRouteVisible();
+  // Split views keep the thread open beside the list, so nothing marks the end of reading it.
+  const listAlone = visible && !layout.usesSplitView;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the store for its rating sheet when a finished thread closes, and drops the ask if the list is covered first
+  useEffect(() => (listAlone ? reviewPrompt.threadListShown() : undefined), [listAlone]);
   const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
   const [localSearchQuery, setLocalSearchQuery] = useState("");
   const [androidSearchActive, setAndroidSearchActive] = useState(false);
@@ -352,11 +358,12 @@ export function HomeRouteScreen() {
           onSelectPendingTask={openPendingTask}
           onDeletePendingTask={confirmDeletePendingTask}
           onNewThreadOnBranch={handleNewThreadOnBranch}
-          onNewThreadInProject={(project, group) => {
+          onNewThreadInProject={(folderProject, group) => {
             if (group) {
-              openNewThreadInGroup(project, group, (draft) => selectThreadRoute({ draft }));
+              openNewThreadInGroup(folderProject, group, (draft) => selectThreadRoute({ draft }));
               return;
             }
+            const project = readNewThreadProject(folderProject);
             selectThreadRoute({
               draft: {
                 requestId: uuidv4(),

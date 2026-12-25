@@ -10,13 +10,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthDiagnosticsReadScope,
-  AuthEnvironmentMaintainScope,
-  type EnvironmentId,
-  type ServerProcessDiagnosticsEntry,
-  type ServerProcessSignal,
-} from "@t3tools/contracts";
+import { AuthDiagnosticsReadScope, AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProcessDiagnosticsEntry, ServerProcessSignal } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";

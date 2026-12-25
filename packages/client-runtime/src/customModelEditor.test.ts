@@ -1,11 +1,12 @@
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   definitionFromDraft,
   draftFromDefinition,
-  patchChoice,
-  patchDescriptor,
-  presetDescriptorPatch,
+  settleCustomModel,
+  withChoice,
+  withOptionPreset,
   type CustomModelDraft,
 } from "./customModelEditor.ts";
 
@@ -16,7 +17,7 @@ const draft = (overrides: Partial<CustomModelDraft>): CustomModelDraft => ({
   ...overrides,
 });
 
-describe("customModelEditor", () => {
+describe("custom model editor", () => {
   it("round-trips a definition through the draft, marking the current value as default", () => {
     const definition = definitionFromDraft(
       draft({
@@ -69,6 +70,22 @@ describe("customModelEditor", () => {
     ]);
   });
 
+  it("keeps editing the model a lost reply had added", () => {
+    const sent = definitionFromDraft(draft({}));
+    const settle = (next: CustomModelDraft, stored = [sent]) =>
+      settleCustomModel({ kind: "add" }, next, [], stored, sent, mSource);
+    const option = { key: "a", type: "select", id: "", label: "", choices: [] } as const;
+
+    expect(settle(draft({}))).toEqual({ kind: "saved" });
+    expect(settle(draft({ descriptors: [option] }))).toMatchObject({ field: "options" });
+    expect(settle(draft({ name: "Renamed" }))).toMatchObject({
+      kind: "write",
+      customModels: [{ slug: "my-model", name: "Renamed" }],
+    });
+    // Someone else's model of that name is still a duplicate.
+    expect(settle(draft({}), [{ ...sent, name: "Theirs" }])).toMatchObject({ field: "slug" });
+  });
+
   it("keeps one default choice per option", () => {
     const choices = [
       { key: "c1", id: "low", label: "", isDefault: true },
@@ -81,11 +98,11 @@ describe("customModelEditor", () => {
       ],
     });
 
-    const next = patchChoice(start, "a", "c2", { isDefault: true });
+    const next = withChoice(start, "a", "c2", { isDefault: true });
 
     expect(next.descriptors[0]!.choices.map((choice) => choice.isDefault)).toEqual([false, true]);
     expect(next.descriptors[1]!.choices).toBe(choices);
-    expect(patchChoice(start, "a", "c2", { label: "High" }).descriptors[0]!.choices).toEqual([
+    expect(withChoice(start, "a", "c2", { label: "High" }).descriptors[0]!.choices).toEqual([
       choices[0],
       { ...choices[1], label: "High" },
     ]);
@@ -106,16 +123,12 @@ describe("customModelEditor", () => {
       ],
     });
 
-    const [option] = patchDescriptor(
-      start,
-      "a",
-      presetDescriptorPatch({
-        id: "serviceTier",
-        label: "Speed",
-        type: "select",
-        choices: [{ id: "fast", label: "Fast", isDefault: true }],
-      }),
-    ).descriptors;
+    const [option] = withOptionPreset(start, "a", {
+      id: "serviceTier",
+      label: "Speed",
+      type: "select",
+      choices: [{ id: "fast", label: "Fast", isDefault: true }],
+    }).descriptors;
 
     expect(option).toMatchObject({ key: "a", id: "serviceTier", label: "Speed", type: "select" });
     expect(option!.choices.map(({ id, label, isDefault }) => ({ id, label, isDefault }))).toEqual([

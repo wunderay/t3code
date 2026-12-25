@@ -63,6 +63,12 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Also needs providers:manage; see clientRpcRequiredScopes.
   [WS_METHODS.serverSetUpThreadIsolation]: AuthSettingsWriteScope,
   [WS_METHODS.serverRemoveThreadIsolation]: AuthSettingsWriteScope,
+  [WS_METHODS.serverSetTelemetryTier]: AuthSettingsWriteScope,
+  [WS_METHODS.serverPutSyncedBackgroundImage]: AuthSettingsWriteScope,
+  [WS_METHODS.serverGetSyncedBackgroundImage]: AuthSettingsWriteScope,
+  [WS_METHODS.serverHasSyncedBackgroundImage]: AuthSettingsWriteScope,
+  [WS_METHODS.serverPutSyncedClientSettings]: AuthSettingsWriteScope,
+  [WS_METHODS.serverSetSettingsSyncMember]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // The agent's commands can read the stored key, as they can read what a sent message names.
   [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,

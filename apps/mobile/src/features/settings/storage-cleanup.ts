@@ -2,7 +2,7 @@ import type {
   ServerSettings,
   StorageCleanupReportEntry,
   WorktreeCleanupRules,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import { mSource, msg } from "gt-react-native";
 

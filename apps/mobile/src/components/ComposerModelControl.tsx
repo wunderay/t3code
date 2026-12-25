@@ -1,5 +1,5 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { ModelSelection, ProviderDriverKind, RuntimeMode } from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { useGT, useMessages } from "gt-react-native";
 import {
   buildTraitsTriggerDisplay,
@@ -7,13 +7,15 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
+import { AppText as Text } from "./ui/AppText";
+import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
+import { useAtomValue } from "@effect/atom-react";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { resolveComposerEffortBars } from "../lib/interfaceTuning";
 import { interfaceTuningAtom } from "../state/preferences";
-import { AppText as Text } from "./ui/AppText";
 import { Pressable, View } from "react-native";
 import { SymbolView } from "./ui/AppSymbol";
 import { RUNTIME_MODE_CHOICES } from "../features/threads/thread-settings-options";
-import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
 
 export function ComposerModelControl(props: {
   readonly modelOption: ModelOption | null;

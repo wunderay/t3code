@@ -1,4 +1,4 @@
-import type { DiscoveredLocalServer } from "@t3tools/contracts";
+import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
 import { msg, part, plural, type M } from "gt-react-native";
 
 /** The status line's dev server label, only while no agent task runs: the line's Stop ends tasks, not servers. */

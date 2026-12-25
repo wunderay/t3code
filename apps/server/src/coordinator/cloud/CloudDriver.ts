@@ -1,4 +1,4 @@
-import { CoordinatorError } from "@t3tools/contracts";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";

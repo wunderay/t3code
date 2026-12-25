@@ -10,15 +10,13 @@ import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthSettingsWriteScope,
-  allowsPreviewTunnel,
-  isDefaultSettingsSyncMember,
-  isSettingsSyncMember,
-  isManagedSettingPath,
   type AuthClientSession,
   type AuthConnectDevice,
   type AuthPairingLink,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { allowsPreviewTunnel, isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import { isDefaultSettingsSyncMember, isSettingsSyncMember } from "@t3tools/contracts/settings";
 import { T, plural, part, useGT, useMessages, type M } from "gt-react-native";
 import * as Option from "effect/Option";
 import { useRef, useState } from "react";

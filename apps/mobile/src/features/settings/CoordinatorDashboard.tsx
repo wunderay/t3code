@@ -6,14 +6,14 @@ import {
   coordinatorDuration,
   coordinatorHostNow,
 } from "@t3tools/client-runtime/state/coordinator";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   coordinatorInText,
   type CoordinatorLabels,
   type CoordinatorSnapshot,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { formatUsd } from "@t3tools/shared/usageFormat";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Linking, ScrollView, View } from "react-native";

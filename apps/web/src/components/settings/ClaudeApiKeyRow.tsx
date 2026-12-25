@@ -1,5 +1,5 @@
 import { hasClaudeApiKey, withClaudeApiKey } from "@t3tools/client-runtime/provider-accounts";
-import type { ProviderInstanceConfig } from "@t3tools/contracts";
+import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 

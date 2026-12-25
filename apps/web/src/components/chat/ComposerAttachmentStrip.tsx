@@ -1,15 +1,10 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   ChatAttachment,
   ChatFileAttachment,
-  EnvironmentId,
-  ScopedThreadRef,
   SnapShotSource,
-} from "@t3tools/contracts";
-import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
-  isThreadIsolationRequired,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -22,10 +17,10 @@ import {
   KeyRoundIcon,
   PaperclipIcon,
   PlayIcon,
+  XIcon,
   ShieldIcon,
   ShieldOffIcon,
   ChevronDownIcon,
-  XIcon,
 } from "lucide-react";
 import { type ComponentProps, type Ref, useLayoutEffect, useRef, useState } from "react";
 
@@ -77,6 +72,9 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useAssetUrlState } from "../../assets/assetUrls";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { isThreadIsolationRequired } from "@t3tools/contracts/managedPolicy";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { sharedFolders } from "../settings/IsolationControls";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -84,7 +82,6 @@ import { ThreadIsolationEditor } from "./ThreadIsolationDialog";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
-import { useAssetUrlState } from "../../assets/assetUrls";
 
 function ComposerAttachmentUploadProgress({
   id,

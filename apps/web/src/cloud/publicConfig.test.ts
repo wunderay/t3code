@@ -2,7 +2,12 @@ import { DEFAULT_PRIVACY_PREFERENCES, setPrivacyPreferences } from "@t3tools/sha
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  getClientLabs,
+  getClientTelemetryTier,
   hasCloudPublicConfig,
+  relayTracingConsent,
+  setClientLabsReader,
+  setClientTelemetryTier,
   resolveCloudPublicConfig,
   resolveRelayTracingConfig,
 } from "./publicConfig.ts";
@@ -15,8 +20,31 @@ it("privacy mode prevents optional cloud activation and tracing despite baked co
   vi.stubEnv("VITE_RELAY_OTLP_TRACES_URL", "https://traces.example.test");
   vi.stubEnv("VITE_RELAY_OTLP_TRACES_DATASET", "fixture");
   vi.stubEnv("VITE_RELAY_OTLP_TRACES_TOKEN", "fixture");
+  setClientTelemetryTier("full");
+  setClientLabsReader(() => ["boringSidebarEnabled"]);
+  expect(getClientTelemetryTier()).toBe("off");
+  expect(getClientLabs()).toEqual([]);
+  setPrivacyPreferences({ ...DEFAULT_PRIVACY_PREFERENCES, productAnalytics: true });
+  expect(getClientTelemetryTier()).toBe("full");
+  expect(getClientLabs()).toEqual(["boringSidebarEnabled"]);
+  setClientTelemetryTier("off");
+  expect(getClientTelemetryTier()).toBe("off");
+  expect(getClientLabs()).toEqual([]);
   expect(hasCloudPublicConfig()).toBe(false);
   expect(resolveRelayTracingConfig()).toBeNull();
+});
+
+it("allows relay traces only while diagnostics and the device level both allow them", () => {
+  setClientTelemetryTier("full");
+  expect(getClientTelemetryTier()).toBe("off");
+  const interval = relayTracingConsent.current();
+  expect(interval).not.toBeNull();
+  setPrivacyPreferences({ ...DEFAULT_PRIVACY_PREFERENCES, productAnalytics: true });
+  expect(relayTracingConsent.current()).toBeNull();
+  setPrivacyPreferences({ ...DEFAULT_PRIVACY_PREFERENCES, diagnosticExports: true });
+  expect(relayTracingConsent.current()).not.toBe(interval);
+  setClientTelemetryTier("off");
+  expect(relayTracingConsent.current()).toBeNull();
 });
 
 beforeEach(() => {
@@ -25,6 +53,8 @@ beforeEach(() => {
 
 afterEach(() => {
   setPrivacyPreferences({ ...DEFAULT_PRIVACY_PREFERENCES });
+  setClientTelemetryTier(null);
+  setClientLabsReader(() => []);
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -68,6 +98,19 @@ describe("hasCloudPublicConfig", () => {
   });
 
   describe("browser origins", () => {
+    it("allows relay traces only while diagnostics and the device level both allow them", () => {
+      setClientTelemetryTier("full");
+      expect(getClientTelemetryTier()).toBe("off");
+      const interval = relayTracingConsent.current();
+      expect(interval).not.toBeNull();
+      setPrivacyPreferences({ ...DEFAULT_PRIVACY_PREFERENCES, productAnalytics: true });
+      expect(relayTracingConsent.current()).toBeNull();
+      setPrivacyPreferences({ ...DEFAULT_PRIVACY_PREFERENCES, diagnosticExports: true });
+      expect(relayTracingConsent.current()).not.toBe(interval);
+      setClientTelemetryTier("off");
+      expect(relayTracingConsent.current()).toBeNull();
+    });
+
     beforeEach(() => {
       vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", `pk_live_${btoa("clerk.example.com$")}`);
       vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "t3-relay");

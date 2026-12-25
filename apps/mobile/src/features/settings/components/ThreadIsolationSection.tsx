@@ -11,12 +11,9 @@ import {
   threadIsolationStatusText,
 } from "@t3tools/client-runtime/threadIsolation";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  isManagedSettingPath,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

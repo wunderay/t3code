@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { it, expect } from "vite-plus/test";
 import { rememberIsolation, draftIsolation, rememberNewThreads } from "./newThreadIsolation";
 it("keeps isolation choices local to a machine and the last ten threads, counting parallel models", () => {

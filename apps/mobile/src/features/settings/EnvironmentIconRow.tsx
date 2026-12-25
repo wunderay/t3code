@@ -1,12 +1,11 @@
 import type { MenuAction } from "@react-native-menu/menu";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthSettingsWriteScope,
   ENVIRONMENT_MACHINE_KINDS,
   isEnvironmentMachineKind,
-  resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type ServerConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
+import { resolveEnvironmentMachineKind, type ServerConfig } from "@t3tools/contracts/server";
 import { useGT, useMessages } from "gt-react-native";
 import {
   isAtomCommandInterrupted,

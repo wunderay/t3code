@@ -2,7 +2,7 @@ import {
   isMcpFailureDismissed,
   McpFailureDismissals,
 } from "@t3tools/client-runtime/mcp-failure-dismissals";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { readLocalStorageValue, subscribeLocalStorageKey } from "../hooks/useLocalStorage";
 import { mcpFailuresByEnvironmentAtom } from "./presentation";

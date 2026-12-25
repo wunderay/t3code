@@ -1,8 +1,5 @@
-import {
-  AuthSettingsWriteScope,
-  EnvironmentAuthorizationError,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 
 import { isSyncMember, type SettingsClient } from "./serverSettings.ts";

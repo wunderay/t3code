@@ -1,6 +1,8 @@
-import { AuthOrchestrationOperateScope, EnvironmentId, type EditorId } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EditorId } from "@t3tools/contracts/editor";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -41,7 +43,7 @@ vi.mock(import("../../state/use-atom-command"), async (importOriginal) => ({
   useAtomCommand: (() => state.run) as never,
 }));
 vi.mock(import("../../connection/catalog"), async (importOriginal) => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   const actual = await importOriginal();
   const catalogValueAtom = Atom.make({
     isReady: true,

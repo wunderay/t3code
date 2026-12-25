@@ -7,7 +7,8 @@ import {
   coordinatorRowState,
   coordinatorThreadFacts,
 } from "@t3tools/client-runtime/state/coordinator";
-import type { CoordinatorSnapshot, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { Link } from "@tanstack/react-router";
 import { msg, part, Plural, plural, T, useGT, useMessages, Var } from "gt-react";

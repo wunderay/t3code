@@ -1,13 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthOrchestrationReadScope,
-  CommandId,
-  ProjectId,
-  WS_METHODS,
-  type AgentSessionProjectCandidate,
-  type AgentSessionScanResult,
-} from "@t3tools/contracts";
+import type {
+  AgentSessionProjectCandidate,
+  AgentSessionScanResult,
+} from "@t3tools/contracts/agentSessions";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import * as Dialog from "../../components/ui/Dialog";

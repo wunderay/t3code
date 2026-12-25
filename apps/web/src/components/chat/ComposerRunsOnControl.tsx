@@ -1,16 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   CloudEnvironment,
   CloudEnvironmentListResult,
   CloudSessionCloud,
-  EnvironmentId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ThreadCloudRun,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/cloudSession";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { CloudIcon, PlusIcon, RefreshCwIcon, ScaleIcon, Settings2Icon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useMediaQuery } from "~/hooks/useMediaQuery";

@@ -1,9 +1,6 @@
-import {
-  type DeviceEasAccount,
-  type DeviceHostConfig,
-  type EnvironmentId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DeviceEasAccount, DeviceHostConfig } from "@t3tools/contracts/device";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

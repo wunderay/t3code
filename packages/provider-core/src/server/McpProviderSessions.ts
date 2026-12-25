@@ -1,29 +1,26 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Pure synchronous hashing keeps page matching bounded without a runtime dependency.
 import * as NodeCrypto from "node:crypto";
-import {
-  McpStartupFailure,
-  type ProviderApprovalPushHooks,
-  ProviderInstanceId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderApprovalPushHooks } from "@t3tools/contracts/providerPolicy";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import * as SynchronizedRef from "effect/SynchronizedRef";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 import type { McpProviderSessionConfig } from "./mcpSession.ts";
 import { randomUuidV4 } from "./randomUuid.ts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { McpStartupFailure } from "@t3tools/contracts/server";
+import * as Clock from "effect/Clock";
+import * as Schema from "effect/Schema";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 // Other providers may never consume these references.
 const MAX_KEPT_HTML_RENDERS = 64;
@@ -81,7 +78,24 @@ export const hashToolInput = (input: unknown): string => {
   return hashText(stableStringify(normalized));
 };
 
-type StartupFailure = McpStartupFailure & { readonly instanceId: ProviderInstanceId };
+type StartupFailure = McpStartupFailure & {
+  readonly instanceId: ProviderInstanceId;
+  readonly since: number;
+};
+type StartupStatus = Pick<McpStartupFailure, "canDisable" | "signIn">;
+type StartupFailureScope = Omit<StartupFailure, keyof StartupStatus>;
+
+interface WaitingThreads {
+  readonly threads: Map<ThreadId, StartupStatus>;
+  /** Whose report the row shows. */
+  shownBy?: ThreadId;
+}
+
+const sameStatus = (left: StartupStatus | undefined, right: StartupStatus) =>
+  left !== undefined &&
+  left.canDisable === right.canDisable &&
+  left.signIn?.threadId === right.signIn?.threadId &&
+  left.signIn?.providerThreadId === right.signIn?.providerThreadId;
 
 export class McpProviderSessions extends Context.Service<
   McpProviderSessions,
@@ -92,7 +106,7 @@ export class McpProviderSessions extends Context.Service<
       threadId: ThreadId,
       instanceId: ProviderInstanceId,
       name: string,
-      failure: Pick<McpStartupFailure, "canDisable" | "signIn"> | null,
+      failure: StartupStatus | null,
     ) => Effect.Effect<void>;
     readonly clearStartupFailures: (
       matches: (failure: StartupFailure) => boolean,
@@ -309,70 +323,85 @@ const failingKey = (
     failure.name,
   ]);
 
-const withFailure = <A extends StartupFailure>(current: ReadonlyArray<A>, failure: A) => {
-  const index = current.findIndex((entry) => failingKey(entry) === failingKey(failure));
-  const previous = current[index];
-  if (previous === undefined) return [...current, failure];
-  return previous.since === failure.since &&
-    previous.canDisable === failure.canDisable &&
-    previous.signIn?.providerThreadId === failure.signIn?.providerThreadId
-    ? current
-    : current.with(index, failure);
-};
-
 /** `disk` keeps the failures, so a restart neither looks like a new one nor hides a recovery. */
 const make = Effect.fn("McpProviderSessions.make")(function* (disk: KeyValueStore.KeyValueStore) {
   const failures = yield* SubscriptionRef.make<ReadonlyArray<StartupFailure>>([]);
   const keptStore = KeyValueStore.toSchemaStore(disk, KeptFailures);
-  const keptFailures = yield* SynchronizedRef.make<typeof KeptFailures.Type>(
-    yield* keptStore.get(FAILURES_KEY).pipe(
-      Effect.map(Option.getOrElse(() => [])),
-      Effect.catch((cause) =>
-        Effect.logWarning("Could not read the kept MCP failures", { cause }).pipe(Effect.as([])),
-      ),
+  // Only mutate this snapshot under the failures subscription lock. Reporting,
+  // signing in and persisting a row must agree on which threads still wait.
+  let keptFailures: typeof KeptFailures.Type = yield* keptStore.get(FAILURES_KEY).pipe(
+    Effect.map(Option.getOrElse(() => [])),
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not read the kept MCP failures", { cause }).pipe(Effect.as([])),
     ),
   );
-  const saveKept = (next: typeof KeptFailures.Type) =>
-    keptStore
-      .set(FAILURES_KEY, next)
-      .pipe(
-        Effect.catch((cause) => Effect.logWarning("Could not save the MCP failures", { cause })),
-      );
-  /** Returns the failure with the time its server began failing. */
-  const keepFailure = (failure: StartupFailure) =>
-    SynchronizedRef.modifyEffect(
-      keptFailures,
+  const updateFailures = (
+    forget: (entry: StartupFailure) => boolean,
+    change: (
+      rows: ReadonlyArray<StartupFailure>,
+      now: number,
+    ) => Option.Option<ReadonlyArray<StartupFailure>>,
+  ) =>
+    SubscriptionRef.updateSomeEffect(
+      failures,
       Effect.fnUntraced(function* (current) {
-        const key = failingKey(failure);
-        const since =
-          current.find((entry) => failingKey(entry) === key)?.since ??
-          (yield* Clock.currentTimeMillis);
-        const dated = { ...failure, since };
-        const next = withFailure(current, dated);
-        if (next !== current) yield* saveKept(next);
-        return [dated, next] as const;
+        const changed = change(current, yield* Clock.currentTimeMillis);
+        if (Option.isNone(changed) && !keptFailures.some(forget)) return changed;
+        // A failure from a previous process isn't displayed until reported again.
+        // A recovery can still retire it before the new process sees a failure.
+        const visible = Option.getOrElse(changed, () => current);
+        const active = new Set([...current, ...visible].map(failingKey));
+        const next = [
+          ...keptFailures.filter((entry) => !active.has(failingKey(entry)) && !forget(entry)),
+          ...visible,
+        ];
+        if (
+          next.length !== keptFailures.length ||
+          next.some((entry, i) => entry !== keptFailures[i])
+        ) {
+          keptFailures = next;
+          yield* keptStore
+            .set(FAILURES_KEY, next)
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not save the MCP failures", { cause }),
+              ),
+            );
+        }
+        return changed;
       }),
     );
-  /** These servers work again or changed: if one fails after this, that is a new failure. */
-  const clearStartupFailures = Effect.fn("McpProviderSessions.clearStartupFailures")(function* (
-    matches: (failure: StartupFailure) => boolean,
-  ) {
-    // After a restart a failure is listed only once its server fails again, but it is kept.
-    yield* SynchronizedRef.updateEffect(
-      keptFailures,
-      Effect.fnUntraced(function* (current) {
-        const next = current.filter((entry) => !matches(entry));
-        if (next.length === current.length) return current;
-        yield* saveKept(next);
-        return next;
-      }),
-    );
-    yield* SubscriptionRef.updateSome(failures, (current) =>
-      current.some(matches)
-        ? Option.some(current.filter((entry) => !matches(entry)))
-        : Option.none(),
-    );
-  });
+  // Settings shows one row per server; each thread still waiting on it keeps its own report here,
+  // so one thread recovering or signing in leaves the row to the others.
+  const waitingThreads = new WeakMap<StartupFailure, WaitingThreads>();
+  /**
+   * The row for the threads still waiting: `row` itself when what it shows still holds, none when
+   * nobody waits. A thread with no session on the instance starts a new process and reports again,
+   * so only `reporter`, whose report this is, may wait without one.
+   */
+  const shownFailure = (
+    row: StartupFailureScope | StartupFailure,
+    waiting: WaitingThreads,
+    sessions: ThreadStoreState["sessions"],
+    reporter?: ThreadId,
+  ): StartupFailure | undefined => {
+    // The row offers the latest sign-in, since a thread's plain failure can't use another's.
+    let shown: StartupStatus | undefined;
+    for (const [threadId, status] of waiting.threads) {
+      if (threadId !== reporter && sessions.get(threadId)?.providerInstanceId !== row.instanceId) {
+        waiting.threads.delete(threadId);
+      } else if (status.signIn !== undefined || shown?.signIn === undefined) {
+        shown = status;
+        waiting.shownBy = threadId;
+      }
+    }
+    if (shown === undefined) return undefined;
+    if ("canDisable" in row && sameStatus(row, shown)) return row;
+    const { instanceId, name, definedBy, projectId, since } = row;
+    const next: StartupFailure = { instanceId, name, definedBy, projectId, since, ...shown };
+    waitingThreads.set(next, waiting);
+    return next;
+  };
   const store = yield* Ref.make<ThreadStoreState>({
     sessions: new Map(),
     htmlRenders: new Map(),
@@ -406,10 +435,11 @@ const make = Effect.fn("McpProviderSessions.make")(function* (disk: KeyValueStor
         if (
           status === null &&
           (yield* SubscriptionRef.get(failures)).length === 0 &&
-          (yield* SynchronizedRef.get(keptFailures)).length === 0
+          keptFailures.length === 0
         )
           return;
-        const session = (yield* Ref.get(store)).sessions.get(threadId);
+        const { sessions } = yield* Ref.get(store);
+        const session = sessions.get(threadId);
         if (session?.subagent) return;
         const supplied = session?.tools?.servers.some((server) => server.name === name);
         const definedBy = !supplied
@@ -419,18 +449,71 @@ const make = Effect.fn("McpProviderSessions.make")(function* (disk: KeyValueStor
             : "settings";
         const projectId = definedBy === "settings" ? null : (session?.mcpProject?.id ?? null);
         const server = { instanceId, name, definedBy, projectId } as const;
-        if (status === null) {
-          yield* clearStartupFailures((entry) => failingKey(entry) === failingKey(server));
-          return;
-        }
-        const failure = yield* keepFailure({ ...server, ...status });
-        yield* SubscriptionRef.updateSome(failures, (current) => {
-          const next = withFailure(current, failure);
-          return next === current ? Option.none() : Option.some(next);
+        const key = failingKey(server);
+        yield* updateFailures(
+          (entry) => status === null && failingKey(entry) === key,
+          (current, now) => {
+            const index = current.findIndex((entry) => failingKey(entry) === key);
+            const row = current[index];
+            if (row === undefined && status === null) return Option.none();
+            const waiting: WaitingThreads = (row && waitingThreads.get(row)) ?? {
+              threads: new Map(),
+            };
+            // Another thread's report says nothing about a process that is still running without
+            // the server, so the row changes hands only when the thread it shows has gone.
+            const shownStays =
+              waiting.shownBy !== threadId &&
+              waiting.shownBy !== undefined &&
+              sessions.get(waiting.shownBy)?.providerInstanceId === instanceId;
+            if (status === null) {
+              waiting.threads.delete(threadId);
+              if (shownStays) return Option.none();
+            } else if (sameStatus(waiting.threads.get(threadId), status)) {
+              if (shownStays || waiting.shownBy === threadId) return Option.none();
+            } else {
+              waiting.threads.delete(threadId);
+              waiting.threads.set(threadId, status);
+            }
+            const next = shownFailure(
+              row ?? {
+                ...server,
+                since: keptFailures.find((entry) => failingKey(entry) === key)?.since ?? now,
+              },
+              waiting,
+              sessions,
+              threadId,
+            );
+            if (next === row) return Option.none();
+            if (next === undefined) return Option.some(current.toSpliced(index, 1));
+            return Option.some(row === undefined ? [...current, next] : current.with(index, next));
+          },
+        );
+      },
+    ),
+    clearStartupFailures: Effect.fn("McpProviderSessions.clearStartupFailures")(
+      function* (matches) {
+        const { sessions } = yield* Ref.get(store);
+        yield* updateFailures(matches, (current) => {
+          const next = current.flatMap((row) => {
+            const waiting = waitingThreads.get(row);
+            if (waiting === undefined) return matches(row) ? [] : [row];
+            let matched = false;
+            for (const [waitingThreadId, status] of waiting.threads) {
+              const { instanceId, name, definedBy, projectId, since } = row;
+              if (matches({ instanceId, name, definedBy, projectId, since, ...status })) {
+                waiting.threads.delete(waitingThreadId);
+                matched = true;
+              }
+            }
+            return matched ? (shownFailure(row, waiting, sessions) ?? []) : [row];
+          });
+          return next.length === current.length &&
+            next.every((row, index) => row === current[index])
+            ? Option.none()
+            : Option.some(next);
         });
       },
     ),
-    clearStartupFailures,
     set: Effect.fn("McpProviderSessions.set")(function (config) {
       return Ref.update(store, (current) => {
         const replaced =

@@ -4,13 +4,9 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/thread-history-merge";
 import { isRewindableCheckpoint } from "@t3tools/client-runtime/state/thread-revert";
-import type {
-  CommandId,
-  MessageId,
-  OrchestrationMessageContext,
-  OrchestrationV2Checkpoint,
-  RunId,
-} from "@t3tools/contracts";
+import type { CommandId, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import type { OrchestrationV2Checkpoint } from "@t3tools/contracts/orchestrationV2";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 
 import type { DraftComposerAttachment } from "../../lib/composerImages";

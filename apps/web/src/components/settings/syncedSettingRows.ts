@@ -57,6 +57,7 @@ export const SYNCED_SETTING_ROWS: Readonly<
   "send-shortcut": ["sendShortcut"],
   "follow-up-behavior": ["followUpBehavior"],
   "side-thread-open-target": ["sideThreadOpenTarget"],
+  "file-link-open-target": ["fileLinkOpenTarget"],
   "unpin-confirmation": ["confirmThreadUnpin"],
   "archive-confirmation": ["confirmThreadArchive"],
   "delete-confirmation": ["confirmThreadDelete"],

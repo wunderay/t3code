@@ -131,6 +131,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 
+  it.effect("requires ownership to add mode limits at the upstream head", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      yield* migrateTo();
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`ALTER TABLE scheduled_tasks DROP COLUMN mode_limit_json`;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+
+      yield* Effect.gen(function* () {
+        yield* ownT3Home();
+        const failure = yield* Effect.void.pipe(
+          Effect.provide(SqlitePersistence.layerCliConfig),
+          Effect.flip,
+        );
+        assert.instanceOf(failure, SqlitePersistence.ServerOwnsDatabaseError);
+      }).pipe(Effect.scoped);
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`SELECT mode_limit_json FROM scheduled_tasks LIMIT 0`;
+      }).pipe(Effect.provide(SqlitePersistence.layerCliConfig));
+      assert.equal(yield* latestRecordedMigrationId, BUILD_MIGRATION_HEAD);
+    }).pipe(Effect.provide(layerT3Home)),
+  );
+
   it.effect("rejects a newer schema before changing the journal mode or clearing statistics", () =>
     Effect.gen(function* () {
       const { dbPath } = yield* ServerConfig.ServerConfig;

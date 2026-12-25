@@ -1,7 +1,8 @@
-import type { EnvironmentId, PeerLinkSummary } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import type * as Cause from "effect/Cause";
 import type * as DateTime from "effect/DateTime";
-import type { AsyncResult } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { M } from "gt-i18n";
 
 import {

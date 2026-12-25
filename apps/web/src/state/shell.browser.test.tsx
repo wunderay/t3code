@@ -11,9 +11,12 @@ import {
   ShellSyncError,
 } from "@t3tools/client-runtime/state/shell";
 import { scopeRequiredError } from "@t3tools/client-runtime/rpc";
-import { AuthOrchestrationReadScope, EnvironmentId } from "@t3tools/contracts";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../test/render";

@@ -2,7 +2,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderInstanceConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
 
 import { deriveAvailableInstanceId, deriveInstanceId } from "./providerInstanceIds.ts";
 
@@ -110,7 +110,11 @@ export function apiKeyAccountParentId(
   instances: Readonly<Record<string, ProviderInstanceConfig>>,
 ): ProviderInstanceId | undefined {
   const driver = instances[instanceId]?.driver;
-  if (!driver || !instanceId.endsWith(API_KEY_SUFFIX)) return undefined;
+  if (
+    !instanceId.endsWith(API_KEY_SUFFIX) ||
+    !ACCOUNT_DRIVERS.some((item) => item.driver === driver)
+  )
+    return undefined;
   const parentId = instanceId.slice(0, -API_KEY_SUFFIX.length);
   // A default slot the user never configured has no entry; its id is the driver's.
   const parentDriver = instances[parentId]?.driver ?? (parentId === driver ? driver : undefined);

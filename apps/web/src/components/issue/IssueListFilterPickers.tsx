@@ -1,12 +1,11 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   ISSUE_CANDIDATES_QUERY_MAX_LENGTH,
-  type EnvironmentId,
   type IssueInvolvement,
   type IssueListState,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 import { FolderGit2Icon, LayersIcon, ListFilterIcon, TagIcon, UserIcon } from "lucide-react";
 import { T, useGT, plural, part } from "gt-react";
 import { useState, type ReactNode } from "react";
@@ -41,8 +40,8 @@ import { pullRequestLabelColor } from "../pullRequest/pullRequestList.logic";
 import {
   issueFilterAssigneeChoices,
   issueFilterLabelChoices,
-  issueHiddenProjectCount,
   matchesIssueFilterQuery,
+  issueHiddenProjectCount,
 } from "./IssueListFilterPickers.logic";
 
 /** One project with the keys of its copies on every machine. */
@@ -112,7 +111,15 @@ export function IssueFiltersMenu(props: {
               <FolderGit2Icon aria-hidden className="size-3.5" />
               <span className="flex-1">{gt`Projects`}</span>
               <span className="min-w-0 max-w-32 truncate text-xs text-muted-foreground">
-                {hiddenCount === 0 ? gt`All projects` : gt`${{ hidden: hiddenCount }} hidden`}
+                {hiddenCount === 0
+                  ? gt`All projects`
+                  : gt`${plural(
+                      { hidden: hiddenCount },
+                      {
+                        one: part`${{ hidden: hiddenCount }} hidden`,
+                        other: part`${{ hidden: hiddenCount }} hidden`,
+                      },
+                    )}`}
               </span>
             </MenuSubTrigger>
             <MenuSubPopup>

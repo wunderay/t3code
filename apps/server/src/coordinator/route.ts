@@ -1,13 +1,13 @@
 import * as Option from "effect/Option";
 import type {
-  OrchestrationV2ProviderTurn,
-  UsageTokenTotals,
   CoordinatorAssignment,
   CoordinatorCatalogModel,
   CoordinatorConfiguration,
   CoordinatorRouteSelection,
-  ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2ProviderTurn } from "@t3tools/contracts/orchestrationV2";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { UsageTokenTotals } from "@t3tools/contracts/usage";
 
 /** The router keys bench entries and outcomes by effort; a model without efforts is this one. */
 const NO_EFFORT = "default";

@@ -2,7 +2,7 @@ import {
   ClientSettingsSchema,
   DEFAULT_CLIENT_SETTINGS,
   type ClientSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import {
   deviceOnlyChange,
   type ImageSyncChoice,

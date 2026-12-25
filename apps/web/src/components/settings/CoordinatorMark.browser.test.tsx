@@ -1,8 +1,9 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { DEFAULT_COORDINATOR_LABELS } from "@t3tools/contracts";
+import { DEFAULT_COORDINATOR_LABELS } from "@t3tools/contracts/coordinator";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

@@ -1,11 +1,11 @@
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   MAX_THREAD_EVENT_DELAY_MINUTES,
   type ScheduledTask,
   type ScheduledTaskSchedule,
   type ScheduledTaskThreadEvent,
   type ScheduledTaskUpsertSchedule,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/scheduledTask";
 import { mSource, msg } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";
 

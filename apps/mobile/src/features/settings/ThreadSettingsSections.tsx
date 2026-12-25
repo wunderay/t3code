@@ -1,24 +1,23 @@
 import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
 import { T, useGT, useMessages } from "gt-react-native";
-import { SettingField } from "./components/SettingField";
 import { Button } from "../../components/ui/Button";
-import { SymbolView } from "../../components/ui/AppSymbol";
+import { Notice } from "../../components/ui/Notice";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
-  MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
-  AuthSettingsWriteScope,
-  isManagedSettingPath,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+  DEFAULT_SERVER_SETTINGS,
+  MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
+} from "@t3tools/contracts/settings";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { AutoSettleDaysField } from "./components/AutoSettleDaysField";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironments } from "../../state/environments";
@@ -31,11 +30,12 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import {
-  machineBetaLockReason,
   managedSettingReason,
   resolveMobileSettingsTargets,
   uniformMobileSetting,
+  machineBetaLockReason,
 } from "./settings-scoped-server";
+import { SettingField } from "./components/SettingField";
 
 export function SettingsLabsRouteScreen() {
   const m = useMessages();
@@ -51,51 +51,6 @@ export function SettingsLabsRouteScreen() {
   // Preference load errors resolve to empty preferences, so this only waits out the first read.
   if (!AsyncResult.isSuccess(preferences))
     return <SettingsScreen title={gt`Labs`}>{null}</SettingsScreen>;
-  if (preferences.value.labsWarningAccepted !== true) {
-    return (
-      <SettingsScreen title={gt`Labs`}>
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          className="flex-1"
-          contentContainerClassName="gap-9 px-8 pt-8 pb-6"
-        >
-          <View className="items-center gap-5">
-            <SymbolView name="flask" size={44} tintColorClassName="accent-warning-foreground" />
-            <Text className="text-center text-2xl font-t3-bold text-foreground">
-              {gt`Labs features are not stable`}
-            </Text>
-          </View>
-          <View className="gap-6">
-            <LabsWarningPoint
-              icon="hammer"
-              title={gt`Still being built`}
-              body={gt`Features here can change or go away in any update.`}
-            />
-            <LabsWarningPoint
-              icon="exclamationmark.triangle"
-              title={gt`Things can break`}
-              body={gt`Some act on your threads and machines, so expect rough edges.`}
-            />
-            <LabsWarningPoint
-              icon="slider.horizontal.3"
-              title={gt`You stay in control`}
-              body={gt`Turn on only what you want to try. You can turn any of them off here later.`}
-            />
-          </View>
-        </ScrollView>
-        <View className="px-6 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 18) + 6 }}>
-          <Button
-            tone="primary"
-            fullWidth
-            label={gt`I understand`}
-            onPress={() => {
-              void savePreferences({ labsWarningAccepted: true });
-            }}
-          />
-        </View>
-      </SettingsScreen>
-    );
-  }
 
   return (
     <SettingsScreen title={gt`Labs`}>
@@ -107,6 +62,16 @@ export function SettingsLabsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        {preferences.value.labsWarningAccepted ? null : (
+          <Notice
+            tone="warning"
+            icon="exclamationmark.triangle"
+            title={gt`These are EXPERIMENTAL features.`}
+            message={gt`Things here can break, change and disappear at any point`}
+            dismissLabel={gt`Dismiss`}
+            onDismiss={() => void savePreferences({ labsWarningAccepted: true })}
+          />
+        )}
         <View className="gap-3">
           <SettingsSection title={gt`Sidebar`}>
             <SettingsSwitchRow
@@ -164,6 +129,13 @@ export function SettingsLabsRouteScreen() {
           description={gt`Run workflows from this server’s workflows folder. Turning this off pauses runs until you turn it back on.`}
         />
         <MachineBetaSection
+          title={gt`Delete old tool calls`}
+          icon="trash"
+          capability="deleteOldToolCalls"
+          setting="deleteOldToolCalls"
+          description={gt`Permanently delete tool calls and reasoning after a subagent is idle for 2 days or another thread for 30 days, and long tool input and output from before a compaction after 2 days. Messages and answers stay. Runs only when the database is over 1 GiB.`}
+        />
+        <MachineBetaSection
           title={gt`Background compaction`}
           icon="arrow.down.right.and.arrow.up.left"
           setting="backgroundCompactionEnabled"
@@ -175,30 +147,8 @@ export function SettingsLabsRouteScreen() {
           setting="guestSharingEnabled"
           description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs T3 Connect on that machine. Turning it off stops every guest link.`}
         />
-        <MachineBetaSection
-          title={gt`MCP gateway`}
-          icon="server.rack"
-          setting="mcpGatewayEnabled"
-          description={gt`T3 Code handles HTTP MCP sign-in. Sign in again here if you signed in elsewhere. Once T3 Code knows the tools, Claude starts command servers on first use. To start a server every session, use Settings → Tools. Changes apply when the agent restarts.`}
-        />
       </ScrollView>
     </SettingsScreen>
-  );
-}
-
-function LabsWarningPoint(props: {
-  readonly icon: ComponentProps<typeof SymbolView>["name"];
-  readonly title: string;
-  readonly body: string;
-}) {
-  return (
-    <View className="flex-row gap-4">
-      <SymbolView name={props.icon} size={26} tintColorClassName="accent-primary-text" />
-      <View className="flex-1 gap-0.5">
-        <Text className="text-base font-t3-medium text-foreground">{props.title}</Text>
-        <Text className="text-base text-foreground-muted">{props.body}</Text>
-      </View>
-    </View>
   );
 }
 
@@ -434,10 +384,10 @@ export function NewThreadSettingsSection() {
 type MachineBetaSetting =
   | "fastWorktreeCheckout"
   | "workflowsEnabled"
+  | "deleteOldToolCalls"
   | "threadGroupsEnabled"
   | "backgroundCompactionEnabled"
-  | "guestSharingEnabled"
-  | "mcpGatewayEnabled";
+  | "guestSharingEnabled";
 
 /** One switch per connected machine that offers the beta, since each machine's own setting decides. */
 function MachineBetaSection({
@@ -449,7 +399,7 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability?: "fastWorktreeCheckout" | "threadGroups";
+  readonly capability?: "fastWorktreeCheckout" | "deleteOldToolCalls" | "threadGroups";
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {

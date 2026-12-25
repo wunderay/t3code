@@ -21,8 +21,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { SkeletonRows } from "../../components/ui/Loading";
-import { AddEnvironmentEmptyState } from "../connection/AddEnvironmentEmptyState";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useWorkspaceState } from "../../state/workspace";
@@ -34,15 +32,11 @@ import {
   usePullRequestListFilters,
   type PullRequestFilterMenu,
 } from "./PullRequestListFilters";
-import { awaitsEnvironment } from "@t3tools/client-runtime/state/workspace";
 import { SavedViewsMenu } from "../layout/workspace/SavedViewsMenu";
 import { pullRequestViewMatches } from "./pullRequestSavedViews";
 import { usePullRequestList } from "./usePullRequestList";
 import { usePullRequestListControls } from "./usePullRequestListControls";
 import { usePullRequestListActions } from "./usePullRequestListActions";
-import { usePullRequestCloseSelection } from "./PullRequestCloseSelection";
-import { useStableCallback } from "../../lib/useStableCallback";
-import { canBatchClosePullRequest } from "./pullRequestCloseSelection";
 import {
   distinctIgnoringCase,
   filterPullRequestList,
@@ -62,6 +56,12 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { SkeletonRows } from "../../components/ui/Loading";
+import { AddEnvironmentEmptyState } from "../connection/AddEnvironmentEmptyState";
+import { awaitsEnvironment } from "@t3tools/client-runtime/state/workspace";
+import { usePullRequestCloseSelection } from "./PullRequestCloseSelection";
+import { useStableCallback } from "../../lib/useStableCallback";
+import { canBatchClosePullRequest } from "./pullRequestCloseSelection";
 
 function PullRequestListError(props: { readonly message: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -187,6 +187,12 @@ export function PullRequestsScreen(
         environment.connectionState === "connected",
     ),
   );
+  // The header names the projects that refused the search, so an empty list is not "No results".
+  const searchFailed =
+    query !== "" &&
+    connectedTargets.length > 0 &&
+    result.error === null &&
+    result.data.errors.length > 0;
   const { actions, select, busyKey, writableEnvironments } = usePullRequestListActions(
     connectedTargets.map((target) => target.environmentId),
     result.updateEntry,
@@ -265,7 +271,7 @@ export function PullRequestsScreen(
   });
   const filters = usePullRequestListFilters({
     environments: environments.map((item) => ({
-      id: String(item.environmentId),
+      id: item.environmentId,
       label: item.environmentLabel,
     })),
     environmentId,
@@ -484,7 +490,7 @@ export function PullRequestsScreen(
               detail
               className={sidebar ? "min-h-21 px-3" : "min-h-21"}
             />
-          ) : (
+          ) : searchFailed ? null : (
             <View className="px-8 py-12">
               <EmptyState
                 title={

@@ -2,7 +2,7 @@ import {
   filterSearchableThreads,
   threadTitleMatchesQuery,
 } from "@t3tools/client-runtime/state/thread-search";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { mSource, type M } from "gt-react-native";
 
 import type { DraftComposerAttachment } from "../../lib/composerImages";

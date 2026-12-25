@@ -1,12 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Reads the clients' source to compare the server methods they call.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import { CoordinatorCommand } from "@t3tools/contracts/coordinator";
 import {
-  CoordinatorCommand,
   OrchestrationV2Command,
   ORCHESTRATION_V2_WS_METHODS,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { expect, it } from "vite-plus/test";
 
 // The owner's rule (2026-12-11): mobile has desktop's features, since the server does the work.
@@ -19,7 +19,10 @@ import { expect, it } from "vite-plus/test";
 
 // Units web or desktop uses that make sense only on the machine running the server or
 // in the desktop shell, each with why. Never a feature a phone or tablet could reasonably offer.
-const HOST_ONLY: Readonly<Record<string, string>> = {};
+const HOST_ONLY: Readonly<Record<string, string>> = {
+  [WS_METHODS.serverReportClientError]:
+    "Window errors from web and Electron only, as required by ServerReportClientErrorInput.",
+};
 
 // Units web uses and mobile does not yet, each with what mobile lacks. Only shrinks: a new web
 // call is called from mobile or listed in HOST_ONLY, and KNOWN_GAPS_COUNT only lowers.

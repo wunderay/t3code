@@ -1,9 +1,10 @@
-import { GitCommandError } from "@t3tools/contracts";
+import { GitCommandError } from "@t3tools/contracts/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
@@ -14,6 +15,7 @@ import { leaveIsolatedFolder } from "./isolatedFolders.ts";
 const INDEX_LIST_MAX_BYTES = 64 * 1024 * 1024;
 const STATUS_CHECK_MAX_BYTES = 64 * 1024;
 const STDERR_TAIL_CHARS = 2000;
+const encodeFolders = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const CREATION_LOCK_REASON =
   /^t3-create-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // Git's own removal and the checks that mirror it share one bound.
@@ -57,13 +59,17 @@ export const isLinkedWorktree = Effect.fn("WorktreeRemoval.isLinkedWorktree")(fu
 
 /**
  * Removing a worktree with `node_modules` in the server process would stall its other file I/O
- * for minutes. A child process does it instead, or returns why it could not (see
- * `removeWorktreeContents` and `recoverWorktreeContents`).
+ * for minutes. A child process removes the folders instead, or leaves them as they were and
+ * returns why (see `worktreeContentsWorker.ts`).
  */
 export const runContentsWorker = Effect.fn("WorktreeRemoval.runContentsWorker")(function* (
-  command: "__remove-worktree-contents" | "__recover-worktree-contents",
-  folder: string,
+  command:
+    | "__remove-worktree-contents"
+    | "__recover-worktree-contents"
+    | "__remove-rebuildable-folders",
+  input: string,
 ) {
+  const stdin = command === "__remove-rebuildable-folders";
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   // In a bundle import.meta.url is bin.mjs; development and tests use this source module.
@@ -75,10 +81,12 @@ export const runContentsWorker = Effect.fn("WorktreeRemoval.runContentsWorker")(
   const child = yield* spawner.spawn(
     ChildProcess.make(
       yield* HostProcess.ExecutablePath,
-      [...((yield* HostProcess.IsExecutable) ? [] : [entry]), command, folder],
+      [...((yield* HostProcess.IsExecutable) ? [] : [entry]), command, ...(stdin ? [] : [input])],
       {
         env: { ...(yield* HostProcess.Environment), ELECTRON_RUN_AS_NODE: "1" },
-        stdin: "ignore",
+        stdin: stdin
+          ? { stream: Stream.encodeText(Stream.make(input)), endOnDone: true }
+          : "ignore",
         stdout: "ignore",
         stderr: "pipe",
       },
@@ -92,6 +100,31 @@ export const runContentsWorker = Effect.fn("WorktreeRemoval.runContentsWorker")(
     ? undefined
     : stderr.trim().slice(-STDERR_TAIL_CHARS) || `exited with code ${exitCode}`;
 }, Effect.scoped);
+
+export class RebuildableFoldersRemovalError extends Schema.TaggedError<RebuildableFoldersRemovalError>()(
+  "RebuildableFoldersRemovalError",
+  { worktreePath: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "Could not delete installed packages and build output";
+  }
+}
+
+/** Deletes folders inside a worktree that stays (see `removeRebuildableFolders`). */
+export const removeWorktreeRebuildableFolders = Effect.fn(
+  "WorktreeRemoval.removeRebuildableFolders",
+)(function* (worktreePath: string, folders: ReadonlyArray<string>) {
+  const failed = (cause: unknown) => new RebuildableFoldersRemovalError({ worktreePath, cause });
+  const failure = yield* runContentsWorker(
+    "__remove-rebuildable-folders",
+    yield* encodeFolders(folders).pipe(Effect.orDie),
+  ).pipe(
+    Effect.mapError(failed),
+    // Synchronous spawn throws arrive as defects.
+    Effect.catchDefect((cause) => Effect.fail(failed(cause))),
+  );
+  if (failure !== undefined) return yield* failed(failure);
+});
 
 /**
  * Git drops a worktree's metadata even when it fails to delete the folder partway, leaving a

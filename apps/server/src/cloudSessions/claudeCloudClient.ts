@@ -1,10 +1,12 @@
-import { CloudSessionError } from "@t3tools/contracts";
+import { CloudSessionError } from "@t3tools/contracts/cloudSession";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { SESSION_URL, TRUST_PROMPT } from "../coordinator/cloud/claudeCloud.ts";
 import * as ProcessRunner from "../processRunner.ts";

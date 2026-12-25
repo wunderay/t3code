@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Fiber from "effect/Fiber";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
@@ -304,6 +304,7 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
     renameSession: () => Effect.void,
     stopTask: () => Effect.void,
     backgroundTasks: () => Effect.succeed(false),
+    hasListeningServer: Effect.succeed(false),
     mcpServerStatus: Effect.succeed([]),
     readMcpResource: () => unsupported("readMcpResource"),
     mcpAuthenticate: () => unsupported("mcpAuthenticate"),

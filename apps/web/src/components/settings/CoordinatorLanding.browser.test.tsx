@@ -1,6 +1,8 @@
-import { DEFAULT_COORDINATOR_LABELS, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_COORDINATOR_LABELS } from "@t3tools/contracts/coordinator";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -37,6 +39,7 @@ vi.mock(import("../../state/primaryEnvironment"), () => ({
 // Projects as a cached shell holds them before the connection opens.
 vi.mock(import("../../state/entities"), () => ({
   readProject: () => project as never,
+  readProjects: () => [project] as never,
   useProjects: () => [project] as never,
   useShellsAnswer: () => KNOWN,
   useVisibleThreadShells: () => [],

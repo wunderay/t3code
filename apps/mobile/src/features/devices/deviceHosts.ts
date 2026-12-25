@@ -3,9 +3,8 @@ import {
   SshDeviceHostConfig,
   SimlockDeviceHostConfig,
   type DeviceHostConfig,
-  type ServerSettings,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/device";
+import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 
 const isSsh = Schema.is(SshDeviceHostConfig);

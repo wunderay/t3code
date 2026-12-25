@@ -8,8 +8,8 @@ import {
   ThreadFamilySort,
   type ThreadFamilyRelationship,
 } from "@t3tools/client-runtime/state/thread-family-sort";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";

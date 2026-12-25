@@ -82,6 +82,18 @@ describe("check:changed", () => {
       }),
   );
 
+  it("selects the Nitro and Copilot test tasks for scoped changes", () => {
+    const packages = readWorkspace();
+    for (const [file, name] of [
+      ["apps/mobile-nitro/src/App.tsx", "@t3tools/mobile-nitro"],
+      ["packages/provider-copilot/src/server/adapter.ts", "@t3tools/provider-copilot"],
+    ] as const) {
+      const { test, test_packages } = decide([file], packages, false).outputs;
+      assert.isTrue(test, file);
+      assert.include(test_packages.split(" "), name, file);
+    }
+  });
+
   it("opens the built desktop app only for startup, settlement, and sidebar changes", () => {
     const packages = readWorkspace();
     const launches = (file: string) => decide([file], packages, false).outputs.desktop_launch;

@@ -1,15 +1,11 @@
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type ScopedThreadRef,
-  type ServerSettings,
-  DEFAULT_SERVER_SETTINGS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -21,6 +17,7 @@ import {
   removeThreadDetailsExpanded,
   setThreadDetailsExpanded,
 } from "../threadDetailsExpandedStore";
+import { type ServerSettings, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 
 const state = vi.hoisted(() => ({
   serverConfig: {
@@ -152,7 +149,7 @@ vi.mock("../state/orchestration", () => ({
 }));
 vi.mock("../state/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../state/server")>();
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   return {
     ...actual,
     environmentServerConfigsAtom: Atom.make(new Map([["secondary", state.serverConfig]])),

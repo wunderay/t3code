@@ -19,7 +19,6 @@ import {
   projectPlace,
   selectNewThreadProject,
 } from "@t3tools/client-runtime/state/project-grouping";
-import type { HomeProjectScope } from "@t3tools/client-runtime/state/home-project-scopes";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import {
   isAtomCommandInterrupted,
@@ -37,9 +36,8 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { useProjects, useServerConfigs } from "../../state/entities";
-import { appAtomRegistry } from "../../state/atom-registry";
+import { readNewThreadProject } from "../../state/new-thread-project";
 import { projectEnvironment } from "../../state/projects";
-import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { retargetSavedNewTaskDraft } from "../../state/use-composer-drafts";
 import { useRemoteConnectionStatus } from "../../state/use-remote-environment-registry";
@@ -51,6 +49,9 @@ import { useIncomingShare } from "../sharing/IncomingShareProvider";
 import { useNewTaskFlow } from "./new-task-flow-provider";
 import { filterProjectScopes, resolveNewTaskScratchOption } from "./new-task-project-selection";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import type { HomeProjectScope } from "@t3tools/client-runtime/state/home-project-scopes";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentThreadShells } from "../../state/threads";
 import {
   createNewTaskProjectPicker,
   resolveNewTaskProjectSelection,
@@ -330,7 +331,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       connectedEnvironmentIds,
       threads: appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
     });
-    if (project) void projectPicker.choose(project, selectProject);
+    if (project) void projectPicker.choose(readNewThreadProject(project), selectProject);
   }
 
   async function startScratch(): Promise<void> {

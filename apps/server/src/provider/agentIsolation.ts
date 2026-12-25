@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { AgentIsolation, AgentIsolationError } from "@t3tools/shared/AgentIsolation";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

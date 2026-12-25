@@ -1,4 +1,4 @@
-import type { PrivacyPreferences } from "@t3tools/contracts";
+import type { PrivacyPreferences } from "@t3tools/contracts/settings";
 
 export const DEFAULT_PRIVACY_PREFERENCES: PrivacyPreferences = {
   productAnalytics: false,

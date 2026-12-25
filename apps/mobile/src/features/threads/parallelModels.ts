@@ -1,4 +1,5 @@
-import { CommandId, MessageId, ThreadId, type ModelSelection } from "@t3tools/contracts";
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { sandboxDefaults } from "../../lib/newThreadIsolation";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";

@@ -10,7 +10,7 @@ import {
   coordinatorInText,
   coordinatorName,
   describeCoordinatorGrant,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import {
   capitalizedLabel,
   coordinatorAvailabilityLine,
@@ -19,11 +19,8 @@ import {
   coordinatorFailure,
 } from "@t3tools/client-runtime/state/coordinator";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  type CoordinatorCommand,
-  type CoordinatorSnapshot,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorCommand, CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import * as Cause from "effect/Cause";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { Fragment, useState } from "react";

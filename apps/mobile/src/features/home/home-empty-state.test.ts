@@ -1,3 +1,12 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  type WorkspaceEnvironment,
+  type WorkspaceState,
+  projectWorkspaceState,
+} from "../../state/workspaceModel";
+import { deriveHomeEmptyState } from "./home-empty-state";
 import {
   AVAILABLE_CONNECTION_STATE,
   BearerConnectionTarget,
@@ -13,18 +22,13 @@ import {
   ShellSyncError,
 } from "@t3tools/client-runtime/state/shell";
 import { awaitsThreads, everyMachineAnswered } from "@t3tools/client-runtime/state/workspace";
-import { EnvironmentAuthorizationError, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it } from "vite-plus/test";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { createWorkspaceConnectionAtoms } from "../../state/workspace-connection-atoms";
-import {
-  projectWorkspaceState,
-  type WorkspaceEnvironment,
-  type WorkspaceState,
-} from "../../state/workspaceModel";
-import { deriveHomeEmptyState } from "./home-empty-state";
 import { workspaceConnectionStatusPresentation } from "./workspace-connection-status";
 
 function connectingEnvironment(

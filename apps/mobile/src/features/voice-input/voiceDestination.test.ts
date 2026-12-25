@@ -1,15 +1,12 @@
-import { decodeSpeechPcmRequest } from "@t3tools/shared/speech";
-import {
-  EnvironmentId,
-  ProjectId,
-  DEFAULT_SERVER_SETTINGS,
-  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { chooseVoiceDestination, voiceGrantAtom, voiceRouteAtom } from "./voiceDestination";
 import { readVoiceGrant } from "./voiceGrantStorage";
+import { decodeSpeechPcmRequest } from "@t3tools/shared/speech";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@t3tools/contracts/speech";
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn<() => Promise<string | null>>(async () => null),
@@ -44,7 +41,7 @@ vi.mock("../../lib/uuid", () => {
 });
 vi.mock("../../lib/protectedData", () => ({ whenProtectedDataAvailable: async () => {} }));
 vi.mock("../../connection/runtime", async () => ({
-  connectionAtomRuntime: Atom.runtime((await import("effect/http")).FetchHttpClient.layer),
+  connectionAtomRuntime: Atom.runtime((await import("effect/http/FetchHttpClient")).layer),
 }));
 vi.mock("../../state/presentation", () => ({
   environmentPresentations: {

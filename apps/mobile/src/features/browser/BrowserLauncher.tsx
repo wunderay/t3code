@@ -1,15 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
-import {
-  type EnvironmentId,
-  type ScopedProjectRef,
-  type ThreadId,
-  type PreviewSessionSnapshot,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
 import { mergeServers } from "@t3tools/shared/preview";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { BrowserSearch } from "./BrowserSearch";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

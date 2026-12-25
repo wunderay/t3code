@@ -1,8 +1,8 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import { mergeServers, type PreviewableServer } from "@t3tools/shared/preview";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import { useDiscoveredPortsState } from "~/portDiscoveryState";
+import { mergeServers, type PreviewableServer } from "@t3tools/shared/preview";
 
 export { mergeServers, type PreviewableServer };
 

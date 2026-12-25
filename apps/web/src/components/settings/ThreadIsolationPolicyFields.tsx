@@ -1,8 +1,8 @@
-import {
-  type ThreadIsolationBackendChoice,
-  type ThreadIsolationOverride,
-  type ThreadIsolationStatus,
-} from "@t3tools/contracts";
+import type { ThreadIsolationStatus } from "@t3tools/contracts/server";
+import type {
+  ThreadIsolationBackendChoice,
+  ThreadIsolationOverride,
+} from "@t3tools/contracts/settings";
 import { useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 

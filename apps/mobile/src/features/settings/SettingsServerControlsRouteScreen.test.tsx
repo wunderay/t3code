@@ -1,12 +1,8 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProjectId,
-  ProviderInstanceId,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
-import type { ReactNode } from "react";
-import { act } from "react";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { type ReactNode, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -72,7 +68,7 @@ vi.mock("./CoordinatorSection", () => ({
   ),
 }));
 vi.mock("../../state/coordinator", async () => {
-  const { DEFAULT_COORDINATOR_LABELS } = await import("@t3tools/contracts");
+  const { DEFAULT_COORDINATOR_LABELS } = await import("@t3tools/contracts/coordinator");
   return { useCoordinatorLabels: () => DEFAULT_COORDINATOR_LABELS };
 });
 vi.mock("./components/IssueTrackerSection", () => ({ IssueTrackerSection: () => null }));
@@ -127,6 +123,7 @@ vi.mock("../../components/ui/AppText", () => ({
     />
   ),
 }));
+vi.mock("../../components/ui/Notice", () => ({ Notice: () => null }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({
     label,
@@ -226,6 +223,7 @@ function environment(environmentId: string, label: string) {
         sidebarAutoSettleOnMerge: false,
       },
       environment: {
+        platform: { machine: "server" },
         capabilities: {
           projectSettingsOverrides: true,
           threadAutoSettlement: true,

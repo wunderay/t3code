@@ -1,4 +1,4 @@
-import { CoordinatorError } from "@t3tools/contracts";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

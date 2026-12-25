@@ -1,4 +1,4 @@
-import { HttpServer } from "effect/http";
+import * as HttpServer from "effect/http/HttpServer";
 import * as NetAddress from "effect/net/NetAddress";
 
 const endpointHost = (address: NetAddress.IpAddress): string =>

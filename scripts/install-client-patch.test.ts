@@ -5,7 +5,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { Command } from "effect/cli";
+import * as Command from "effect/cli/Command";
 
 import { encodeTrust, hashClientBuild, liveClient } from "../apps/desktop/src/window/liveClient.ts";
 import { command, rollBackWindow } from "./install-client-patch.ts";

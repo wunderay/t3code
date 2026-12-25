@@ -7,7 +7,8 @@ import {
   type UpdateScreenText,
   updateVersionsText,
 } from "@t3tools/client-runtime/state/updateScreen";
-import type { DatabaseMigrationProgress, DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
+import type { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import { useGT, useMessages } from "gt-react";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";

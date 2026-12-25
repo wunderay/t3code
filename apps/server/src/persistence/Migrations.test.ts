@@ -10,7 +10,7 @@ import * as Ref from "effect/Ref";
 import * as Logger from "effect/Logger";
 import * as Console from "effect/Console";
 import * as NodeUtil from "node:util";
-import type { DatabaseMigrationProgress as Progress } from "@t3tools/contracts";
+import type { DatabaseMigrationProgress as Progress } from "@t3tools/contracts/server";
 import {
   databaseMigrationProgress,
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
@@ -146,6 +146,50 @@ describe("runMigrations", () => {
       const failure = yield* Effect.flip(runMigrations());
       assert.equal(failure._tag, "MigrationError");
       assert.include(failure.message, `${newerMigrationId}_NewerV2Migration`);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("keeps the fork's task limits and installs upstream's index at 174", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 173 });
+      yield* sql`
+        INSERT INTO effect_sql_migrations (migration_id, name) VALUES (174, 'UnrelatedMigration')
+      `;
+      const conflict = yield* Effect.flip(runMigrations());
+      assert.include(conflict.message, "174_DeletedThreadIndex (recorded: UnrelatedMigration)");
+      yield* sql`UPDATE effect_sql_migrations SET name = 'ScheduledTaskModeLimit' WHERE migration_id = 174`;
+      const missing = yield* Effect.flip(runMigrations());
+      assert.include(missing.message, "mode_limit_json");
+
+      const limit = '{"runtimeMode":"approval-required","interactionMode":"plan"}';
+      yield* sql`ALTER TABLE scheduled_tasks ADD COLUMN mode_limit_json TEXT`;
+      yield* sql`
+        INSERT INTO scheduled_tasks (
+          task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
+          model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
+          created_at, updated_at, last_run_status, run_count, mode_limit_json
+        ) VALUES (
+          'task', 'task', 'Run task', 1, '{}', 'project', '{}', '{}', 'approval-required', 'plan',
+          'agent', 'mcp', '2026-12-01', '2026-12-01', 'never', 0, ${limit}
+        )
+      `;
+      assert.deepStrictEqual(
+        yield* runMigrations(),
+        migrationManifest.filter(([id]) => id >= 174),
+      );
+      assert.deepStrictEqual(yield* history, migrationManifest);
+      assert.deepStrictEqual(
+        yield* sql`SELECT mode_limit_json, created_from_json FROM scheduled_tasks WHERE task_id = 'task'`,
+        [{ mode_limit_json: limit, created_from_json: null }],
+      );
+      assert.lengthOf(
+        yield* sql`
+          SELECT name FROM sqlite_schema WHERE type = 'index'
+          AND name = 'orchestration_v2_projection_threads_deleted_idx'
+        `,
+        1,
+      );
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

@@ -1,4 +1,5 @@
-import { threadIssueKeysEqual, type EnvironmentId, type ThreadIssueKey } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { threadIssueKeysEqual, type ThreadIssueKey } from "@t3tools/contracts/issue";
 
 /**
  * Threads an issue can be linked to: the environment's unarchived threads that do not link it yet

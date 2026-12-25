@@ -1,12 +1,13 @@
-import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import {
-  awaitsEnvironment,
   leftOutEnvironmentIds,
   type WorkspaceEnvironment,
+  awaitsEnvironment,
 } from "./workspace.ts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 
 function machine(id: string, overrides: Partial<WorkspaceEnvironment>): WorkspaceEnvironment {
   return {

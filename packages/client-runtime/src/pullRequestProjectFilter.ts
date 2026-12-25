@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 
 import type { EnvironmentProject } from "./state/models.ts";
 import { buildProjectGroups } from "./state/projectGrouping.ts";

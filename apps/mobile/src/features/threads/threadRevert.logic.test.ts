@@ -1,4 +1,4 @@
-import { CommandId, MessageId, RunId } from "@t3tools/contracts";
+import { CommandId, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

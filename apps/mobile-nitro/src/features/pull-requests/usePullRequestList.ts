@@ -6,15 +6,17 @@ import {
   pullRequestPendingEditsAtom,
   pullRequestPendingEditsFor,
 } from "@t3tools/client-runtime/state/pull-requests";
-import { awaitsFirstAnswer } from "@t3tools/client-runtime/state/shell";
 import {
   executeAtomQuery,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestDiffStat } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestDiffStat } from "@t3tools/contracts/pullRequest";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg } from "gt-i18n";
 import { useMemo, useState } from "react";
 
@@ -40,6 +42,7 @@ import {
   shownPullRequestListPages,
   withShownPullRequestStats,
 } from "./pullRequestList.ts";
+import { awaitsFirstAnswer } from "@t3tools/client-runtime/state/shell";
 
 // Keep diff-stat backfills small so a single list render never saturates the host with 100 lookups.
 const STATS_BATCH_SIZE = 15;
@@ -68,10 +71,12 @@ const sourcesFamily = Atom.family((key: string) => {
       return {
         target,
         result,
-        awaited: awaitsFirstAnswer(
-          result,
-          get(environmentPresentations.connectionPhaseAtom(target.environmentId)) === "connected",
-        ),
+        awaited:
+          result._tag !== "Failure" &&
+          awaitsFirstAnswer(
+            result,
+            get(environmentPresentations.connectionPhaseAtom(target.environmentId)) === "connected",
+          ),
         pages:
           pages === null
             ? null

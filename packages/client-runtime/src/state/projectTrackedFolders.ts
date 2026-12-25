@@ -1,8 +1,5 @@
-import {
-  PROJECT_TRACKED_FOLDERS_MAX,
-  type ProjectTrackedFolder,
-  type WorkspaceScannedFolder,
-} from "@t3tools/contracts";
+import { PROJECT_TRACKED_FOLDERS_MAX, type ProjectTrackedFolder } from "@t3tools/contracts/project";
+import type { WorkspaceScannedFolder } from "@t3tools/contracts/workspaceFolders";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { fileBasename, isAbsolutePath } from "@t3tools/shared/path";
 
