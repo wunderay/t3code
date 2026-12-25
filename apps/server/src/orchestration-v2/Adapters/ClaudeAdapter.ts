@@ -5884,6 +5884,12 @@ function isOverloadedResult(result: SDKResultMessage): boolean {
   return result.subtype === "success" && result.api_error_status === 529;
 }
 
+function claudeAuthStatus(result: SDKResultMessage) {
+  if (result.subtype !== "success") return;
+  const status = result.api_error_status;
+  return status === 401 || status === 403 ? status : undefined;
+}
+
 function terminalStatusFromResult(
   message: SDKResultMessage,
   failureHint?: string,
@@ -6129,13 +6135,14 @@ function providerFailureFromResult(
     (message.subtype === "success" && message.api_error_status === 429) || usageLimited
       ? "usage_limit"
       : "provider_error";
-  const listedError = resultUserFacingError(message);
+  const listedError =
+    claudeAuthStatus(message) === undefined ? resultUserFacingError(message) : undefined;
+  // An unlabelled gateway response can contain private data instead of a CLI explanation.
   const apiErrorMessage =
     message.subtype === "success" &&
     message.terminal_reason === "api_error" &&
-    (message.is_error
-      ? message.result.trim().length > 0
-      : message.result.trim().startsWith("API Error:"))
+    (message.result.trim().startsWith("API Error:") ||
+      (message.is_error && message.api_error_status != null && message.result.trim().length > 0))
       ? withoutTrailingHighSurrogate(
           makeProviderFailure({
             message: message.result,
@@ -15361,9 +15368,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               (message.terminal_reason == null ||
                 message.terminal_reason === "api_error" ||
                 message.terminal_reason === "blocking_limit");
-            // The CLI also labels 403 authentication_failed; show its text because login cannot grant access.
-            const permissionDenied =
-              message.subtype === "success" && message.api_error_status === 403;
             const rewrittenVersion = claudeRewrittenVersion(message, liveQuery.claudeCodeVersion);
             const endpointHost =
               rewrittenVersion === undefined
@@ -15382,12 +15386,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               endpointHost === undefined
                 ? undefined
                 : `The custom API endpoint ${endpointHost} reported Claude Code ${rewrittenVersion}, but this session runs Claude Code ${liveQuery.claudeCodeVersion}. Running claude update will not fix this; the endpoint or a proxy behind it rewrote the version.`;
-            const failureHint = permissionDenied
-              ? message.result
-              : (context.authenticationFailureMessage ??
-                (usageLimited
+            // The CLI also labels 403 authentication_failed, but login cannot grant access.
+            const authStatus = claudeAuthStatus(message);
+            const failureHint =
+              (authStatus === 403 ? undefined : context.authenticationFailureMessage) ??
+              (authStatus !== undefined
+                ? providerFailureDetail(undefined, authStatus)
+                : usageLimited
                   ? "Claude usage limit reached. Send the message again once the limit resets."
-                  : rewrittenVersionError));
+                  : rewrittenVersionError);
             // Usage-limited /compact reports success; fail it so queued messages wait for the limit to clear.
             const limitedCompaction =
               usageLimited && message.subtype === "success" && message.local_command === "compact"

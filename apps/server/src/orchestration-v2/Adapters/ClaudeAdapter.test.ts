@@ -6789,6 +6789,18 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       expectedCode: "api_error_401",
     },
     {
+      name: "a permission failure with no terminal reason or safe body",
+      isError: true,
+      result: "private response",
+      errors: ["private gateway detail"],
+      apiErrorStatus: 403,
+      terminalReason: undefined,
+      expected:
+        "The provider denied access (HTTP 403). Check the account's permissions for this request.",
+      expectedClass: "provider_error" as const,
+      expectedCode: "api_error_403",
+    },
+    {
       name: "success-shaped result with api_error terminalReason",
       isError: false,
       result: "Provider failure details.",
