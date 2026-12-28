@@ -255,10 +255,19 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
           contextId: ComposerContextId.make("thread_removed"),
           threadId: ThreadId.make("thread:removed"),
         } as const;
+        const profile = {
+          version: 1,
+          kind: "personalization",
+          contextId: ComposerContextId.make("personalization_1"),
+          label: "Profile",
+          payload: { userInstructions: "Be concise" },
+        } as const;
         const items = [
           {
             ...followUp,
-            context: { version: 1, records: [attached, attached, unreferenced] } as const,
+            text:
+              followUp.text + "\n\n[Profile](t3-context://v1/personalization/personalization_1)",
+            context: { version: 1, records: [attached, attached, unreferenced, profile] } as const,
           },
         ];
         const handoff = yield* service.prepareProviderHandoff({
@@ -300,6 +309,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
           expected,
         );
         assert.include(handoff.summaryText, expected[0]!);
+        assert.notInclude(handoff.summaryText, "personalization_1");
       }),
   );
 });

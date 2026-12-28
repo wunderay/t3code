@@ -22,12 +22,14 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { useRouter } from "@tanstack/react-router";
 import { type M, useMessages, msg } from "gt-react";
 
+import { scopeKey, setThreadProfile, usePersonalization } from "../lib/personalization";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
   isThreadTriageAction,
   threadActionRequiresOperate,
+  threadPersonalityItems,
   type ThreadActionMenuId,
   type ThreadActionMenuState,
 } from "../components/threadActionMenu.logic";
@@ -76,6 +78,8 @@ function failureToast(title: string, error: unknown, m: M) {
 export function useThreadActionMenu(input: {
   readonly threadRef: ScopedThreadRef | null;
   readonly projectCwd: string | null;
+  readonly selectedProvider?: string | undefined;
+  readonly draft?: { readonly onOpenProjectSettings?: (() => void) | undefined } | undefined;
   /** Omitted where no inline title editor is rendered; the rename item is then disabled. */
   readonly onStartRename?: (() => void) | undefined;
   readonly onFind?: ((threadRef: ScopedThreadRef) => void) | undefined;
@@ -84,6 +88,10 @@ export function useThreadActionMenu(input: {
   readonly shortcutLabel?: ThreadActionMenuState["shortcutLabel"];
 }) {
   const m = useMessages();
+  const [preferences] = usePersonalization();
+  const hasPersonality =
+    preferences.enabled &&
+    (!input.selectedProvider || preferences.providers[input.selectedProvider]?.profile !== "off");
   const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest, shortcutLabel } = input;
   const router = useRouter();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -126,6 +134,28 @@ export function useThreadActionMenu(input: {
   /** The thread's menu as of now, and a runner for its actions. Null until the thread loads. */
   const readMenu = (shortcutLabel?: ThreadActionMenuState["shortcutLabel"]) => {
     if (threadRef === null) return null;
+    const preferencesKey = scopeKey(threadRef.environmentId, threadRef.threadId);
+    const personality = hasPersonality
+      ? { value: preferences.threads[preferencesKey] || "default", profiles: preferences.profiles }
+      : undefined;
+    const selectPersonality = (action: ThreadActionMenuId) => {
+      if (!personality || !action.startsWith("personality:")) return false;
+      setThreadProfile(preferencesKey, action.slice("personality:".length));
+      return true;
+    };
+    if (input.draft) {
+      const { onOpenProjectSettings } = input.draft;
+      const items = threadPersonalityItems(personality, m);
+      if (onOpenProjectSettings)
+        items.push({ id: "project-settings", label: m(msg("Project settings")), icon: "settings" });
+      return {
+        items,
+        run: async (action: ThreadActionMenuId) => {
+          if (action === "project-settings") onOpenProjectSettings?.();
+          else selectPersonality(action);
+        },
+      };
+    }
     const thread = readThreadShell(threadRef);
     if (!thread) return null;
     const now = new Date();
@@ -156,6 +186,7 @@ export function useThreadActionMenu(input: {
         isPinned: thread.pinnedAt != null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
+        ...(personality ? { personality } : {}),
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
         isRegeneratingTitle,
@@ -209,6 +240,7 @@ export function useThreadActionMenu(input: {
         }
         return;
       }
+      if (selectPersonality(action)) return;
       if (action.startsWith("group:")) {
         // Read again: a group can be renamed or removed while the menu is open.
         const group = joinableGroups([thread])?.find((g) => g.id === action.slice("group:".length));
@@ -444,5 +476,5 @@ export function useThreadActionMenu(input: {
     void readLocalApi()?.contextMenu.close();
   };
 
-  return { openMenu, closeMenu, readMenu };
+  return { openMenu, closeMenu, readMenu, hasPersonality };
 }

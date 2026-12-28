@@ -41,9 +41,18 @@ Labeling a same-repo PR `relay:preview` deploys stage `pr-<number>` (cleaned up 
 
 ### Fork Android release test
 
-The fork's Android release workflow runs this scenario before signing and uploading the APKs. For a local run, start a clean, English-language x86_64 emulator named `T3_S23_36` or `T3_S23_37` with the S23 Ultra profile (1440 × 3088, effective density 600). Unlock it and put `adb` on PATH. From the repository root with dependencies installed, run
+The fork tests the APK before signing and upload. The [S23 Ultra profile](../../.github/android-emulator-profiles/samsung-galaxy-s23-ultra.ini) runs stock Android 17 QPR2 on two x86_64 cores. Rendering at 720 × 1544 and 300 dpi keeps the 384 × 823 dp layout with a quarter of the pixels. It does not simulate One UI or Samsung hardware.
+
+For a local run, create a disposable English-language `T3_S23_37` AVD from `system-images;android-37.2;default;x86_64` with command-line tools 22.0 or later. Check for `target=android-37.2` in its `.ini` file. Older tools can write `android-0`, which lets Android boot but crashes screen capture. Replace the matching `hw.*` settings in the AVD's `config.ini` with the profile values. The `-lowram` flag lets the emulator honor 1536 MiB.
 
 ```sh
+emulator -avd T3_S23_37 -cores 2 -lowram -gpu host -no-snapshot -no-boot-anim
+```
+
+After boot, unlock the device. In a second terminal with `adb` on PATH and dependencies installed, run from the project root
+
+```sh
+adb -s emulator-5554 shell wm density 300
 node scripts/scenarios/android-release.ts emulator-5554 /path/to/T3-Code-VERSION-x86_64.apk
 ```
 

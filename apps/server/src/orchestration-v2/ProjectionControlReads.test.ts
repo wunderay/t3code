@@ -11,7 +11,9 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -31,8 +33,15 @@ import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
+import { providerPrompt } from "./restartSteerPrompt.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
-import { makeProviderSession } from "../../testkit/PersistenceFixtures.ts";
+import {
+  makeMessage,
+  makeProviderSession,
+  makeTurnItem,
+  messageUpdatedEvent,
+  turnItemUpdatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
 import { makePersistenceLayers } from "../../testkit/PersistenceLayers.ts";
 
 const threadId = ThreadId.make("thread:control-reads");
@@ -42,6 +51,7 @@ const providerSessionId = ProviderSessionId.make("session:control-reads");
 const attemptId = RunAttemptId.make("attempt:control-reads");
 const runId = RunId.make("run:control-reads");
 const messageId = MessageId.make("message:control-reads");
+const initialId = MessageId.make("message:control-start");
 const requestId = RuntimeRequestId.make("request:control-reads");
 const nodeId = NodeId.make("node:control-reads");
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -50,6 +60,26 @@ const modelSelection = { instanceId: providerInstanceId, model: "gpt-6" };
 
 function fixtureEvents(now: DateTime.Utc): ReadonlyArray<OrchestrationV2DomainEvent> {
   const common = { threadId, occurredAt: now };
+  const personalized = (id: MessageId, text: string, suffix: string) =>
+    makeMessage(threadId, id, now, {
+      runId,
+      nodeId,
+      role: "user",
+      text: text + "\n\n[Profile](t3-context://v1/personalization/personalization_" + suffix + ")",
+      context: {
+        version: 1,
+        records: [
+          {
+            version: 1,
+            kind: "personalization",
+            label: "Profile",
+            contextId: ComposerContextId.make("personalization_" + suffix),
+            payload: { userInstructions: "Be concise" },
+          },
+        ],
+      },
+    });
+  const initial = personalized(initialId, "Fix it.", "first");
   return [
     {
       ...common,
@@ -112,7 +142,7 @@ function fixtureEvents(now: DateTime.Utc): ReadonlyArray<OrchestrationV2DomainEv
         providerInstanceId,
         modelSelection,
         providerThreadId,
-        userMessageId: messageId,
+        userMessageId: initialId,
         rootNodeId: nodeId,
         activeAttemptId: attemptId,
         status: "running",
@@ -135,6 +165,7 @@ function fixtureEvents(now: DateTime.Utc): ReadonlyArray<OrchestrationV2DomainEv
         providerInstanceId,
         providerThreadId,
         providerTurnId,
+        nativeThreadId: "native-control-thread",
         reason: "initial",
         status: "running",
         startedAt: now,
@@ -157,25 +188,28 @@ function fixtureEvents(now: DateTime.Utc): ReadonlyArray<OrchestrationV2DomainEv
         completedAt: null,
       },
     },
-    {
-      ...common,
-      id: EventId.make("control:message"),
-      type: "message.updated",
-      payload: {
-        id: messageId,
-        threadId,
+    messageUpdatedEvent("control:start", initial, now),
+    turnItemUpdatedEvent(
+      "control:initial-prompt",
+      makeTurnItem(threadId, TurnItemId.make("initial"), now, {
+        type: "user_message",
         runId,
         nodeId,
-        role: "user",
-        text: "Use the smaller fix.",
+        providerThreadId,
+        messageId: initialId,
+        text: initial.text,
+        inputIntent: "turn_start",
         attachments: [],
-        streaming: false,
         createdBy: "user",
         creationSource: "web",
-        createdAt: now,
-        updatedAt: now,
-      },
-    },
+      }),
+      now,
+    ),
+    messageUpdatedEvent(
+      "control:message",
+      personalized(messageId, "Use the smaller fix.", "steer"),
+      now,
+    ),
     {
       ...common,
       id: EventId.make("control:request"),
@@ -249,6 +283,67 @@ it.effect("finds the active root turn without an attempt reverse link", () =>
       payload: { ...turnEvent.payload, status: "completed", completedAt: now },
     });
     assert.isUndefined((yield* store.getRunningTurnContext(threadId)).providerTurn);
+  }).pipe(Effect.provide(Layer.fresh(layerPersistence))),
+);
+
+it.effect("keeps the delivered profile while a replacement attempt is pending", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const events = fixtureEvents(now);
+    yield* Effect.forEach(events, store.apply, { discard: true });
+    const run = events.find((event) => event.type === "run.created")!;
+    const attempt = events.find((event) => event.type === "run-attempt.created")!;
+    const activeAttemptId = RunAttemptId.make("attempt:restart");
+    const rootNodeId = NodeId.make("node:restart");
+    yield* store.apply({
+      ...run,
+      id: EventId.make("restart:run"),
+      type: "run.updated",
+      payload: {
+        ...run.payload,
+        activeAttemptId,
+        rootNodeId,
+        userMessageId: messageId,
+        status: "starting",
+      },
+    });
+    yield* store.apply({
+      ...attempt,
+      id: EventId.make("restart:attempt"),
+      payload: {
+        ...attempt.payload,
+        id: activeAttemptId,
+        rootNodeId,
+        attemptOrdinal: 2,
+        providerTurnId: null,
+        reason: "steering_restart",
+        status: "pending",
+        startedAt: null,
+      },
+    });
+    const last = yield* store.getLastNativeUserMessage(
+      threadId,
+      providerThreadId,
+      "native-control-thread",
+      messageId,
+    );
+    assert.equal(last?.id, initialId);
+  }).pipe(Effect.provide(Layer.fresh(layerPersistence))),
+);
+
+it.effect("sends identical settings only once when carrying an unread steer into a restart", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const messages = fixtureEvents(yield* DateTime.now).filter(
+      (event) => event.type === "message.updated",
+    );
+    const prompt = yield* providerPrompt(store, undefined, messages[1]!.payload, [
+      messages[0]!.payload,
+    ]);
+    assert.include(prompt.promptText, "Fix it.");
+    assert.include(prompt.promptText, "Use the smaller fix.");
+    assert.lengthOf(prompt.promptText.match(/Be concise/g) ?? [], 1);
   }).pipe(Effect.provide(Layer.fresh(layerPersistence))),
 );
 
@@ -332,7 +427,10 @@ it.effect("controls and replies read only their exact durable targets", () =>
     assert.equal(context.providerThread?.id, providerThreadId);
     assert.equal(context.providerTurn?.id, providerTurnId);
     assert.equal(context.attempt?.id, attemptId);
-    assert.equal(context.message?.text, "Use the smaller fix.");
+    assert.equal(
+      context.message?.text,
+      "Use the smaller fix.\n\n[Profile](t3-context://v1/personalization/personalization_steer)",
+    );
     assert.equal(context.run?.id, runId);
     assert.equal((yield* store.getRuntimeRequest(threadId, requestId))?.status, "resolved");
     assert.isUndefined(

@@ -206,7 +206,9 @@ export function restoredPrompt(
 ): RevertedPrompt {
   const prompt = revertedPrompt(
     message,
-    (record) => "attachmentId" in record && !restored.has(record.attachmentId),
+    (record) =>
+      record.kind === "personalization" ||
+      ("attachmentId" in record && !restored.has(record.attachmentId)),
   );
   if (prompt.context === undefined) return prompt;
   const records = prompt.context.records.map((record): ContextRecord => {

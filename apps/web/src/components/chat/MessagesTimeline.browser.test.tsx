@@ -2316,16 +2316,29 @@ describe("MessagesTimeline attachments", () => {
       sizeBytes: 70,
     };
     const onFileOpen = vi.fn();
+    const profile = {
+      version: 1 as const,
+      kind: "personalization",
+      contextId: ComposerContextId.make("personalization_file"),
+      label: "Personalization",
+      payload: { userInstructions: "Be concise" },
+    };
     await using screen = await renderTimeline(
       [
-        message(`Look at ${formatComposerContextReference(file)} please`, {
-          attachments: [attachment],
-          context: { version: 1, records: [file] },
-        }),
+        message(
+          `Look at ${formatComposerContextReference(file)} please\n\n${formatComposerContextReference(profile)}`,
+          {
+            attachments: [attachment],
+            context: { version: 1, records: [file, profile] },
+          },
+        ),
       ],
       { onFileOpen },
     );
-    await click(screen.button(/^File attachment, photo\.jfif,/));
+    const fileButton = screen.button(/^File attachment, photo\.jfif,/);
+    await expect.element(page.getByText("Personalization")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("Be concise");
+    await click(fileButton);
     expect(onFileOpen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "photo" }));
   });
 

@@ -3,6 +3,7 @@ import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
 import {
   makeQueuedRunEditStore,
   makeQueuedRunsAtom,
+  queuedRunEditText,
   resolveQueuedEditExit,
 } from "@t3tools/client-runtime/queued-run-edit";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
@@ -260,6 +261,7 @@ export interface QueuedRunEdit {
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
+  readonly hiddenReferences?: string;
   /** Includes files whose chips the user deleted; read `keptQueuedEditAttachments` instead. */
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext | undefined;
@@ -450,28 +452,33 @@ export function beginQueuedRunEdit(ref: ThreadRef, edit: QueuedRunEdit) {
   globalVoiceSession.cancel(key);
   if (previous !== null) discardEditDraft(ref, previous.runId);
   discardEditDraft(ref, edit.runId);
+  const { originalText, hiddenReferences } = queuedRunEditText(edit);
   const referenced = new Set(
-    collectComposerContextReferences(edit.originalText).map((reference) => reference.contextId),
+    collectComposerContextReferences(originalText).map((reference) => reference.contextId),
   );
   // The message keeps its own attachments; its mentions travel with the edit draft.
   restoreComposerDraft(
     queuedEditDraftKey(key, edit.runId),
-    edit.originalText,
+    originalText,
     (edit.context?.records ?? []).filter(
       (record) => !("attachmentId" in record) && referenced.has(record.contextId),
     ),
   );
-  queuedRunEdits.begin(key, edit, {
-    runs: makeQueuedRunsAtom({
-      threadId: ref.threadId,
-      snapshot: threadEnvironment.snapshotAtom(ref.environmentId),
-      detailStatus: environmentThreadDetails.statusAtom(ref),
-      runs: Atom.make(
-        (get) => get(environmentThreadDetails.quietThreadAtom(ref))?.projection.runs ?? null,
-      ),
-    }),
-    onRunLeftQueue: (_key, left) => exitQueuedRunEdit(ref, left),
-  });
+  queuedRunEdits.begin(
+    key,
+    { ...edit, originalText, hiddenReferences },
+    {
+      runs: makeQueuedRunsAtom({
+        threadId: ref.threadId,
+        snapshot: threadEnvironment.snapshotAtom(ref.environmentId),
+        detailStatus: environmentThreadDetails.statusAtom(ref),
+        runs: Atom.make(
+          (get) => get(environmentThreadDetails.quietThreadAtom(ref))?.projection.runs ?? null,
+        ),
+      }),
+      onRunLeftQueue: (_key, left) => exitQueuedRunEdit(ref, left),
+    },
+  );
 }
 
 /** Cancels the edit: its draft goes, and the composer is back on the thread's own. */
@@ -551,7 +558,9 @@ export async function saveQueuedRunEdit(
     input: {
       threadId: ref.threadId,
       runId: edit.runId,
-      text: restoreAttachmentOnlyBootstrapPrompt(trimMessageText(text), attachments.length > 0),
+      text:
+        restoreAttachmentOnlyBootstrapPrompt(trimMessageText(text), attachments.length > 0) +
+        (edit.hiddenReferences ?? ""),
       ...(edit.followsThreadSelection ? {} : { modelSelection: edit.modelSelection }),
       edit: {
         messageId: edit.messageId,

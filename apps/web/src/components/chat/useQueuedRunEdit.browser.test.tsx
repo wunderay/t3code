@@ -3,6 +3,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "react";
@@ -515,21 +516,33 @@ describe("useQueuedRunEdit", () => {
       mimeType: "application/pdf",
       sizeBytes: 40,
     };
+    const profile = {
+      version: 1 as const,
+      kind: "personalization",
+      contextId: ComposerContextId.make("personalization_quiet"),
+      label: "Personalization",
+      payload: { userInstructions: "Be concise" },
+    };
+    const hidden = "\n\n" + formatComposerContextReference(profile);
     const messageId = MessageId.make("message-1");
-    const text = [
-      formatInlineContextReference(threadContextReference(kept)),
-      formatInlineContextReference(threadContextReference(removed)),
-      formatInlineContextReference({
-        kind: "image",
-        contextId: removedImageContextId,
-        label: "image.png",
-      }),
-    ].join(" and ");
+    const text =
+      [
+        formatInlineContextReference(threadContextReference(kept)),
+        formatInlineContextReference(threadContextReference(removed)),
+        formatInlineContextReference({
+          kind: "image",
+          contextId: removedImageContextId,
+          label: "image.png",
+        }),
+      ].join(" and ") + hidden;
     const messages = [
       {
         id: messageId,
         text,
-        context: { version: 1, records: [kept, removed, removedImageRecord, keptFileRecord] },
+        context: {
+          version: 1,
+          records: [kept, removed, removedImageRecord, keptFileRecord, profile],
+        },
       },
     ];
     await using _screen = await render(view(THREAD_A, "queued", hook, messages));
@@ -551,6 +564,7 @@ describe("useQueuedRunEdit", () => {
 
     const draft = useComposerDraftStore.getState().getComposerDraft(target);
     expect(draft?.prompt).not.toContain(removedImageContextId);
+    expect(draft?.prompt).not.toContain(profile.contextId);
     await requireHook(hook).saveEdit(
       { ...savedContent(draft?.prompt ?? ""), threadContexts: draft?.threadContexts ?? [] },
       () => {},
@@ -559,10 +573,10 @@ describe("useQueuedRunEdit", () => {
     expect(mocks.editQueuedRun).toHaveBeenCalledWith(
       expect.objectContaining({
         input: expect.objectContaining({
-          text: draft?.prompt,
+          text: draft?.prompt + hidden,
           edit: expect.objectContaining({
             attachments: [keptFile],
-            context: { version: 1, records: [keptFileRecord, kept] },
+            context: { version: 1, records: [keptFileRecord, profile, kept] },
           }),
         }),
       }),

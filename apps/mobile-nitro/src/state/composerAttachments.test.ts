@@ -374,6 +374,37 @@ vi.mock("./threads.ts", () => ({
 const runId = RunId.make("queued");
 let saved: EditQueuedRunInput | undefined;
 
+it("keeps the profile out of the queued draft and restores it once on save", async () => {
+  const { beginQueuedRunEdit, composerDraftKey, saveQueuedRunEdit } =
+    await import("./threadRun.ts");
+  const { environmentId } = environment("profile", "connected", {
+    environment: { capabilities: { fileAttachments: { maxUploadBytes: 1_000_000 } } },
+  });
+  const ref = { environmentId, threadId: ThreadId.make("profile") };
+  const profile = {
+    version: 1,
+    kind: "personalization",
+    contextId: ComposerContextId.make("personalization_1"),
+    label: "Profile",
+    payload: { userInstructions: "Keep it brief" },
+  } as const;
+  const hidden = "\n\n" + formatComposerContextReference(profile);
+  beginQueuedRunEdit(ref, {
+    runId,
+    messageId: MessageId.make("profile"),
+    originalText: "Check" + hidden,
+    existingAttachments: [],
+    context: { version: 1, records: [profile] },
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+    followsThreadSelection: true,
+  });
+  const key = composerDraftKey(ref);
+  expect(readComposerDraft(key)).toMatchObject({ text: "Check", records: [] });
+  setComposerDraftText(key, "Updated");
+  expect(await saveQueuedRunEdit(ref, "Updated", [], [])).toBeNull();
+  expect(saved?.text).toBe("Updated" + hidden);
+});
+
 it("saves without the queued file after deleting its last inline chip", async () => {
   const { beginQueuedRunEdit, composerDraftKey, saveQueuedRunEdit } =
     await import("./threadRun.ts");

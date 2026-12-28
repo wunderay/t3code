@@ -45,6 +45,7 @@ import {
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { buildMessageContext } from "~/lib/composerContextRecords";
+import { defaults as profileDefaults, readPreferences, scopeKey } from "~/lib/personalization";
 import {
   forgetVoiceRecording,
   readVoiceRecording,
@@ -146,6 +147,45 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
       return actual.prepareImageForAttachment(...args);
     },
   };
+});
+
+it("selects a thread profile from the draft title before the first send", async () => {
+  using _environment = installFakeEnvironment([]);
+  using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    Effect.fail(new LaunchRefused()),
+  );
+  const draftId = DraftId.make("draft-profile");
+  const threadId = ThreadId.make("thread-profile");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, { threadId });
+  const storage = "t3code:personalization:v1";
+  localStorage.setItem(
+    storage,
+    JSON.stringify({
+      ...profileDefaults,
+      enabled: true,
+      profiles: [{ id: "brief", name: "Concise", speech: "Keep it short" }],
+    }),
+  );
+  try {
+    await using _app = await openApp(`/draft/${draftId}`);
+    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+    await page.getByRole("button", { name: /^Thread actions for / }).click();
+    await page.getByText("Thread personality", { exact: true }).hover();
+    await page.getByText("Concise", { exact: true }).click();
+    expect(readPreferences().threads[scopeKey(ENVIRONMENT_ID, threadId)]).toBe("brief");
+    await expect.element(page.getByText("Concise", { exact: true })).not.toBeInTheDocument();
+    await userEvent.click(page.getByTestId("composer-editor"));
+    await userEvent.keyboard("Check layout{Enter}");
+    await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+    expect(launch.calls[0]?.initialMessage?.context?.records).toMatchObject([
+      { kind: "personalization", payload: { personalityAndSpeakingStyle: "Keep it short" } },
+    ]);
+  } finally {
+    localStorage.removeItem(storage);
+  }
 });
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {

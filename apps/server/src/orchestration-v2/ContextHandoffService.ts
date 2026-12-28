@@ -29,7 +29,10 @@ import {
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import {
+  collectComposerContextReferences,
+  splitPersonalizationReferences,
+} from "@t3tools/shared/composerContextReferences";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import { turnItemsSinceContextBoundary } from "./contextBoundary.ts";
 import type {
@@ -466,7 +469,7 @@ function withContextSources(
   );
 
   const emitted = new Set<string>();
-  let text = item.text;
+  let text = splitPersonalizationReferences(item.text).text;
   for (const record of item.context?.records ?? []) {
     const key = `${record.kind}:${record.contextId}`;
     if (!referenced.has(key) || emitted.has(key)) continue;

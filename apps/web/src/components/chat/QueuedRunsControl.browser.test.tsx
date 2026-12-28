@@ -241,7 +241,8 @@ it("shows a queued code fragment with its first line's indentation", async () =>
     queuedRuns: [
       {
         run: { id: RunId.make("run:indented"), userMessageId: "message:indented" },
-        text: fragment,
+        text:
+          fragment + "\n\n[Personalization](t3-context://v1/personalization/personalization_queue)",
         attachments: [],
         stopBlocksPromotion: false,
       },

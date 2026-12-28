@@ -1,3 +1,4 @@
+import { splitPersonalizationReferences } from "@t3tools/shared/composerContextReferences";
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
@@ -337,7 +338,11 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           isEditing: editing?.runId === run.id,
           isSavingEdit,
           isGuestMessage: context?.guest !== undefined,
-          text: withoutVoiceReferences(text, context, attachments),
+          text: withoutVoiceReferences(
+            splitPersonalizationReferences(text).text,
+            context,
+            attachments,
+          ),
         });
         const title =
           composerModelMentionsToPlainText(

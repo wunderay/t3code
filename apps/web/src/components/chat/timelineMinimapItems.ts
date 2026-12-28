@@ -9,6 +9,7 @@ import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
+  splitPersonalizationReferences,
 } from "@t3tools/shared/composerContextReferences";
 import type { Nodes } from "hast";
 
@@ -34,10 +35,11 @@ export function deriveTimelineMinimapItems(
       continue;
     }
 
+    const sent = splitPersonalizationReferences(row.message.text).text;
     items.push({
       id: row.id,
       rowIndex: index,
-      userText: isAttachmentOnlyBootstrapPrompt(row.message.text) ? "" : row.message.text,
+      userText: isAttachmentOnlyBootstrapPrompt(sent) ? "" : sent,
       assistantText: resolveFinalAssistantTextForTurn(rows, index),
     });
   }

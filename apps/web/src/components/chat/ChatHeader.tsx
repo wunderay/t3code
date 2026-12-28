@@ -32,7 +32,6 @@ import { Badge } from "../ui/badge";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
-import { readLocalApi } from "~/localApi";
 import { useProjects } from "../../state/entities";
 import { useProjectIconFallbacks } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
@@ -63,6 +62,7 @@ interface ChatHeaderProps {
   activeThreadTitle: string;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
+  selectedProvider?: string | undefined;
   activeProject: EnvironmentProject | null;
   /** Where the thread came from: its parent, the thread it was forked from or that launched it. */
   originTitle: string | null;
@@ -92,6 +92,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadTitle,
   activeThreadLinkOrigin,
   isServerThread,
+  selectedProvider,
   activeProject,
   originTitle,
   originDescription,
@@ -230,8 +231,10 @@ export const ChatHeader = memo(function ChatHeader({
       }
     });
   };
-  const { openMenu, closeMenu } = useThreadActionMenu({
-    threadRef: isServerThread ? activeThreadRef : null,
+  const { openMenu, closeMenu, hasPersonality } = useThreadActionMenu({
+    threadRef: activeThreadRef,
+    selectedProvider,
+    draft: isServerThread ? undefined : { onOpenProjectSettings },
     projectCwd: activeProjectCwd,
     onStartRename: startRename,
     onFind: onFindInThread,
@@ -252,22 +255,8 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const handleHeaderContextMenu = (event: ReactMouseEvent) => {
     if (renamingTitle !== null) return;
-    if (!isServerThread && onOpenProjectSettings === undefined) return;
+    if (!isServerThread && !hasPersonality && onOpenProjectSettings === undefined) return;
     event.preventDefault();
-    if (!isServerThread) {
-      const api = readLocalApi();
-      if (!api) return;
-      void api.contextMenu
-        .show(
-          [{ id: "project-settings", label: gt`Project settings`, icon: "settings" }],
-          { x: event.clientX, y: event.clientY },
-          contextMenuSourceOf(event),
-        )
-        .then((action) => {
-          if (action === "project-settings") onOpenProjectSettings?.();
-        });
-      return;
-    }
     openMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
   };
   const handleRenameKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -410,7 +399,7 @@ export const ChatHeader = memo(function ChatHeader({
               onFocus={(event) => event.currentTarget.select()}
               onKeyDown={handleRenameKeyDown}
             />
-          ) : isServerThread ? (
+          ) : isServerThread || hasPersonality ? (
             <SharedTooltipTrigger
               render={
                 <button

@@ -209,7 +209,7 @@ export const androidRelease = Effect.fn("android.release")(function* ({
   const size = (yield* adb("shell", "wm", "size")).split(": ").at(-1);
   const density = (yield* adb("shell", "wm", "density")).split(": ").at(-1);
   const env = yield* HostProcess.Environment;
-  if (size !== (env.SIZE ?? "1440x3088") || density !== (env.DENSITY ?? "600"))
+  if (size !== (env.SIZE ?? "720x1544") || density !== (env.DENSITY ?? "300"))
     return yield* failure("Emulator size or density differs from the selected profile");
   yield* Console.log(`Android API ${api}, ${size} at ${density} dpi`);
   for (const scale of [

@@ -31,6 +31,7 @@ import { upgradeLegacyContextMessage } from "./composerContextLegacy.ts";
 import {
   isAttachmentOnlyBootstrapPrompt,
   parseComposerContextHref,
+  splitPersonalizationReferences,
 } from "./composerContextReferences.ts";
 import { parseAssistantCitationHref } from "./assistantCitations.ts";
 import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
@@ -405,8 +406,9 @@ export function searchableMessageSegments(
 ): readonly string[] | null {
   if (message.role === "user") {
     // Clients hide this prompt, so find must not match text nobody can see.
-    if (isAttachmentOnlyBootstrapPrompt(message.text)) return [];
-    const text = message.context ? message.text : upgradeLegacyContextMessage(message.text).text;
+    const sent = splitPersonalizationReferences(message.text).text;
+    if (isAttachmentOnlyBootstrapPrompt(sent)) return [];
+    const text = message.context ? sent : upgradeLegacyContextMessage(sent).text;
     return markdownThreadFindText(text, {
       userMessage: true,
       cwd,

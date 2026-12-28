@@ -663,7 +663,9 @@ export function useThreadComposerState(input: {
       input: {
         threadId: thread.id,
         runId: edit.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0),
+        text:
+          restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0) +
+          (edit.hiddenReferences ?? ""),
         ...(!edit.followsThreadSelection || draft.modelSelection
           ? { modelSelection: draft.modelSelection ?? thread.modelSelection }
           : {}),

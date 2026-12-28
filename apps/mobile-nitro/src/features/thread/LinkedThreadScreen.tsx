@@ -11,6 +11,7 @@ import {
   type ThreadFeedEntry,
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { splitPersonalizationReferences } from "@t3tools/shared/composerContextReferences";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -67,7 +68,7 @@ function LinkedThreadEntry(props: { readonly entry: ThreadFeedEntry }) {
       style={{ background: theme.userBubble, cornerRadius: 18 }}
     >
       <Text fontSize={14} color={theme.userBubbleForeground} numberOfLines={0}>
-        {entry.message.text}
+        {splitPersonalizationReferences(entry.message.text).text}
       </Text>
     </View>
   ) : (

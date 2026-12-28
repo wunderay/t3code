@@ -40,6 +40,18 @@ vi.mock("gt-react", async (importOriginal) => {
 vi.mock("../components/customSnoozeDialogStore", () => ({
   requestCustomSnooze: async () => ({ snoozedUntil: "2099-01-02T00:00:00Z" }),
 }));
+vi.mock("../lib/personalization", () => ({
+  usePersonalization: () => [
+    {
+      enabled: true,
+      providers: { disabled: { profile: "off" } },
+      threads: {},
+      profiles: [{ id: "a", name: "Mentor" }],
+    },
+  ],
+  scopeKey: (environment: string, thread: string) => `${environment}/${thread}`,
+  setThreadProfile: (key: string, id: string) => recordEffect(`profile:${key}:${id}`),
+}));
 vi.mock("../components/chat/ThreadIsolationDialog", () => ({
   openThreadIsolationDialog: () => recordEffect("isolation"),
 }));
@@ -197,6 +209,33 @@ beforeEach(() => {
 });
 
 describe("thread menu permissions", () => {
+  it("offers only local draft actions and respects provider overrides", async () => {
+    const draft = { onOpenProjectSettings: vi.fn() };
+    const menu = (selectedProvider: string) =>
+      useThreadActionMenu({
+        threadRef: target,
+        selectedProvider,
+        draft,
+        projectCwd: "/project",
+        canShareWithGuest: false,
+      }).readMenu()!;
+    const active = menu("codex");
+    expect(active.items.map((item) => item.id)).toEqual(["personality", "project-settings"]);
+    await active.run("personality:a");
+    expect(state.effects).toEqual(["profile:secondary/thread:a"]);
+    const disabled = menu("disabled");
+    expect(disabled.items.map((item) => item.id)).toEqual(["project-settings"]);
+    await disabled.run("project-settings");
+    expect(draft.onOpenProjectSettings).toHaveBeenCalledOnce();
+  });
+
+  it("applies a local personality only to the selected thread without requiring write access", async () => {
+    state.show.mockResolvedValue("personality:a");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.effects).toEqual(["profile:secondary/thread:a"]);
+  });
+
   it.each(["delete"] as const)("%s rechecks after the native menu closes", async (action) => {
     state.granted.add("secondary");
     const choice = deferred<ThreadActionMenuId | null>();

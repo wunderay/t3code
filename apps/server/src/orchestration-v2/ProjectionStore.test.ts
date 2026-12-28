@@ -1593,6 +1593,25 @@ it.effect("command reads narrow records and prompts without compaction", () =>
       "restore",
     );
 
+    // A turn-start item has no provider turn of its own. Follow its attempt, excluding
+    // the current send, undelivered prompts and run 13, which was rolled back.
+    yield* sql`UPDATE orchestration_v2_projection_run_attempts
+      SET payload_json = json_set(payload_json, '$.nativeThreadId',
+        CASE WHEN attempt_ordinal = 1 AND run_id IN (${runId(5)}, ${runId(6)}) THEN 'old' ELSE 'live' END)
+      WHERE thread_id = ${threadId}`;
+    const previous = (nativeId: string) =>
+      store.getLastNativeUserMessage(threadId, providerThreadId, nativeId, messageId(15));
+    assert.equal((yield* previous("live"))?.id, messageId(14));
+    assert.isUndefined(yield* previous("another"));
+    assert.isUndefined(yield* previous("old")); // Compacted at run 7.
+    yield* sql`UPDATE orchestration_v2_projection_provider_turns
+      SET payload_json = json_set(payload_json, '$.promptDropped', json('true'))
+      WHERE run_attempt_id = ${attemptId(14)}`;
+    assert.equal((yield* previous("live"))?.id, messageId(12));
+    yield* sql`UPDATE orchestration_v2_projection_provider_turns
+      SET payload_json = json_remove(payload_json, '$.promptDropped')
+      WHERE run_attempt_id = ${attemptId(14)}`;
+
     // A prompt that clients do not show cannot anchor a model switch. With the recent ones, and
     // run 4's, folded into async answers, the switch is measured from run 10, so its prompt is
     // read, with run 9's from the same batch.

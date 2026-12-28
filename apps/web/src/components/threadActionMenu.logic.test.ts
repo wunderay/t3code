@@ -5,6 +5,7 @@ import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import {
   buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
+  threadActionRequiresOperate,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
 
@@ -82,6 +83,22 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
+  });
+
+  it("offers the thread's personality only while personalization is on", () => {
+    const find = (state: ThreadActionMenuState) =>
+      buildThreadActionMenuItems(state).find((item) => item.id === "personality");
+    expect(find(baseState)).toBeUndefined();
+    const item = find({
+      ...baseState,
+      personality: { value: "off", profiles: [{ id: "a", name: "Mentor" }] },
+    });
+    expect(item?.children?.map((child) => [child.id, child.label, child.checked])).toEqual([
+      ["personality:default", "Use default", false],
+      ["personality:off", "Off", true],
+      ["personality:a", "Mentor", false],
+    ]);
+    expect(threadActionRequiresOperate("personality:a")).toBe(false);
   });
 
   it("offers a thread's isolation choices only to someone who may set them", () => {

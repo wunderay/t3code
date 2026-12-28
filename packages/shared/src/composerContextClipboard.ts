@@ -13,7 +13,10 @@ const decodeFragment = Schema.decodeUnknownOption(ComposerContextClipboardFragme
 export function encodeComposerContextFragment(
   fragment: ComposerContextClipboardFragment,
 ): string | null {
-  const encoded = JSON.stringify(fragment);
+  const encoded = JSON.stringify({
+    ...fragment,
+    records: fragment.records.filter((record) => record.kind !== "personalization"),
+  });
   return encoded.length <= MAX_FRAGMENT_CHARS ? encoded : null;
 }
 
