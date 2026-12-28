@@ -866,14 +866,16 @@ export const BranchToolbar = memo(function BranchToolbar({
       {!showGitControls ? null : !showBranchControls ? (
         startsNewWorktree ? (
           <span
-            className={cn("min-w-0 flex-initial truncate px-1.75", atEnd)}
+            className={cn("inline-flex min-w-0 flex-initial items-center px-1.75", atEnd)}
             data-composer-context-control
           >
-            {plainProjectBaseBranch === ""
-              ? m(msg("Each repository starts from its own default branch"))
-              : m(
-                  msg`Repositories start from ${{ branch: plainProjectBaseBranch }} where they have it`,
-                )}
+            <span className="truncate">
+              {plainProjectBaseBranch === ""
+                ? m(msg("Each repository starts from its own default branch"))
+                : m(
+                    msg`Repositories start from ${{ branch: plainProjectBaseBranch }} where they have it`,
+                  )}
+            </span>
           </span>
         ) : null
       ) : (
