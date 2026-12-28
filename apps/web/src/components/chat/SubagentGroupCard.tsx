@@ -115,7 +115,10 @@ export const SubagentGroupCard = memo(function SubagentGroupCard({
             </span>
           </span>
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            <AgentElapsed agent={subagentGroupTiming(agents)} />
+            <AgentElapsed
+              environmentId={ctx.activeThreadEnvironmentId}
+              agent={subagentGroupTiming(agents)}
+            />
           </span>
           <ChevronDownIcon
             aria-hidden

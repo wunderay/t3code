@@ -2,8 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   leftOutEnvironmentIds,
-  type WorkspaceEnvironment,
   awaitsEnvironment,
+  projectWorkspaceState,
+  type WorkspaceEnvironment,
+  workspaceConnectionStatusPresentation,
 } from "./workspace.ts";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
@@ -55,5 +57,25 @@ describe("awaitsEnvironment", () => {
   ])("%s with %s, scoped to %s: %s", (connectionState, config, scope, expected) => {
     const configs = new Map(config === "config" ? [[environmentId, {}]] : []);
     expect(awaitsEnvironment([{ environmentId, connectionState }], configs, scope)).toBe(expected);
+  });
+});
+
+describe("workspaceConnectionStatusPresentation", () => {
+  it("reports a connected machine's sync only while the list waits for it", () => {
+    const state = projectWorkspaceState({
+      isReady: true,
+      networkStatus: "online",
+      environments: [machine("server", { connectionState: "connected" })],
+      shellSummary: {
+        hasSnapshot: true,
+        hasSynchronizingShell: true,
+        hasSyncingConnectedShell: true,
+        hasFailedShell: false,
+      },
+    });
+    const status = (quietSync: boolean) =>
+      workspaceConnectionStatusPresentation(state, undefined, false, quietSync);
+    expect(status(false)?.label).toBe("Syncing threads...");
+    expect(status(true)).toBeNull();
   });
 });

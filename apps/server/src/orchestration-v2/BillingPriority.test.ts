@@ -139,6 +139,7 @@ it.effect("serializes paid admissions from two clients through the committed pro
     // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the test needs only this one method of a wide service
     Effect.provideService(UsageService, {
       priceTokens: price,
+      readRates: Effect.die("no price lookup"),
       readSummary: () => Effect.die("no transcript scans"),
       refreshRates: Effect.die("no network"),
     }),

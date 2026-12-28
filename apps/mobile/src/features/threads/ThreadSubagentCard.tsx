@@ -43,7 +43,9 @@ export function ThreadSubagentCard(props: {
     projectedItem.item.type === "subagent" ? [projectedItem.item] : [],
   );
   const liveAgents = useAtomValue(
-    environmentThreadDetails.threadAtom(scopeThreadRef(props.environmentId, members[0]!.threadId)),
+    environmentThreadDetails.threadOutlineAtom(
+      scopeThreadRef(props.environmentId, members[0]!.threadId),
+    ),
     (thread) => thread?.projection.subagents,
   );
   const agents = members.map((item) => {
@@ -60,6 +62,7 @@ export function ThreadSubagentCard(props: {
     startedAt ? [DateTime.toEpochMillis(startedAt)] : [],
   );
   const nowMs = useVisibleElapsedClock(
+    props.environmentId,
     starts.length > 0 && agents.some(({ status }) => isActiveSubagentStatus(status))
       ? Math.min(...starts)
       : null,

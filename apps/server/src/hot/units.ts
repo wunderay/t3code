@@ -119,6 +119,7 @@ export const UNITS: Readonly<Record<string, "swap" | "host">> = {
   "kept/provider installation gates": "host",
   "kept/provider session opens": "host",
   "kept/recovering handoffs": "host",
+  "kept/refused updates": "host",
   "kept/remote results": "host",
   "kept/resource attribution": "host",
   "kept/scheduled task runs": "host",
@@ -179,6 +180,7 @@ export const UNITS: Readonly<Record<string, "swap" | "host">> = {
   "t3/cloud/RelayClientLedger": "swap",
   "t3/cloud/environmentKeys/EnvironmentSigningKey": "swap",
   "t3/cloud/npmRelease": "swap",
+  "t3/cloud/selfUpdate/RefusedUpdates": "host",
   "t3/cloud/selfUpdate/ServerSelfUpdate": "swap",
   "t3/cloud/serviceLauncherClient": "swap",
   "t3/cloudSessions/CloudSessions": "swap",
@@ -217,6 +219,7 @@ export const UNITS: Readonly<Record<string, "swap" | "host">> = {
   "t3/keybindings": "swap",
   "t3/mcp/AgentMcpServers": "swap",
   "t3/mcp/CommandRelay": "swap",
+  "t3/mcp/LaunchNotices": "swap",
   "t3/mcp/McpClientOAuth": "host",
   "t3/mcp/McpGateway": "swap",
   "t3/mcp/McpHttpServer/McpClientAuthenticator": "swap",
@@ -424,6 +427,7 @@ export const UNITS: Readonly<Record<string, "swap" | "host">> = {
   "t3/workspace/WorkspacePaths": "swap",
   "t3/workspace/WorkspaceSearchIndexMap": "swap",
   "t3/workspace/restoreMissingWorktree/ThreadWorktreeRestore": "swap",
+  "t3/wrapped/WrappedService": "swap",
   "~effect/Stdio": "swap",
 };
 

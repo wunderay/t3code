@@ -625,6 +625,19 @@ export function isPickableProjectMember(member: Pick<EnvironmentProject, "archiv
   return member.archivedAt == null;
 }
 
+/** Whether a thread can move to this project. Its own project counts only from a worktree. */
+export function isMoveThreadTarget(
+  project: Pick<EnvironmentProject, "id" | "environmentId" | "archivedAt">,
+  environmentId: EnvironmentId,
+  thread: Pick<EnvironmentThreadShell, "projectId" | "worktreePath"> | null | undefined,
+): boolean {
+  return (
+    project.environmentId === environmentId &&
+    isPickableProjectMember(project) &&
+    (project.id !== thread?.projectId || thread.worktreePath !== null)
+  );
+}
+
 function projectFreshnessTime(project: EnvironmentProject): number {
   const updatedAtTime = Date.parse(project.updatedAt);
   if (Number.isFinite(updatedAtTime)) {

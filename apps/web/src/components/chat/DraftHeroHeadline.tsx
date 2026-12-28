@@ -255,6 +255,7 @@ export function DraftProjectPickerProvider({
       <TriageDraftHero
         machineLabel={scratchEnvironment?.label ?? null}
         serverVersion={scratchEnvironment?.serverConfig?.environment.serverVersion ?? null}
+        connected={scratchEnvironment?.connection.phase === "connected"}
       />
     ) : (
       <div className="mx-auto flex w-full max-w-5xl flex-col items-center">

@@ -53,10 +53,10 @@ import {
   awaitsForgeEnvironmentAtom,
 } from "../../state/forge.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { environmentProjects } from "../../state/threads.ts";
+import { appReturningAtom, environmentProjects } from "../../state/threads.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { ButtonChip, ChipRow, FilterMenuChip } from "../../ui/MenuChips.tsx";
-import { filterGroup, NavigationBar } from "../../ui/NavigationBar.tsx";
+import { filterGroup, NavigationBar, useSearchField } from "../../ui/NavigationBar.tsx";
 import { useForgeListTitle } from "../forge/forgeList.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import {
@@ -79,7 +79,6 @@ type Rows = {
   filters: { readonly node: ReactNode };
   issue: {
     readonly entry: EnvironmentIssueEntry;
-    readonly nowMs: number;
     readonly selected: boolean;
   };
   skeleton: Record<string, never>;
@@ -125,7 +124,6 @@ function IssueRow(props: Rows["issue"]) {
       scope={keyNamesScope ? entry.displayKey : entry.scope}
       {...(keyNamesScope ? {} : { number: entry.displayKey })}
       updatedAt={entry.updatedAt}
-      nowMs={props.nowMs}
       title={entry.title}
       labels={entry.labels}
       selected={props.selected}
@@ -179,9 +177,7 @@ function MoreRow(props: Rows["more"]) {
 
 const renderers: ListRenderers<Rows> = {
   filters: ({ item }) => item.data.node,
-  issue: ({ item }) => (
-    <IssueRow entry={item.data.entry} nowMs={item.data.nowMs} selected={item.data.selected} />
-  ),
+  issue: ({ item }) => <IssueRow entry={item.data.entry} selected={item.data.selected} />,
   skeleton: () => <ForgeListSkeleton />,
   notice: ({ item }) => <ForgeListNotice message={item.data.message} />,
   message: ({ item }) => (
@@ -200,6 +196,8 @@ function issueListModel(input: {
   readonly copies: ReadonlyArray<IssueProjectFilter> | null;
   readonly query: string;
   readonly sort: IssueListSort;
+  /** The app was just opened, so a machine without a connection is probably connecting. */
+  readonly returning: boolean;
   readonly resolve: MessageResolver;
 }) {
   const { held, list, environments, copies, query, sort, resolve: m } = input;
@@ -268,6 +266,9 @@ function issueListModel(input: {
     entries,
     notices,
     emptyMessage,
+    loadingFirst:
+      list.awaitingFirstAnswer ||
+      (input.returning && scopedCapable.length > 0 && scopedReachable.length === 0),
     moreFailure,
     continuable: [...held.values()].some((page) => Object.keys(page.nextCursors).length > 0),
   };
@@ -295,6 +296,7 @@ export function IssuesScreen() {
   const [project, setProject] = useState<IssueProjectFilter | null>(null);
   const [sort, setSort] = useState<IssueListSort>("updated");
   const [query, setQuery] = useState("");
+  const searchField = useSearchField();
   const [pulled, setPulled] = useState(false);
 
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
@@ -332,6 +334,7 @@ export function IssuesScreen() {
   );
   const list = useAtomValue(mergedIssueLists.atom(targets));
   const awaited = useAtomValue(awaitsForgeEnvironmentAtom(project?.environmentId ?? null));
+  const returning = useAtomValue(appReturningAtom);
   // The pull-to-refresh spinner follows the reads it started.
   if (pulled && !list.isPending) setPulled(false);
 
@@ -435,9 +438,10 @@ export function IssuesScreen() {
         copies,
         query,
         sort,
+        returning,
         resolve: m,
       }),
-    [copies, environments, held, list, m, query, scopedProjects, sort],
+    [copies, environments, held, list, m, query, returning, scopedProjects, sort],
   );
 
   const resetPages = () =>
@@ -530,8 +534,9 @@ export function IssuesScreen() {
           );
           setSort(view.sort);
           setFilters({ labels: view.labels, assignee: view.assignee });
-          // The native search field keeps its text; the list follows the view's query.
-          setQuery(view.query.trim());
+          const viewQuery = view.query.trim();
+          searchField.setText(viewQuery);
+          setQuery(viewQuery);
           resetPages();
         }}
       />
@@ -601,8 +606,7 @@ export function IssuesScreen() {
             left.data.entry.state.name === right.data.entry.state.name &&
             left.data.entry.title === right.data.entry.title &&
             left.data.entry.commentCount === right.data.entry.commentCount &&
-            left.data.entry.labels.length === right.data.entry.labels.length &&
-            Math.floor(left.data.nowMs / 60_000) === Math.floor(right.data.nowMs / 60_000),
+            left.data.entry.labels.length === right.data.entry.labels.length,
         },
       }),
   );
@@ -623,7 +627,6 @@ export function IssuesScreen() {
 
   // The native List owns its rows outside React.
   useEffect(() => {
-    const nowMs = Date.now();
     rows.replaceData([
       { type: "filters" as const, key: "filters", data: { node: filtersNode } },
       ...model.notices.map((message) => ({
@@ -637,11 +640,10 @@ export function IssuesScreen() {
             key: rowKey(entry),
             data: {
               entry,
-              nowMs,
               selected: selectedIssueKey === `${entry.environmentId}:${entry.scope}:${entry.key}`,
             },
           }))
-        : list.awaitingFirstAnswer || (targets.length === 0 && awaited)
+        : model.loadingFirst || (targets.length === 0 && awaited)
           ? [FORGE_LIST_SKELETON]
           : [{ type: "message" as const, key: "message", data: model.emptyMessage }]),
       ...(model.continuable && model.entries.length > 0
@@ -676,6 +678,7 @@ export function IssuesScreen() {
           search={{
             debounceMs: 300,
             placeholder: m(msg("Search issues")),
+            field: searchField,
             onChange: (text) => {
               setQuery(text.trim());
               resetPages();

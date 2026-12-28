@@ -1,4 +1,7 @@
-import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
+import {
+  createListedThreadGroupsCache,
+  createThreadGroupDestinationsCache,
+} from "@t3tools/client-runtime/state/thread-groups";
 import {
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
@@ -24,6 +27,8 @@ import {
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import type { ThreadSelectionState } from "@t3tools/client-runtime/state/thread-selection";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -145,8 +150,6 @@ import {
   useThreadListSelection,
   type BulkThreadListHandlers,
 } from "../threads/ThreadListSelectionBar";
-import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
-import { useThreadGroupHeadingProps } from "../threads/useThreadGroupHeadingProps";
 import { useThreadListOrderForNextThread } from "../threads/nextThread";
 
 interface HomeScreenProps {
@@ -204,7 +207,8 @@ interface HomeScreenProps {
   readonly onSelectPendingTask: (pendingTask: PendingNewTask) => void;
   readonly onDeletePendingTask: (pendingTask: PendingNewTask) => void;
   readonly onNewThreadOnBranch: (thread: EnvironmentThreadShell) => void;
-  readonly onNewThreadInProject: (project: EnvironmentProject, group?: ThreadGroup) => void;
+  readonly onNewThreadInProject: (project: EnvironmentProject) => void;
+  readonly onNewThreadInGroup: (group: ThreadGroup, projectRef: ScopedProjectRef) => void;
 }
 
 const ESTIMATED_THREAD_LIST_ROW_HEIGHT = 72;
@@ -446,6 +450,7 @@ export function HomeScreen(props: HomeScreenProps) {
   } = useThreadListSearchMatches({
     threads: props.threads,
     projects: props.projects,
+    projectDisplayNameByKey,
     environmentLabelsById,
     environmentIds: searchEnvironmentIds,
     projectRefs: scopedProjectGroup?.projectRefs ?? null,
@@ -519,6 +524,25 @@ export function HomeScreen(props: HomeScreenProps) {
     titleRegenerationEnvironmentIds,
   } = listEnvironments;
   const rowPermissionsByEnvironmentId = useAtomValue(threadRowPermissionsAtom);
+  const [readGroupDestinations] = useState(createThreadGroupDestinationsCache);
+  const groupDestinationsOf = readGroupDestinations({
+    threads: props.threads,
+    projectLabel: (projectRef) => {
+      const key = scopedProjectKey(projectRef.environmentId, projectRef.projectId);
+      const project = projectByKey.get(key);
+      return project &&
+        project.archivedAt == null &&
+        props.environments.some(
+          (environment) =>
+            environment.environmentId === projectRef.environmentId &&
+            environment.connectionState === "connected",
+        ) &&
+        rowPermissionsByEnvironmentId.get(projectRef.environmentId)?.canGroupThreads === true
+        ? (projectDisplayNameByKey.get(key) ?? project.title)
+        : null;
+    },
+    environmentLabel: (environmentId) => environmentLabelsById.get(environmentId) ?? null,
+  });
   const {
     locale: snoozeMenuLocale,
     minute: snoozePresetMinute,
@@ -562,13 +586,6 @@ export function HomeScreen(props: HomeScreenProps) {
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
   const { onSelectThread, onNewThreadInProject } = props;
-  const groupHeadingProps = useThreadGroupHeadingProps({
-    threads: props.threads,
-    projects: props.projects,
-    environmentLabelsById,
-    rowPermissionsByEnvironmentId,
-    onNewThreadInProject,
-  });
   // A row listed for a message match opens the thread at that message, by
   // tap or by shortcut.
   const selectThread = (thread: EnvironmentThreadShell) => {
@@ -740,7 +757,6 @@ export function HomeScreen(props: HomeScreenProps) {
         <ThreadListGroupHeader
           heading={item.heading}
           sharedWakeLabelText={item.sharedWakeLabelText}
-          {...groupHeadingProps(item.heading)}
           {...threadGroupHeadingPermissions({
             heading: item.heading,
             canOperate: (id) => rowPermissionsByEnvironmentId.get(id)?.canOperateThread === true,
@@ -755,6 +771,8 @@ export function HomeScreen(props: HomeScreenProps) {
           snoozePresets={resolvedSnoozePresets.get(item.heading.environmentIds[0]!)}
           snoozePresetSettings={snoozePresetsByEnvironmentId.get(item.heading.environmentIds[0]!)}
           actions={props.bulkActions}
+          newThreadDestinations={groupDestinationsOf(item.heading.group.id)}
+          onNewThreadInGroup={props.onNewThreadInGroup}
           onToggle={toggleThreadGroup}
           pane={sidebarSurface ? "sidebar" : "screen"}
         />

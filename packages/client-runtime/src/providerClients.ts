@@ -1,3 +1,4 @@
+import { msg } from "gt-i18n";
 import { isProviderDriverKind, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
@@ -10,7 +11,6 @@ import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
 import { piClient } from "@t3tools/provider-pi/client";
-import { msg } from "gt-i18n";
 
 // OpenRouter's Ink and Cloud glyphs from https://openrouter.ai/brand.
 export const openRouterIcon: ProviderIcon = {
@@ -52,15 +52,14 @@ export const providerClients = makeProviderClientRegistry([
     acpRegistryAgentIds: ["codex-acp"],
     settingsSchema: CodexSettings,
     // The ChatGPT sign-in stays in auth.json; the server hands Codex this key per "Bill to".
-    environmentFields: [
-      {
-        name: "OPENAI_API_KEY",
-        label: msg("OpenAI API key"),
-        description: msg("Optional. Kept beside the sign-in; used only when Bill to is API key."),
-        placeholder: "sk-…",
-        sensitive: true,
-      },
-    ],
+    signInKey: {
+      name: "OPENAI_API_KEY",
+      label: msg("OpenAI API key"),
+      description: msg("Optional. Kept beside the sign-in; used only when Bill to is API key."),
+      placeholder: "sk-…",
+      action: "Use API key",
+      choice: "Sign in, or use an API key.",
+    },
   },
   {
     driverKind: ProviderDriverKind.make("claudeAgent"),
@@ -69,15 +68,14 @@ export const providerClients = makeProviderClientRegistry([
     acpRegistryAgentIds: ["claude-acp"],
     settingsSchema: ClaudeSettings,
     // The same variable an account added with a key stores (planProviderAccount).
-    environmentFields: [
-      {
-        name: "ANTHROPIC_API_KEY",
-        label: msg("Anthropic API key"),
-        description: msg("Optional. Kept beside the sign-in; Bill to picks which one Claude uses."),
-        placeholder: "sk-ant-…",
-        sensitive: true,
-      },
-    ],
+    signInKey: {
+      name: "ANTHROPIC_API_KEY",
+      label: msg("Anthropic API key"),
+      description: msg("Optional. Kept beside the sign-in; Bill to picks which one Claude uses."),
+      placeholder: "sk-ant-…",
+      action: "Use API key",
+      choice: "Sign in, or use an API key.",
+    },
   },
   cursorClient,
   fxClient,

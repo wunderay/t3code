@@ -1895,14 +1895,14 @@ const make = Effect.gen(function* () {
       };
     }
     if (action.kind === "inspect") {
-      const inspectRead = (afterPosition?: number, limit = 1) =>
+      const inspectRead = (afterPosition?: number) =>
         remoteId
           ? peers
               .readThread(scope, remoteId, {
                 threadId: targetThreadId,
                 view: "activity",
                 afterPosition,
-                limit,
+                limit: 8,
                 runLimit: 1,
                 maxCharsPerItem: 512,
               })
@@ -1912,26 +1912,33 @@ const make = Effect.gen(function* () {
                 threadId: targetThreadId,
                 view: "activity",
                 afterPosition,
-                limit,
+                limit: 8,
                 runLimit: 1,
                 maxCharsPerItem: 512,
               })
               .pipe(Effect.mapError(mapError("inspect")));
       const overview = yield* inspectRead();
+      const { status, itemCount } = overview.thread;
+      if (status === undefined) return yield* mapError("inspect")("Missing thread status");
+      // Older peers can still return the oldest page first.
       const read =
-        overview.thread.itemCount > 1
-          ? yield* inspectRead(Math.max(0, overview.thread.itemCount - 9), 8)
+        overview.hasMore && itemCount !== undefined && itemCount > 8
+          ? yield* inspectRead(itemCount - 9)
           : overview;
       const progressMarker = completedMilestoneMarker(
-        read.thread.activeRunId ?? read.thread.latestRunId,
-        read.items,
+        overview.thread.activeRunId ?? overview.thread.latestRunId ?? null,
+        read.items.map((item) => ({
+          ...item,
+          status: item.status ?? "completed",
+          text: item.text ?? item.commandOutput ?? item.commandInput ?? null,
+        })),
       );
       return {
         status: "completed" as const,
         result: {
-          status: cardStatus(read.thread.status),
+          status: cardStatus(status),
           meaningfulProgress:
-            read.thread.status !== card.status ||
+            status !== card.status ||
             (progressMarker !== undefined && progressMarker !== assignment.receipt?.progressMarker),
           receipt: { ...assignment.receipt, ...(progressMarker ? { progressMarker } : {}) },
           contactConfirmed: true,

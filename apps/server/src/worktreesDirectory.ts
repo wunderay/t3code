@@ -40,6 +40,8 @@ function cutFolderName(text: string, bytes: number): string {
   return kept.replace(/[. ]+$/, "");
 }
 
+export const worktreeProjectFolder = (project: string) => cutFolderName(project, 24) || "workspace";
+
 /** Every new worktree's `project/branch-hash` folder. The hash tells apart what the cut hides. */
 export const worktreeFolderName = Effect.fnUntraced(function* (
   digest: Digest.Digest["Service"],
@@ -47,7 +49,7 @@ export const worktreeFolderName = Effect.fnUntraced(function* (
 ) {
   const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(input.identity));
   return [
-    cutFolderName(input.project, 24) || "workspace",
+    worktreeProjectFolder(input.project),
     `${cutFolderName(input.branch.replace(/\//g, "-"), 12)}-${Hex.encode(hash).slice(0, 8)}`,
   ] as const;
 });

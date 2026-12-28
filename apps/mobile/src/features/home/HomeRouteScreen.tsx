@@ -358,11 +358,10 @@ export function HomeRouteScreen() {
           onSelectPendingTask={openPendingTask}
           onDeletePendingTask={confirmDeletePendingTask}
           onNewThreadOnBranch={handleNewThreadOnBranch}
-          onNewThreadInProject={(folderProject, group) => {
-            if (group) {
-              openNewThreadInGroup(folderProject, group, (draft) => selectThreadRoute({ draft }));
-              return;
-            }
+          onNewThreadInGroup={(group, projectRef) =>
+            openNewThreadInGroup(projectRef, group, (draft) => selectThreadRoute({ draft }))
+          }
+          onNewThreadInProject={(folderProject) => {
             const project = readNewThreadProject(folderProject);
             selectThreadRoute({
               draft: {
