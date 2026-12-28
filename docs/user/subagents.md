@@ -11,6 +11,12 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 > Tip: Type `@` and part of a model name (such as `@opus` or `@opus:opencode`) in your prompt to tell the agent which model to delegate to without changing the current thread's model.
 
+## Sandbox a local child
+
+With **Thread isolation** enabled on the host, ask for a sandboxed child even if the parent has opted out. The agent can pass `sandbox: true` to `delegate_task`. The child keeps the parent's folder and network choices and starts only if T3 can sandbox it. Without that option, the child inherits the parent's choice.
+
+Use `isolation: "worktree"` for a separate Git checkout. You can combine it with `sandbox: true` or run a sandboxed child in the shared checkout.
+
 ## Follow and manage subagents
 
 - Expand the work duration, open the card that counts the subagents, and select one to see its timeline. On mobile, you can also tap the agent count beside the collapsed duration to open **Agents**.

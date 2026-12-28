@@ -253,6 +253,8 @@ export function resolveOpenCodeServerPassword(
 }
 
 const DEFAULT_OPENCODE_SERVER_TIMEOUT_MS = 30_000;
+// The Windows sandbox signs in before the server starts. Sign-in alone can take over 30s.
+const WINDOWS_SANDBOX_SERVER_TIMEOUT_MS = 120_000;
 const DEFAULT_HOSTNAME = "127.0.0.1";
 const OPENCODE_SERVER_STARTUP_MAX_OUTPUT_CHARS = 64 * 1024;
 const OPENCODE_SERVER_EXIT_DRAIN_TIMEOUT = "500 millis";
@@ -863,13 +865,6 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
             }),
         ),
       ));
-    const timeoutMs =
-      input.timeoutMs ??
-      resolveProviderProbeTimeoutMs(
-        "opencode",
-        DEFAULT_OPENCODE_SERVER_TIMEOUT_MS,
-        input.environment,
-      );
     const args = ["serve", `--hostname=${hostname}`, `--port=${port}`];
     // A server T3 starts always has a password; without a configured one it is generated and
     // kept in memory.
@@ -1058,6 +1053,15 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
       Effect.forkIn(runtimeScope),
     );
 
+    const timeoutMs =
+      input.timeoutMs ??
+      resolveProviderProbeTimeoutMs(
+        "opencode",
+        isolated !== undefined && hostPlatform === "win32"
+          ? WINDOWS_SANDBOX_SERVER_TIMEOUT_MS
+          : DEFAULT_OPENCODE_SERVER_TIMEOUT_MS,
+        input.environment,
+      );
     const readyExit = yield* Effect.exit(
       Deferred.await(readyDeferred).pipe(Effect.timeoutOption(timeoutMs)),
     );

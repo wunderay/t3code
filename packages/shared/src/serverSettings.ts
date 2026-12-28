@@ -29,6 +29,7 @@ import {
   textGeneratorForSelection,
   ProjectSettingsOverrides,
   ServerSettings,
+  type ThreadIsolationOverride,
   withIdleCompaction,
   isNewerSyncedClientSetting,
   SYNCED_SETTING_KEYS,
@@ -46,6 +47,13 @@ import {
   normalizeServerBackgroundActivitySettings,
   resolveBackgroundActivitySettings,
 } from "./backgroundActivitySettings.ts";
+
+/** A fresh sandbox can reuse folder and network choices without inheriting an opt-out. */
+export function sandboxDefaults(value: ThreadIsolationOverride | undefined) {
+  const choices = { ...value };
+  delete choices.disabled;
+  return choices;
+}
 
 // Only observability: a value the server migrates on load elsewhere in the file must not drop it.
 const ServerObservabilitySettingsJson = fromLenientJson(

@@ -8,6 +8,7 @@ import {
 } from "@t3tools/shared/AgentIsolation";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
@@ -15,6 +16,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
@@ -273,6 +275,7 @@ describe("startOpenCodeServerProcess in a thread's sandbox", () => {
     input: {
       readonly environment?: NodeJS.ProcessEnv;
       readonly configs?: ReadonlyArray<string>;
+      readonly windowsSignIn?: boolean;
     },
   ) =>
     Effect.gen(function* () {
@@ -289,8 +292,12 @@ describe("startOpenCodeServerProcess in a thread's sandbox", () => {
             kill: () => Effect.void,
             unref: Effect.succeed(Effect.void),
             stdin: Sink.drain,
-            stdout: Stream.make(
-              new TextEncoder().encode("opencode server listening on http://127.0.0.1:4096\n"),
+            stdout: Stream.fromEffect(
+              (input.windowsSignIn ? Effect.sleep("45 seconds") : Effect.void).pipe(
+                Effect.as(
+                  new TextEncoder().encode("opencode server listening on http://127.0.0.1:4096\n"),
+                ),
+              ),
             ),
             stderr: Stream.empty,
             all: Stream.empty,
@@ -314,10 +321,21 @@ describe("startOpenCodeServerProcess in a thread's sandbox", () => {
           runtimeLayer({ wrap }, spawner).pipe(Layer.provideMerge(NodeCrypto.layerSecureRandom)),
         ),
         // Windows would look the command up on this machine's PATH.
-        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.Platform, input.windowsSignIn ? "win32" : "linux"),
       );
       return { server, spawned };
     });
+
+  it.effect("waits for Windows sandbox sign-in before OpenCode is ready", () =>
+    Effect.gen(function* () {
+      const starting = yield* start(
+        () => Effect.succeed({ command: "srt-win.exe", args: ["exec"], env: {} }),
+        { windowsSignIn: true, environment: {} },
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("45 seconds");
+      expect((yield* Fiber.join(starting)).server.url).toBe("http://127.0.0.1:4096");
+    }),
+  );
 
   it.effect("starts exactly the sandbox's launch, in the thread's folder", () =>
     Effect.gen(function* () {

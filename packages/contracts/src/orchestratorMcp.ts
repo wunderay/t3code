@@ -217,6 +217,12 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   ),
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
+  sandbox: Schema.optional(
+    Schema.Literal(true).annotate({
+      description:
+        "Require a sandbox for this local child, even if the parent opted out. Omit to inherit. Requires Thread isolation on the host. Independent of the checkout.",
+    }),
+  ),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:

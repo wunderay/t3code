@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Schema from "effect/Schema";
 
+import { setLocalStorageItem } from "../hooks/useLocalStorage";
 import {
   isRecentNewThread,
   newThreadIsolationPatch,
@@ -58,6 +60,23 @@ describe("newThreadIsolationPatch", () => {
     rememberNewThreadIsolation("laptop", {});
     expect(newThreadIsolationPatch("laptop", thread, undefined)).toBeNull();
     expect(newThreadIsolationPatch("never-set", thread, undefined)).toBeNull();
+  });
+
+  it("never applies another thread's opt-out, even from an older client", () => {
+    setLocalStorageItem(
+      "t3code:new-thread-isolation:v1",
+      { legacy: { disabled: true, network: "provider" }, disabledOnly: { disabled: true } },
+      Schema.Unknown,
+    );
+    expect(newThreadIsolationPatch("disabledOnly", thread, undefined)).toBeNull();
+    expect(newThreadIsolationPatch("legacy", thread, undefined)).toEqual({
+      threadIsolationOverrides: { [thread]: { network: "provider" } },
+    });
+    rememberNewThreadIsolation("laptop", { network: "listed" });
+    rememberNewThreadIsolation("laptop", { disabled: true });
+    expect(newThreadIsolationPatch("laptop", thread, undefined)).toEqual({
+      threadIsolationOverrides: { [thread]: { network: "listed" } },
+    });
   });
 
   it("keeps what was chosen on the thread before its first send", () => {

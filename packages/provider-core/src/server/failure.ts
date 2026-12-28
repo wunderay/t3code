@@ -87,6 +87,12 @@ export function providerFailureDetail(output: unknown, code?: unknown): string |
     if (/\.acl-init\.lock not acquired within \d+ms\s*$/u.test(output)) {
       return "The Windows sandbox timed out waiting for the folder permissions lock. Retry when the other launches finish.";
     }
+    if (output.includes("it holds or lies in T3 Code's own data")) {
+      return "A sandbox folder overlaps T3 Code's data folder. Remove it from the allowed folders in Thread isolation or the thread's sandbox settings.";
+    }
+    if (output.includes("file_id changed since prior grant")) {
+      return "A Windows sandbox folder changed while an earlier grant was active. Close sessions using the old folder and retry.";
+    }
   }
   const systemCode =
     typeof output === "string"
@@ -324,6 +330,20 @@ function curatedCauseMessages(cause: unknown): {
               "T3 could not confirm whether conversation history reached the provider. Retry the turn to recover the session.",
             category: categoryMessage(),
           };
+        case "OpenCodeRuntimeError": {
+          const detail = stringField(cause, "detail");
+          if (
+            !detail ||
+            !/^Timed out waiting for OpenCode server start after \d+ms\.$/u.test(detail)
+          )
+            break;
+          const guidance =
+            "OpenCode did not start in time. Retry or increase T3CODE_OPENCODE_PROBE_TIMEOUT_MS in the provider's environment.";
+          return {
+            known: category ? `${category.summary}. ${guidance}` : guidance,
+            category: categoryMessage(),
+          };
+        }
         case "ProviderAdapterProtocolError": {
           const typedReason = (cause as Record<string, unknown>).reason;
           if (
@@ -342,7 +362,9 @@ function curatedCauseMessages(cause: unknown): {
       }
       const error = cause as Record<string, unknown>;
       const detail = providerFailureDetail(
-        tag === "ThreadIsolationError" ? error.detail : error.message,
+        tag === "ThreadIsolationError" || tag === "AgentIsolationError"
+          ? error.detail
+          : error.message,
         error.statusCode ?? error.status ?? error.code,
       );
       if (detail !== undefined) {
@@ -377,7 +399,10 @@ export function knownProviderFailureMessage(cause: unknown): string | undefined 
   return curatedCauseMessages(cause).known;
 }
 
-function stringField(value: unknown, key: "message" | "code" | "details"): string | undefined {
+function stringField(
+  value: unknown,
+  key: "message" | "code" | "detail" | "details",
+): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   try {
     const candidate = (value as Record<string, unknown>)[key];

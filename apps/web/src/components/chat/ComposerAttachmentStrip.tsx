@@ -80,6 +80,7 @@ import { sharedFolders } from "../settings/IsolationControls";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ThreadIsolationEditor } from "./ThreadIsolationDialog";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useThreadIsolationOverride } from "../../hooks/useThreadIsolationOverride";
 import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
 
@@ -883,10 +884,7 @@ function ComposerSandboxButton({ threadRef }: { readonly threadRef: ScopedThread
   const status = useServerConfigs().get(threadRef.environmentId)?.threadIsolation;
   const canOptOut = status?.supportsOptOut === true && !isolationRequired;
   const warning = status?.threads?.[threadRef.threadId];
-  const override = useEnvironmentSettings(
-    threadRef.environmentId,
-    (settings) => settings.threadIsolationOverrides[threadRef.threadId],
-  );
+  const override = useThreadIsolationOverride(threadRef);
   const sandboxEnabled = !canOptOut || override?.disabled !== true;
   const policy = useEnvironmentSettings(
     threadRef.environmentId,

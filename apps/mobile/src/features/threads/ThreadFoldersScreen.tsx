@@ -2,6 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import type { StaticScreenProps } from "@react-navigation/native";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
+  threadIsolationChoice,
+  threadIsolationWrite,
+} from "@t3tools/client-runtime/threadIsolation";
+import {
   appendBrowsePathSegment,
   ensureBrowseDirectoryPath,
   isWindowsPlatform,
@@ -19,7 +23,13 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { useEnvironmentServerConfig, useProject, useThreadShell } from "../../state/entities";
+import {
+  useEnvironmentServerConfig,
+  useProject,
+  useThreadShell,
+  useThreadIsolationOverride,
+} from "../../state/entities";
+import { environmentThreadShells } from "../../state/threads";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -47,7 +57,7 @@ export function ThreadFoldersScreen({ route }: StaticScreenProps<ScopedThreadRef
   const [message, setMessage] = useState<string | null>(null);
   const title = gt`Sandbox folders`;
   const policy = config?.settings.threadIsolationPolicy;
-  const own = config?.settings.threadIsolationOverrides?.[threadId];
+  const own = useThreadIsolationOverride(environmentId, threadId, config);
   const locked = [
     "threadIsolationOverrides",
     "threadIsolationPolicy.readableFolders",
@@ -92,7 +102,13 @@ export function ThreadFoldersScreen({ route }: StaticScreenProps<ScopedThreadRef
           !current?.threadIsolation ||
           JSON.stringify([
             current.threadIsolationPolicy,
-            current.threadIsolationOverrides[threadId],
+            threadIsolationChoice(
+              threadId,
+              current.threadIsolationOverrides,
+              appAtomRegistry.get(
+                environmentThreadShells.environmentThreadIndexAtom(environmentId),
+              ),
+            ),
           ]) !== JSON.stringify([policy, own])
         ) {
           setMessage(gt`Folder settings changed. Review them and try again.`);
@@ -101,7 +117,13 @@ export function ThreadFoldersScreen({ route }: StaticScreenProps<ScopedThreadRef
         setSavingLabel(label);
         const result = await save({
           environmentId,
-          input: { patch: { threadIsolationOverrides: { [threadId]: next } } },
+          input: {
+            patch: {
+              threadIsolationOverrides: {
+                [threadId]: threadIsolationWrite(next ?? {}, thread.lineage.parentThreadId),
+              },
+            },
+          },
         });
         setSavingLabel(null);
         if (result._tag !== "Success") {

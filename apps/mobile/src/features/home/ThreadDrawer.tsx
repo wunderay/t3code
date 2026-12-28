@@ -9,7 +9,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
-import { useEnvironmentServerConfig } from "../../state/entities";
+import { useEnvironmentServerConfig, useThreadIsolationOverride } from "../../state/entities";
 import { buildModelOptions } from "../../lib/modelOptions";
 import { RUNTIME_MODE_CHOICES } from "../threads/thread-settings-options";
 
@@ -102,7 +102,7 @@ export function ThreadDetailsDrawer(props: {
       option.selection.instanceId === selection.instanceId &&
       option.selection.model === selection.model,
   );
-  const override = config?.settings.threadIsolationOverrides[thread.id];
+  const override = useThreadIsolationOverride(thread.environmentId, thread.id, config);
   const canOptOut =
     config?.threadIsolation?.supportsOptOut && !isThreadIsolationRequired(config.managedPolicy);
   const mode = RUNTIME_MODE_CHOICES.find((choice) => choice.mode === thread.runtimeMode);

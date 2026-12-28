@@ -147,7 +147,7 @@ const client = McpSchema.McpServerClient.of({
 });
 
 describe("orchestrator MCP toolkit", () => {
-  it.live("reports long child results", () =>
+  it.live("starts a sandboxed child of an opted-out parent and reports long results", () =>
     Effect.gen(function* () {
       const result = longFollowupResult;
       const cwd = yield* checkpointWorkspace("delegated-task-status");
@@ -159,7 +159,12 @@ describe("orchestrator MCP toolkit", () => {
       const layerConfig = ServerConfig.layerTest(process.cwd(), {
         prefix: "t3-orchestrator-mcp-toolkit-",
       }).pipe(Layer.provide(NodeServices.layer));
-      const layerSettings = ServerSettings.layerTest();
+      const layerSettings = ServerSettings.layerTest({
+        threadIsolation: true,
+        threadIsolationOverrides: {
+          [parentThreadId]: { disabled: true, network: "provider" },
+        },
+      });
       const environmentId = EnvironmentId.make("environment:mcp-replay");
       const layerEnvironment = Layer.succeed(
         ServerEnvironment.ServerEnvironment,
@@ -309,20 +314,41 @@ describe("orchestrator MCP toolkit", () => {
               Effect.provideService(McpSchema.McpServerClient, client),
             );
 
-        const delegationStartSequence = yield* orchestrator.getThreadEventSequence(parentThreadId);
-        const delegatedCall = yield* invoke("delegate_task", {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const request = {
           task: delegatedPrompt,
+          sandbox: true,
           target: {
             providerInstanceId: codexInstanceId,
             model: codexModel,
           },
           mode: "async",
           clientRequestId: "delegate-codex-replay-1",
-        });
+        };
+        yield* settings.updateSettings({ threadIsolation: false });
+        const refused = yield* invoke("delegate_task", request);
+        expect(refused.isError).toBe(true);
+        expect((yield* orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(0);
+        yield* settings.updateSettings({ threadIsolation: true });
+        for (const target of [{ cloud: "codex" }, { environmentId: "remote" }]) {
+          const response = yield* invoke("delegate_task", { ...request, target });
+          expect(response.isError).toBe(true);
+          expect(JSON.stringify(response.content)).toContain("must run on this machine");
+        }
+        expect(Object.keys((yield* settings.getSettings).threadIsolationOverrides)).toEqual([
+          parentThreadId,
+        ]);
+        const delegationStartSequence = yield* orchestrator.getThreadEventSequence(parentThreadId);
+        const delegatedCall = yield* invoke("delegate_task", request);
         const delegatedStart = yield* decodeDelegateTaskResult(
           delegatedCall.structuredContent,
         ).pipe(Effect.orDie);
         expect(delegatedStart.childRunId).not.toBeNull();
+        const overrides = (yield* settings.getSettings).threadIsolationOverrides;
+        expect(overrides[parentThreadId]?.disabled).toBe(true);
+        expect(overrides[localChild(delegatedStart.childThreadId)]).toEqual({
+          network: "provider",
+        });
         yield* orchestrator
           .streamStoredEventsFrom({
             threadId: parentThreadId,
@@ -361,6 +387,16 @@ describe("orchestrator MCP toolkit", () => {
           latestTerminalResultContextTransferId: null,
         });
         expect(delegated.resultContextTransferId).not.toBeNull();
+        // Retrying the same request must not override a later choice on the child.
+        const childId = localChild(delegated.childThreadId);
+        yield* settings.updateSettings({
+          threadIsolationOverrides: { [childId]: { network: "listed" } },
+        });
+        const retried = yield* invoke("delegate_task", request);
+        expect(retried.structuredContent).toMatchObject({ childThreadId: childId });
+        expect((yield* settings.getSettings).threadIsolationOverrides[childId]).toEqual({
+          network: "listed",
+        });
 
         const delegatedChild = yield* orchestrator.getThreadProjection(
           localChild(delegated.childThreadId),

@@ -1,5 +1,6 @@
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ThreadIsolationOverride } from "@t3tools/contracts/settings";
+import { sandboxDefaults } from "@t3tools/shared/serverSettings";
 import * as Schema from "effect/Schema";
 export const NewThreadIsolation = Schema.Record(
   Schema.String,
@@ -11,12 +12,6 @@ export const NewThreadIsolation = Schema.Record(
 );
 export type NewThreadIsolation = typeof NewThreadIsolation.Type;
 
-/** Older mobile clients stored disabled with the defaults for the whole machine. */
-export function sandboxDefaults(value: ThreadIsolationOverride | undefined) {
-  const choices = { ...value };
-  delete choices.disabled;
-  return choices;
-}
 export function rememberNewThreads(
   stored: NewThreadIsolation | undefined,
   environmentId: EnvironmentId,

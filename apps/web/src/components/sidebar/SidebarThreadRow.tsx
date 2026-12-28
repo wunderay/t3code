@@ -145,6 +145,7 @@ import {
   type SnoozePreset,
 } from "../Sidebar.snooze";
 import { useQuietThreadShell, useServerConfigs } from "../../state/entities";
+import { useThreadIsolationOverride } from "../../hooks/useThreadIsolationOverride";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
@@ -614,10 +615,7 @@ type SortableThreadRowBag = Pick<
  */
 function useThreadSandbox(environmentId: EnvironmentId, threadId: ThreadId) {
   const config = useServerConfigs().get(environmentId);
-  const chosenOff = useEnvironmentSettings(
-    environmentId,
-    (settings) => settings.threadIsolationOverrides[threadId]?.disabled === true,
-  );
+  const chosenOff = useThreadIsolationOverride({ environmentId, threadId })?.disabled === true;
   const isolation = config?.threadIsolation;
   if (config === undefined || isolation === undefined) return undefined;
   const reason = isolation.threads?.[threadId];

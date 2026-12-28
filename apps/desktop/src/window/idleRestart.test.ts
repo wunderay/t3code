@@ -1,6 +1,14 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeSqlite from "node:sqlite";
-import { idleDatabase, idleWindow } from "./idleRestart.ts";
+import { idleDatabase, idleSandboxReader, idleWindow } from "./idleRestart.ts";
+
+it("allows only the sign-in pipe reader to stay alive during an idle restart", () => {
+  const reader = String.raw` /d /q /c "set /p _t3=<\\.\pipe\t3code-srt-00000000-0000-4000-8000-000000000001"`;
+  assert.isTrue(idleSandboxReader.test(reader));
+  assert.isFalse(idleSandboxReader.test(reader.replace("t3code-srt-", "provider-")));
+  assert.isFalse(idleSandboxReader.test(reader + " & echo working"));
+  assert.isFalse(idleSandboxReader.test(" /d /q /k"));
+});
 
 it("requires a fresh minute for the same ready update after activity or sleep", () => {
   const ready = idleWindow();

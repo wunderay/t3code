@@ -1,6 +1,7 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { ThreadIsolationOverride } from "@t3tools/contracts/settings";
+import { sandboxDefaults } from "@t3tools/shared/serverSettings";
 import type {
   ProjectSettingSource,
   ResolvedProjectSettings,
@@ -75,6 +76,7 @@ export function rememberNewThreadIsolation(
   environmentId: string,
   choices: ThreadIsolationOverride,
 ): void {
+  if (choices.disabled) return;
   try {
     setLocalStorageItem(
       NEW_THREAD_ISOLATION_STORAGE_KEY,
@@ -138,8 +140,8 @@ export function newThreadIsolationPatch(
   threadId: ThreadId,
   current: ThreadIsolationOverride | undefined,
 ): { readonly threadIsolationOverrides: Record<ThreadId, ThreadIsolationOverride | null> } | null {
-  const choices = readNewThreadIsolation(environmentId);
-  if (choices === undefined || Object.keys(choices).length === 0) return null;
+  const choices = sandboxDefaults(readNewThreadIsolation(environmentId));
+  if (Object.keys(choices).length === 0) return null;
   return { threadIsolationOverrides: { [threadId]: { ...choices, ...current } } };
 }
 

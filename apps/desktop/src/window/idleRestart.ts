@@ -76,6 +76,10 @@ export function idleWindow() {
   };
 }
 
+// Only the empty-pipe reader from windowsSandboxSignIn.ts. A normal exec must block restart.
+export const idleSandboxReader =
+  / \/d \/q \/c "set \/p _t3=<\\\\\.\\pipe\\t3code-srt-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"$/i;
+
 // A terminal shell or an unknown T3 child may be doing work outside the run database.
 export async function idleProcesses() {
   const script = String.raw`
@@ -85,12 +89,30 @@ $exe=(Get-Process -Id $root).ProcessName + '.exe'
 if($exe -eq 'node.exe'){$exe=''}
 $cmd=Join-Path $env:SystemRoot 'System32\cmd.exe'
 $servers=@()
+$expected=@{}
 $parents=@($root)
 while($parents.Count){
   $filter=($parents | ForEach-Object {"ParentProcessId=$_"}) -join " OR "
   $children=@(Get-CimInstance Win32_Process -Filter $filter -Property Name,ProcessId,ParentProcessId | Where-Object {$_.ProcessId -ne $PID})
   foreach($child in $children){
     if($child.Name -in @($exe,'t3-resource-monitor.exe','conhost.exe')){continue}
+    # The idle broker has one restricted runner and one cmd. Keep checking all descendants.
+    if($expected[$child.ParentProcessId] -eq $child.Name){
+      $expected.Remove($child.ParentProcessId)
+      if($child.Name -eq 'srt-win.exe'){$expected[$child.ProcessId]='cmd.exe'}
+      continue
+    }
+    if($child.Name -eq 'srt-win.exe' -and $child.ParentProcessId -in $servers){
+      $broker=Get-CimInstance Win32_Process -Filter "ProcessId=$($child.ProcessId)" -Property ExecutablePath,CommandLine
+      $program=$broker.ExecutablePath
+      if($program -match '\\vendor\\srt-win\\(x64|arm64)\\srt-win\.exe$'){
+        $prefix='^"?'+[regex]::Escape($program)+'"? exec --quiet -- "?'+[regex]::Escape($cmd)+'"?'
+        if($broker.CommandLine -match ($prefix+'${idleSandboxReader.source}')){
+          $expected[$child.ProcessId]='srt-win.exe'
+          continue
+        }
+      }
+    }
     # threadIsolation.hold owns this exact input pipe. Still inspect its descendants.
     if($child.Name -eq 'cmd.exe' -and $child.ParentProcessId -in $servers){
       $hold=Get-CimInstance Win32_Process -Filter "ProcessId=$($child.ProcessId)" -Property ExecutablePath,CommandLine

@@ -696,6 +696,7 @@ const isolation = (options: {
     ready: boolean;
     install?: "ok" | "cancel" | "fail";
     fence?: false;
+    keepSignedIn?: Effect.Effect<void>;
     grantErrors?: readonly string[];
     uninstall?: "ok" | "cancel" | "fail";
   };
@@ -798,6 +799,7 @@ const isolation = (options: {
       program: srtWinProgram,
       node: ["C:\\Program Files\\nodejs\\node.exe"],
       problem: async () => (srtWin.ready ? undefined : WINDOWS_NOT_SET_UP),
+      ...(srtWin.keepSignedIn ? { keepSignedIn: srtWin.keepSignedIn } : {}),
       install: async () => {
         recorded.installs += 1;
         if (srtWin.install === "fail") throw new Error("srt-win install timed out");
@@ -1313,7 +1315,14 @@ it.effect("lets a thread reach only /mcp of this server, and tunnel only to its 
 
 /** A model served on this machine over plain HTTP, as llama.cpp serves one: its port. */
 const localModel = Effect.gen(function* () {
-  const model = NodeHttp.createServer((_request, response) => response.end("model says hello"));
+  const model = NodeHttp.createServer((request, response) => {
+    // A loopback model server can reject the sandbox alias as a foreign host.
+    if (request.headers.host !== `127.0.0.1:${request.socket.localPort}`) {
+      response.writeHead(403).end("Unrecognized host");
+      return;
+    }
+    response.end("model says hello");
+  });
   yield* Effect.promise(
     () => new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve)),
   );
@@ -5223,6 +5232,67 @@ it.effect("notices srt-win removed while the server runs, and offers Set up agai
       assert.strictEqual(status?.backend, null);
       assert.isTrue(status?.canSetUp);
       assert.strictEqual(recorded.resets, 1);
+    }),
+  ),
+);
+
+it.effect("keeps one idle Windows sign-in only while isolation is on and installed", () =>
+  live(
+    Effect.gen(function* () {
+      let active = 0;
+      let started = 0;
+      const firstStop = Promise.withResolvers<void>();
+      const restarted = Promise.withResolvers<void>();
+      const prompt = Promise.withResolvers<void>();
+      const cancel = Promise.withResolvers<void>();
+      const srtWin = {
+        ready: true,
+        uninstall: "cancel" as "ok" | "cancel",
+        keepSignedIn: Effect.callback<void>(() => {
+          active++;
+          started++;
+          if (started === 2) restarted.resolve();
+          return Effect.sync(() => {
+            active--;
+            firstStop.resolve();
+          });
+        }),
+      };
+      const { service, settings } = yield* isolation({
+        enabled: true,
+        streamsSettings: true,
+        tools: [],
+        platform: "win32",
+        srtWin,
+        waits: { text: "uninstall", started: prompt.resolve, answer: cancel.promise },
+      });
+      yield* service.status;
+      yield* service.status;
+      yield* turns;
+      assert.strictEqual(active, 1);
+      assert.strictEqual(started, 1);
+      yield* settings.updateSettings({ threadIsolation: false });
+      yield* Effect.promise(() => firstStop.promise);
+      assert.strictEqual(active, 0);
+      yield* settings.updateSettings({ threadIsolation: true });
+      yield* Effect.promise(() => restarted.promise);
+      assert.strictEqual(active, 1);
+      const removing = yield* service.remove.pipe(Effect.forkChild);
+      yield* Effect.promise(() => prompt.promise);
+      // A settings change during the administrator prompt must not start another reader.
+      yield* settings.updateSettings({ threadIsolation: false });
+      yield* settings.updateSettings({ threadIsolation: true });
+      yield* turns;
+      assert.strictEqual(active, 0);
+      assert.strictEqual(started, 2);
+      cancel.resolve();
+      assert.strictEqual(yield* Fiber.join(removing), "cancelled");
+      yield* turns;
+      assert.strictEqual(active, 1);
+      assert.strictEqual(started, 3);
+      srtWin.uninstall = "ok";
+      assert.strictEqual(yield* service.remove, "done");
+      assert.strictEqual(active, 0);
     }),
   ),
 );

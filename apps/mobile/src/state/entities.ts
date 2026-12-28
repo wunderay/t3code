@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deriveReportedModelSelection } from "@t3tools/client-runtime/state/thread-execution";
+import { threadIsolationChoice } from "@t3tools/client-runtime/threadIsolation";
 
 import { appAtomRegistry } from "./atom-registry";
 import type {
@@ -262,6 +263,18 @@ export function useEnvironmentServerConfig(
     environmentId === null
       ? EMPTY_SERVER_CONFIG_ATOM
       : serverEnvironment.configValueAtom(environmentId),
+  );
+}
+
+export function useThreadIsolationOverride(
+  environmentId: EnvironmentId,
+  threadId: ThreadId | null,
+  config: ServerConfig | null,
+) {
+  return useAtomValue(
+    environmentThreadShells.environmentThreadIndexAtom(environmentId),
+    (threads) =>
+      threadIsolationChoice(threadId, config?.settings.threadIsolationOverrides, threads),
   );
 }
 

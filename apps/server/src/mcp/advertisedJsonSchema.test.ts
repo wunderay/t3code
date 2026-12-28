@@ -105,6 +105,14 @@ it("advertises target.options and modelSelection.options as an object map, not a
   }
 });
 
+it("advertises a child sandbox separately from checkout isolation", () => {
+  const delegate = OrchestratorToolkit.tools.delegate_task;
+  expect(advertisedOptions(delegate, ["sandbox"])).toMatchObject({ type: "boolean" });
+  expect(advertisedOptions(delegate, ["isolation"])).toMatchObject({
+    enum: ["shared", "worktree"],
+  });
+});
+
 it("advertises instanceId as a required string wherever an agent picks a model", () => {
   for (const [tool, key] of [
     [ProjectToolkit.tools.t3_thread_launch, "modelSelection"],

@@ -147,10 +147,33 @@ it("explains nested provider failures without copying private diagnostics", () =
     [{ message: "Access is denied. (os error 5)" }, "Windows denied access"],
     [
       {
+        _tag: "OpenCodeRuntimeError",
+        detail: "Timed out waiting for OpenCode server start after 30000ms.",
+      },
+      "T3CODE_OPENCODE_PROBE_TIMEOUT_MS",
+    ],
+    [
+      {
         _tag: "ThreadIsolationError",
         detail: "private .acl-init.lock not acquired within 60000ms",
       },
       "permissions lock",
+    ],
+    [
+      {
+        _tag: "ThreadIsolationError",
+        detail:
+          "Thread isolation cannot give this thread the folder /private: it holds or lies in T3 Code's own data. Correct it in Settings.",
+      },
+      "T3 Code's data folder",
+    ],
+    [
+      {
+        _tag: "AgentIsolationError",
+        detail:
+          "Thread isolation could not give the sandbox this thread's folders: srt-win: grant 'private': file_id changed since prior grant — path was substituted (refusing)",
+      },
+      "folder changed",
     ],
   ] as const) {
     const failure = makeProviderFailure({

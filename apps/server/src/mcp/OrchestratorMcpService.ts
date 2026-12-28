@@ -90,6 +90,7 @@ import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValues,
 } from "@t3tools/contracts/settings";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
   getProviderOptionCurrentValue,
@@ -100,7 +101,7 @@ import { foldSearchText } from "@t3tools/shared/path";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { resolveModelFavoriteSlug } from "@t3tools/shared/serverSettings";
+import { resolveModelFavoriteSlug, sandboxDefaults } from "@t3tools/shared/serverSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import { fileChangeOperation } from "@t3tools/shared/toolActivity";
@@ -1819,6 +1820,59 @@ const make = Effect.gen(function* () {
     const threadScope = yield* requireThreadScope(scope, operation);
     const parent = yield* loadCallerRecords(threadScope.thread.threadId, ["runs"]);
     return { scope: threadScope, parent } as const;
+  });
+
+  // The first turn can open as soon as dispatch commits. Give the child its own choice first,
+  // retaining the nearest ancestor's restrictions without copying its opt-out.
+  const sandboxChild = Effect.fn("OrchestratorMcpService.sandboxChild")(function* (
+    commandId: CommandId,
+    parent: OrchestrationV2ThreadProjection["thread"],
+    replay: boolean,
+  ) {
+    const childId = IdAllocator.derive.delegatedTaskThread({ commandId });
+    const unavailable = () =>
+      failure(
+        "invalid_request",
+        "Turn on Thread isolation in Settings to start a sandboxed child.",
+      );
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read sandbox settings.")),
+    );
+    if (!settings.threadIsolation) return yield* unavailable();
+    const overrides = settings.threadIsolationOverrides;
+    if (replay || overrides[childId] !== undefined) {
+      if (overrides[childId] === undefined || overrides[childId].disabled)
+        return yield* failure("invalid_request", "This request did not reserve a sandboxed child.");
+      return;
+    }
+    let choice = overrides[parent.id];
+    let ancestor = parent.lineage.parentThreadId;
+    for (let depth = 0; !choice && ancestor !== null && depth < 32; depth++) {
+      choice = overrides[ancestor];
+      if (choice) break;
+      const shell = yield* threadManagement
+        .getThreadShell(ancestor)
+        .pipe(Effect.mapError(threadManagementFailure));
+      ancestor = shell?.lineage.parentThreadId ?? null;
+    }
+    const saved = yield* serverSettings
+      .updateSettings(
+        { threadIsolationOverrides: { [childId]: sandboxDefaults(choice) } },
+        (current) =>
+          current.threadIsolation && current.threadIsolationOverrides[childId] === undefined,
+      )
+      .pipe(
+        Effect.mapError(() =>
+          failure("orchestration_error", "Unable to save the child's sandbox settings."),
+        ),
+      );
+    if (!saved.threadIsolation) return yield* unavailable();
+    const own = saved.threadIsolationOverrides[childId];
+    if (!own || own.disabled)
+      return yield* failure(
+        "invalid_request",
+        "The child cannot start with the requested sandbox.",
+      );
   });
 
   const resolveProjectTarget = (
@@ -3584,6 +3638,13 @@ const make = Effect.gen(function* () {
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+      const environmentId =
+        input.target === undefined
+          ? undefined
+          : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
+      if (input.sandbox && (input.target?.cloud !== undefined || environmentId !== undefined)) {
+        return yield* failure("invalid_request", "A sandboxed child must run on this machine.");
+      }
       if (input.target?.cloud !== undefined) {
         yield* requireCapability(callerScope);
         // Granted only while "Delegate to provider clouds" is on.
@@ -3601,10 +3662,6 @@ const make = Effect.gen(function* () {
           : readTask(scope, taskId, false, true);
       }
       const title = firstLineTitle(input.title);
-      const environmentId =
-        input.target === undefined
-          ? undefined
-          : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
@@ -3753,6 +3810,8 @@ const make = Effect.gen(function* () {
       // prepares, so a caller that goes away must not stop it in between.
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
+          if (input.sandbox)
+            yield* sandboxChild(commandId, parent.thread, isRetryOfAcceptedDelegation);
           // ThreadManagementService.dispatch is the chokepoint for this command
           // type's own enablement check, using the same command id and its
           // receipt-replay exemption, so no separate assert runs here.

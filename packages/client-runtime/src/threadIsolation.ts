@@ -1,3 +1,4 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -6,9 +7,37 @@ import type {
   ThreadIsolationBackendChoice,
   ThreadIsolationGroup,
   ThreadIsolationNetwork,
+  ThreadIsolationOverride,
 } from "@t3tools/contracts/settings";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
+
+/** Same nearest choice and 32-parent bound as ProviderSessionManager.ancestorsOf. */
+export function threadIsolationChoice(
+  threadId: ThreadId | null,
+  overrides: Readonly<Record<ThreadId, ThreadIsolationOverride>> | undefined,
+  threads: ReadonlyMap<
+    ThreadId,
+    { readonly lineage: { readonly parentThreadId: ThreadId | null } }
+  >,
+): ThreadIsolationOverride | undefined {
+  if (!overrides) return undefined;
+  let id = threadId;
+  for (let depth = 0; id !== null && depth <= 32; depth++) {
+    const choice = overrides[id];
+    if (choice !== undefined) return choice;
+    id = threads.get(id)?.lineage.parentThreadId ?? null;
+  }
+  return undefined;
+}
+
+/** Clear only a known root. Until its shell loads, a thread could inherit a parent's opt-out. */
+export function threadIsolationWrite(
+  next: ThreadIsolationOverride,
+  parentThreadId: ThreadId | null | undefined,
+): ThreadIsolationOverride | null {
+  return parentThreadId === null && Object.keys(next).length === 0 ? null : next;
+}
 
 export const NETWORK_CHOICES: ReadonlyArray<{
   readonly value: ThreadIsolationNetwork;

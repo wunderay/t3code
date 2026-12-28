@@ -8,6 +8,7 @@ import {
   NETWORK_DESCRIPTIONS,
   FALLBACK_DESCRIPTION,
   threadIsolationStatusText,
+  threadIsolationWrite,
 } from "@t3tools/client-runtime/threadIsolation";
 import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -24,7 +25,11 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { Button } from "../../components/ui/Button";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { draftIsolation, rememberIsolation } from "../../lib/newThreadIsolation";
-import { useEnvironmentServerConfig } from "../../state/entities";
+import {
+  useEnvironmentServerConfig,
+  useQuietThreadShellSelector,
+  useThreadIsolationOverride,
+} from "../../state/entities";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -47,10 +52,9 @@ function useThreadIsolation({ environmentId, threadId, draftId }: ThreadIsolatio
     ? preferences.value.newThreadIsolation
     : undefined;
   const stored = saved?.[environmentId];
+  const choice = useThreadIsolationOverride(environmentId, threadId, config);
   const value: ThreadIsolationOverride =
-    (threadId === null
-      ? draftIsolation(saved, environmentId, draftId)
-      : config?.settings.threadIsolationOverrides[threadId]) ?? {};
+    (threadId === null ? draftIsolation(saved, environmentId, draftId) : choice) ?? {};
   const canOptOut =
     config?.threadIsolation?.supportsOptOut === true &&
     !isThreadIsolationRequired(config.managedPolicy);
@@ -109,6 +113,10 @@ export function ThreadIsolationRouteScreen({ route }: StaticScreenProps<ThreadIs
 }
 
 export function ThreadIsolationEditor({ environmentId, threadId, draftId }: ThreadIsolationTarget) {
+  const parentThreadId = useQuietThreadShellSelector(
+    threadId === null ? null : { environmentId, threadId },
+    (thread) => thread?.lineage.parentThreadId,
+  );
   const gt = useGT();
   const messages = useMessages();
   const { environments } = useEnvironments();
@@ -159,7 +167,7 @@ export function ThreadIsolationEditor({ environmentId, threadId, draftId }: Thre
     if (
       threadId !== null &&
       !(await write({
-        threadIsolationOverrides: { [threadId]: Object.keys(next).length ? next : null },
+        threadIsolationOverrides: { [threadId]: threadIsolationWrite(next, parentThreadId) },
       }))
     )
       return;

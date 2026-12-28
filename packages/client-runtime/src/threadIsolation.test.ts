@@ -1,11 +1,34 @@
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
 import {
   androidIsolationGroup,
   emptyIsolationGroup,
   newIsolationGroupName,
+  threadIsolationChoice,
+  threadIsolationWrite,
   toggleIsolationGroup,
 } from "./threadIsolation.ts";
+
+it("shows an inherited opt-out and keeps an explicit On even with no other changes", () => {
+  const root = ThreadId.make("root");
+  const parent = ThreadId.make("parent");
+  const child = ThreadId.make("child");
+  const threads = new Map([
+    [child, { lineage: { parentThreadId: parent } }],
+    [parent, { lineage: { parentThreadId: root } }],
+  ]);
+  const choices = { [root]: { disabled: true } } as const;
+  expect(threadIsolationChoice(child, choices, threads)).toEqual({ disabled: true });
+  expect(threadIsolationChoice(child, { ...choices, [parent]: {} }, threads)).toEqual({});
+  const on = threadIsolationWrite({}, parent);
+  expect(on).toEqual({});
+  expect(threadIsolationWrite({}, undefined)).toEqual({});
+  expect(threadIsolationChoice(child, { ...choices, [child]: on! }, threads)).toEqual({});
+  expect(threadIsolationWrite({}, null)).toBeNull();
+  expect(threadIsolationWrite({ disabled: true }, null)).toEqual({ disabled: true });
+  expect(threadIsolationChoice(null, choices, threads)).toBeUndefined();
+});
 
 it("switches a group on and off, dropping groups deleted since", () => {
   const groups = { a: emptyIsolationGroup("A"), b: emptyIsolationGroup("B") };

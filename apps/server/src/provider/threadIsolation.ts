@@ -40,6 +40,7 @@ import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -83,6 +84,7 @@ import {
   unpackedPath,
   windowsSandboxProblem,
 } from "./windowsSandbox.ts";
+import { keepWindowsSandboxSignedIn } from "./windowsSandboxSignIn.ts";
 import {
   addIsolatedFolder,
   setFolderPreparation,
@@ -618,6 +620,8 @@ export interface WindowsSandboxRuntime {
   readonly install: () => Promise<{ readonly cancelled: boolean }>;
   /** The sandbox account's SID, which srt-win's grants name. */
   readonly account: () => Promise<string | undefined>;
+  /** An idle restricted process. A launch never depends on its success. */
+  readonly keepSignedIn?: Effect.Effect<void>;
   /** A process whose life one launch's grants follow: srt-win drops them once it is gone. */
   readonly hold: () => Promise<{ readonly pid: number; readonly release: () => void }>;
 }
@@ -654,6 +658,10 @@ export const SandboxRuntimeSource = Context.Reference<
           ),
           windows: {
             program,
+            keepSignedIn: keepWindowsSandboxSignedIn(
+              program,
+              process.env.SystemRoot ?? "C:\\Windows",
+            ),
             node: NodeSea.isSea()
               ? [process.execPath, SRT_WIN_LAUNCH_COMMAND]
               : [process.execPath, ...NODE_KEEPS_PATHS],
@@ -1617,6 +1625,9 @@ const startProxy = (
         const { host, port } = splitTarget(target)!;
         const headers = { ...request.headers };
         delete headers["proxy-authorization"];
+        // Let Node build Host from the allowed destination. A loopback model server
+        // can reject the sandbox alias, and a client cannot choose a different host.
+        delete headers.host;
         const upstream = NodeHttp.request(
           { host, port, method: request.method, path: url.pathname + url.search, headers },
           (answer) => {
@@ -2537,6 +2548,23 @@ const make = Effect.gen(function* () {
   // and every launch only builds a bubblewrap command line. A restart holds the lock, so a
   // launch meanwhile waits for it instead of finding no runtime.
   const sandboxLock = yield* Semaphore.make(1);
+  const idleSignIn = yield* FiberHandle.make<void, never>();
+  const signInLock = yield* Semaphore.make(1);
+  const signOut = signInLock.withPermits(1)(FiberHandle.clear(idleSignIn));
+  let removingWindowsSandbox = false;
+  const keepSignedIn = (windows: WindowsSandboxRuntime) =>
+    signInLock.withPermits(1)(
+      Effect.gen(function* () {
+        if (windows.keepSignedIn && (yield* enabled) && !removingWindowsSandbox) {
+          yield* FiberHandle.run(idleSignIn, windows.keepSignedIn, { onlyIfMissing: true });
+        }
+      }),
+    );
+  // A cold sign-in can still be finishing. Settings and status readers need not wait
+  // for it. Check the latest switch inside the lock so rapid edits keep their order.
+  const stopIfDisabled = signInLock.withPermits(1)(
+    Effect.flatMap(enabled, (on) => (on ? Effect.void : FiberHandle.clear(idleSignIn))),
+  );
   let sandbox:
     | {
         readonly manager: SandboxRuntime;
@@ -2630,15 +2658,24 @@ const make = Effect.gen(function* () {
       "/grant",
       `*${account}:(RX)`,
     ]);
+    // Share the cost of signing in with the fence probe. No provider runs until both
+    // this probe and srt's own initialization have passed.
+    yield* keepSignedIn(windows);
     const fence = yield* verifyFence(windows.program);
-    if (fence !== undefined) return fence;
+    if (fence !== undefined) {
+      yield* signOut;
+      return fence;
+    }
     const started = yield* attemptSaying("srt cannot start a sandbox on this machine", () =>
       manager.initialize({
         ...srtNetwork(network.success.port),
         windows: { srtWin: { path: windows.program } },
       }),
     ).pipe(Effect.result);
-    if (started._tag === "Failure") return started.failure.detail;
+    if (started._tag === "Failure") {
+      yield* signOut;
+      return started.failure.detail;
+    }
     sandbox = {
       manager,
       bridge: undefined,
@@ -2655,7 +2692,11 @@ const make = Effect.gen(function* () {
     if (sandbox?.windows !== undefined) {
       // srt-win keeps no bridge that could die, but it can be removed or broken meanwhile.
       const problem = yield* windowsProblem(sandbox.windows.runtime);
-      if (problem === undefined) return undefined;
+      if (problem === undefined) {
+        yield* keepSignedIn(sandbox.windows.runtime);
+        return undefined;
+      }
+      yield* signOut;
       const previous = sandbox;
       sandbox = undefined;
       yield* attempt("srt did not stop", () => previous.manager.reset()).pipe(Effect.ignore);
@@ -4823,6 +4864,12 @@ const make = Effect.gen(function* () {
             yield* endLingering(() => true).pipe(Effect.forkIn(layerScope));
           }
           yield* applyLive;
+          if (platform === "win32") {
+            // Returning grants and applying live restrictions never wait on a Windows logon.
+            if (!current.threadIsolation) yield* stopIfDisabled.pipe(Effect.forkIn(layerScope));
+            else if (sandbox?.windows)
+              yield* keepSignedIn(sandbox.windows.runtime).pipe(Effect.forkIn(layerScope));
+          }
           // A folder taken off the kept list loses the access now, not at some later start. The
           // list is read once the lock is held: a start may have been granting for minutes.
           yield* keptLock
@@ -4901,6 +4948,7 @@ const make = Effect.gen(function* () {
   const status = Effect.gen(function* () {
     const stored = yield* settings.getSettings.pipe(Effect.option);
     if (stored._tag === "Some" && !stored.value.threadIsolation) {
+      if (platform === "win32") yield* stopIfDisabled.pipe(Effect.forkIn(layerScope));
       marks.clear();
       return undefined;
     }
@@ -6472,7 +6520,7 @@ const make = Effect.gen(function* () {
     return "done" as const;
   }).pipe(Effect.withSpan("ThreadIsolation.setUp"));
 
-  const remove = Effect.gen(function* () {
+  const uninstall = Effect.gen(function* () {
     if (platform !== "win32") return yield* fail("Only on Windows is srt set up by T3 Code.");
     const { manager, windows } = yield* sandboxSource;
     // srt's uninstall waits for the administrator prompt synchronously, so srt-win runs it here.
@@ -6504,7 +6552,20 @@ const make = Effect.gen(function* () {
     yield* refreshNow;
     yield* PubSub.publish(changes, undefined);
     return "done" as const;
-  }).pipe(Effect.withSpan("ThreadIsolation.remove"));
+  });
+  const setupLock = yield* Semaphore.make(1);
+  const remove = Effect.acquireUseRelease(
+    Effect.sync(() => {
+      removingWindowsSandbox = true;
+    }),
+    () => signOut.pipe(Effect.andThen(uninstall)),
+    () =>
+      Effect.gen(function* () {
+        removingWindowsSandbox = false;
+        // Keep a cancelled or failed uninstall usable.
+        if (sandbox?.windows) yield* keepSignedIn(sandbox.windows.runtime);
+      }),
+  ).pipe(setupLock.withPermits(1), Effect.withSpan("ThreadIsolation.remove"));
 
   return {
     recoverWindowsGrants,
@@ -6521,7 +6582,7 @@ const make = Effect.gen(function* () {
     release,
     handBack,
     share,
-    setUp,
+    setUp: setupLock.withPermits(1)(setUp),
     remove,
   } satisfies ThreadIsolationShape;
 });

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { threadIsolationWrite } from "@t3tools/client-runtime/threadIsolation";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isThreadIsolationRequired } from "@t3tools/contracts/managedPolicy";
 import type { ThreadIsolationOverride } from "@t3tools/contracts/settings";
@@ -9,6 +10,7 @@ import { useRef, useState } from "react";
 import { IsolationControls } from "../settings/IsolationControls";
 import { isRecentNewThread, rememberNewThreadIsolation } from "~/lib/newThreadPicks";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "~/hooks/useSettings";
+import { useThreadIsolationOverride } from "~/hooks/useThreadIsolationOverride";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useServerConfigs, useThreadShell } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
@@ -93,10 +95,8 @@ export function ThreadIsolationEditor({
     threadRef.environmentId,
     (settings) => settings.threadIsolationPolicy,
   );
-  const storedOverride = useEnvironmentSettings(
-    threadRef.environmentId,
-    (settings) => settings.threadIsolationOverrides[threadRef.threadId] ?? NO_OVERRIDE,
-  );
+  const shell = useThreadShell(threadRef);
+  const storedOverride = useThreadIsolationOverride(threadRef) ?? NO_OVERRIDE;
   const updateSettings = useUpdateEnvironmentSettings(threadRef.environmentId);
   const [saving, setSaving] = useState(false);
   const { value: override, edit } = useLatestEdit(storedOverride, (next, _previous, options) => {
@@ -109,7 +109,7 @@ export function ThreadIsolationEditor({
     updateSettings(
       {
         threadIsolationOverrides: {
-          [threadRef.threadId]: Object.keys(next).length === 0 ? null : next,
+          [threadRef.threadId]: threadIsolationWrite(next, shell?.lineage.parentThreadId),
         },
       },
       {
@@ -128,7 +128,6 @@ export function ThreadIsolationEditor({
     );
   });
   const config = useServerConfigs().get(threadRef.environmentId);
-  const shell = useThreadShell(threadRef);
   const driver = useAtomValue(
     serverEnvironment.providersValueAtom(threadRef.environmentId),
     (providers) =>

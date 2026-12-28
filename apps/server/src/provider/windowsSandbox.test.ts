@@ -257,7 +257,16 @@ it.effect("srt-win: the folders above a protected entry stop below the thread's 
   Effect.gen(function* () {
     const path = yield* Path.Path;
     const holding = (entries: Array<string>, cwd: string, writable: Array<string>) =>
-      [...foldersHolding(path, entries, cwd, writable)].toSorted();
+      [
+        ...foldersHolding(
+          path,
+          entries.map(path.normalize),
+          path.normalize(cwd),
+          writable.map(path.normalize),
+        ),
+      ]
+        .map((folder) => folder.replaceAll(path.sep, "/"))
+        .toSorted();
     assert.deepEqual(holding(["/p/.git/hooks", "/p/.git"], "/p", ["/p/.git"]), []);
     assert.deepEqual(holding(["/p/.git/hooks", "/p/a/b/c"], "/p", ["/p/.git"]), [
       "/p/.git",
