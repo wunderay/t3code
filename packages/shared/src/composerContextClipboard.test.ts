@@ -8,6 +8,27 @@ import {
 } from "./composerContextClipboard.ts";
 
 describe("composerContextClipboard", () => {
+  it("copies the referenced context without embedding hidden profile settings", () => {
+    const encoded = encodeComposerContextFragment({
+      version: 1,
+      source: { environmentId: "env" as never },
+      records: [
+        { version: 1, contextId: "ctx-1" as never, kind: "skill", label: "$x", name: "x" },
+        {
+          version: 1,
+          contextId: "personalization_1" as never,
+          kind: "personalization",
+          label: "Profile",
+          payload: { userInstructions: "Private instructions" },
+        },
+      ],
+    });
+    expect(encoded).not.toContain("Private instructions");
+    expect(decodeComposerContextFragment(encoded)?.records.map((record) => record.kind)).toEqual([
+      "skill",
+    ]);
+  });
+
   it("preserves rich HTML while carrying context metadata", () => {
     const fragment = encodeComposerContextFragment({
       version: 1,

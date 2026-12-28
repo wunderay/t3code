@@ -1,8 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import {
-  collectComposerModelMentions,
-  composerModelMentionsToPlainText,
-} from "@t3tools/client-runtime/composer-model-mentions";
+import { composerModelMentionsToPlainText } from "@t3tools/client-runtime/composer-model-mentions";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import { queuedRunMoves } from "@t3tools/client-runtime/state/thread-workflows";
@@ -21,14 +18,9 @@ import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitation
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
-  stripAttachmentOnlyBootstrapPrompt,
+  splitPersonalizationReferences,
 } from "@t3tools/shared/composerContextReferences";
-import {
-  collectComposerInlineTokens,
-  composerFileLinksToPlainText,
-  restoreTrailingTokenSpace,
-} from "@t3tools/shared/composerInlineTokens";
-import { markdownMathRanges } from "@t3tools/shared/markdownMath";
+import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { T3UIKit } from "app-t3uikit";
 import * as Atom from "effect/reactivity/Atom";
 import { msg, plural, part } from "gt-i18n";
@@ -148,23 +140,10 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
       if (editBlockedReason !== null || savingEdit || isQueuedRunEditSaving(target)) return;
       const thread = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(target));
       const followsThreadSelection = entry.message?.followsThreadSelection === true;
-      const originalText = restoreTrailingTokenSpace(
-        withoutVoiceReferences(
-          stripAttachmentOnlyBootstrapPrompt(entry.text),
-          entry.context,
-          entry.attachments,
-        ),
-        (text) => [
-          ...collectComposerInlineTokens(text, { findMath: markdownMathRanges }),
-          ...collectComposerModelMentions(text).filter((mention) =>
-            /\s/u.test(text[mention.end] ?? ""),
-          ),
-        ],
-      );
       beginQueuedRunEdit(target, {
         runId,
         messageId: entry.messageId,
-        originalText,
+        originalText: entry.text,
         existingAttachments: entry.attachments,
         context: entry.context,
         followsThreadSelection,
@@ -265,7 +244,11 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
         const attribution = presentation?.attribution ?? null;
         const displayText = composerModelMentionsToPlainText(
           queuedDisplayText(
-            withoutVoiceReferences(presentation?.text ?? text, context, attachments),
+            withoutVoiceReferences(
+              presentation?.text ?? splitPersonalizationReferences(text).text,
+              context,
+              attachments,
+            ),
           ),
           (source) => mentionedModels.find((model) => model.source === source)?.label,
         );

@@ -1,3 +1,4 @@
+import { splitPersonalizationReferences } from "@t3tools/shared/composerContextReferences";
 import {
   StackActions,
   useIsFocused,
@@ -188,7 +189,7 @@ function LinkedThreadEntry(props: {
   return entry.message.role === "user" ? (
     <View className="max-w-[88%] self-end rounded-2xl bg-user-bubble px-3.5 py-2.5">
       <Text selectable className="text-sm text-user-bubble-foreground">
-        {entry.message.text}
+        {splitPersonalizationReferences(entry.message.text).text}
       </Text>
     </View>
   ) : (

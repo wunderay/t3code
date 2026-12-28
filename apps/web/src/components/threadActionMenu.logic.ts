@@ -19,6 +19,8 @@ export type ThreadActionMenuId =
   | "auto-settle"
   | "auto-settle:enabled"
   | "auto-settle:disabled"
+  | "personality"
+  | `personality:${string}`
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
@@ -121,6 +123,11 @@ export interface ThreadActionMenuState {
   readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
+  /** This device's personalization for the thread. Omitted while personalization is off. */
+  readonly personality?: {
+    readonly value: string;
+    readonly profiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  };
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
@@ -182,7 +189,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "copy-branch",
     "copy-thread",
     "copy-thread-id",
-  ].includes(action);
+    "personality",
+  ].includes(action.startsWith("personality:") ? "personality" : action);
 }
 
 /**
@@ -539,6 +547,29 @@ export function buildSidebarThreadMenuItems(
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
 }
 
+export function threadPersonalityItems(
+  personality: ThreadActionMenuState["personality"],
+  resolve: MessageResolver,
+): Array<ContextMenuItem<ThreadActionMenuId>> {
+  if (!personality) return [];
+  return [
+    {
+      id: "personality",
+      label: resolve(msg("Thread personality")),
+      icon: "message-square",
+      children: [
+        { id: "default", name: resolve(msg("Use default")) },
+        { id: "off", name: resolve(msg("Off")) },
+        ...personality.profiles,
+      ].map(({ id, name }) => ({
+        id: `personality:${id}` as const,
+        label: name,
+        checked: id === personality.value,
+      })),
+    },
+  ];
+}
+
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = mSource,
@@ -689,6 +720,7 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    ...threadPersonalityItems(state.personality, resolve),
     {
       id: "copy-thread",
       label: resolve(msg("Copy link")),

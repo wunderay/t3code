@@ -62,7 +62,10 @@ adb logcat -d >"$out/logcat.txt" || true
 adb logcat -d -b crash >"$out/crash.txt" || true
 grep -q -- "$package" "$out/crash.txt" && fail "$package crashed (crash.txt)"
 grep -q -- "ANR in $package" "$out/logcat.txt" && fail "$package stopped responding (logcat.txt)"
-adb exec-out screencap -p >"$out/screen.png" || true
+# adb can exit successfully with an Android graphics assertion in place of a PNG.
+adb exec-out screencap -p >"$out/screen.png" &&
+  [ "$(od -An -N8 -tx1 "$out/screen.png" | tr -d ' \n')" = 89504e470d0a1a0a ] ||
+  fail "Android could not capture the app screen (screen.png)"
 
 if [ "$failed" = 0 ]; then
   echo "fork-android-emulator-test: $package started and ran ${settle}s with no crash or ANR"

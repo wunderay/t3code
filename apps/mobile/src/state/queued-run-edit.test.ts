@@ -91,6 +91,25 @@ describe("resolveQueuedEditPayload", () => {
     expect(payload.attachments.map((attachment) => attachment.id)).toEqual(["kept", "uploaded"]);
   });
 
+  it("keeps the hidden personalization record the draft dropped", () => {
+    const hidden: ComposerContextRecord = {
+      version: 1,
+      kind: "personalization",
+      contextId: ComposerContextId.make("personalization_a"),
+      label: "Personalization",
+      payload: {},
+    };
+    const context = { version: 1, records: [hidden] } as const;
+    const payload = resolveQueuedEditPayload({
+      edit: { ...edit([]), context },
+      draftContext: undefined,
+      draftAttachments: [],
+      uploaded: [],
+    });
+
+    expect(payload.context).toEqual(context);
+  });
+
   it("rebinds context records from the draft's ids to the uploaded ones", () => {
     const payload = resolveQueuedEditPayload({
       edit: edit([]),

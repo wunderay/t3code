@@ -46,7 +46,7 @@ export const usePersonalization = () => useLocalStorage(storage, defaults, Prefe
 export const readPreferences = () => readLocalStorageValue(storage, defaults, PreferencesSchema);
 export const scopeKey = (environment: string, thread: string) =>
   JSON.stringify([environment, thread]);
-export function choice(p: Preferences, driver: string, key: string) {
+function choice(p: Preferences, driver: string, key: string) {
   const provider = p.providers[driver]?.profile;
   const thread = p.threads[key];
   return !p.enabled || provider === "off" ? "off" : thread || provider || p.profile;
@@ -100,6 +100,19 @@ export function rememberPreference(text: string, driver: string, key: string) {
   const p = readPreferences();
   const next = learn(p, text, driver, key);
   if (next !== p) writeLocalStorageValue(storage, next, defaults, PreferencesSchema);
+}
+export function setThreadProfile(key: string, id: string) {
+  writeLocalStorageValue(
+    storage,
+    (p) => {
+      const threads = { ...p.threads };
+      if (id === "default") delete threads[key];
+      else threads[key] = id;
+      return { ...p, threads };
+    },
+    defaults,
+    PreferencesSchema,
+  );
 }
 export function inheritProfile(from: string, to: string) {
   const value = readPreferences().threads[from];

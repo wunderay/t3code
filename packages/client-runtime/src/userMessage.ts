@@ -17,6 +17,7 @@ import {
   collectComposerContextReferences,
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
+  splitPersonalizationReferences,
 } from "@t3tools/shared/composerContextReferences";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { imageMimeType } from "@t3tools/shared/image";
@@ -125,7 +126,8 @@ export function resolveUserMessageFileCards(message: {
   );
   if (files.length === 0 || files.length !== message.attachments.length) return null;
   const fileIds = new Set(files.map((file) => file.id));
-  const remaining = replaceComposerContextReferences(message.text, (reference) => {
+  const { text } = splitPersonalizationReferences(message.text);
+  const remaining = replaceComposerContextReferences(text, (reference) => {
     const record = message.context?.records.find((item) => item.contextId === reference.contextId);
     return reference.kind === "file" &&
       record?.kind === "file" &&
@@ -167,25 +169,26 @@ export function resolveUserMessagePresentation(message: {
   }
   if (message.scheduledTaskId !== undefined) {
     return {
-      text: message.text,
+      text: splitPersonalizationReferences(message.text).text,
       attribution: "automation",
       scheduledTaskId: message.scheduledTaskId,
     };
   }
-  const legacyPrefix = LEGACY_AUTOMATION_PREFIX.exec(message.text);
+  const { text } = splitPersonalizationReferences(message.text);
+  const legacyPrefix = LEGACY_AUTOMATION_PREFIX.exec(text);
   const legacyTaskId = legacyPrefix
     ? LEGACY_AUTOMATION_MESSAGE_ID.exec(message.id ?? "")?.[1]
     : undefined;
   if (legacyPrefix !== null && (legacyTaskId !== undefined || message.createdBy === "agent")) {
     return {
-      text: message.text.slice(legacyPrefix[0].length),
+      text: text.slice(legacyPrefix[0].length),
       attribution: "automation",
       scheduledTaskId: legacyTaskId === undefined ? undefined : ScheduledTaskId.make(legacyTaskId),
     };
   }
   return {
     // The agent needs words to start a turn; people sent only the attachments.
-    text: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
+    text: isAttachmentOnlyBootstrapPrompt(text) ? "" : text,
     attribution:
       message.createdBy !== "agent"
         ? null

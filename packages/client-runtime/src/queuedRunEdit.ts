@@ -7,9 +7,39 @@ import type { M } from "gt-i18n";
  * owns the edit's save, because a save outlives the view that started it.
  */
 import type { RunId } from "@t3tools/contracts/baseSchemas";
-import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
+import type {
+  ComposerContextRecord,
+  OrchestrationMessageContext,
+} from "@t3tools/contracts/composerContext";
+import {
+  splitPersonalizationReferences,
+  stripAttachmentOnlyBootstrapPrompt,
+} from "@t3tools/shared/composerContextReferences";
+import {
+  collectComposerInlineTokens,
+  restoreTrailingTokenSpace,
+} from "@t3tools/shared/composerInlineTokens";
+import { markdownMathRanges } from "@t3tools/shared/markdownMath";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+
+import { collectComposerModelMentions } from "./composerModelMentions.ts";
+import { withoutVoiceReferences } from "./userMessage.ts";
+
+export function queuedRunEditText(edit: {
+  readonly originalText: string;
+  readonly context?: OrchestrationMessageContext | undefined;
+  readonly existingAttachments: readonly { readonly id: string }[];
+}) {
+  const sent = splitPersonalizationReferences(edit.originalText);
+  const draftText = stripAttachmentOnlyBootstrapPrompt(sent.text);
+  const withoutVoice = withoutVoiceReferences(draftText, edit.context, edit.existingAttachments);
+  const originalText = restoreTrailingTokenSpace(withoutVoice, (text) => [
+    ...collectComposerInlineTokens(text, { findMath: markdownMathRanges }),
+    ...collectComposerModelMentions(text).filter((mention) => /\s/u.test(text[mention.end] ?? "")),
+  ]);
+  return { originalText, hiddenReferences: sent.hidden, removedVoice: withoutVoice !== draftText };
+}
 
 export interface QueuedRunStatus {
   readonly id: RunId;

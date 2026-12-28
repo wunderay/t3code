@@ -2099,18 +2099,24 @@ export const layer: Layer.Layer<
                 ? { ...item, text: promptMessage.text }
                 : item,
             );
-      const { promptText, promptAttachments, carriedSteerMessageIds } = yield* restartSteerPrompt({
-        attempt,
-        attempts: projection.attempts,
-        providerMessage: promptMessage,
-        manualResume,
-        session,
-      }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
+      const { promptText, freshPromptText, promptAttachments, carriedSteerMessageIds } =
+        yield* restartSteerPrompt({
+          attempt,
+          attempts: projection.attempts,
+          providerMessage: promptMessage,
+          providerThread: run.freshContext ? undefined : providerThread,
+          manualResume,
+          session,
+        }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
-      const userText =
+      const outputSuffix =
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
+          ? ""
+          : `\n\n${outputInstructions(run.outputSchema)}`;
+      const textForThread = (target: OrchestrationV2ProviderThread) =>
+        (target.nativeThreadRef?.nativeId === providerThread.nativeThreadRef?.nativeId
           ? promptText
-          : `${promptText}\n\n${outputInstructions(run.outputSchema)}`;
+          : freshPromptText) + outputSuffix;
       // A scheduled side session can leave the last visible answer outside the conversation we resume.
       // An undelivered send stays in the retry handoff until a prompt reaches the provider.
       const earlierRuns = projection.runs.filter((source) => source.ordinal < followUp.ordinal);
@@ -2423,6 +2429,7 @@ export const layer: Layer.Layer<
           missedRuns,
           missedRunIds,
           budget: Effect.gen(function* () {
+            const userText = textForThread(loadedProviderThread);
             return handoffBudget({
               tokenCap,
               modelContextWindow,
@@ -3651,6 +3658,7 @@ export const layer: Layer.Layer<
                 );
           // Like pending history, pending images need a prompt; native resume carries none.
           const prompted = context !== "" || missedAttachments.length > 0;
+          const userText = textForThread(targetThread);
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           // A resume has no text of its own; any other start may have steers joined to it.
           const ownText = turnInput.resume ? userText : turnInput.message.text;
@@ -3907,7 +3915,11 @@ export const layer: Layer.Layer<
             deliveredItemIds: freshContext.deliveredItemIds,
             retryHandoff: yield* prepareRetryHandoff(freshContext),
           };
-          yield* startWithHandoffs({ ...turnInput, providerThread: recoveredThread });
+          yield* startWithHandoffs({
+            ...turnInput,
+            providerThread: recoveredThread,
+            message: { ...turnInput.message, text: prompt.freshPromptText },
+          });
           return recoveredThread;
         },
         Effect.mapError((cause) =>
@@ -3926,7 +3938,13 @@ export const layer: Layer.Layer<
         ? makeDeliverySession(session, startWithHandoffs)
         : session;
       // Read last, so a steer edited or cancelled during startup is not sent as it was.
-      const alone = { steers: [], promptText: userText, attachments: promptAttachments };
+      const userText = textForThread(runningProviderThread);
+      const alone = {
+        steers: [],
+        promptText: userText,
+        freshPromptText: freshPromptText + outputSuffix,
+        attachments: promptAttachments,
+      };
       const prompt =
         attempt.reason === "initial" &&
         !manualResume &&
@@ -3936,6 +3954,7 @@ export const layer: Layer.Layer<
               run,
               providerMessage,
               promptText: userText,
+              freshPromptText: alone.freshPromptText,
               attachments: promptAttachments,
               session,
             }).pipe(

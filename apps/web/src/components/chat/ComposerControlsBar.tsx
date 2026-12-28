@@ -1,4 +1,3 @@
-import { PersonalizationPicker } from "./PersonalizationPicker";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -284,11 +283,6 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
-      <PersonalizationPicker
-        environment={environmentId}
-        thread={routeThreadRef.threadId}
-        driver={selectedProvider}
-      />
       {selectedProvider === "opencode" ? (
         <ComposerLocalModelControl
           environmentId={environmentId}

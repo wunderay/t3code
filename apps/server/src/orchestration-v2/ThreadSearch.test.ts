@@ -193,6 +193,35 @@ const message = (
 });
 
 it.layer(layerTest)("ThreadSearch", (it) => {
+  it.effect("ignores hidden profile labels in new and previously indexed prompts", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const project = ProjectId.make("project:profile-search");
+      const id = ThreadId.make("thread:profile-search");
+      const prompt = "Check ptarmigans";
+      const text = prompt + "\n\n[Preferences](t3-context://v1/personalization/personalization_1)";
+      yield* createProject(project);
+      yield* projections.apply(thread(id, project));
+      yield* projections.apply(message(id, "profile-search", "user", text));
+      const [stored] = yield* sql<{ readonly search_text: string }>`
+        SELECT search_text FROM orchestration_v2_projection_messages WHERE thread_id = ${id}
+      `;
+      assert.equal(stored?.search_text, prompt);
+      assert.equal(plainSearchText("Read [notes](./a.md) " + text), "Read notes " + prompt);
+      for (const legacy of [null, prompt + "\n\nPreferences"]) {
+        yield* sql`UPDATE orchestration_v2_projection_messages SET search_text = ${legacy} WHERE thread_id = ${id}`;
+        assert.deepEqual((yield* search.search({ query: "Preferences" })).matches, []);
+        const { matches } = yield* search.search({ query: "ptarmigans" });
+        assert.deepEqual(
+          matches.map((match) => match.snippet),
+          [prompt],
+        );
+      }
+    }),
+  );
+
   it.effect("reads the newest hits without sorting all of them", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

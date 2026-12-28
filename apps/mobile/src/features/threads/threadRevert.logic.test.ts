@@ -162,6 +162,18 @@ describe("revertedPrompt", () => {
 });
 
 describe("restoredPrompt", () => {
+  it("keeps the previous profile out of the reopened draft", () => {
+    const profile = { kind: "personalization", contextId: "personalization_1" };
+    const prompt = restoredPrompt(
+      {
+        text: sent.text + "\n\n[Profile](t3-context://v1/personalization/personalization_1)",
+        context: { version: 1, records: [image, thread, profile] as never },
+      },
+      new Map([["attachment-1", copy]]),
+    );
+    expect(prompt).toEqual(restoredPrompt(sent, new Map([["attachment-1", copy]])));
+  });
+
   it("points a restored attachment chip at its draft copy and drops one not restored", () => {
     const prompt = restoredPrompt(sent, new Map([["attachment-1", copy]]));
     expect(prompt.text).toBe(sent.text);

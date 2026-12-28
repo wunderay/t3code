@@ -1,7 +1,11 @@
 import { expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import {
+  projectComposerContextForProvider,
+  splitPersonalizationReferences,
+} from "@t3tools/shared/composerContextReferences";
+import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { defaults, personalize, learn, scopeKey, type Preferences } from "./personalization";
 
 const decodeContext = Schema.decodeUnknownSync(OrchestrationMessageContext);
@@ -58,4 +62,18 @@ it("learns only explicit requests when permitted and never stores them twice", (
   expect(learn(saved, text, "codex", key)).toEqual(saved);
   const off = { ...on, threads: { [key]: "off" } };
   expect(learn(off, text, "codex", key)).toEqual(off);
+});
+it("hides the sent reference from people and can put it back", () => {
+  for (const text of ["**Explain** this\n\n[file](t3-context://v1/file/a)", "two\n\n\nlines\n"]) {
+    const sent = personalize({ text, context: undefined }, prefs, "codex", key);
+    const split = splitPersonalizationReferences(sent.text);
+    expect(split.text).toBe(text);
+    expect(split.text + split.hidden).toBe(sent.text);
+    expect(resolveUserMessagePresentation({ role: "user", text: sent.text }).text).toBe(text);
+  }
+  for (const text of [
+    "[x](t3-context://v1/personalization/a)",
+    "```\n[x](t3-context://v1/personalization/personalization_1)\n```",
+  ])
+    expect(splitPersonalizationReferences(text)).toEqual({ text, hidden: "" });
 });

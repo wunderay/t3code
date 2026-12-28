@@ -1,4 +1,6 @@
 import { AgentStartup } from "@t3tools/shared/AgentScope";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import {
   serializeAssistantCitation,
   expandAssistantCitationsForProvider,
@@ -617,6 +619,15 @@ effectIt.effect("hands a checkout left by a failed recreate to the next restore 
                     _tag: "NotFound",
                     module: "FileSystem",
                     method: "readFileString",
+                    pathOrDescriptor: target,
+                  }),
+                ),
+              readLink: (target: string) =>
+                Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "NotFound",
+                    module: "FileSystem",
+                    method: "readLink",
                     pathOrDescriptor: target,
                   }),
                 ),
@@ -1686,6 +1697,7 @@ function makeLocalCommandHarness(input: {
             ),
           getThreadRecords,
           getTurnStartContext,
+          getLastNativeUserMessage: () => Effect.succeed(projection.messages.at(-2)),
           getTurnItem: () => Effect.succeed(null),
           getNodeErrorItems: (_threadId, itemRunId, nodeId) =>
             Effect.succeed(
@@ -1711,6 +1723,7 @@ function makeLocalCommandHarness(input: {
         }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open,
+          forgetLoadedProviderThread: () => Effect.void,
           holdForTurnStart: (_input, effect) => effect,
           get: () =>
             Effect.succeed(
@@ -1782,6 +1795,58 @@ function makeLocalCommandHarness(input: {
     }).pipe(Effect.provide(layer)),
   };
 }
+
+effectIt.effect.each([
+  { previous: "Brief", fresh: false, include: false },
+  { previous: "Detailed", fresh: false, include: true },
+  { previous: "Brief", fresh: true, include: true },
+  { previous: "Brief", fresh: false, replace: true, include: true },
+])(
+  "delivers personalization once per native conversation and change: %j",
+  ({ previous, fresh, replace, include }) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        previousMessages: ["Begin"],
+        previousTurn: { runStatus: "completed", turnStatus: "completed" },
+        ...(replace
+          ? {
+              resumeFailure: new ProviderAdapter.ProviderAdapterEventStreamError({
+                driver: ProviderDriverKind.make("codex"),
+                providerSessionId: ProviderSessionId.make("resume-provider-session"),
+                cause: "native thread is gone",
+              }),
+            }
+          : {}),
+      });
+      const projection = harness.projection();
+      harness.setProjection({
+        ...projection,
+        runs: projection.runs.map((run) =>
+          fresh && run.id === projection.runs.at(-1)!.id ? { ...run, freshContext: true } : run,
+        ),
+        messages: projection.messages.map((message, index) => {
+          const record = {
+            version: 1 as const,
+            kind: "personalization",
+            contextId: ComposerContextId.make(`personalization_${index}`),
+            label: index === 0 ? "Profile" : "Personalization",
+            payload: { userInstructions: index === 0 ? previous : "Brief" },
+          };
+          return {
+            ...message,
+            text: message.text + "\n\n" + formatComposerContextReference(record),
+            context: { version: 1, records: [record] },
+          };
+        }),
+      });
+      yield* harness.start;
+      if (replace) expect(harness.fallbackEnsureThread).toHaveBeenCalledOnce();
+      const text = harness.startRootRun.mock.calls[0]?.[0].message.text;
+      if (include) expect(text).toContain('"userInstructions":"Brief"');
+      else expect(text).toBe("Continue");
+    }),
+);
 
 effectIt.effect(
   "reports the sandbox before a provider session exists and clears it before launch",

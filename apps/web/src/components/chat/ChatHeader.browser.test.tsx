@@ -22,6 +22,7 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
     openMenu: () => openMenu(threadRef?.threadId),
     closeMenu: () => {},
     readMenu: () => null,
+    hasPersonality: false,
   }),
 }));
 

@@ -1357,6 +1357,12 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     runId: RunId,
   ) => Effect.Effect<OrchestrationV2ConversationMessage | undefined, ProjectionStoreV2Error>;
+  readonly getLastNativeUserMessage: (
+    threadId: ThreadId,
+    providerThreadId: ProviderThreadId,
+    nativeId: string,
+    except: MessageId,
+  ) => Effect.Effect<OrchestrationV2ConversationMessage | undefined, ProjectionStoreV2Error>;
   readonly getRun: (
     threadId: ThreadId,
     runId: RunId,
@@ -10203,6 +10209,47 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         )
         .pipe(Effect.mapError(controlReadError(threadId)));
 
+    // Reuse only a prompt the native conversation actually kept. A queued turn can have a
+    // completed user item before it has a provider turn, and an unread steer stays pending.
+    // A restart replaces activeAttemptId before its new turn starts. Earlier turns still count.
+    const getLastNativeUserMessage: ProjectionStoreV2Shape["getLastNativeUserMessage"] = Effect.fn(
+      "ProjectionStore.getLastNativeUserMessage",
+    )(
+      function* (threadId, providerThreadId, nativeId, except) {
+        const [row] = yield* sql<PayloadRow>`
+          SELECT msg.payload_json
+          FROM orchestration_v2_projection_turn_items AS item
+            INDEXED BY orchestration_v2_projection_turn_items_user_message_idx
+          CROSS JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
+          CROSS JOIN orchestration_v2_projection_run_attempts AS attempt
+            ON attempt.run_id = run.run_id AND (item.node_id IS NULL OR item.node_id = attempt.root_node_id)
+          CROSS JOIN orchestration_v2_projection_provider_turns AS turn
+            ON turn.run_attempt_id = attempt.attempt_id AND turn.node_id = attempt.root_node_id
+              AND (item.provider_turn_id IS NULL OR item.provider_turn_id = turn.provider_turn_id)
+          CROSS JOIN orchestration_v2_projection_messages AS msg
+            ON msg.message_id = json_extract(item.payload_json, '$.messageId')
+          WHERE item.thread_id = ${threadId} AND item.type = 'user_message' AND item.status = 'completed'
+            AND attempt.provider_thread_id = ${providerThreadId} AND run.status NOT IN ('queued', 'rolled_back')
+            AND turn.provider_thread_id = attempt.provider_thread_id AND turn.started_at IS NOT NULL
+            AND json_extract(turn.payload_json, '$.promptDropped') IS NOT 1
+            AND COALESCE(json_extract(turn.payload_json, '$.nativeThreadRef.nativeId'),
+                         json_extract(attempt.payload_json, '$.nativeThreadId')) = ${nativeId}
+            AND msg.thread_id = item.thread_id AND msg.message_id <> ${except}
+            AND json_extract(msg.payload_json, '$.createdBy') = 'user'
+            AND json_extract(msg.payload_json, '$.scheduledTaskId') IS NULL
+            AND item.ordinal > COALESCE((
+              SELECT MAX(c.ordinal) FROM orchestration_v2_projection_turn_items AS c
+                INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
+              WHERE c.thread_id = ${threadId} AND (c.provider_thread_id IS NULL OR c.provider_thread_id = ${providerThreadId})
+                AND c.type = 'compaction' AND c.status = 'completed'
+            ), -1)
+          ORDER BY item.ordinal DESC, item.turn_item_id DESC LIMIT 1
+        `;
+        return row === undefined ? undefined : yield* decodeMessagePayload(row.payload_json);
+      },
+      (effect, threadId) => effect.pipe(Effect.mapError(controlReadError(threadId))),
+    );
+
     const getDelegatedChildControls: ProjectionStoreV2Shape["getDelegatedChildControls"] = (
       threadId,
       { taskIds, windowSize },
@@ -15492,6 +15539,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getCheckpointCaptureContext: readOnReader(getCheckpointCaptureContext),
       getCheckpointRollbackContext: readOnReader(getCheckpointRollbackContext),
       getRunMessage: readOnReader(getRunMessage),
+      getLastNativeUserMessage: readOnReader(getLastNativeUserMessage),
       getDelegatedChildControls: readOnReader(getDelegatedChildControls),
       getRun: readOnReader(getRun),
       hasRunForDelegatedTask: readOnReader(hasRunForDelegatedTask),

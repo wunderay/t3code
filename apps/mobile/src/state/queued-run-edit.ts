@@ -1,4 +1,3 @@
-import { withoutVoiceReferences } from "@t3tools/client-runtime/user-message";
 import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment, UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
@@ -6,18 +5,10 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Equal from "effect/Equal";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react-native";
-import {
-  replaceComposerContextReferences,
-  stripAttachmentOnlyBootstrapPrompt,
-} from "@t3tools/shared/composerContextReferences";
-import {
-  collectComposerInlineTokens,
-  restoreTrailingTokenSpace,
-} from "@t3tools/shared/composerInlineTokens";
-import { markdownMathRanges } from "@t3tools/shared/markdownMath";
-import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   makeQueuedRunEditStore,
+  queuedRunEditText,
   resolveQueuedEditExit,
   withoutRemovedScreenshots,
   type QueuedRunsAtom,
@@ -48,6 +39,8 @@ export interface QueuedRunEdit {
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
+  /** References the editor hides; a save puts them back. */
+  readonly hiddenReferences?: string;
   /** Includes files whose chips the user deleted; read `keptQueuedEditAttachments` instead. */
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext;
@@ -174,25 +167,18 @@ export function beginQueuedRunEdit(
   // The composer moves off the thread draft, so a paste or pick still running for it is dropped.
   abortComposerDraftOperations(threadKey);
   const draftKey = queuedEditDraftKey(threadKey, edit.runId);
-  const draftText = stripAttachmentOnlyBootstrapPrompt(edit.originalText);
-  const withoutVoice = withoutVoiceReferences(draftText, edit.context, edit.existingAttachments);
-  const originalText = restoreTrailingTokenSpace(withoutVoice, (text) => [
-    ...collectComposerInlineTokens(text, { findMath: markdownMathRanges }),
-    ...collectComposerModelMentions(text).filter((mention) => /\s/u.test(text[mention.end] ?? "")),
-  ]);
+  const { originalText, hiddenReferences, removedVoice } = queuedRunEditText(edit);
   clearComposerDraft(draftKey);
   setComposerDraftText(draftKey, originalText);
   if (edit.modelSelection && !edit.followsThreadSelection)
     updateComposerDraftSettings(draftKey, { modelSelection: edit.modelSelection });
   setComposerDraftContext(
     draftKey,
-    withoutVoice === draftText
-      ? edit.context
-      : referencedComposerContext(originalText, edit.context),
+    removedVoice ? referencedComposerContext(originalText, edit.context) : edit.context,
   );
   queuedRunEdits.begin(
     threadKey,
-    { ...edit, originalText },
+    { ...edit, originalText, hiddenReferences },
     { runs, onRunLeftQueue: exitQueuedRunEdit },
   );
 }
@@ -283,11 +269,15 @@ export function resolveQueuedEditPayload(input: {
       "id" in attachment && attachment.id ? [attachment.id] : [],
     ),
   );
-  const records = withoutRemovedScreenshots(
-    (rebound?.records ?? []).filter(
-      (record) => !("attachmentId" in record) || liveIds.has(record.attachmentId),
+  const records = withoutRemovedScreenshots([
+    ...(rebound?.records ?? []).filter(
+      (record) =>
+        record.kind !== "personalization" &&
+        (!("attachmentId" in record) || liveIds.has(record.attachmentId)),
     ),
-  );
+    // Their references are hidden from the draft, which therefore drops these records.
+    ...(input.edit.context?.records.filter((record) => record.kind === "personalization") ?? []),
+  ]);
   // An omitted context keeps the message's old records, so clearing the last one is sent explicitly.
   const clearsRecords = records.length === 0 && (input.edit.context?.records.length ?? 0) > 0;
   return {

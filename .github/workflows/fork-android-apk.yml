@@ -185,14 +185,35 @@ jobs:
           fi
           setting() { [ -f "$file" ] || return 0; sed -n "s/^$1=//p" "$file" | tail -n 1; }
           api=${API_LEVEL:-$(setting api-level)}
+          api=${api:-35}
           target=${TARGET:-$(setting target)}
           cores=$(setting cores)
+          ram=$(setting 'hw\.ramSize')
           density=$(setting 'wm\.density')
           width=$(setting 'hw\.lcd\.width')
           height=$(setting 'hw\.lcd\.height')
+          # Older avdmanager writes target=android-0 for fractional APIs. The
+          # guest then boots without graphics DMA and screencap aborts.
+          tools=$ANDROID_HOME/cmdline-tools
+          revision=$(sed -nE 's/^Pkg.Revision *= *([0-9]+).*/\1/p' "$tools/latest/source.properties" 2>/dev/null || true)
+          if [[ $api == *.* ]] && (( revision < 22 )); then
+            manager=$tools/latest/bin/sdkmanager
+            if [ ! -x "$manager" ]; then
+              manager=$(command -v sdkmanager || find "$tools" -path '*/bin/sdkmanager' | sort -V | tail -n 1)
+            fi
+            [ -x "$manager" ] || { echo "::error::No sdkmanager in $tools or PATH."; exit 1; }
+            "$manager" --install 'cmdline-tools;22.0'
+            # android-emulator-runner prepends latest/bin to PATH.
+            if [ -e "$tools/latest" ] || [ -L "$tools/latest" ]; then mv "$tools/latest" "$RUNNER_TEMP/old-cmdline-tools"; fi
+            ln -s 22.0 "$tools/latest"
+          fi
           {
-            echo "api-level=${api:-35}"
-            echo "avd-name=T3_S23_${api:-35}"
+            echo "api-level=$api"
+            echo "avd-name=T3_S23_${api%%.*}"
+            if [[ $ram =~ ^[0-9]+$ && $ram -lt 4096 ]]; then
+              echo "memory-option=-lowram"
+              echo "ram-mib=$ram"
+            fi
             echo "target=${target:-google_apis}"
             echo "cores=${cores:-2}"
             echo "density=$density"
@@ -200,7 +221,7 @@ jobs:
             echo "hw=$hw"
             echo "ready=true"
           } >> "$GITHUB_OUTPUT"
-          echo "Emulator: ${PROFILE}, API ${api:-35} ${target:-google_apis}, ${cores:-2} cores${density:+, density $density}"
+          echo "Emulator: ${PROFILE}, API $api ${target:-google_apis}, ${cores:-2} cores${density:+, density $density}"
           cat "$hw"
 
       # About 2 minutes to download the image and boot, then the test (v0.1.1317: 2m17s).
@@ -213,17 +234,23 @@ jobs:
           OUT: ${{ runner.temp }}/emulator
           TEST: ${{ vars.FORK_ANDROID_EMULATOR_TEST || 'bash .github/scripts/fork-android-emulator-test.sh' }}
           TEST_AVD: ${{ steps.emulator.outputs.avd-name }}
+          TEST_API: ${{ steps.emulator.outputs.api-level }}
           HW: ${{ steps.emulator.outputs.hw }}
           DENSITY: ${{ steps.emulator.outputs.density }}
           SIZE: ${{ steps.emulator.outputs.size }}
+          RAM_MIB: ${{ steps.emulator.outputs.ram-mib }}
           # What apps see: the override size or density if one is set, else the physical one.
-          CHECK_SCREEN: |
+          CHECK_PROFILE: |
             effective() { adb shell wm "$1" | tr -d '\r' | awk -F': ' '/^Override/ { o = $2 } /^Physical/ { p = $2 } END { print (o != "" ? o : p) }'; }
             size=$(effective size)
             density=$(effective density)
             echo "Emulator screen: $size at density $density"
             [ -z "$SIZE" ] || [ "$size" = "$SIZE" ] || { echo "::error::The emulator screen is $size, not the profile's $SIZE."; exit 1; }
             [ -z "$DENSITY" ] || [ "$density" = "$DENSITY" ] || { echo "::error::The emulator density is $density, not the profile's $DENSITY."; exit 1; }
+            if [ -n "$RAM_MIB" ]; then
+              kib=$(adb shell cat /proc/meminfo | awk '/^MemTotal:/ {print $2}')
+              [ "$kib" -le "$((RAM_MIB * 1024))" ] || { echo "::error::Guest RAM ($kib KiB) exceeds the $RAM_MIB MiB profile."; exit 1; }
+            fi
         with:
           avd-name: ${{ steps.emulator.outputs.avd-name }}
           api-level: ${{ steps.emulator.outputs.api-level }}
@@ -231,15 +258,15 @@ jobs:
           arch: x86_64
           cores: ${{ steps.emulator.outputs.cores }}
           emulator-boot-timeout: 600
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none ${{ steps.emulator.outputs.memory-option }}
           # The profile's hw.* lines replace the AVD's own (one sh -c per line).
           pre-emulator-launch-script: |
+            grep -Fxq "target=android-$TEST_API" "${ANDROID_AVD_HOME:-$HOME/.android/avd}/$TEST_AVD.ini" || { echo "::error::Wrong AVD target for API $TEST_API"; exit 1; }
             [ -s "$HW" ] || exit 0; cfg="${ANDROID_AVD_HOME:-$HOME/.android/avd}/$TEST_AVD.avd/config.ini"; awk -F= 'NR==FNR { k[$1]; next } { key = $1; sub(/ +$/, "", key) } !(key in k)' "$HW" "$cfg" > "$cfg.new" && cat "$HW" >> "$cfg.new" && mv "$cfg.new" "$cfg"
-          # The profile's screen is set, then read back, so a profile the emulator
-          # ignored fails here rather than passing as the wrong device.
+          # Read back the effective settings before installing the app.
           script: |
             [ -z "$DENSITY" ] || adb shell wm density "$DENSITY"
-            sh -c "$CHECK_SCREEN"
+            sh -c "$CHECK_PROFILE"
             $TEST "$APK" "$OUT"
 
       - name: Keep the emulator logs

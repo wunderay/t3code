@@ -111,7 +111,6 @@ export function PersonalizationSettings() {
         />
         <SettingsRow
           title={gt`Default personality`}
-          description={gt`Change the profile or turn it off for a single thread in the composer.`}
           control={
             <StylePicker
               label={gt`Default personality`}

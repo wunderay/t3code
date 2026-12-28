@@ -1,22 +1,21 @@
 import { expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { PersonalizationSettings } from "./PersonalizationSettings";
-import { PersonalizationPicker } from "../chat/PersonalizationPicker";
-import { personalize, readPreferences, scopeKey } from "../../lib/personalization";
+import {
+  personalize,
+  readPreferences,
+  scopeKey,
+  setThreadProfile,
+} from "../../lib/personalization";
 
 it("edits a speaking style live and disables it without losing the profile", async () => {
   const key = "t3code:personalization:v1";
   localStorage.removeItem(key);
   try {
-    await using screen = await render(
-      <>
-        <PersonalizationPicker environment="local" thread="a" driver="codex" />
-        <PersonalizationSettings />
-      </>,
-      { router: "/settings/personalization" },
-    );
+    await using screen = await render(<PersonalizationSettings />, {
+      router: "/settings/personalization",
+    });
     const toggle = screen.getByRole("switch", { name: "Use personalization" });
     await toggle.click();
     await screen.getByRole("button", { name: "New profile" }).click();
@@ -38,8 +37,7 @@ it("edits a speaking style live and disables it without losing the profile", asy
     expect(JSON.stringify(message("a").context)).toContain("Give short, warm answers.");
     await shared.click();
     expect(JSON.stringify(message("a").context)).toContain("Use English.");
-    await screen.getByRole("combobox", { name: "Thread personality" }).click();
-    await page.getByRole("option", { name: "Off", exact: true }).click();
+    setThreadProfile(scopeKey("local", "a"), "off");
     expect(message("a").context).toBeUndefined();
     expect(message("b").context).toBeDefined();
     await toggle.click();

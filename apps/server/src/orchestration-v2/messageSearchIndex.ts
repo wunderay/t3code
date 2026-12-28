@@ -1,5 +1,8 @@
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  splitPersonalizationReferences,
+} from "@t3tools/shared/composerContextReferences";
 import {
   inlineCodeRanges,
   markdownLinkDestinationScanner,
@@ -112,13 +115,14 @@ const indexLineBackticks = (text: string, start: number, limit: number) => {
   return runs;
 };
 
-const decodeSearchText = (base: string) => {
+const decodeSearchText = (source: string) => {
+  const { text: base } = splitPersonalizationReferences(source);
   if (
     !base.includes("\\") &&
     !base.includes("&#9") &&
     (!base.includes("[") || !base.includes("]("))
   ) {
-    return { plain: base, stored: null };
+    return { plain: base, stored: base === source ? null : base };
   }
 
   // Quoted passages and comments are plain text, even when they contain Markdown escapes.
@@ -145,7 +149,7 @@ const decodeSearchText = (base: string) => {
   let scanDestination: ReturnType<typeof markdownLinkDestinationScanner> | undefined;
   let nextLf = -2;
   let nextCr = -2;
-  let changed = false;
+  let changed = base !== source;
   let driveEnd = 0;
   let sliceStart = 0;
 

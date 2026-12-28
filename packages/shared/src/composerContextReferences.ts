@@ -348,6 +348,26 @@ export function isImageReferencesOnly(text: string): boolean {
   );
 }
 
+/**
+ * Personalization rides on a sent prompt for the model; people never see its reference.
+ * `hidden` goes back behind an edited prompt, so the model gets what it got before.
+ */
+export function splitPersonalizationReferences(source: string): { text: string; hidden: string } {
+  if (!source.includes("personalization_")) return { text: source, hidden: "" };
+  let text = "";
+  let hidden = "";
+  let cursor = 0;
+  for (const reference of collectComposerContextReferences(source)) {
+    if (reference.kind !== "personalization" || !reference.contextId.startsWith("personalization_"))
+      continue;
+    const before = source.slice(cursor, reference.start).replace(/\n\n$/, "");
+    text += before;
+    hidden += source.slice(cursor + before.length, reference.end);
+    cursor = reference.end;
+  }
+  return { text: text + source.slice(cursor), hidden };
+}
+
 export function replaceComposerContextReferences(
   text: string,
   replace: (occurrence: ComposerContextReferenceOccurrence) => string,

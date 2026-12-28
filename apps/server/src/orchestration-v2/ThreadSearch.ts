@@ -524,6 +524,12 @@ export const messageHitsQuery = (
   // hits would pay for the run lookups and text checks below before eligible drops them.
   // Wrapped in a CASE on eligible's row, they run only after that probe; AND still short-circuits.
   const deferToEligible = indexMatch !== null && projectIds !== null;
+  // Older search_text rows can have a translated profile label without its reference.
+  // Decode those candidates from the original prompt before matching and making snippets.
+  const useStored = sql`messages.search_text IS NOT NULL AND messages.role <> 'user'`;
+  const messageText = sql`
+    CASE WHEN ${useStored} THEN messages.search_text ELSE json_extract(messages.payload_json, '$.text') END AS text,
+    ${useStored} AS "hasSearchText"`;
   return sql`
     WITH ${
       indexMatch === null
@@ -565,8 +571,7 @@ export const messageHitsQuery = (
             messages.thread_id AS "threadId",
             eligible.project_id AS "projectId",
             messages.role AS source,
-            COALESCE(messages.search_text, json_extract(messages.payload_json, '$.text')) AS text,
-            messages.search_text IS NOT NULL AS "hasSearchText",
+            ${messageText},
             messages.created_at AS "messageCreatedAt"
           FROM orchestration_v2_projection_messages AS messages
           INNER JOIN eligible ON eligible.thread_id = messages.thread_id
@@ -593,8 +598,7 @@ export const messageHitsQuery = (
             messages.thread_id AS "threadId",
             eligible.project_id AS "projectId",
             messages.role AS source,
-            COALESCE(messages.search_text, json_extract(messages.payload_json, '$.text')) AS text,
-            messages.search_text IS NOT NULL AS "hasSearchText",
+            ${messageText},
             messages.created_at AS "messageCreatedAt"
           FROM fts_hits
           CROSS JOIN orchestration_v2_projection_messages AS messages
