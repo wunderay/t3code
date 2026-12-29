@@ -1,4 +1,4 @@
-# upstream 818ac07287d5dd761b5d95c9f4736851cd138900
+# upstream 8bdbd7dfb74cf9585636f63c558a5971c0fc2792
 .avalon/ci.test.cjs
 .avalon/merge-catalogs.cjs
 .avalon/merge-catalogs.test.cjs

@@ -688,10 +688,12 @@ it.live.each([
           ]);
         yield* thread.turn(1, edit("1"));
         yield* thread.turn(2, edit("2"));
+        yield* thread.run(folders.api, "switch", "-c", "feature/api");
         const removal = yield* taskFolders.remove({
           root: taskFolder.root,
           force: true,
           forget: false,
+          resumeBranch: branch,
           projectCommands: "permitted",
         });
         assert.deepEqual(removal.kept, []);
@@ -708,6 +710,14 @@ it.live.each([
           ["rules\n", "1", "1"],
         );
         assert.equal(yield* thread.run(folders.web, "rev-parse", "--abbrev-ref", "HEAD"), branch);
+        assert.equal(
+          yield* thread.run(folders.api, "rev-parse", "--abbrev-ref", "HEAD"),
+          "feature/api",
+        );
+        assert.equal(
+          yield* thread.run(folders.api, "for-each-ref", "refs/t3/removed-worktrees/"),
+          "",
+        );
         assert.isTrue(yield* fileSystem.exists(path.join(folders.api, "apps/one/index.ts")));
         assert.equal(
           yield* fileSystem.exists(path.join(folders.api, "apps/two")),

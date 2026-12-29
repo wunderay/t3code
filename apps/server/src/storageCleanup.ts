@@ -3429,6 +3429,7 @@ const make = Effect.gen(function* () {
                 root: taskFolder.root,
                 force: discard,
                 forget: deleted,
+                resumeBranch: deleted ? undefined : thread.branch,
                 projectCommands: TaskFolders.projectCommandsForLink(thread.linkOrigin),
                 inspect: Effect.fn("StorageCleanup.inspectTaskCheckout")(
                   function* (checkout, phase) {
@@ -3860,7 +3861,7 @@ const make = Effect.gen(function* () {
             const checkedOut = yield* checkedOutBranch(worktreePath);
             const repository = yield* worktreeRepository(worktreePath);
             const adminDir = yield* worktreeAdminDir(worktreePath);
-            yield* removeLinkedWorktree({
+            const removal = removeLinkedWorktree({
               operation: "StorageCleanup.cleanupGit",
               cwd: repository,
               worktreePath,
@@ -3877,11 +3878,13 @@ const make = Effect.gen(function* () {
                 }),
               ),
             );
+            yield* deleted
+              ? removal
+              : git.removeKeepingHead({ path: worktreePath, branch: thread.branch }, removal);
             entries.push({ ...entry, outcome: "removed", reason: sentence(removalReason), bytes });
             yield* deleteBranches(repository, checkedOut);
             yield* gitManager.invalidateStatus(project.workspaceRoot);
-            // The thread keeps its branch/path so ProviderTurnStartService can recreate the checkout
-            // on resume.
+            // The thread's branch and path, and the head kept above, let a resume recreate it.
             yield* Effect.logInfo("storage cleanup removed worktree", { threadId: thread.id });
           }),
         );
