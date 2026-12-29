@@ -263,7 +263,8 @@ describe("Spec: Queue and Holds", () => {
     const failedAttempt = [
       Story.call(Provider.rollbackThread, { threadId: t1 }),
       Story.fail(Provider.rollbackThread, Provider.rollbackError("rewind failed")),
-      Story.advance("5 minutes"),
+      // Clear the 30-second maximum backoff without idling out the session during two rewinds.
+      Story.advance("1 minute"),
     ];
     return story(
       Story.runningTurn(t1, "limited"),
