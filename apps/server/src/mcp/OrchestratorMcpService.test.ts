@@ -3536,6 +3536,18 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           assert.equal(started.threads[0]?.threadId, child.threadId);
           const before = yield* orchestrator.getThreadProjection(child.threadId);
           assert.deepEqual(before.runs[0]?.modelSelection, savedSelection);
+          assert.isUndefined(before.runs[0]?.accountPinned);
+          const named = yield* service.createThreads(scope, {
+            clientRequestId: "create-pinned",
+            threads: [
+              {
+                target: { providerInstanceId: selection.instanceId, model: selection.model },
+                prompt: "Use this account.",
+              },
+            ],
+          });
+          const pinned = yield* orchestrator.getThreadProjection(named.threads[0]!.threadId);
+          assert.equal(pinned.runs[0]?.accountPinned, true);
           assert.deepEqual(before.thread.launchedFrom, { threadId: scope.thread!.threadId });
           assert.equal(before.messages.length, 1);
           const emptyRequest = { ...request, clientRequestId: "empty" };

@@ -17,7 +17,7 @@ Turn on **Balance Codex accounts** or **Balance Claude accounts** in **Settings 
 
 When another login can run the same model, T3 uses delegated subagents for local work. It spreads them across compatible accounts, starting with the least busy. With three idle accounts, for example, the first two children can use the other two logins. An account with no usage left for that model is skipped.
 
-Pick an account to keep that turn's same-provider children on it, or name an account for a specific child. Choose **Automatic** again to resume sharing. Running children keep their original accounts.
+Pick an account to keep that turn's same-provider children on it, or name an account for a specific child. The CLI also keeps a login you name with `t3 thread start --provider` and `--model` for that first turn. Choose **Automatic** again to resume sharing. Running children keep their original accounts.
 
 ## Sandbox a local child
 

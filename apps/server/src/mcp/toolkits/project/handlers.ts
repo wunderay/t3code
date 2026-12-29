@@ -610,6 +610,7 @@ const launchesThread = McpToolAccess.startsThreads(
           : {
               initialMessage: {
                 messageId,
+                ...(input.modelSelection === undefined ? {} : { accountPinned: true as const }),
                 ...(caller === undefined ? {} : { senderThreadId: caller.id }),
                 // A linked environment's agent has no thread here; the link names it.
                 ...(caller === undefined && scope.client?.senderThread !== undefined

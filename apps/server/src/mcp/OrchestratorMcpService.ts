@@ -4387,6 +4387,9 @@ const make = Effect.gen(function* () {
                   ? undefined
                   : {
                       senderThreadId: scope.thread.threadId,
+                      ...(request.target?.providerInstanceId === undefined
+                        ? {}
+                        : { accountPinned: true as const }),
                       messageId: stableMessageId({
                         scope,
                         requestKey: key,

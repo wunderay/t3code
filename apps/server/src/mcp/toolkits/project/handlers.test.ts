@@ -379,9 +379,12 @@ it.effect(
       expect(belowCeiling.launched[0]?.balanceAccount).toBe(true);
       const named = yield* launchWith("full-access", "full-access", {
         title: "Fix",
+        message: "Fix the bug",
         modelSelection: belowCeiling.modelSelection,
       });
       expect(named.launched[0]?.balanceAccount).toBe(false);
+      expect(named.launched[0]?.initialMessage?.accountPinned).toBe(true);
+      expect(belowCeiling.launched[0]?.initialMessage?.accountPinned).toBeUndefined();
       expect(belowCeiling.launched[0]?.generateTitle).toBeUndefined();
       expect(belowCeiling.launched[0]?.titleRenamed).toBe(true);
 
