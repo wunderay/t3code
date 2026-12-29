@@ -21,6 +21,8 @@ Pick an account to keep that turn's same-provider children on it, or name an acc
 
 When you edit a queued message, choosing a login or **Automatic** applies to that message and its children. A text-only edit keeps the previous choice. The live turn keeps its own account.
 
+**Send now** keeps the queued choice when it restarts a turn on another login. If you change between a named account and **Automatic** on the same login, the message runs next in its own turn. This keeps the current turn’s subagents running.
+
 ## Sandbox a local child
 
 With **Thread isolation** enabled on the host, ask for a sandboxed child even if the parent has opted out. The agent can pass `sandbox: true` to `delegate_task`. The child keeps the parent's folder and network choices and starts only if T3 can sandbox it. Without that option, the child inherits the parent's choice.

@@ -709,9 +709,13 @@ function providerConstraints(
 function knownOptions(
   options: ReadonlyArray<ProviderOptionSelection> | undefined,
   descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+  driver?: ProviderDriverKind,
 ): ReadonlyArray<ProviderOptionSelection> | undefined {
-  if (options === undefined || descriptors === undefined) return options;
-  return options.filter((option) => descriptors.some((descriptor) => descriptor.id === option.id));
+  const normalized = driver === "codex" ? withLegacyFastMode(options, descriptors) : options;
+  if (normalized === undefined || descriptors === undefined) return normalized;
+  return normalized.filter((option) =>
+    descriptors.some((descriptor) => descriptor.id === option.id),
+  );
 }
 
 const selectsModel = (selection: ModelSelection, provider: ServerProvider, model: string) =>
@@ -2531,6 +2535,7 @@ const make = Effect.gen(function* () {
       options = knownOptions(
         withLegacyUltracodeEffort(descriptors, inheritedSelection.options),
         descriptors,
+        provider.driver,
       );
     } else if (input.skipProjectEnablementFilter !== true) {
       const settings = yield* serverSettings.getSettings.pipe(
@@ -3783,6 +3788,17 @@ const make = Effect.gen(function* () {
         cwd,
       );
       const inherited = parent?.thread.modelSelection;
+      const inheritedProvider = providers.find(
+        (provider) => provider.instanceId === inherited?.instanceId,
+      );
+      const inheritedOptions =
+        inherited && inheritedProvider
+          ? knownOptions(
+              inherited.options,
+              advertisedModel(inheritedProvider, inherited.model)?.capabilities?.optionDescriptors,
+              inheritedProvider.driver,
+            )
+          : inherited?.options;
       const callerSettings = resolveProjectSettings(
         settings,
         parent?.thread.projectId ?? null,
@@ -3798,14 +3814,7 @@ const make = Effect.gen(function* () {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
         inheritedModel: inherited?.model ?? null,
-        inheritedOptions:
-          knownOptions(
-            inherited?.options,
-            providers
-              .find((provider) => provider.instanceId === inherited?.instanceId)
-              ?.models.find((model) => model.slug === inherited?.model)?.capabilities
-              ?.optionDescriptors,
-          ) ?? [],
+        inheritedOptions: inheritedOptions ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         providers: providers.map((provider) => {
@@ -3852,7 +3861,7 @@ const make = Effect.gen(function* () {
               // The tier a child gets when its target names none, as resolveTarget picks it.
               const childOptions =
                 inherited !== undefined && selectsModel(inherited, provider, model.slug)
-                  ? inherited.options
+                  ? inheritedOptions
                   : isAgentCaller(scope)
                     ? withoutUnrequestedFastTier(
                         savedModelOptions(callerSettings, provider, model.slug),
