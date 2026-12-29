@@ -819,6 +819,9 @@ const UNSYNCED_CLIENT_SETTING_KEYS = new Set<string>([
   "onboardingCompletedAt",
   "githubStarPromptDismissed",
   "labsWarningAccepted",
+  // Quitting the desktop host and folding background updates are choices for this device.
+  "keepRunningInTray",
+  "foldBackgroundUpdates",
   // Hides private details while this screen is shared; another device must not turn it off.
   "broadcastMode",
   "favorites",
