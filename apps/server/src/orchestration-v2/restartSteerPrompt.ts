@@ -131,6 +131,7 @@ export const joinWaitingSteers = Effect.fn("ProviderTurnStartService.joinWaiting
         !canJoinPrompt(message) ||
         queued.freshContext === true ||
         queued.outputSchema !== undefined ||
+        queued.accountPinned !== run.accountPinned ||
         !modelSelectionsEqual(
           (message.followsThreadSelection === true ? thread : queued).modelSelection,
           run.modelSelection,

@@ -430,6 +430,74 @@ describe("Spec: Queue and Holds", () => {
     );
   });
 
+  it.effect("Send now carries the queued account choice across restarts", () => {
+    const story = Story.make({
+      name: "queue-account-restart",
+      defaultModel: codexModel,
+      providers: { codex: { driver: "codex" }, codex_alt: { driver: "codex" } },
+    });
+    const { codex, codex_alt: alt } = story.providers;
+    const t = Thread.ref("account-restart");
+    return story(
+      Story.runningTurn(t, "active"),
+      Story.when(Thread.queue(t, "switch")),
+      Story.when(
+        Thread.editQueued(t, 0, {
+          text: "on work",
+          modelSelection: { ...codexModel, instanceId: altModel.instanceId },
+          accountPinned: true,
+        }),
+      ),
+      Story.when(Thread.promoteQueued(t)),
+      Story.turnInterrupts(t),
+      Story.call(codex.unloadThread, { threadId: t }),
+      Story.succeed(codex.unloadThread),
+      Story.turnStarts(t, /on work/, { provider: alt }),
+      Story.projection(t, ({ runs }) => {
+        assert.equal(runs[0]?.providerInstanceId, altModel.instanceId);
+        assert.equal(runs[0]?.accountPinned, true);
+      }),
+      Story.when(Thread.queue(t, "again")),
+      Story.when(
+        Thread.editQueued(t, 0, {
+          text: "automatic again",
+          modelSelection: codexModel,
+          accountPinned: false,
+        }),
+      ),
+      Story.when(Thread.promoteQueued(t)),
+      Story.turnInterrupts(t, { provider: alt }),
+      Story.call(alt.unloadThread, { threadId: t }),
+      Story.succeed(alt.unloadThread),
+      Story.turnStarts(t, /automatic again/, { provider: codex }),
+      Story.projection(t, ({ runs }) => {
+        assert.equal(runs[0]?.providerInstanceId, codexModel.instanceId);
+        assert.isUndefined(runs[0]?.accountPinned);
+      }),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
+
+  it.effect("Send now keeps a different account mode on its own turn", () => {
+    const story = Story.make({ name: "queue-account-mode" });
+    const t = Thread.ref("account-mode");
+    return story(
+      Story.runningTurn(t, "active"),
+      Story.when(Thread.queue(t, "queued")),
+      Story.when(Thread.editQueued(t, 0, { text: "pinned", accountPinned: true })),
+      Story.when(Thread.promoteQueued(t)),
+      Story.rejected("OrchestratorDispatchError", /account choice/),
+      Story.runs(t, ["running", "queued"]),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "pinned"),
+      Story.projection(t, ({ runs }) => {
+        assert.isUndefined(runs[0]?.accountPinned);
+        assert.equal(runs[1]?.accountPinned, true);
+      }),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
+
   it.effect("Send now releases a held message when it skips an agent's compaction", () => {
     const story = Story.make({ name: "send-now-held-over-compaction" });
     const t1 = Thread.ref("held-over-compaction");

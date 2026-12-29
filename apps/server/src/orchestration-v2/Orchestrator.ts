@@ -8378,6 +8378,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
     readonly askingProviderThreadId?: OrchestrationV2ConversationMessage["askingProviderThreadId"];
     readonly notification?: OrchestrationV2ConversationMessage["notification"];
+    readonly accountPinned: boolean | undefined;
     readonly forceRestart: boolean;
     readonly stopRuledOut?: boolean;
   }) {
@@ -8953,8 +8954,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
+    // A promoted message owns the new attempt's account choice, including Automatic.
+    const { accountPinned, ...previousRun } = targetRun;
     const restartedRun: OrchestrationV2Run = {
-      ...targetRun,
+      ...previousRun,
+      ...((input.accountPinned ?? (!providerInstanceChanged && accountPinned))
+        ? { accountPinned: true as const }
+        : {}),
       providerInstanceId: input.modelSelection.instanceId,
       modelSelection: input.modelSelection,
       providerThreadId: restartProviderThread.id,
@@ -10268,6 +10274,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? modelSelection
             : (projection.runs.find((run) => run.id === dispatchMode.targetRunId)?.modelSelection ??
               modelSelection),
+        accountPinned: runOptions.accountPinned,
         delegatedCompletion,
         askingProviderThreadId,
         ...(notification === undefined ? {} : { notification }),
@@ -15253,7 +15260,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             Effect.orElseSucceed(() => false),
           )
         : false;
-    if (isCommand || needsOwnTurn || answerForAnotherSession) {
+    // Switching logins restarts the turn. On the same login a steer joins the
+    // running turn, whose native subagent tools already reflect its account choice.
+    const needsOwnAccountChoice =
+      target !== undefined &&
+      isLiveRun(target) &&
+      target.providerInstanceId === modelSelection.instanceId &&
+      target.accountPinned !== queuedRun.accountPinned;
+    if (isCommand || needsOwnTurn || answerForAnotherSession || needsOwnAccountChoice) {
       if (command.unattended === true) return yield* unattendedRefusal;
       if (goalCommand !== null) {
         yield* ensureGoalCommandSupported(command, queuedMessage, modelSelection.instanceId);
@@ -15280,7 +15294,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? "Commands can't be sent into a running turn; it will run next."
             : answerForAnotherSession
               ? "An answer to a scheduled task's question can't join the running turn; it will run next."
-              : "Skills can't join a running turn; this message will run when the turn ends.",
+              : needsOwnAccountChoice
+                ? "A different account choice needs its own turn. This message will run next."
+                : "Skills can't join a running turn; this message will run when the turn ends.",
         });
       }
       return yield* stopRunForQueuedCommand({
@@ -15385,6 +15401,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       effects,
       projection,
       modelSelection,
+      accountPinned: queuedRun.accountPinned === true,
       targetRunId: command.targetRunId,
       messageId: queuedMessage.id,
       text: queuedMessage.text,
