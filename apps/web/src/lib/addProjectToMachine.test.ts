@@ -2,7 +2,7 @@ import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectCloneSnapshot } from "@t3tools/contracts/projectClone";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { addProjectToMachine, withDecodedBom } from "./addProjectToMachine";
@@ -65,6 +65,11 @@ describe("withDecodedBom", () => {
 });
 
 describe("addProjectToMachine", () => {
+  beforeEach(() => {
+    target.projectRoot = "/work/repo";
+    target.files.clear();
+  });
+
   it("waits for the new clone when the start reply beats the list for a reused project", async () => {
     const reusedId = ProjectId.make("project-reused");
     startReply.projectId = reusedId;
@@ -113,6 +118,7 @@ describe("addProjectToMachine", () => {
     appAtomRegistry.set(atom, [snapshot("done", "2026-12-09T10:05:00.000Z", 9)]);
 
     await expect(added).resolves.toBe(reusedId);
+    expect([...target.files]).toEqual([["/work/repo/.env", "KEY=value\n"]]);
     expect(swapHolds.some((isBusy) => isBusy())).toBe(false);
   });
 
