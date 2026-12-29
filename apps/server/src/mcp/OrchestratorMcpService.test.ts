@@ -3256,6 +3256,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const [a, b, c] = ids as [ProviderInstanceId, ProviderInstanceId, ProviderInstanceId];
         const model = "requested-review-model";
         const options = [{ id: "reasoningEffort", value: "high" }];
+        const requested =
+          driver === "codex" ? [...options, { id: "serviceTier", value: "priority" }] : options;
         const providers: ServerProvider[] = ids.map((instanceId, index) => ({
           ...providerSnapshot({ instanceId, driver: ProviderDriverKind.make(driver) }),
           auth: { status: "authenticated", email: `${instanceId}@example.test` },
@@ -3282,6 +3284,22 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                       { id: "high", label: "High" },
                     ],
                   },
+                  ...(driver === "codex"
+                    ? [
+                        {
+                          id: "serviceTier",
+                          label: "Service Tier",
+                          type: "select" as const,
+                          options: [
+                            { id: "default", label: "Standard" },
+                            { id: "priority", label: "Fast" },
+                            { id: "flex", label: "Flex" },
+                          ],
+                          currentValue:
+                            instanceId === b ? "priority" : instanceId === c ? "flex" : "default",
+                        },
+                      ]
+                    : []),
                 ],
               },
             },
@@ -3373,7 +3391,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                   target: {
                     driverKind: ProviderDriverKind.make(driver),
                     model,
-                    options,
+                    options: requested,
                     ...(pin === "target" ? { providerInstanceId: a } : {}),
                   },
                 }),
@@ -3401,13 +3419,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               assignments.map((selection) => selection.instanceId),
               Array(6).fill(a),
             );
-          for (const result of results) {
+          for (const [index, result] of results.entries()) {
             assert.isNotNull(result.childThreadId);
             const child = yield* orchestrator.getThreadProjection(result.childThreadId!);
+            const { instanceId } = child.thread.modelSelection;
+            // Moving to B must not pick up its configured Fast speed. C may keep its slower Flex.
+            const implicit =
+              driver === "codex" && instanceId === b
+                ? [...options, { id: "serviceTier", value: "default" }]
+                : options;
             assert.deepEqual(child.thread.modelSelection, {
-              instanceId: child.thread.modelSelection.instanceId,
+              instanceId,
               model,
-              options,
+              options: requests[index]!.target?.options ?? implicit,
             });
             assert.deepEqual(child.runs[0]?.modelSelection, child.thread.modelSelection);
             assert.equal(child.runs[0]?.accountPinned, pin === "none" ? undefined : true);
@@ -4476,8 +4500,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     it.effect("uses the environment's default model when the project inherits it", () =>
       Effect.gen(function* () {
         const environmentDefault = {
-          instanceId: ProviderInstanceId.make("claudeAgent"),
-          model: "claude-opus-5-5",
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "config-fast",
         };
         const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
@@ -4486,14 +4510,59 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               masterRepository,
               yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
               inputs,
-              { project: null, environment: environmentDefault },
+              {
+                project: null,
+                environment: environmentDefault,
+                providers: [
+                  {
+                    instanceId: environmentDefault.instanceId,
+                    driver: ProviderDriverKind.make("codex"),
+                    enabled: true,
+                    installed: true,
+                    status: "ready",
+                    version: null,
+                    auth: { status: "authenticated" },
+                    checkedAt: "2026-01-01T00:00:00Z",
+                    models: [
+                      {
+                        slug: environmentDefault.model,
+                        name: environmentDefault.model,
+                        isCustom: false,
+                        capabilities: {
+                          optionDescriptors: [
+                            {
+                              id: "serviceTier",
+                              label: "Service Tier",
+                              type: "select",
+                              options: [
+                                { id: "default", label: "Standard" },
+                                { id: "priority", label: "Fast", isDefault: true },
+                              ],
+                              currentValue: "priority",
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                    slashCommands: [],
+                    skills: [],
+                  },
+                ],
+              },
             ),
           ),
         );
-        yield* mcp.scheduleTask(client, { projectId, prompt: "Check the build", schedule });
+        const linked = { ...client, client: { ...client.client!, linked: true } };
+        for (const caller of [client, linked]) {
+          yield* mcp.scheduleTask(caller, { projectId, prompt: "Check the build", schedule });
+        }
         assert.deepEqual(
           (yield* Ref.get(inputs)).map((input) => input.modelSelection),
-          [environmentDefault],
+          [
+            // An outside app acts for the user, so the Fast tier in their Codex config applies.
+            environmentDefault,
+            { ...environmentDefault, options: [{ id: "serviceTier", value: "default" }] },
+          ],
         );
       }),
     );
@@ -4781,6 +4850,103 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               options: [{ id: "thought_level", value: "high" }],
             },
           },
+          {
+            name: "a configured Fast tier nobody chose for the task becomes Standard",
+            target: { model: "config-fast" },
+            expected: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [{ id: "serviceTier", value: "default" }],
+            },
+          },
+          {
+            name: "an explicit Fast tier stays",
+            target: { model: "config-fast", options: { serviceTier: "priority" } },
+            expected: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [{ id: "serviceTier", value: "priority" }],
+            },
+          },
+          {
+            name: "a Fast tier saved with the user's default model stays",
+            settings: {
+              defaultModelSelection: {
+                instanceId: codexInstanceId,
+                model: "config-fast",
+                options: [{ id: "serviceTier", value: "priority" }],
+              },
+            },
+            target: { model: "config-fast" },
+            advertisedTier: "priority",
+            expected: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [{ id: "serviceTier", value: "priority" }],
+            },
+          },
+          {
+            name: "Fast saved with the older toggle stays",
+            settings: {
+              fallbackModelSelection: {
+                instanceId: codexInstanceId,
+                model: "config-fast",
+                options: [{ id: "fastMode", value: true }],
+              },
+            },
+            target: { model: "config-fast" },
+            advertisedTier: "priority",
+            expected: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [{ id: "serviceTier", value: "priority" }],
+            },
+          },
+          {
+            name: "a tier saved as `fast` is advertised by its listed id, which a task can pass back",
+            settings: {
+              fallbackModelSelection: {
+                instanceId: codexInstanceId,
+                model: "config-fast",
+                options: [{ id: "serviceTier", value: "fast" }],
+              },
+            },
+            target: { model: "config-fast" },
+            passAdvertisedTier: true,
+            advertisedTier: "priority",
+            expected: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [{ id: "serviceTier", value: "priority" }],
+            },
+          },
+          {
+            name: "clearing options does not fall back to a configured Fast tier",
+            parent: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [{ id: "serviceTier", value: "priority" }],
+            },
+            target: { options: {} },
+            advertisedTier: "priority",
+            expected: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [{ id: "serviceTier", value: "default" }],
+            },
+          },
+          {
+            name: "a parent on the configured Fast tier passes it on",
+            parent: { instanceId: codexInstanceId, model: "config-fast" },
+            target: {},
+            advertisedTier: "priority",
+            expected: { instanceId: codexInstanceId, model: "config-fast" },
+          },
+          {
+            name: "a configured Flex tier still applies",
+            target: { model: "config-flex" },
+            expected: { instanceId: codexInstanceId, model: "config-flex" },
+          },
         ] as const;
         const providers: ReadonlyArray<ServerProvider> = [
           {
@@ -4796,6 +4962,28 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 isCustom: false,
                 capabilities: null,
                 ...(model === inherited.model ? { aliases: ["gpt"] } : {}),
+              })),
+              ...[
+                { slug: "config-fast", tier: "priority" },
+                { slug: "config-flex", tier: "flex" },
+              ].map(({ slug, tier }) => ({
+                slug,
+                name: slug,
+                isCustom: false,
+                capabilities: {
+                  optionDescriptors: [
+                    {
+                      id: "serviceTier",
+                      label: "Service Tier",
+                      type: "select" as const,
+                      options: [
+                        { id: "default", label: "Standard" },
+                        { id: tier, label: tier, isDefault: true },
+                      ],
+                      currentValue: tier,
+                    },
+                  ],
+                },
               })),
               {
                 slug: "ultracode-model",
@@ -4865,6 +5053,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         ];
         for (const testCase of cases) {
           const commands: Array<OrchestrationV2ServerCommand> = [];
+          const parent: ModelSelection = "parent" in testCase ? testCase.parent : inherited;
           const task = makeSubagent({
             id: taskId,
             threadId: parentThreadId,
@@ -4876,10 +5065,29 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           yield* Effect.gen(function* () {
             const service = yield* OrchestratorMcpService.OrchestratorMcpService;
             const capabilities = yield* service.capabilities(scope);
-            assert.deepEqual(capabilities.inheritedOptions, inherited.options);
+            assert.deepEqual(capabilities.inheritedOptions, parent.options ?? []);
+            const advertised = capabilities.providers[0]?.models.find(
+              ({ id }) => id === "config-fast",
+            )?.options;
+            assert.deepEqual(
+              advertised,
+              [
+                {
+                  id: "serviceTier",
+                  values: ["default", "priority"],
+                  default: "advertisedTier" in testCase ? testCase.advertisedTier : "default",
+                },
+              ],
+              testCase.name,
+            );
             yield* service.delegateTask(scope, {
               task: "Review the change.",
-              target: yield* decodeTarget(testCase.target),
+              target: yield* decodeTarget({
+                ...testCase.target,
+                ...("passAdvertisedTier" in testCase
+                  ? { options: { serviceTier: advertised?.[0]?.default } }
+                  : {}),
+              }),
               mode: "async",
               clientRequestId: testCase.name,
             });
@@ -4902,10 +5110,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                     getThreadRecords: (threadId) =>
                       Effect.succeed(
                         threadId === parentThreadId
-                          ? parentProjection(
-                              commands.length > 0 ? [task] : [],
-                              "parent" in testCase ? testCase.parent : inherited,
-                            )
+                          ? parentProjection(commands.length > 0 ? [task] : [], parent)
                           : childProjection,
                       ),
                     dispatch: (command) =>

@@ -142,6 +142,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
       const followsThreadSelection = entry.message?.followsThreadSelection === true;
       beginQueuedRunEdit(target, {
         runId,
+        accountPinned: entry.run.accountPinned === true,
         messageId: entry.messageId,
         originalText: entry.text,
         existingAttachments: entry.attachments,

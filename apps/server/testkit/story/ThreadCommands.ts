@@ -398,6 +398,7 @@ export const Thread = {
     input: {
       readonly text: string;
       readonly modelSelection?: ModelSelection;
+      readonly accountPinned?: boolean;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
     },
   ): CommandBuilder => ({
@@ -416,6 +417,7 @@ export const Thread = {
         runId,
         text: input.text,
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+        ...(input.accountPinned === undefined ? {} : { accountPinned: input.accountPinned }),
         ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),
       };
     }),

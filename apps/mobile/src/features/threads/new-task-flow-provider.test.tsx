@@ -465,6 +465,10 @@ it("keeps the first line's indentation in a multiline first message", async () =
   expect(message()?.creation?.balanceAccount).toBeUndefined();
   act(() => screen.current.setSelectedModelKey(screen.current.selectedModelOption!.key));
   expect(message()?.creation?.balanceAccount).toBe(false);
+  act(() =>
+    screen.current.setSelectedModelKey(screen.current.selectedModelOption!.key, undefined, false),
+  );
+  expect(message()?.creation?.balanceAccount).toBeUndefined();
 });
 
 it("owns a status stream only while the draft is active, retaining draft choices on reopen", async () => {

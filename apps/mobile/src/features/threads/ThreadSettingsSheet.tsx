@@ -2,6 +2,7 @@ import {
   getPromptControlledTraits,
   getTraitSelectChange,
 } from "@t3tools/client-runtime/model-traits";
+import { canChooseAutomaticAccount } from "@t3tools/shared/usageLimits";
 import { Menu } from "../../components/ui/Menu";
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -318,10 +319,11 @@ type ThreadSettingsSessionProps = {
   readonly lockedProviderInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly selectedModel: ModelSelection | null;
+  readonly accountPinned?: boolean;
   readonly prompt: string;
   readonly onPromptChange: (prompt: string) => void;
   readonly reportedModelSelection?: ModelSelection | null;
-  readonly onSelectModel: (option: ModelOption) => void;
+  readonly onSelectModel: (option: ModelOption, pinAccount?: boolean) => void;
   readonly onClose: () => void;
   readonly restoreSelection?: (selection: ModelSelection) => ModelSelection;
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
@@ -339,6 +341,9 @@ export type ExistingThreadSettingsRouteParams = {
 type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
   readonly displayedModel: ModelOption | null;
+  readonly accountPinned: boolean;
+  readonly showAutomatic: boolean;
+  readonly setAccountPinned: (pinned: boolean) => void;
   readonly hasChanges: boolean;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
@@ -373,6 +378,7 @@ function ThreadSettingsSessionProvider(
 ) {
   const gt = useGT();
   const messages = useMessages();
+  const [pendingAccountPinned, setPendingAccountPinned] = useState<boolean | null>(null);
   const registry = use(RegistryContext);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const configs = useAtomValue(environmentServerConfigsAtom);
@@ -556,8 +562,9 @@ function ThreadSettingsSessionProvider(
   );
 
   const commitPendingModel = () => {
-    if (pendingModel) {
-      if (!canCommitPendingModel(pendingModel, props.providerGroups)) {
+    if (pendingModel || pendingAccountPinned !== null) {
+      const model = pendingModel ?? displayedModel;
+      if (!model || !canCommitPendingModel(model, props.providerGroups)) {
         Dialog.alert(
           gt`Model unavailable`,
           gt`Set up this provider in Settings → Providers, or select another model.`,
@@ -565,10 +572,15 @@ function ThreadSettingsSessionProvider(
         return false;
       }
       void Haptics.selectionAsync();
-      if (isApplied(pendingModel)) {
-        props.onUpdateOptionSelections(pendingModel.selection.options ?? []);
+      if (pendingAccountPinned !== null) {
+        props.onSelectModel(
+          { ...model, selection: displayedModelSelection ?? model.selection },
+          pendingAccountPinned,
+        );
+      } else if (isApplied(model)) {
+        props.onUpdateOptionSelections(model.selection.options ?? []);
       } else {
-        props.onSelectModel(pendingModel);
+        props.onSelectModel(model);
       }
       if (pendingPrompt !== null && pendingPrompt !== props.prompt) {
         props.onPromptChange(pendingPrompt);
@@ -636,6 +648,7 @@ function ThreadSettingsSessionProvider(
     if (option.key === pendingModel?.key) return;
     setStagedPrompt(null);
     setPendingRuntime(null);
+    if (props.accountPinned !== undefined) setPendingAccountPinned(true);
     setPendingModel(
       pendingModelAfterPress({
         pressed: option,
@@ -656,8 +669,16 @@ function ThreadSettingsSessionProvider(
   const value = {
     environmentId,
     displayedModel,
+    accountPinned: pendingAccountPinned ?? props.accountPinned === true,
+    showAutomatic:
+      props.accountPinned !== undefined &&
+      displayedModel !== null &&
+      canChooseAutomaticAccount(config, displayedModel.selection, props.projectId),
+    setAccountPinned: setPendingAccountPinned,
     hasChanges:
-      pendingModel !== null || (pendingRuntime !== null && pendingRuntime !== props.runtimeMode),
+      pendingAccountPinned !== null ||
+      pendingModel !== null ||
+      (pendingRuntime !== null && pendingRuntime !== props.runtimeMode),
     providerGroups,
     runtimeMode: compatibleRuntimeMode,
     runtimeModeChoices,
@@ -931,6 +952,13 @@ function ThreadSettingsOptionsScreen() {
             {session.displayedModel?.providerLabel ?? <T>Options</T>}
           </Text>
           <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
+            {session.showAutomatic ? (
+              <SwitchRow
+                label={gt`Automatic`}
+                value={!session.accountPinned}
+                onValueChange={(automatic) => session.setAccountPinned(!automatic)}
+              />
+            ) : null}
             {session.displayedDescriptors.map((descriptor) => {
               if (descriptor.type === "select") {
                 const primary = descriptor.id === session.promptTraits.primarySelectDescriptor?.id;
@@ -1480,7 +1508,7 @@ export function ExistingThreadSettingsRouteScreen({
     lockedProviderInstanceId,
     selectedThread.projectId,
   );
-  const updateModelSelection = (selection: ModelSelection, pinAccount: boolean) =>
+  const updateModelSelection = (selection: ModelSelection, pinAccount?: boolean) =>
     selectThreadModel(route.params, selection, m, pinAccount);
 
   return (
@@ -1493,19 +1521,24 @@ export function ExistingThreadSettingsRouteScreen({
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
       providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}
+      accountPinned={
+        queuedRunEdit && draftKey !== threadKey
+          ? (queuedRunEdit.pickedAccountPinned ?? queuedRunEdit.accountPinned) === true
+          : draftSettings.pinnedInstanceId === modelSelection.instanceId
+      }
       prompt={prompt}
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
-      onSelectModel={(option) => {
+      onSelectModel={(option, pinAccount = true) => {
         const selection = withStoredThreadModelOptions(option, selectedThread.modelSelection);
         rememberModelOptions(selection);
-        updateModelSelection(selection, true);
+        updateModelSelection(selection, pinAccount);
       }}
       restoreSelection={withRememberedModelOptions}
       onUpdateOptionSelections={(options) => {
         const selection = { ...modelSelection, options };
         rememberModelOptions(selection);
-        updateModelSelection(selection, false);
+        updateModelSelection(selection);
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
@@ -1516,6 +1549,7 @@ export function ExistingThreadSettingsRouteScreen({
 
 export function NewTaskThreadSettingsRouteScreen() {
   const flow = useNewTaskFlow();
+  const draftSettings = useComposerDraftSettings(flow.draftKey);
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
 
   return (
@@ -1525,9 +1559,12 @@ export function NewTaskThreadSettingsRouteScreen() {
       cwd={flow.workspaceCwd}
       providerGroups={flow.providerGroups}
       selectedModel={flow.selectedModel}
+      accountPinned={draftSettings.pinnedInstanceId === flow.selectedModel?.instanceId}
       prompt={flow.prompt}
       onPromptChange={flow.setPrompt}
-      onSelectModel={(option) => flow.setSelectedModelKey(option.key, option.selection.options)}
+      onSelectModel={(option, pinned) =>
+        flow.setSelectedModelKey(option.key, option.selection.options, pinned)
+      }
       restoreSelection={withRememberedModelOptions}
       onUpdateOptionSelections={flow.setSelectedModelOptions}
       runtimeMode={flow.runtimeMode}

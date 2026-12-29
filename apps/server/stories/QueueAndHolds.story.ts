@@ -387,6 +387,7 @@ describe("Spec: Queue and Holds", () => {
         Thread.editQueued(t1, 0, {
           text: "edited prompt",
           modelSelection: editedSelection,
+          accountPinned: true,
         }),
       ),
       Story.when(Thread.cancelQueued(t1, 1)),
@@ -394,6 +395,8 @@ describe("Spec: Queue and Holds", () => {
         const edited = p.runs[1]!;
         const cancelled = p.runs[2]!;
         assert.deepEqual(edited.modelSelection, editedSelection);
+        assert.equal(edited.accountPinned, true);
+        assert.isUndefined(p.runs[0]!.accountPinned);
         assert.equal(cancelled.status, "cancelled");
         assert.isFalse(
           p.visibleTurnItems.some(
@@ -402,6 +405,17 @@ describe("Spec: Queue and Holds", () => {
         );
       }),
 
+      Story.when(Thread.editQueued(t1, 0, { text: "edited prompt again" })),
+      Story.projection(t1, (p) => assert.equal(p.runs[1]!.accountPinned, true)),
+      // Picking Automatic can keep the same model and login.
+      Story.when(
+        Thread.editQueued(t1, 0, {
+          text: "edited prompt",
+          modelSelection: editedSelection,
+          accountPinned: false,
+        }),
+      ),
+      Story.projection(t1, (p) => assert.isUndefined(p.runs[1]!.accountPinned)),
       Story.emit(Provider.turnCompleted(t1)),
       Story.call(story.providers.claude.unloadThread, { threadId: t1 }),
       Story.succeed(story.providers.claude.unloadThread),

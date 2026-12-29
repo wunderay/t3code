@@ -26,6 +26,7 @@ import {
   CHATGPT_USAGE_URL,
   cloudRunHoldsAccount,
   balanceAccount,
+  canChooseAutomaticAccount,
   balancedAccountReason,
   balancedMoveDetail,
 } from "./usageLimits.ts";
@@ -202,6 +203,35 @@ describe("account balancing", () => {
       settings,
       ...overrides,
     })?.to.instanceId ?? null;
+
+  it("offers Automatic only for distinct logins that can run this model in this project", () => {
+    const a = account("a");
+    const b = account("b");
+    const selection = { instanceId: a.instanceId, model };
+    const projectId = ProjectId.make("a-project");
+    const canChoose = (providers: ServerProvider[], config = settings) =>
+      canChooseAutomaticAccount({ providers, settings: config }, selection, projectId);
+    expect(canChoose([a, b])).toBe(true);
+    expect(canChoose([a])).toBe(false);
+    expect(canChoose([a, b], { ...settings, balanceCodexAccounts: false })).toBe(false);
+    expect(canChoose([a, { ...b, enabled: false }])).toBe(false);
+    expect(canChoose([a, { ...b, models: [] }])).toBe(false);
+    const auth = { status: "authenticated" as const, email: "owner@example.test" };
+    expect(
+      canChoose([
+        { ...a, auth },
+        { ...b, auth },
+      ]),
+    ).toBe(false);
+    expect(
+      canChoose([a, b], {
+        ...settings,
+        projectSettingsOverrides: {
+          [projectId]: { providerInstances: { [b.instanceId]: { enabled: false } } },
+        },
+      }),
+    ).toBe(false);
+  });
 
   const subagent = {
     parent: ProviderInstanceId.make("a"),

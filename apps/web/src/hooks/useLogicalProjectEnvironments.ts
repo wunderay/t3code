@@ -15,6 +15,8 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments"
 export function useLogicalProjectEnvironments(
   activeProject: EnvironmentProject | null,
   scratchDraft: boolean,
+  /** An unsent chat can move machine, so each machine offers the chat's own folder of the repository. */
+  unsentChat = false,
 ): readonly EnvironmentOption[] {
   const { environments } = useEnvironments();
   const allProjects = useProjects();
@@ -59,7 +61,9 @@ export function useLogicalProjectEnvironments(
       pushEnvironment(environment.environmentId, scratchProject?.id ?? null);
     }
   } else {
-    const copies = projectCopiesAcrossMachines(activeProject, allProjects);
+    const copies = projectCopiesAcrossMachines(activeProject, allProjects, {
+      sameFolder: unsentChat,
+    });
     for (const copy of copies) {
       const onMachine = copies.filter((other) => other.environmentId === copy.environmentId);
       if (onMachine[0] !== copy) continue;

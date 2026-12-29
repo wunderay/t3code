@@ -206,6 +206,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
         threadKey,
         {
           runId,
+          accountPinned: entry.run.accountPinned === true,
           messageId: entry.messageId,
           originalText: entry.text,
           modelSelection: entry.message?.followsThreadSelection

@@ -8,6 +8,7 @@ import {
   isReasoningSelect,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
+import { pinnedQueuedEditModel } from "@t3tools/client-runtime/queued-run-edit";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -21,6 +22,7 @@ import {
   getProviderOptionCurrentValue,
   normalizeSelectionOptions,
 } from "@t3tools/shared/model";
+import { canChooseAutomaticAccount } from "@t3tools/shared/usageLimits";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import {
   modelFavoriteChanges,
@@ -64,11 +66,15 @@ import {
 } from "../../state/newChat.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import {
+  isQueuedRunEditSaving,
+  selectComposerModel,
+  useQueuedRunEdit,
+} from "../../state/threadRun.ts";
+import {
   type ComposerSettings,
   composerSettingsAtom,
   environmentProjects,
   environmentThreadShells,
-  selectThreadModel,
   setComposerRuntimeMode,
 } from "../../state/threads.ts";
 import { Icon } from "../../ui/Icon.tsx";
@@ -82,6 +88,7 @@ import {
   buildModelOptions,
   findModelOption,
   groupByProvider,
+  isModelSelectionUnavailable,
   type ModelOption,
   optionDescriptors,
   withOption,
@@ -124,10 +131,14 @@ const queryAtom = Atom.make("").pipe(Atom.keepAlive);
 const expandedLegacyAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive);
 const railAtom = Atom.make<Rail | null>(null).pipe(Atom.keepAlive);
 
-/** The thread's model and permissions as the next message uses them: the composer's picks first. */
+/**
+ * The model and permissions the composer's text runs with: an edited queued message's own model,
+ * else the composer's picks, else the thread's.
+ */
 export function useThreadPicks(ref: ThreadRef | null) {
   const shell = useAtomValue(ref ? environmentThreadShells.threadShellAtom(ref) : NO_SHELL);
   const settings = useAtomValue(ref ? composerSettingsAtom(ref) : NO_SETTINGS);
+  const queuedEdit = useQueuedRunEdit(ref);
   const config = useAtomValue(serverEnvironment.configValueAtom(ref?.environmentId ?? null));
   // A new-thread draft has no shell yet: its project and defaults stand in.
   const draft = useAtomValue(newChatDraftAtom);
@@ -141,7 +152,9 @@ export function useThreadPicks(ref: ThreadRef | null) {
       : NO_PROJECT,
   );
   const selection: ModelSelection | null =
-    settings.modelSelection ??
+    (queuedEdit
+      ? (pinnedQueuedEditModel(queuedEdit) ?? shell?.modelSelection ?? queuedEdit.modelSelection)
+      : settings.modelSelection) ??
     (shell
       ? resolveUnstartedThreadModelSelection(shell, config?.providers ?? [], () =>
           defaultNewThreadModel(config, project, null),
@@ -157,6 +170,9 @@ export function useThreadPicks(ref: ThreadRef | null) {
     selection,
     /** The model saved on the thread, whatever the composer has picked since. */
     stored: shell?.modelSelection ?? null,
+    accountPinned: queuedEdit
+      ? (queuedEdit.pickedAccountPinned ?? queuedEdit.accountPinned) === true
+      : settings.pinnedInstanceId === selection?.instanceId,
     current,
     runtimeMode:
       settings.runtimeMode ??
@@ -232,10 +248,13 @@ type PickerActions = {
   readonly toggleFavorite: (option: ModelOption) => void;
   readonly setOption: (id: string, value: string | boolean) => void;
   readonly setRuntimeMode: (mode: RuntimeMode) => void;
+  readonly setAccountPinned: (pinned: boolean) => void;
 };
 
 type OptionsState = {
   readonly billingEnabled: boolean;
+  readonly showAutomatic: boolean;
+  readonly accountPinned: boolean;
   readonly descriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly selection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
@@ -587,6 +606,17 @@ function OptionsCardView(props: { readonly state: OptionsState; readonly bottomI
   const runtimeTitle = m(msg({ context: "agent permission mode setting" })`Runtime`);
 
   const rows: Array<{ readonly key: string; readonly node: ReactNode }> = [];
+  if (state.showAutomatic)
+    rows.push({
+      key: "automatic",
+      node: (
+        <OptionToggleRow
+          label={m(msg("Automatic"))}
+          value={!state.accountPinned}
+          onChange={(automatic) => actions?.current.setAccountPinned(!automatic)}
+        />
+      ),
+    });
   for (const item of state.descriptors) {
     if (item.type === "select" && item.options.length > 0) {
       const selectedValue = getProviderOptionCurrentValue(item, state.selection) as
@@ -811,16 +841,22 @@ function ModelPickerContent() {
     toggleFavorite: () => {},
     setOption: () => {},
     setRuntimeMode: () => {},
+    setAccountPinned: () => {},
   });
   useLayoutEffect(() => {
-    const applySelection = (next: ModelSelection, pinAccount: boolean) => {
-      if (target === null) return;
+    const applySelection = (next: ModelSelection, pinAccount?: boolean) => {
+      if (
+        target === null ||
+        !options.some((option) => option.selection.instanceId === next.instanceId) ||
+        isModelSelectionUnavailable(config, next, draftTarget?.projectId ?? threadPicks.projectId)
+      )
+        return;
       if (isDraftTarget(target)) {
         appAtomRegistry.set(targetAtom, { ...target, selection: next });
         target.onSelectModel(next);
       } else {
         rememberModelPick(target.threadId, next);
-        selectThreadModel(target, next, pinAccount);
+        selectComposerModel(target, next, pinAccount);
       }
     };
     const restoreOptions = ({ selection: pick, driver, capabilities }: ModelOption) => {
@@ -837,6 +873,7 @@ function ModelPickerContent() {
       selectModel: (key) => {
         const option = options.find((candidate) => candidate.key === key);
         if (!option || target === null) return;
+        if (!isDraftTarget(target) && isQueuedRunEditSaving(target)) return;
         if (key !== current?.key) {
           applySelection(isDraftTarget(target) ? option.selection : restoreOptions(option), true);
         } else if (!isDraftTarget(target) && selection) {
@@ -868,8 +905,11 @@ function ModelPickerContent() {
           },
         });
       },
+      setAccountPinned: (pinned) => {
+        if (selection) applySelection(selection, pinned);
+      },
       setOption: (id, value) => {
-        if (selection) applySelection(withOption(selection, id, value), false);
+        if (selection) applySelection(withOption(selection, id, value));
       },
       setRuntimeMode: (mode) => {
         if (target === null) return;
@@ -934,7 +974,13 @@ function ModelPickerContent() {
   const showProviderOnRow = searching || rail === "favorites";
   const currentInVisibleRail =
     current !== null && visible.some((option) => option.key === current.key);
+  const showAutomatic =
+    threadTarget !== null &&
+    current !== null &&
+    canChooseAutomaticAccount(config, current.selection, threadPicks.projectId);
   const optionsSignature = [
+    String(showAutomatic),
+    String(threadPicks.accountPinned),
     String(billingEnabled),
     current?.key ?? "",
     currentInVisibleRail ? "1" : "0",
@@ -949,6 +995,8 @@ function ModelPickerContent() {
 
   const optionsState: OptionsState = {
     billingEnabled,
+    showAutomatic,
+    accountPinned: threadPicks.accountPinned,
     descriptors,
     selection,
     runtimeMode,

@@ -36,6 +36,8 @@ import {
 export interface QueuedRunEdit {
   readonly modelSelection?: ModelSelection;
   readonly followsThreadSelection?: boolean;
+  readonly accountPinned?: boolean;
+  readonly pickedAccountPinned?: boolean;
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
@@ -56,6 +58,10 @@ const queuedRunEdits = makeQueuedRunEditStore<QueuedRunEdit>({
 export { queuedEditDraftKey } from "./queued-edit-draft-key";
 
 export const getQueuedRunEdit = queuedRunEdits.get;
+
+export function setQueuedRunEditAccountPinned(threadKey: string, accountPinned: boolean): void {
+  queuedRunEdits.update(threadKey, (edit) => ({ ...edit, pickedAccountPinned: accountPinned }));
+}
 
 /** A paste into an edit reuses these instead of copying them, so a failed copy cannot lose one. */
 export function queuedEditAttachmentIds(draftKey: string): ReadonlySet<string> {
@@ -119,6 +125,8 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
   const recovery = resolveQueuedEditExit({
     editChanged:
       modelChanged ||
+      (edit.pickedAccountPinned !== undefined &&
+        edit.pickedAccountPinned !== (edit.accountPinned === true)) ||
       editDraft.text !== edit.originalText ||
       editDraft.attachments.length > 0 ||
       importing ||
@@ -131,8 +139,17 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
       !hasComposerAttachmentImports(threadKey),
   });
   if (recovery === "kept") {
-    if (modelChanged)
-      updateComposerDraftSettings(threadKey, { modelSelection: editDraft.modelSelection });
+    if (modelChanged || edit.pickedAccountPinned !== undefined)
+      updateComposerDraftSettings(threadKey, {
+        modelSelection: editDraft.modelSelection,
+        ...(edit.pickedAccountPinned !== undefined
+          ? {
+              pinnedInstanceId: edit.pickedAccountPinned
+                ? editDraft.modelSelection?.instanceId
+                : undefined,
+            }
+          : {}),
+      });
     // The merge publishes the draft before writing it, so a failed write only delays persistence to the next one.
     mergeComposerDraftContent(threadKey, {
       text: recoveredText,
@@ -254,6 +271,7 @@ export function resolveQueuedEditPayload(input: {
 }): {
   readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
   readonly context: OrchestrationMessageContext | undefined;
+  readonly accountPinned?: boolean;
 } {
   const attachments = [
     ...keptQueuedEditAttachments(input.edit, input.draftContext),
@@ -281,6 +299,9 @@ export function resolveQueuedEditPayload(input: {
   // An omitted context keeps the message's old records, so clearing the last one is sent explicitly.
   const clearsRecords = records.length === 0 && (input.edit.context?.records.length ?? 0) > 0;
   return {
+    ...(input.edit.pickedAccountPinned !== undefined
+      ? { accountPinned: input.edit.pickedAccountPinned }
+      : {}),
     attachments,
     context: records.length > 0 || clearsRecords ? { version: 1, records } : undefined,
   };

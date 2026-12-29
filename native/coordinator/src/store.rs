@@ -1,5 +1,5 @@
 use crate::{Error, Result};
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{path::Path, time::Duration};
 
@@ -19,7 +19,12 @@ pub fn open(path: &Path) -> Result<Connection> {
     connection
         .pragma_update(None, "synchronous", "FULL")
         .map_err(Error::internal)?;
-    let version: u32 = connection
+    // Opening the store also writes. Wait for the current writer before reading the schema,
+    // since SQLite cannot wait when upgrading a stale WAL snapshot to a write transaction.
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(Error::internal)?;
+    let version: u32 = transaction
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(Error::internal)?;
     if version > 1 {
@@ -27,7 +32,6 @@ pub fn open(path: &Path) -> Result<Connection> {
             "Supervisor database is newer than this executable",
         ));
     }
-    let transaction = connection.transaction().map_err(Error::internal)?;
     transaction.execute_batch(
         "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
          INSERT OR IGNORE INTO meta VALUES ('revision', 0), ('coverage', 0);

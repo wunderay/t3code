@@ -97,6 +97,7 @@ interface EditingQueuedRun {
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
+  readonly accountPinned: boolean;
   /** References the editor hides; a save puts them back. */
   readonly hiddenReferences: string;
   readonly originalModelSelection?: ModelSelection;
@@ -161,6 +162,7 @@ async function submitQueuedRunEdit(input: {
   readonly editing: EditingQueuedRun;
   readonly content: QueuedRunEditContent;
   readonly modelSelection?: ModelSelection;
+  readonly accountPinned?: boolean;
   readonly editQueuedRun: ReturnType<typeof useEditQueuedRunCommand>;
   readonly draftChanged: () => boolean;
 }): Promise<string | null> {
@@ -243,6 +245,7 @@ async function submitQueuedRunEdit(input: {
           restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0) +
           editing.hiddenReferences,
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+        ...(input.accountPinned !== undefined ? { accountPinned: input.accountPinned } : {}),
         edit: {
           messageId: editing.messageId,
           attachments: uploads,
@@ -440,6 +443,7 @@ export function useQueuedRunEdit(input: {
         runId: request.runId,
         messageId: request.messageId,
         originalText,
+        accountPinned: run?.accountPinned === true,
         hiddenReferences: sent.hidden,
         followsThreadSelection,
         ...(originalModelSelection ? { originalModelSelection } : {}),
@@ -690,6 +694,8 @@ export function useQueuedRunEdit(input: {
     const draftBeforeSave = useComposerDraftStore.getState().getComposerDraft(draftTarget);
     const draftChanged = () =>
       appAtomRegistry.get(queuedRunEdits.atom)[editKey] !== editing ||
+      draftBeforeSave?.queuedAccountPin !==
+        useComposerDraftStore.getState().getComposerDraft(draftTarget)?.queuedAccountPin ||
       draftBeforeSave?.modelSelectionByProvider !==
         useComposerDraftStore.getState().getComposerDraft(draftTarget)?.modelSelectionByProvider ||
       composerDraftContentChanged(
@@ -701,7 +707,12 @@ export function useQueuedRunEdit(input: {
       draftTarget,
       editing,
       content,
-      ...(!editing.followsThreadSelection || draftBeforeSave?.modelSelectionExplicit
+      ...(draftBeforeSave?.queuedAccountPin !== undefined
+        ? { accountPinned: draftBeforeSave.queuedAccountPin === content.modelSelection.instanceId }
+        : {}),
+      ...(!editing.followsThreadSelection ||
+      draftBeforeSave?.modelSelectionExplicit ||
+      draftBeforeSave?.queuedAccountPin !== undefined
         ? { modelSelection: content.modelSelection }
         : {}),
       editQueuedRun: editQueuedRunCommand,
@@ -759,6 +770,7 @@ export function useQueuedRunEdit(input: {
 
   return {
     editingRunId: editing?.runId ?? null,
+    editingAccountPinned: editing?.accountPinned === true,
     isEditing: editing !== null,
     isSaving,
     draftTarget,

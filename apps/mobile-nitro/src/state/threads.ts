@@ -20,6 +20,7 @@ import {
   createEnvironmentThreadStateAtoms,
   startIdleThreadPageSaver,
   createOlderSettledThreadAtoms,
+  createProjectHasThreadsAtom,
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
   resolveListedAncestorThreadRef,
@@ -168,6 +169,10 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+});
+export const projectHasThreadsAtom = createProjectHasThreadsAtom({
+  threadRefsByProject: environmentThreadShells.environmentThreadRefsByProjectAtom,
+  olderSettled: olderSettledThreads.olderSettledAtom,
 });
 
 // Kept outside the atom, so a rebuild of it does not look like a return to the steady rows.
@@ -337,6 +342,21 @@ function updateComposerSettings(
   appAtomRegistry.set(atom, patch(appAtomRegistry.get(atom)));
 }
 
+/** Stores a composer pick without applying it to the live thread. */
+export function setComposerModelSelection(
+  ref: ThreadRef,
+  modelSelection: ModelSelection,
+  pinAccount?: boolean,
+) {
+  updateComposerSettings(ref, (current) => ({
+    ...current,
+    modelSelection: { ...modelSelection },
+    ...(pinAccount !== undefined
+      ? { pinnedInstanceId: pinAccount ? modelSelection.instanceId : undefined }
+      : {}),
+  }));
+}
+
 /**
  * Sets the thread's model, as apps/mobile's selectThreadModel does: a pick on the thread's own
  * provider instance is saved on the thread at once; one on another instance replaces the live
@@ -345,13 +365,15 @@ function updateComposerSettings(
 export function selectThreadModel(
   ref: ThreadRef,
   modelSelection: ModelSelection,
-  pinAccount = false,
+  pinAccount?: boolean,
 ) {
   const pick = { ...modelSelection };
   updateComposerSettings(ref, (current) => ({
     ...current,
     modelSelection: pick,
-    ...(pinAccount ? { pinnedInstanceId: pick.instanceId } : {}),
+    ...(pinAccount !== undefined
+      ? { pinnedInstanceId: pinAccount ? pick.instanceId : undefined }
+      : {}),
   }));
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
   if (thread?.modelSelection.instanceId !== pick.instanceId) return;

@@ -1,4 +1,4 @@
-# upstream 8bdbd7dfb74cf9585636f63c558a5971c0fc2792
+# upstream c0e4f809332bb21c8e91591a287556aaf3e5ba84
 .avalon/ci.test.cjs
 .avalon/merge-catalogs.cjs
 .avalon/merge-catalogs.test.cjs
@@ -225,6 +225,7 @@ apps/mobile-nitro/src/navigation/navigationTabs.ts
 apps/mobile-nitro/src/navigation/rootNavigation.ts
 apps/mobile-nitro/src/routes.ts
 apps/mobile-nitro/src/state/composerAttachments.test.ts
+apps/mobile-nitro/src/state/composerDrafts.test.ts
 apps/mobile-nitro/src/state/composerDrafts.ts
 apps/mobile-nitro/src/state/environments.ts
 apps/mobile-nitro/src/state/forge.ts
@@ -924,6 +925,7 @@ apps/server/src/mcp/toolkits/orchestrator/handlers.ts
 apps/server/src/mcp/toolkits/orchestrator/tools.ts
 apps/server/src/mcp/toolkits/project/handlers.test.ts
 apps/server/src/mcp/toolkits/project/handlers.ts
+apps/server/src/mcp/toolkits/thread/handlers.test.ts
 apps/server/src/mcp/toolkits/thread/handlers.ts
 apps/server/src/mcp/toolkits/thread/tools.ts
 apps/server/src/mcpApps/McpAppRequests.ts
@@ -1196,6 +1198,7 @@ apps/server/testkit/ServerGeneration.ts
 apps/server/testkit/ServerGenerationsRunner.ts
 apps/server/testkit/fixtures/shared.ts
 apps/server/testkit/story/StubAdapter.ts
+apps/server/testkit/story/ThreadCommands.ts
 apps/server/vite.config.ts
 apps/web/gt.config.json
 apps/web/index.html
