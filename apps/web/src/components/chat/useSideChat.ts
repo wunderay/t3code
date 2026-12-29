@@ -58,6 +58,7 @@ export function useSideChat(input: {
   readonly readSettings: () => {
     readonly runtimeMode: RuntimeMode;
     readonly modelSelection: ModelSelection | undefined;
+    readonly accountPinned?: boolean;
   };
   readonly onError: (message: string) => void;
 }) {
@@ -89,7 +90,7 @@ export function useSideChat(input: {
     reuseUnconfirmed = true,
   ): Promise<boolean> => {
     const { message, draft } = content;
-    const { runtimeMode, modelSelection } = input.readSettings();
+    const { runtimeMode, modelSelection, accountPinned } = input.readSettings();
     const readShell = (targetThreadId: ThreadId) =>
       readThreadShell(scopeThreadRef(threadRef.environmentId, targetThreadId));
     const turnKey = message === undefined ? undefined : sideChatTurnKey(message);
@@ -194,6 +195,7 @@ export function useSideChat(input: {
           threadId: targetThreadId,
           message: { messageId, role: "user", ...turnMessage },
           ...(modelSelection === undefined ? {} : { modelSelection }),
+          ...(accountPinned ? { accountPinned } : {}),
           titleSeed,
           runtimeMode,
           interactionMode: "default",

@@ -103,6 +103,8 @@ ones **Usage → Limits** shows. Threads that agents start without naming a mode
 tasks run on the account they were saved with. Once a thread has started, its messages
 only go to accounts that continue its conversation.
 
+Leave the picker on **Automatic** to [spread local subagents across accounts](./subagents.md#share-work-across-accounts). Pick a specific account to keep the turn and its same-provider children together.
+
 When a thread hits a usage limit, its notice offers **Continue on** the account with
 the most usage left. Each account keeps its own config folder, so the thread's
 messages are handed over to it, without the agent's reasoning or tool state. The

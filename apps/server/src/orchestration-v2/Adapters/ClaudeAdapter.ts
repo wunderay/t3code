@@ -282,6 +282,7 @@ import {
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
+  T3_CODE_BALANCED_SUBAGENT_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
   T3_CODE_CLOUD_DELEGATION_INSTRUCTIONS,
@@ -3209,6 +3210,7 @@ export function makeClaudeQueryOptions(input: {
   readonly coordinator?: boolean;
   readonly cloudDelegation?: boolean;
   readonly homeWidgetsAvailable?: boolean;
+  readonly balanceSubagents?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
   readonly disallowedTools?: ReadonlyArray<string>;
@@ -3324,6 +3326,8 @@ export function makeClaudeQueryOptions(input: {
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  const balanceSubagents =
+    input.balanceSubagents === true && input.mcpServers?.[CLAUDE_T3_MCP_SERVER] !== undefined;
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // T3 names threads; a supplied title skips Claude's redundant naming request.
@@ -3344,11 +3348,12 @@ export function makeClaudeQueryOptions(input: {
     ...threadIdentity,
     ...(input.resumeSessionAt === undefined ? {} : { resumeSessionAt: input.resumeSessionAt }),
     ...(input.allowedTools === undefined ? {} : { allowedTools: [...input.allowedTools] }),
-    ...(input.disallowedTools === undefined && input.coordinator !== true
+    ...(input.disallowedTools === undefined && input.coordinator !== true && !balanceSubagents
       ? {}
       : {
           disallowedTools: [
             ...(input.disallowedTools ?? []),
+            ...(balanceSubagents ? ["Agent"] : []),
             // The Coordinator's thread has no shell: it runs threads, not commands.
             ...(input.coordinator === true ? COORDINATOR_DISALLOWED_TOOLS : []),
           ],
@@ -3395,6 +3400,7 @@ export function makeClaudeQueryOptions(input: {
             ? ""
             : t3CodeOrchestrationInstructions({
                 widgetRouting: input.homeWidgetsAvailable === true,
+                balanceSubagents,
               }) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
@@ -4651,6 +4657,7 @@ function permissionModeForClaudeRuntimePolicy(
 
 export interface ClaudeRuntimeQueryPolicy {
   readonly permissionMode: PermissionMode;
+  readonly balanceSubagents?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
   readonly allowDangerouslySkipPermissions?: true;
@@ -4864,6 +4871,7 @@ function requiresClaudeApproval(context: ActiveClaudeTurnContext): boolean {
 function claudeRuntimeQueryPolicyKey(policy: ClaudeRuntimeQueryPolicy): string {
   return JSON.stringify({
     permissionMode: policy.permissionMode,
+    balanceSubagents: policy.balanceSubagents === true,
     tools: policy.tools,
     allowedTools: policy.allowedTools,
     allowDangerouslySkipPermissions: policy.allowDangerouslySkipPermissions,
@@ -17249,9 +17257,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const openQuery = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterTurnInput,
           nativeThreadId: string,
-          queryPolicy: Effect.Success<ReturnType<typeof queryPolicyForTurn>>,
+          runtimeQueryPolicy: Effect.Success<ReturnType<typeof queryPolicyForTurn>>,
         ) {
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
+          const queryPolicy = {
+            ...runtimeQueryPolicy,
+            balanceSubagents:
+              mcpSession !== undefined && turnInput.runtimePolicy.balanceSubagents === true,
+          };
           // Claude Code defers its goal Stop hook only for its own background tasks, so a goal
           // re-prompts in a loop while T3 work that will wake this thread is still running.
           const onStop: HookCallback = (hookInput) =>
@@ -17282,19 +17295,34 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const environmentKey = ProviderAdapter.runtimePolicyEnvironmentKey(
             turnInput.runtimePolicy,
           );
+          const existing = yield* Ref.get(queryContext);
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             { ...mcpOverrides, environmentKey },
             turnInput.runtimePolicy.workspace,
           );
-          const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(queryPolicy, {
+          const backgroundOverrides = {
             ...mcpOverrides,
             environmentKey: ProviderAdapter.runtimePolicyEnvironmentAccountKey(
               turnInput.runtimePolicy,
             ),
-          });
+          };
+          const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(
+            queryPolicy,
+            backgroundOverrides,
+          );
+          const retainedBackgroundPolicyKey = claudeEffectiveQueryPolicyKey(
+            { ...queryPolicy, balanceSubagents: existing?.queryPolicy.balanceSubagents === true },
+            backgroundOverrides,
+          );
+          const keepsRoutingProcess =
+            existing !== null &&
+            existing.queryPolicy.balanceSubagents !== queryPolicy.balanceSubagents &&
+            (scheduledWakeupsByNativeThread.has(nativeThreadId) ||
+              sessionCronsByNativeThread.has(nativeThreadId) ||
+              goalsByNativeThread.get(nativeThreadId)?.status === "active" ||
+              (yield* existing.query.hasListeningServer));
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
-          const existing = yield* Ref.get(queryContext);
           // Continuations keep the live process regardless of selection; one the process can
           // run live still applies, so a thread that only wakes follows its model change.
           if (
@@ -17319,15 +17347,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             return existing;
           }
-          // A changed folder list or a renewed token alone must not end background work, including a
+          // Folder, routing or token changes alone must not end background work, including a
           // finished task whose notification has not arrived yet; a later process picks them up.
           const queryPolicyKey =
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
             !hasClaudeQueryEnded(existing) &&
             existing.queryPolicyKey !== openedQueryPolicyKey &&
-            existing.backgroundWorkPolicyKey === backgroundWorkPolicyKey &&
+            existing.backgroundWorkPolicyKey === retainedBackgroundPolicyKey &&
             ((yield* liveProcessRunsBackgroundWork(existing)) ||
+              keepsRoutingProcess ||
               openAppToolCalls.size > 0 ||
               (yield* owedWakeTasksForNativeThread(nativeThreadId)).length > 0)
               ? existing.queryPolicyKey
@@ -17346,6 +17375,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           ) {
             // Decided before the transcript read: with no pending wakeup then, none can fire during it.
             const keepsWork =
+              keepsRoutingProcess ||
               (yield* liveProcessRunsBackgroundWork(existing)) ||
               openAppToolCalls.size > 0 ||
               scheduledWakeupsByNativeThread.has(nativeThreadId) ||
@@ -17589,6 +17619,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 : undefined,
               shouldResume,
             ),
+            balanceSubagents: queryPolicy.balanceSubagents === true,
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
             ...(mcpOverrides.allowedTools === undefined
               ? {}
@@ -18132,7 +18163,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const appContext = turnInput.appContext ?? [];
             const delivered = deliveredAppContext.get(nativeThreadId);
             let appContextSent = false;
-            const userMessage =
+            let userMessage =
               promptUuid === null
                 ? null
                 : turnInput.resume
@@ -18184,6 +18215,20 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ],
               { concurrency: "unbounded" },
             );
+            // Keep a live process's work when only account routing changed; guide new prompts until it can reopen.
+            if (
+              userMessage !== null &&
+              !turnInput.resume &&
+              turnInput.runtimePolicy.balanceSubagents === true &&
+              querySession.queryPolicy.balanceSubagents !== true &&
+              (yield* mcpSessions.read(turnInput.threadId)) !== undefined
+            ) {
+              userMessage = withClaudeAppContext(
+                userMessage,
+                [{ key: "t3_subagent_routing", text: T3_CODE_BALANCED_SUBAGENT_INSTRUCTIONS }],
+                pdfReservation,
+              );
+            }
             yield* applySessionTitle(
               querySession.query,
               querySession.nativeThreadId,

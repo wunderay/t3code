@@ -11,6 +11,14 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 > Tip: Type `@` and part of a model name (such as `@opus` or `@opus:opencode`) in your prompt to tell the agent which model to delegate to without changing the current thread's model.
 
+## Share work across accounts
+
+Turn on **Balance Codex accounts** or **Balance Claude accounts** in **Settings → Threads → Usage limits**. Leave the provider set to **Automatic** in the model picker.
+
+When another login can run the same model, T3 uses delegated subagents for local work. It spreads them across compatible accounts, starting with the least busy. With three idle accounts, for example, the first two children can use the other two logins. An account with no usage left for that model is skipped.
+
+Pick an account to keep that turn's same-provider children on it, or name an account for a specific child. Choose **Automatic** again to resume sharing. Running children keep their original accounts.
+
 ## Sandbox a local child
 
 With **Thread isolation** enabled on the host, ask for a sandboxed child even if the parent has opted out. The agent can pass `sandbox: true` to `delegate_task`. The child keeps the parent's folder and network choices and starts only if T3 can sandbox it. Without that option, the child inherits the parent's choice.

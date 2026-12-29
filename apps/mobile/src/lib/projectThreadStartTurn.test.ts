@@ -91,27 +91,31 @@ describe("project thread title", () => {
 });
 
 describe("project thread account balancing", () => {
-  it.each([true, undefined])("asks the server to balance the account: %s", (balanceAccount) => {
-    const input = buildProjectThreadStartTurnInput({
-      projectId: ProjectId.make("project"),
-      projectCwd: "/workspace",
-      threadId: "thread",
-      commandId: "command",
-      messageId: "message",
-      createdAt: "2026-09-04T00:00:00Z",
-      text: "Fix it",
-      uploadedAttachments: [],
-      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
-      ...(balanceAccount ? { balanceAccount } : {}),
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      workspaceMode: "local",
-      branch: null,
-      worktreePath: null,
-      startFromOrigin: false,
-    });
-    expect(input.balanceAccount).toBe(balanceAccount);
-  });
+  it.each([true, false, undefined])(
+    "asks the server to balance the account: %s",
+    (balanceAccount) => {
+      const input = buildProjectThreadStartTurnInput({
+        projectId: ProjectId.make("project"),
+        projectCwd: "/workspace",
+        threadId: "thread",
+        commandId: "command",
+        messageId: "message",
+        createdAt: "2026-09-04T00:00:00Z",
+        text: "Fix it",
+        uploadedAttachments: [],
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
+        ...(balanceAccount === undefined ? {} : { balanceAccount }),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        workspaceMode: "local",
+        branch: null,
+        worktreePath: null,
+        startFromOrigin: false,
+      });
+      expect(input.balanceAccount).toBe(balanceAccount || undefined);
+      expect(input.accountPinned).toBe(balanceAccount === false ? true : undefined);
+    },
+  );
 });
 
 describe("project thread group", () => {

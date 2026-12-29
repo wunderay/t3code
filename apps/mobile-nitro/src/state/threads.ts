@@ -317,6 +317,7 @@ type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: Thr
 
 /** The composer's pending picks for a thread, as apps/mobile keeps them in its draft settings. */
 export type ComposerSettings = {
+  readonly pinnedInstanceId?: string;
   readonly modelSelection?: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
 };
@@ -341,9 +342,17 @@ function updateComposerSettings(
  * provider instance is saved on the thread at once; one on another instance replaces the live
  * session, so it waits in the composer for the next message.
  */
-export function selectThreadModel(ref: ThreadRef, modelSelection: ModelSelection) {
+export function selectThreadModel(
+  ref: ThreadRef,
+  modelSelection: ModelSelection,
+  pinAccount = false,
+) {
   const pick = { ...modelSelection };
-  updateComposerSettings(ref, (current) => ({ ...current, modelSelection: pick }));
+  updateComposerSettings(ref, (current) => ({
+    ...current,
+    modelSelection: pick,
+    ...(pinAccount ? { pinnedInstanceId: pick.instanceId } : {}),
+  }));
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
   if (thread?.modelSelection.instanceId !== pick.instanceId) return;
   void runAtomCommand(appAtomRegistry, threadEnvironment.setModelSelection, {
@@ -360,11 +369,14 @@ export function selectThreadModel(ref: ThreadRef, modelSelection: ModelSelection
 
 /** Drops the composer's model pick once the thread saved it, so other clients' later changes show. */
 export function releaseSavedModelPick(ref: ThreadRef, saved: ModelSelection) {
-  updateComposerSettings(ref, ({ modelSelection: current, ...rest }) =>
-    current === undefined || modelSelectionsEqual(current, saved)
+  updateComposerSettings(ref, (settings) => {
+    if (settings.modelSelection && !modelSelectionsEqual(settings.modelSelection, saved))
+      return settings;
+    const { modelSelection: _pick, pinnedInstanceId, ...rest } = settings;
+    return pinnedInstanceId === saved.instanceId
       ? rest
-      : { ...rest, modelSelection: current },
-  );
+      : { ...rest, ...(pinnedInstanceId ? { pinnedInstanceId } : {}) };
+  });
 }
 
 // A successful answer may have steered a running turn instead of consuming the pick.
@@ -440,8 +452,12 @@ export function sendMessage(
   if (thread === null) return Promise.resolve(null);
   const settings = appAtomRegistry.get(composerSettingsAtom(input));
   const pick = input.modelSelection ?? settings.modelSelection;
+  const selected = pick ?? thread.projection.thread.modelSelection;
+  const accountPinned = settings.pinnedInstanceId === selected.instanceId;
   const modelSelection =
-    pick && !modelSelectionsEqual(pick, thread.projection.thread.modelSelection) ? pick : undefined;
+    accountPinned || (pick && !modelSelectionsEqual(pick, thread.projection.thread.modelSelection))
+      ? selected
+      : undefined;
   const running = thread.projection.runs.some((run) => BUSY_THREAD_STATUSES.has(run.status));
   // Queued, since steering a running turn with a compaction is rejected.
   const dispatchMode = input.compactFirst
@@ -469,6 +485,7 @@ export function sendMessage(
             idleCompaction: "onReturn",
           },
           ...(modelSelection ? { modelSelection } : {}),
+          ...(accountPinned ? { accountPinned: true } : {}),
           runtimeMode,
           interactionMode,
           dispatchMode: "queue",
@@ -492,6 +509,7 @@ export function sendMessage(
           ...(input.context === undefined ? {} : { context: input.context }),
         },
         ...(modelSelection ? { modelSelection } : {}),
+        ...(accountPinned ? { accountPinned: true } : {}),
         runtimeMode,
         interactionMode,
         dispatchMode,
@@ -507,10 +525,20 @@ export function sendMessage(
       : compaction.then((result) => (result._tag === "Success" ? send() : result))
   )
     .then((result) => {
-      if (result._tag === "Success" && pick !== undefined) {
-        updateComposerSettings(input, ({ modelSelection: current, ...rest }) =>
-          current === pick ? rest : { ...rest, ...(current ? { modelSelection: current } : {}) },
-        );
+      if (result._tag === "Success" && (pick !== undefined || accountPinned)) {
+        updateComposerSettings(input, (current) => {
+          if (
+            current.modelSelection !== settings.modelSelection ||
+            current.pinnedInstanceId !== settings.pinnedInstanceId
+          )
+            return current;
+          const {
+            modelSelection: _modelSelection,
+            pinnedInstanceId: _pinnedInstanceId,
+            ...rest
+          } = current;
+          return rest;
+        });
       }
       return result;
     })

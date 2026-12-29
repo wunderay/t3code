@@ -1098,7 +1098,9 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
               device: input.deviceToolsAvailable ?? false,
               coordinator: input.coordinator ?? false,
               cloudDelegation: input.cloudDelegation ?? false,
-              nativeSubagents: input.subscriptionSharing !== true,
+              nativeSubagents:
+                input.subscriptionSharing !== true && input.runtimePolicy.balanceSubagents !== true,
+              balanceSubagents: input.runtimePolicy.balanceSubagents === true,
               homeWidgets: input.homeWidgetsAvailable === true,
             },
           )
@@ -2022,6 +2024,7 @@ function codexThreadRuntimeParams(input: {
   readonly backgroundCompaction: boolean;
   readonly lateBackgroundCompaction: boolean;
   readonly mcpToolRefresh: boolean;
+  readonly balanceSubagents?: boolean;
 }): {
   readonly cwd?: string;
   readonly model?: string;
@@ -2065,6 +2068,14 @@ function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      ...(mcpSession !== undefined &&
+      (input.balanceSubagents ?? input.runtimePolicy?.balanceSubagents) === true
+        ? {
+            "features.multi_agent": false,
+            "features.multi_agent_v2": false,
+            "agents.enabled": false,
+          }
+        : {}),
       ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
       ...(!input.backgroundCompaction
         ? {}
@@ -3226,8 +3237,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // fails every turn once one names a stdio MCP server the config no longer defines.
         const loadedConfig = new Map<
           string,
-          { servers: ReadonlySet<string>; backgroundCompaction: boolean; hasT3Mcp: boolean }
+          {
+            servers: ReadonlySet<string>;
+            backgroundCompaction: boolean;
+            hasT3Mcp: boolean;
+            balanceSubagents: boolean;
+          }
         >();
+        // Lazy MCP and rollback loads have no runtime policy, even after Codex unloads an idle thread.
+        const balancedThreads = new Set<string>();
         // Codex answers thread/archive for an archived thread with "no rollout found".
         const archivedThreads = new Set<string>();
         const recordLoad = (
@@ -3235,14 +3253,19 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           names: CodexMcpServerNames,
           backgroundCompaction: boolean,
           hasT3Mcp: boolean,
+          balanceSubagents: boolean,
         ) => {
           beginMcpStartupLoad(id);
           const previous = loadedConfig.get(id);
+          const balanced = previous?.balanceSubagents ?? balanceSubagents;
+          if (balanced) balancedThreads.add(id);
+          else balancedThreads.delete(id);
           loadedConfig.set(id, {
             servers: new Set([...(previous?.servers ?? []), ...names.all]),
             // An in-place resume cannot change async compaction.
             backgroundCompaction: previous?.backgroundCompaction ?? backgroundCompaction,
             hasT3Mcp: previous?.hasT3Mcp ?? hasT3Mcp,
+            balanceSubagents: balanced,
           });
         };
         /** Codex acceptForSession covers only the exact command or patch, not future commands. */
@@ -9783,6 +9806,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   mcpServerNames,
                   Object.hasOwn(params.config, "features.async_compaction"),
                   Object.hasOwn(params.config, `mcp_servers.${CODEX_T3_MCP_SERVER}`),
+                  params.config["agents.enabled"] === false,
                 );
               }),
             ),
@@ -9876,12 +9900,20 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const mcpServerNames = config === undefined ? undefined : codexMcpServerNames(config);
             const pinned = loadedConfig.get(threadId);
             const asyncCompaction = yield* backgroundCompactionEnabled;
+            const balanceSubagents =
+              mcpSession !== undefined && turnInput.runtimePolicy.balanceSubagents === true;
+            const balanceChanged = (pinned?.balanceSubagents ?? false) !== balanceSubagents;
+            // Unloading would end this thread's background work; new turns still receive routing guidance.
+            const reloadBalance =
+              balanceChanged &&
+              !(yield* runtime.hasPendingBackgroundWorkForThread!(turnInput.providerThread));
             // Reloading without the server list would lose the user's disabled MCP overrides.
             if (
-              pinned !== undefined &&
               mcpServerNames !== undefined &&
-              (pinned.backgroundCompaction !== asyncCompaction ||
-                [...pinned.servers].some((name) => !mcpServerNames.all.includes(name)))
+              (reloadBalance ||
+                (pinned !== undefined &&
+                  (pinned.backgroundCompaction !== asyncCompaction ||
+                    [...pinned.servers].some((name) => !mcpServerNames.all.includes(name)))))
             ) {
               // Only a fresh load drops the removed server's override or changes async compaction.
               // Like withLoadedThread, resume with the thread's saved model and cwd.
@@ -9901,6 +9933,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ),
                   mcpServerNames,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
+                  balanceSubagents: reloadBalance
+                    ? balanceSubagents
+                    : pinned?.balanceSubagents === true,
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
             }
@@ -10381,6 +10416,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       threadId: providerThread.appThreadId,
                       mcpSession,
                       mcpServerNames,
+                      balanceSubagents: balancedThreads.has(threadId),
                     }),
                   }),
                 ),
@@ -10608,6 +10644,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                           mcpServerNames,
                           backgroundCompaction,
                           mcpSession !== undefined,
+                          mcpSession !== undefined &&
+                            threadInput.runtimePolicy.balanceSubagents === true,
                         );
                       }),
                     ),
@@ -10660,6 +10698,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     mcpServerNames,
                   ),
                   mcpServerNames,
+                  balanceSubagents:
+                    threadInput.runtimePolicy === undefined
+                      ? balancedThreads.has(nativeThreadId)
+                      : threadInput.runtimePolicy.balanceSubagents === true,
                   ...(threadInput.modelSelection === undefined
                     ? {}
                     : {
@@ -11071,6 +11113,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   archivedThreads.add(nativeThreadId);
                 }
                 loadedConfig.delete(nativeThreadId);
+                balancedThreads.delete(nativeThreadId);
                 endMcpStartupLoad(nativeThreadId);
               } else {
                 const closing = yield* unsubscribeNativeThread(nativeThreadId);
@@ -12059,6 +12102,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       mcpServerNames,
                     ),
                     mcpServerNames,
+                    balanceSubagents: balancedThreads.has(threadId),
                   }),
                 });
               }
@@ -12164,6 +12208,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 mcpServerNames,
                 forkBackgroundCompaction,
                 mcpSession !== undefined,
+                mcpSession !== undefined && threadInput.runtimePolicy?.balanceSubagents === true,
               );
               let forkedThread = response.thread;
               if (boundary.rollbackTurnCount > 0) {

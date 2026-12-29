@@ -34,15 +34,15 @@ You can also configure multiple CLI logins with a **shadow home** so work and pe
 
 ### Multiple CLI logins
 
-A shared Codex home with a shadow home lets work and personal accounts continue
+A shared config folder with separate account folders lets work and personal accounts continue
 the same threads. The accounts share Codex sessions and configuration while keeping
 their own login and available models.
 
 In **Settings > Providers**, choose **Add provider**, select Codex, then **Add Codex
-login**; on mobile, tap **Add Codex account**. T3 Code creates the shadow home
-such as `~/.codex-personal-3f9a2c` on the shared **CODEX_HOME path** and signs it in
-as above. On mobile, entering a folder when you add the account uses it as that
-account's own **CODEX_HOME path** instead.
+login**. On mobile, tap **Add Codex account**. T3 Code creates an **Account folder**
+such as `~/.codex-personal-3f9a2c`, uses the shared **Config folder** and signs in
+as above. On mobile, entering a folder when you add an account uses it as that
+account's own **Config folder** instead.
 
 To set one up by hand, keep your first account in `~/.codex`, sign the second into a
 fresh directory with `CODEX_HOME=~/.codex_personal codex login`, then add a Codex
@@ -72,6 +72,8 @@ usage left; accounts out of usage are skipped. The readings are the ones
 Threads that agents start without naming a model follow the same setting; scheduled
 tasks run on the account they were saved with. Once a thread has started, its messages
 only go to accounts that continue its conversation.
+
+Leave the picker on **Automatic** to [spread local subagents across accounts](./subagents.md#share-work-across-accounts). Pick a specific account to keep the turn and its same-provider children together.
 
 When a thread hits a usage limit, its notice offers **Continue on** the account with
 the most usage left. An account that shares the thread's Codex home continues the

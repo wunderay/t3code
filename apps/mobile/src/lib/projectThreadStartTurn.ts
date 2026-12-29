@@ -62,6 +62,7 @@ export function buildProjectThreadStartTurnInput(
       attachments: spec.uploadedAttachments,
     },
     modelSelection: spec.modelSelection,
+    ...(spec.balanceAccount === false ? { accountPinned: true } : {}),
     ...(spec.balanceAccount ? { balanceAccount: true } : {}),
     titleSeed: title,
     runtimeMode: spec.runtimeMode,

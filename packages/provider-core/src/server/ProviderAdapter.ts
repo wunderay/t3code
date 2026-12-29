@@ -89,6 +89,8 @@ export const runtimeIsolationFolders = (policy: {
 export const ProviderAdapterRuntimePolicy = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  // Thread policy: a shared provider process may serve both pinned and balanced accounts.
+  balanceSubagents: Schema.optional(Schema.Boolean),
   cwd: Schema.NullOr(Schema.String),
   approvalPolicy: Schema.optional(Schema.Unknown),
   sandboxPolicy: Schema.optional(Schema.Unknown),

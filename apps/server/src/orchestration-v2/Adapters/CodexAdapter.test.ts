@@ -2098,6 +2098,175 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("routes balanced subagents through T3 only while MCP is available", () =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      for (const [name, mcp, balanced] of [
+        ["balanced", true, true],
+        ["manual", true, false],
+        ["no-mcp", false, true],
+      ] as const) {
+        const scenario = `subagent-routing-${name}`;
+        if (mcp) {
+          yield* sessions.set({
+            environmentId: EnvironmentId.make("test"),
+            threadId: ThreadId.make(`thread-${scenario}`),
+            providerSessionId: `provider-session-${scenario}`,
+            providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+            endpoint: "http://127.0.0.1:43123/mcp",
+            authorizationHeader: "Bearer test",
+            browserToolsAvailable: false,
+          });
+        }
+        const { thread, controller } = yield* openCodexHarness({
+          scenario,
+          runtimePolicy: { balanceSubagents: balanced },
+        });
+        const start = controller.requests().find((request) => request.method === "thread/start")
+          ?.params as { config: Record<string, unknown> };
+        for (const key of ["features.multi_agent", "features.multi_agent_v2", "agents.enabled"]) {
+          if (mcp && balanced) assert.equal(start.config[key], false);
+          else assert.notProperty(start.config, key);
+        }
+        yield* thread.turn("Review this change with a subagent.");
+        const turn = controller.requests().find((request) => request.method === "turn/start")
+          ?.params as { additionalContext?: unknown };
+        const instructions = JSON.stringify(turn.additionalContext) ?? "";
+        if (mcp && balanced) {
+          assert.include(instructions, "for all subagents");
+          assert.include(instructions, "Omit `target.providerInstanceId`");
+          assert.notInclude(instructions, "use your native tool");
+        } else if (mcp) {
+          assert.include(instructions, "use your native tool");
+          assert.notInclude(instructions, "Omit `target.providerInstanceId`");
+        } else {
+          assert.notInclude(instructions, "delegate_task");
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "reloads only the balanced thread when subagent account routing changes in either direction",
+    () =>
+      Effect.gen(function* () {
+        const scenario = "subagent-routing-toggle";
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        const threadId = ThreadId.make(`thread-${scenario}`);
+        const siblingId = ThreadId.make(`${threadId}-sibling`);
+        for (const id of [threadId, siblingId]) {
+          yield* sessions.set({
+            environmentId: EnvironmentId.make("test"),
+            threadId: id,
+            providerSessionId: `provider-session-${scenario}`,
+            providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+            endpoint: "http://127.0.0.1:43123/mcp",
+            authorizationHeader: "Bearer test",
+            browserToolsAvailable: false,
+          });
+        }
+        const { harness, thread, controller, nativeThreadId } = yield* openCodexHarness({
+          scenario,
+        });
+        const sibling = yield* harness.ensureThread({ threadId: siblingId });
+        yield* thread.turn("First, use the pinned account.");
+        yield* thread.turn("Balance the next review.", {
+          runtimePolicy: { balanceSubagents: true },
+        });
+        const resumes = () =>
+          controller.requests().filter((request) => request.method === "thread/resume");
+        assert.lengthOf(resumes(), 1);
+        const balanced = resumes()[0]!.params as {
+          threadId: string;
+          config: Record<string, unknown>;
+        };
+        assert.equal(balanced.threadId, nativeThreadId());
+        assert.equal(balanced.config["agents.enabled"], false);
+        yield* sibling.turn("Continue on the pinned account.");
+        assert.lengthOf(resumes(), 1);
+        yield* thread.turn("Pin the next review again.", {
+          runtimePolicy: { balanceSubagents: false },
+        });
+        assert.lengthOf(resumes(), 2);
+        const restored = resumes()[1]!.params as {
+          threadId: string;
+          config: Record<string, unknown>;
+        };
+        assert.equal(restored.threadId, nativeThreadId());
+        assert.notProperty(restored.config, "agents.enabled");
+        assert.deepEqual(
+          controller
+            .requests()
+            .filter((request) => request.method === "thread/unsubscribe")
+            .map((request) => (request.params as { threadId: string }).threadId),
+          [nativeThreadId(), nativeThreadId()],
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("defers subagent routing reloads while a thread's background command is running", () =>
+    Effect.gen(function* () {
+      const scenario = "subagent-routing-background";
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* sessions.set({
+        environmentId: EnvironmentId.make("test"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer test",
+        browserToolsAvailable: false,
+      });
+      let backgroundTurn: { threadId: string; turnId: string } | undefined;
+      const { harness, thread, controller, hasPendingBackgroundWork } = yield* openCodexHarness({
+        scenario,
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              if (backgroundTurn === undefined) {
+                backgroundTurn = { threadId, turnId };
+                yield* controller.emitCommand({
+                  threadId,
+                  turnId,
+                  id: "routing-bg",
+                  command: "sleep 20 && echo ROUTING_BUILD_DONE",
+                  processId: "4242",
+                  status: "inProgress",
+                });
+              }
+              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+            }),
+        },
+      });
+      yield* thread.turn("Start a build.");
+      assert.isTrue(yield* hasPendingBackgroundWork);
+      yield* thread.turn("Balance a review.", { runtimePolicy: { balanceSubagents: true } });
+      assert.isFalse(
+        controller.requests().some((request) => request.method === "thread/unsubscribe"),
+      );
+      const latest = controller.requests().findLast((request) => request.method === "turn/start");
+      assert.include(JSON.stringify(latest?.params), "for all subagents");
+      yield* controller.emitCommand({
+        ...backgroundTurn!,
+        id: "routing-bg",
+        command: "sleep 20 && echo ROUTING_BUILD_DONE",
+        processId: "4242",
+        status: "completed",
+      });
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        (event) =>
+          event.turnItem.type === "command_execution" && event.turnItem.status === "completed",
+      );
+      assert.isFalse(yield* hasPendingBackgroundWork);
+      yield* thread.turn("Review after the build.", { runtimePolicy: { balanceSubagents: true } });
+      assert.lengthOf(
+        controller.requests().filter((request) => request.method === "thread/unsubscribe"),
+        1,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("adds session MCP servers, stdio thread ids, user MCP servers and skill switches", () =>
     Effect.gen(function* () {
       const scenario = "launch-mcp-servers";
@@ -3831,9 +4000,24 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
   );
 
   // regression: a thread loaded without its effort ignored a higher turn/start effort
-  it.effect("resumes and forks a thread at the selected reasoning effort", () =>
+  it.effect("resumes and forks a thread at the selected effort and subagent routing policy", () =>
     Effect.gen(function* () {
-      const { thread, controller } = yield* openCodexHarness({ scenario: "codex-load-effort" });
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      for (const threadId of ["thread-codex-load-effort", "thread-effort-fork"]) {
+        yield* sessions.set({
+          environmentId: EnvironmentId.make("test"),
+          threadId: ThreadId.make(threadId),
+          providerSessionId: "provider-session-codex-load-effort",
+          providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer test",
+          browserToolsAvailable: false,
+        });
+      }
+      const { thread, controller } = yield* openCodexHarness({
+        scenario: "codex-load-effort",
+        runtimePolicy: { balanceSubagents: true },
+      });
       const modelSelection = {
         ...CODEX_TEST_MODEL_SELECTION,
         options: [{ id: "reasoningEffort", value: "high" }],
@@ -3851,12 +4035,14 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
         providerTurnId: firstTurn.id,
         targetThreadId: ThreadId.make("thread-effort-fork"),
         modelSelection,
+        runtimePolicy: { balanceSubagents: true },
       });
       for (const method of ["thread/resume", "thread/fork"] as const) {
         const req = controller.requests().find((r) => r.method === method)?.params as {
           readonly config?: Record<string, unknown>;
         };
         assert.equal(req?.config?.["model_reasoning_effort"], "high");
+        assert.equal(req?.config?.["agents.enabled"], false);
       }
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
@@ -6550,9 +6736,20 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
 
   it.effect("resumes an unloaded native thread and retries an MCP resource read", () =>
     Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* sessions.set({
+        environmentId: EnvironmentId.make("test"),
+        threadId: ThreadId.make("thread-mcp-resource-recovery"),
+        providerSessionId: "provider-session-mcp-resource-recovery",
+        providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer test",
+        browserToolsAvailable: false,
+      });
       let readCalls = 0;
       const { harness, thread, controller } = yield* openCodexHarness({
         scenario: "mcp-resource-recovery",
+        runtimePolicy: { balanceSubagents: true },
         client: {
           onRequest: (method, params, _ctrl, fallback) => {
             if (method === "mcpServer/resource/read") {
@@ -6580,6 +6777,9 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
           },
         },
       });
+      yield* controller.emitNotification("thread/closed", {
+        threadId: thread.currentProviderThread().nativeThreadRef!.nativeId!,
+      });
       const result = yield* harness.session.mcpApps!.readResource({
         providerThread: thread.currentProviderThread(),
         server: "weather",
@@ -6587,6 +6787,8 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
       });
       assert.deepEqual(result, mcpResourceResult);
       const resumeReq = controller.requests().find((r) => r.method === "thread/resume");
+      const resumeConfig = resumeReq?.params as { config?: Record<string, unknown> } | undefined;
+      assert.equal(resumeConfig?.config?.["agents.enabled"], false);
       assert.ok(!Predicate.hasProperty(resumeReq?.params, "cwd"));
       assert.ok(!Predicate.hasProperty(resumeReq?.params, "model"));
       const lastConfigRead = controller.requests().findLast((r) => r.method === "config/read");

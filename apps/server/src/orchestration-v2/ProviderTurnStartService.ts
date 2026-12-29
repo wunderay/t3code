@@ -1140,7 +1140,11 @@ export const layer: Layer.Layer<
         return;
       }
       const resolvePolicy = runtimePolicy
-        .resolve({ thread: projection.thread, modelSelection: run.modelSelection })
+        .resolve({
+          thread: projection.thread,
+          modelSelection: run.modelSelection,
+          accountPinned: run.accountPinned,
+        })
         .pipe(Effect.result);
       // A project can gain folders while queued. Check the actual grants before any startup
       // writes and use that same policy so a removed folder stays revoked.

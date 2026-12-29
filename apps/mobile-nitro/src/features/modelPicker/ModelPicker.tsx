@@ -813,14 +813,14 @@ function ModelPickerContent() {
     setRuntimeMode: () => {},
   });
   useLayoutEffect(() => {
-    const applySelection = (next: ModelSelection) => {
+    const applySelection = (next: ModelSelection, pinAccount: boolean) => {
       if (target === null) return;
       if (isDraftTarget(target)) {
         appAtomRegistry.set(targetAtom, { ...target, selection: next });
         target.onSelectModel(next);
       } else {
         rememberModelPick(target.threadId, next);
-        selectThreadModel(target, next);
+        selectThreadModel(target, next, pinAccount);
       }
     };
     const restoreOptions = ({ selection: pick, driver, capabilities }: ModelOption) => {
@@ -838,7 +838,9 @@ function ModelPickerContent() {
         const option = options.find((candidate) => candidate.key === key);
         if (!option || target === null) return;
         if (key !== current?.key) {
-          applySelection(isDraftTarget(target) ? option.selection : restoreOptions(option));
+          applySelection(isDraftTarget(target) ? option.selection : restoreOptions(option), true);
+        } else if (!isDraftTarget(target) && selection) {
+          applySelection(selection, true);
         }
         uikit().dismissSheet();
       },
@@ -867,7 +869,7 @@ function ModelPickerContent() {
         });
       },
       setOption: (id, value) => {
-        if (selection) applySelection(withOption(selection, id, value));
+        if (selection) applySelection(withOption(selection, id, value), false);
       },
       setRuntimeMode: (mode) => {
         if (target === null) return;

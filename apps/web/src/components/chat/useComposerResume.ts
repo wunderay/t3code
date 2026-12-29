@@ -111,8 +111,8 @@ export function useComposerResume(input: ComposerResumeInput) {
       }
       // Read before the first await: the composer follows the route, so after the user switches
       // threads it holds the other thread's model.
-      const selection =
-        modelSelection ?? composerRef.current?.getSendContext().selectedModelSelection;
+      const context = composerRef.current?.getSendContext();
+      const selection = modelSelection ?? context?.selectedModelSelection;
       const createdAt = new Date().toISOString();
       const settingsResult = await persistThreadSettingsForNextTurn({
         threadId,
@@ -130,6 +130,9 @@ export function useComposerResume(input: ComposerResumeInput) {
           threadId,
           manualContinuationOfRunId: resumableRunId,
           ...(selection ? { modelSelection: selection } : {}),
+          ...(modelSelection || (selection && context?.pinnedAccountId === selection.instanceId)
+            ? { accountPinned: true }
+            : {}),
           message: {
             messageId: newMessageId(),
             role: "user",

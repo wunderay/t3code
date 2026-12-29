@@ -1498,6 +1498,38 @@ describe("mobile composer drafts", () => {
     });
   });
 
+  it("keeps a model picked before typing and releases its account pin when the draft changes machine", async () => {
+    const key = "new-task:typed-later";
+    const modelSelection = { instanceId: "codex-one", model: "gpt-5" };
+    composerDraftFileMocks.setDocument({
+      schemaVersion: 1,
+      drafts: {
+        [key]: {
+          text: "",
+          attachments: [],
+          modelSelection,
+          pinnedInstanceId: "codex-one",
+          project: {
+            environmentId: "one",
+            projectId: "project",
+            createdAt: "2026-10-26T00:00:00Z",
+          },
+        },
+      },
+    });
+    await waitForComposerDraftsLoaded();
+    expect(getComposerDraftSnapshot(key)).toMatchObject({
+      modelSelection,
+      pinnedInstanceId: "codex-one",
+    });
+    retargetNewTaskDraft(key, {
+      environmentId: EnvironmentId.make("two"),
+      projectId: ProjectId.make("project"),
+    });
+    expect(getComposerDraftSnapshot(key).modelSelection).toEqual(modelSelection);
+    expect(getComposerDraftSnapshot(key).pinnedInstanceId).toBeUndefined();
+  });
+
   it("flush waits for pending hydration instead of clobbering disk", async () => {
     vi.useFakeTimers();
     composerDraftFileMocks.setDocument({

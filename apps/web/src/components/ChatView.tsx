@@ -3723,10 +3723,16 @@ export default function ChatView(props: ChatViewProps) {
     serverConfig?.environment.capabilities.sideChats === true;
   const sideChat = useSideChat({
     threadRef: sideChatsOffered && isServerThread ? activeThreadRef : null,
-    readSettings: () => ({
-      runtimeMode,
-      modelSelection: composerRef.current?.getSendContext().selectedModelSelection,
-    }),
+    readSettings: () => {
+      const context = composerRef.current?.getSendContext();
+      return {
+        runtimeMode,
+        modelSelection: context?.selectedModelSelection,
+        accountPinned:
+          context !== undefined &&
+          context.pinnedAccountId === context.selectedModelSelection.instanceId,
+      };
+    },
     onError: (message) => {
       if (activeThread) setThreadError(activeThread.id, message);
     },

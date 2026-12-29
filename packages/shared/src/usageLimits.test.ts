@@ -203,6 +203,65 @@ describe("account balancing", () => {
       ...overrides,
     })?.to.instanceId ?? null;
 
+  const subagent = {
+    parent: ProviderInstanceId.make("a"),
+    runtimeMode: "full-access",
+    load: [],
+  } as const;
+
+  it("spreads children by login and counts busy aliases together", () => {
+    const primary = {
+      ...account("a"),
+      auth: { status: "authenticated", email: "work@example.org" },
+    } as const;
+    const alias = { ...account("b"), auth: { ...primary.auth, email: "WORK@example.org" } };
+    expect(chosen([primary, alias], { subagent })).toBeNull();
+    const alternate = { ...alias, auth: { ...alias.auth, workspaceId: "second" } };
+    const first = { ...primary, auth: { ...primary.auth, workspaceId: "first" } };
+    expect(chosen([first, alternate], { subagent })).toBe("b");
+    const other = account("c");
+    const overrides = {
+      settings: {
+        ...settings,
+        providerInstances: {
+          ...settings.providerInstances,
+          [other.instanceId]: { driver, enabled: true, config: {} },
+        },
+      },
+      subagent: {
+        ...subagent,
+        load: [
+          { instanceId: alias.instanceId, active: 2, assigned: 0 },
+          { instanceId: other.instanceId, active: 1, assigned: 1 },
+        ],
+      },
+    };
+    expect(chosen([primary, alias, other], overrides)).toBe("c");
+  });
+
+  it("weighs active runs before sibling history, then favors the other login over quota", () => {
+    const providers = [account("a", { usedPercent: 1 }), account("b", { usedPercent: 90 })];
+    expect(chosen(providers, { subagent })).toBe("b");
+    const choose = (active: number) =>
+      chosen(providers, {
+        subagent: {
+          ...subagent,
+          load: [
+            { instanceId: "a", active, assigned: 0 },
+            { instanceId: "b", active: 0, assigned: 1 },
+          ],
+        },
+      });
+    expect(choose(0)).toBeNull();
+    expect(choose(1)).toBe("b");
+    for (const other of [
+      account("b", { usedPercent: 100 }),
+      { ...account("b"), status: "error" as const },
+      { ...account("b"), supportedRuntimeModes: ["approval-required"] as const },
+    ])
+      expect(chosen([account("a"), other], { subagent })).toBeNull();
+  });
+
   it.each([
     [
       "most usage left",
@@ -284,6 +343,7 @@ describe("account balancing", () => {
       { ...account("b", { usedPercent: 0 }), ...other },
     ];
     expect(chosen(providers, overrides)).toBeNull();
+    expect(chosen(providers, { ...overrides, subagent })).toBeNull();
   });
 
   it.each([

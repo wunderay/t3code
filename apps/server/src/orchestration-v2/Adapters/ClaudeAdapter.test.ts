@@ -1071,6 +1071,77 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.notInclude(withRole(), "cloud delegation");
   });
 
+  it.effect(
+    "changes only balanced Claude queries and restores native agents when account routing is pinned",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        // A policy without T3 tools must leave native tools available.
+        yield* h.startTurn("Review with a subagent.", {
+          runtimePolicy: { balanceSubagents: true },
+        });
+        assert.isUndefined(h.claude.latestOptions()?.disallowedTools);
+        yield* h.finishTurn();
+        yield* sessions.set(makeMcpSession(h.threadId));
+        yield* h.startTurn("Balance the next review.", {
+          runtimePolicy: { balanceSubagents: true },
+        });
+        assert.deepEqual(h.claude.latestOptions()?.disallowedTools, ["Agent"]);
+        const balanced = h.claude.latestOptions()?.systemPrompt as { append?: string };
+        assert.include(balanced.append, "for all subagents");
+        assert.include(balanced.append, "Omit `target.providerInstanceId`");
+        assert.notInclude(balanced.append, "use your native tool");
+        assert.include(h.claude.latestOptions()?.allowedTools ?? [], "mcp__t3-code__*");
+        yield* h.finishTurn();
+        const opened = h.claude.openedInputs().length;
+        yield* h.startTurn("Pin the next review.", { runtimePolicy: { balanceSubagents: false } });
+        assert.lengthOf(h.claude.openedInputs(), opened + 1);
+        assert.isUndefined(h.claude.latestOptions()?.disallowedTools);
+        const pinned = h.claude.latestOptions()?.systemPrompt as { append?: string };
+        assert.include(pinned.append, "use your native tool");
+        assert.notInclude(pinned.append, "Omit `target.providerInstanceId`");
+        yield* h.finishTurn();
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["background", "listening server"] as const)(
+    "keeps Claude %s work and guides new balanced prompts until the query can reopen",
+    (kind) =>
+      Effect.gen(function* () {
+        let serverListening = kind === "listening server";
+        const h = yield* makeClaudeHarness({
+          query: { hasListeningServer: Effect.sync(() => serverListening) },
+        });
+        yield* (yield* McpProviderSessions.McpProviderSessions).set(makeMcpSession(h.threadId));
+        yield* h.startTurn("Start the build.");
+        if (kind === "background") yield* h.claude.emitAndWait(wakeTaskStarted);
+        yield* h.finishTurn();
+        if (kind === "background") assert.isTrue(yield* h.hasPendingBackgroundWork);
+        yield* h.startTurn("Balance a review while it builds.", {
+          runtimePolicy: { balanceSubagents: true },
+        });
+        assert.equal(h.claude.processCount(), 1);
+        assert.equal(h.claude.closeCount(), 0);
+        assert.isUndefined(h.claude.latestOptions()?.disallowedTools);
+        assert.include(
+          encodeJsonString(h.claude.offers().at(-1)),
+          "Omit `target.providerInstanceId`",
+        );
+        yield* h.finishTurn();
+        if (kind === "background") assert.isTrue(yield* h.hasPendingBackgroundWork);
+        else {
+          serverListening = false;
+          yield* h.startTurn("Review after the server stops.", {
+            runtimePolicy: { balanceSubagents: true },
+          });
+          assert.equal(h.claude.processCount(), 2);
+          assert.deepEqual(h.claude.latestOptions()?.disallowedTools, ["Agent"]);
+          yield* h.finishTurn();
+        }
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it("gives the Coordinator's session no shell and leaves every other thread's tools alone", () => {
     const disallowed = (coordinator?: boolean) =>
       ClaudeAdapter.makeClaudeQueryOptions({

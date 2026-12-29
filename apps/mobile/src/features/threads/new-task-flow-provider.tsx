@@ -563,7 +563,10 @@ export function NewTaskFlowProvider(
       option.capabilities,
     );
     rememberModelOptions(selection);
-    updateComposerDraftSettings(selectedProjectDraftKey, { modelSelection: selection });
+    updateComposerDraftSettings(selectedProjectDraftKey, {
+      modelSelection: selection,
+      pinnedInstanceId: selection.instanceId,
+    });
     setStickyComposerModelSelection(selection);
   };
   const setSelectedModelOptions = (options: ReadonlyArray<ProviderOptionSelection> | undefined) => {
@@ -942,7 +945,11 @@ export function NewTaskFlowProvider(
         ...((workspaceSelection?.startFromOrigin ?? startFromOrigin)
           ? { startFromOrigin: true }
           : {}),
-        ...(pickedModelSelection === null ? { balanceAccount: true } : {}),
+        ...(pickedModelSelection === null
+          ? { balanceAccount: true }
+          : draft.pinnedInstanceId === pickedModelSelection.instanceId
+            ? { balanceAccount: false }
+            : {}),
         ...(mode === "worktree" ? worktreeCreation(workspaceSelection) : {}),
         ...(group ? { group } : {}),
       },

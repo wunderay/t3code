@@ -101,6 +101,7 @@ import {
   selectableProviderOptionChoices,
   withLegacyUltracodeEffort,
 } from "@t3tools/shared/model";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { foldSearchText } from "@t3tools/shared/path";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -111,6 +112,12 @@ import { resolveModelFavoriteSlug, sandboxDefaults } from "@t3tools/shared/serve
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import { fileChangeOperation } from "@t3tools/shared/toolActivity";
+import {
+  accountBalancingEnabled,
+  balanceAccount,
+  cloudRunHoldsAccount,
+  type SubagentAccountLoad,
+} from "@t3tools/shared/usageLimits";
 import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
@@ -1823,6 +1830,22 @@ const make = Effect.gen(function* () {
     yield* Effect.serviceOption(CloudDelegation.CloudDelegation),
   );
   const sql = yield* SqlClient.SqlClient;
+  const accountLocks = yield* KeyedLock.make<ProviderDriverKind>();
+
+  const accountLoad = (threadId: ThreadId, runId: OrchestrationV2Run["id"]) =>
+    sql<SubagentAccountLoad>`
+      SELECT provider_instance_id AS instanceId, COUNT(*) AS active, 0 AS assigned
+      FROM orchestration_v2_projection_runs
+      WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+        AND thread_id <> ${threadId}
+      GROUP BY provider_instance_id
+      UNION ALL
+      SELECT provider_instance_id AS instanceId, 0 AS active, COUNT(*) AS assigned
+      FROM orchestration_v2_projection_subagents
+      WHERE thread_id = ${threadId} AND run_id = ${runId}
+        AND origin = 'app_owned' AND child_thread_id IS NOT NULL
+      GROUP BY provider_instance_id
+    `.pipe(Effect.orElseSucceed(() => undefined));
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -3821,11 +3844,12 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const cwd = yield* parentWorkspaceCwd(parent);
       const target = yield* resolveTargetRechecking({
         parent,
         target: input.target,
         providers,
-        cwd: yield* parentWorkspaceCwd(parent),
+        cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
         skipAdvertisedModelCheck: isRetryOfAcceptedDelegation,
@@ -3931,36 +3955,98 @@ const make = Effect.gen(function* () {
           // ThreadManagementService.dispatch is the chokepoint for this command
           // type's own enablement check, using the same command id and its
           // receipt-replay exemption, so no separate assert runs here.
-          const result = yield* threadManagement
-            .dispatch({
-              type: "delegated_task.request",
-              createdBy: "agent",
-              creationSource: "mcp",
-              commandId,
-              parentThreadId: scope.thread.threadId,
-              parentRunId: parentRun.id,
-              parentNodeId,
-              task: taskPrompt(input),
-              ...(title === undefined ? {} : { title }),
-              modelSelection: target.modelSelection,
-              runtimeMode,
-              interactionMode,
-              ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-              // Async delegations wake the parent on every child terminal; wait
-              // delegations deliver through the blocking tool call until `awaitTask`
-              // gives up the wait (timeout, cancelled call) and upgrades the wake.
-              completionWake: input.mode === "wait" ? "settled_only" : "always",
-            })
-            .pipe(
-              Effect.mapError((error) =>
-                error._tag === "ThreadManagementProviderInstanceDisabledError"
-                  ? threadManagementFailure(error)
-                  : failure(
-                      "orchestration_error",
-                      `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
-              ),
-            );
+          const accountPinned =
+            input.target?.providerInstanceId !== undefined ||
+            (parentRun.accountPinned === true &&
+              target.modelSelection.instanceId === parentRun.providerInstanceId);
+          const dispatch = (modelSelection: ModelSelection) =>
+            threadManagement
+              .dispatch({
+                type: "delegated_task.request",
+                createdBy: "agent",
+                creationSource: "mcp",
+                commandId,
+                parentThreadId: scope.thread.threadId,
+                parentRunId: parentRun.id,
+                parentNodeId,
+                task: taskPrompt(input),
+                ...(title === undefined ? {} : { title }),
+                modelSelection,
+                ...(accountPinned ? { accountPinned: true as const } : {}),
+                runtimeMode,
+                interactionMode,
+                ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+                // Async delegations wake the parent on every child terminal; wait
+                // delegations deliver through the blocking tool call until `awaitTask`
+                // gives up the wait (timeout, cancelled call) and upgrades the wake.
+                completionWake: input.mode === "wait" ? "settled_only" : "always",
+              })
+              .pipe(
+                Effect.mapError((error) =>
+                  error._tag === "ThreadManagementProviderInstanceDisabledError"
+                    ? threadManagementFailure(error)
+                    : failure(
+                        "orchestration_error",
+                        `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                      ),
+                ),
+              );
+          const dispatchForAccount = Effect.fn("OrchestratorMcpService.dispatchForAccount")(
+            function* () {
+              const selection = target.modelSelection;
+              if (accountPinned || isRetryOfAcceptedDelegation) return yield* dispatch(selection);
+              const source = providers.find(
+                (provider) => provider.instanceId === selection.instanceId,
+              );
+              const settings = yield* serverSettings.getSettings.pipe(
+                Effect.orElseSucceed(() => undefined),
+              );
+              if (
+                !source ||
+                !settings ||
+                !accountBalancingEnabled(settings, source.driver) ||
+                settings.billingPriority?.enabled ||
+                cloudRunHoldsAccount(
+                  settings.threadCloudRuns[parent.thread.id],
+                  parentRun.providerInstanceId,
+                )
+              )
+                return yield* dispatch(selection);
+              // Count and commit together so concurrent calls see each other's preparing runs.
+              // Neither checkout preparation nor waiting for a child holds this lock.
+              return yield* accountLocks.withLock(
+                source.driver,
+                Effect.gen(function* () {
+                  const candidates = withWorkspaceModels(yield* loadProviders, cwd);
+                  const capable = yield* loadOrchestrationCapableInstanceIds();
+                  const load = yield* accountLoad(parent.thread.id, parentRun.id);
+                  if (!load) return yield* dispatch(selection);
+                  const balanced = balanceAccount({
+                    selection,
+                    providers: candidates,
+                    now: yield* Clock.currentTimeMillis,
+                    settings,
+                    projectId: parent.thread.projectId,
+                    subagent: {
+                      parent: parentRun.providerInstanceId,
+                      load,
+                      runtimeMode,
+                      accepts: (candidate) => {
+                        if (!capable.has(candidate.instanceId)) return false;
+                        const descriptors = advertisedModel(candidate, selection.model)
+                          ?.capabilities?.optionDescriptors;
+                        return (
+                          invalidOptionSelections(selection.options ?? [], descriptors).length === 0
+                        );
+                      },
+                    },
+                  });
+                  return yield* dispatch(balanced?.selection ?? selection);
+                }),
+              );
+            },
+          );
+          const result = yield* dispatchForAccount();
           const taskEvent = result.storedEvents.find(
             (stored) =>
               stored.event.type === "subagent.updated" &&

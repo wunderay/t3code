@@ -374,6 +374,7 @@ const McpToolUseWorld = Schema.StructWithRest(
     agentFeedback: Schema.optional(AgentFeedbackMode),
     /** true: "Delegate to provider clouds" is on, so T3's text has its cloud delegation section. */
     cloudDelegation: Schema.optional(Schema.Boolean),
+    balanceSubagents: Schema.optional(Schema.Boolean),
     /** Every capture reaches T3 with adb screencap's warning ahead of the PNG: T3 reports 0×0. */
     deviceInvalidCapture: Schema.optional(Schema.Boolean),
     /** Devices another thread's agent-device session holds, by device id: that thread's id. */
@@ -710,6 +711,7 @@ const claudeQueryOptions = (
   agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
   coordinator = false,
   cloudDelegation = false,
+  balanceSubagents = false,
 ) => {
   // Refs whose text follows a capability read its flag; older ones ignore it.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
@@ -726,6 +728,7 @@ const claudeQueryOptions = (
     browserToolsAvailable: browser,
     coordinator,
     cloudDelegation,
+    balanceSubagents,
     // The evals serve every toolkit, the Home Screen widgets behind their flag included.
     homeWidgetsAvailable: true,
   };
@@ -740,6 +743,7 @@ export const t3SystemAppend = (
   agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
   coordinator = false,
   cloudDelegation = false,
+  balanceSubagents = false,
 ) => {
   const { systemPrompt } = claudeQueryOptions(
     model,
@@ -748,6 +752,7 @@ export const t3SystemAppend = (
     agentFeedback,
     coordinator,
     cloudDelegation,
+    balanceSubagents,
   );
   if (isRecord(systemPrompt) && systemPrompt.type === "preset" && systemPrompt.append) {
     return systemPrompt.append;
@@ -839,6 +844,7 @@ export const buildBase = (
     /** false: the thread has no agent browser access, so T3's text leaves the browser out. */
     readonly browserAccess?: boolean;
     readonly cloudDelegation?: boolean;
+    readonly balanceSubagents?: boolean;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: AgentFeedbackMode;
     readonly arm?: Arm;
@@ -875,6 +881,7 @@ export const buildBase = (
           options.agentFeedback,
           options.coordinator,
           options.cloudDelegation,
+          options.balanceSubagents,
         ),
         options.arm,
       );
@@ -918,7 +925,9 @@ export const buildBase = (
       date: /Today's date is ([\d-]+)/.exec(reminders.join("\n"))?.[1],
     },
     nativeTools: [
-      ...template.tools.filter((tool) => !isT3Name(tool.name)),
+      ...template.tools.filter(
+        (tool) => !isT3Name(tool.name) && !(options.balanceSubagents && tool.name === "Agent"),
+      ),
       ...t3.filter((tool) => alwaysLoaded.has(tool.name)),
     ],
     /** Tools ToolSearch loads: T3 tools from source, and native tools the template only names. */
@@ -948,6 +957,7 @@ const buildCodexBase = (
     /** false: the thread has no agent browser access, so T3's text leaves the browser out. */
     readonly browserAccess?: boolean;
     readonly cloudDelegation?: boolean;
+    readonly balanceSubagents?: boolean;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: AgentFeedbackMode;
     readonly arm?: Arm;
@@ -982,7 +992,22 @@ const buildCodexBase = (
     // every case.
     if (item.type !== "message" && item.type !== "additional_tools") return [];
     if (item.role === "assistant") return [];
-    return [JSON.parse(clean(JSON.stringify(item))) as Block];
+    const captured = JSON.parse(clean(JSON.stringify(item))) as Block;
+    if (
+      options.balanceSubagents &&
+      item.type === "additional_tools" &&
+      Array.isArray(captured.tools)
+    ) {
+      return [
+        {
+          ...captured,
+          tools: captured.tools.filter(
+            (ns: unknown) => !isRecord(ns) || ns.name !== "collaboration",
+          ),
+        },
+      ];
+    }
+    return [captured];
   });
   const context = buildCodexAdditionalContext(
     {
@@ -996,6 +1021,7 @@ const buildCodexBase = (
       homeWidgets: true,
       coordinator: options.coordinator === true,
       cloudDelegation: options.cloudDelegation === true,
+      balanceSubagents: options.balanceSubagents === true,
     },
   );
   input.push(
@@ -3917,6 +3943,7 @@ const main = Effect.gen(function* () {
     forge: boolean,
     agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
     cloudDelegation = false,
+    balanceSubagents = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3932,6 +3959,7 @@ const main = Effect.gen(function* () {
               browserAccess,
               agentFeedback,
               cloudDelegation,
+              balanceSubagents,
               arm: flags.arm,
             }),
           ),
@@ -3949,6 +3977,7 @@ const main = Effect.gen(function* () {
               browserAccess,
               agentFeedback,
               cloudDelegation,
+              balanceSubagents,
               arm: flags.arm,
             });
             return role === "native-subagent"
@@ -3960,14 +3989,17 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.world?.cloudDelegation === true}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.world?.cloudDelegation === true}:${setup.world?.balanceSubagents === true}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}:false`, base]]);
+  const bases = new Map<string, Base>([
+    [`top:true:true:true:${defaultAgentFeedback}:false:false`, base],
+  ]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role, device, browser, forge, feedback, cloud] = key.split(":") as [
+    const [role, device, browser, forge, feedback, cloud, balance] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
+      string,
       string,
       string,
       string,
@@ -3983,6 +4015,7 @@ const main = Effect.gen(function* () {
         forge === "true",
         feedback as AgentFeedbackMode,
         cloud === "true",
+        balance === "true",
       ),
     );
   }

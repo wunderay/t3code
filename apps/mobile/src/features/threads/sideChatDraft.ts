@@ -21,6 +21,10 @@ export type SideChatStart =
   | { readonly message: SideChatMessage; readonly draft?: undefined }
   | { readonly draft: string; readonly message?: undefined };
 
+export type SideChatSettings = Pick<StartThreadTurnInput, "runtimeMode" | "accountPinned"> & {
+  readonly modelSelection: ModelSelection;
+};
+
 export interface ComposerDrafts {
   readonly captureComposerDraftInsertion: typeof captureComposerDraftInsertion;
   readonly insertComposerDraftText: typeof insertComposerDraftText;
@@ -33,8 +37,12 @@ export function leaveSideChatDraft(
   sideChat: ScopedThreadRef,
   draft: string,
   modelSelection: ModelSelection,
+  accountPinned?: boolean,
 ) {
   const key = scopedThreadKey(sideChat.environmentId, sideChat.threadId);
-  drafts.updateComposerDraftSettings(key, { modelSelection });
+  drafts.updateComposerDraftSettings(key, {
+    modelSelection,
+    ...(accountPinned ? { pinnedInstanceId: modelSelection.instanceId } : {}),
+  });
   drafts.insertComposerDraftText(key, draft, drafts.captureComposerDraftInsertion(key));
 }

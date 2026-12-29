@@ -454,13 +454,17 @@ it("keeps the first line's indentation in a multiline first message", async () =
   });
   await screen.render(true, undefined, draftId);
 
-  const message = screen.current.buildPendingTaskMessage({
-    commandId: "command-1",
-    messageId: "message-1",
-    threadId: "thread-1",
-    createdAt: "2026-10-26T00:00:00Z",
-  });
-  expect(message?.text).toBe('    if ready:\n        print("go")');
+  const message = () =>
+    screen.current.buildPendingTaskMessage({
+      commandId: "command-1",
+      messageId: "message-1",
+      threadId: "thread-1",
+      createdAt: "2026-10-26T00:00:00Z",
+    });
+  expect(message()?.text).toBe('    if ready:\n        print("go")');
+  expect(message()?.creation?.balanceAccount).toBeUndefined();
+  act(() => screen.current.setSelectedModelKey(screen.current.selectedModelOption!.key));
+  expect(message()?.creation?.balanceAccount).toBe(false);
 });
 
 it("owns a status stream only while the draft is active, retaining draft choices on reopen", async () => {

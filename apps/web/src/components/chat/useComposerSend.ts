@@ -945,6 +945,7 @@ export function useComposerSend(input: ComposerSendInput) {
       selectedPromptEffort: ctxSelectedPromptEffort,
       selectedModelSelection: ctxSelectedModelSelection,
     } = sendCtx;
+    const accountPinned = sendCtx.pinnedAccountId === ctxSelectedModelSelection.instanceId;
     const { images: composerImages, previewAnnotations: composerPreviewAnnotations } =
       mergeDirectPreviewAnnotation({
         images: sendContextImages,
@@ -1814,15 +1815,14 @@ export function useComposerSend(input: ComposerSendInput) {
                 ),
               },
               // A new thread is balanced by the server; a started one stays on its conversation.
+              ...(accountPinned ? { accountPinned } : {}),
               modelSelection:
-                boundToCloudAccount ||
-                isLocalDraftThread ||
-                sendCtx?.pinnedAccountId === ctxSelectedModelSelection.instanceId
+                boundToCloudAccount || isLocalDraftThread || accountPinned
                   ? ctxSelectedModelSelection
                   : (balanceTurnAccount(ctxSelectedModelSelection, false, Date.now()) ??
                     ctxSelectedModelSelection),
               ...(!boundToCloudAccount &&
-              sendCtx?.pinnedAccountId !== ctxSelectedModelSelection.instanceId &&
+              !accountPinned &&
               (balancesNewThreadAccount(draftBeforePreparation, isLocalDraftThread) ||
                 (isLocalDraftThread &&
                   balanceTurnAccount(ctxSelectedModelSelection, true, Date.now()) !== null))

@@ -17,8 +17,6 @@ import {
 } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
 import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as SecureStore from "expo-secure-store";
 import { useMessages, msg, useGT } from "gt-react-native";
 
@@ -34,7 +32,7 @@ import {
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
-import { leaveSideChatDraft, type SideChatStart } from "./sideChatDraft";
+import { leaveSideChatDraft, type SideChatStart, type SideChatSettings } from "./sideChatDraft";
 import { waitForThreadShell } from "./threadForkNavigation";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 
@@ -76,7 +74,7 @@ export function useStartSideChat() {
   const start = async (
     source: ScopedThreadRef,
     content: SideChatStart,
-    settings: { readonly runtimeMode: RuntimeMode; readonly modelSelection: ModelSelection },
+    settings: SideChatSettings,
     reuseUnconfirmed = true,
   ): Promise<boolean> => {
     const { message, draft } = content;
@@ -198,6 +196,7 @@ export function useStartSideChat() {
         targetRef,
         draft,
         settings.modelSelection,
+        settings.accountPinned,
       );
       openLinkedThread(targetRef);
       return true;
@@ -214,6 +213,7 @@ export function useStartSideChat() {
         threadId: targetThreadId,
         message: { messageId, role: "user", ...turnMessage },
         modelSelection: settings.modelSelection,
+        ...(settings.accountPinned ? { accountPinned: true } : {}),
         titleSeed,
         runtimeMode,
         interactionMode: "default",
@@ -234,9 +234,6 @@ export function useStartSideChat() {
     openLinkedThread(targetRef);
     return true;
   };
-  return (
-    source: ScopedThreadRef,
-    content: SideChatStart,
-    settings: { readonly runtimeMode: RuntimeMode; readonly modelSelection: ModelSelection },
-  ) => start(source, content, settings);
+  return (source: ScopedThreadRef, content: SideChatStart, settings: SideChatSettings) =>
+    start(source, content, settings);
 }

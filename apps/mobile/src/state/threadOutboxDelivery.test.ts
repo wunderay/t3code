@@ -415,6 +415,7 @@ describe("thread outbox recovery rollback", () => {
         ...queuedMessage({ messageId: "message-creation-restore", text: "new task text" }),
         modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
         creation: {
+          balanceAccount: false,
           projectId: ProjectId.make("project-1"),
           workspaceMode: "local",
           branch: null,
@@ -431,6 +432,7 @@ describe("thread outbox recovery rollback", () => {
         text: message.text,
         attachments: message.attachments,
         modelSelection: message.modelSelection,
+        pinnedInstanceId: message.modelSelection!.instanceId,
         project: {
           environmentId: message.environmentId,
           projectId: message.creation!.projectId,

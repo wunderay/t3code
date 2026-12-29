@@ -290,6 +290,7 @@ describe("V2 environment commands", () => {
         runtimeMode: "full-access",
         interactionMode: "default",
         titleSeed: "Continue here",
+        accountPinned: true,
         bootstrap: {
           createThread: {
             projectId: ProjectId.make("project-1"),
@@ -309,6 +310,7 @@ describe("V2 environment commands", () => {
         threadId: v2ThreadId,
         title: "Continue here",
         generateTitle: true,
+        initialMessage: { accountPinned: true },
         // A group draft's thread starts in its group.
         group: { id: "group-1", name: "Launch" },
         workspaceStrategy: {
@@ -345,10 +347,15 @@ describe("V2 environment commands", () => {
           runtimeMode: "full-access",
           interactionMode: "default",
           titleSeed: mode,
+          accountPinned: mode === "queue",
           dispatchMode: mode,
         }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
 
-        expect(commands.at(-1)).toMatchObject({
+        const command = commands.at(-1);
+        if (command?.type === "message.dispatch") {
+          expect(command.accountPinned).toBe(mode === "queue" ? true : undefined);
+        }
+        expect(command).toMatchObject({
           type: "message.dispatch",
           titleSeed: mode,
           dispatchMode: { type: expectedType },

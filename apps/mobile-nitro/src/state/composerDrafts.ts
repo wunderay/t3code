@@ -58,6 +58,7 @@ const NewChat = Schema.Struct({
 // whose copies live in the cache directory.
 const NewChatPicks = Schema.Struct({
   modelSelection: Schema.optionalKey(ModelSelection),
+  pinnedInstanceId: Schema.optionalKey(Schema.String),
   runtimeMode: Schema.optionalKey(RuntimeMode),
   attachments: Schema.Array(SavedDraftAttachment),
 });

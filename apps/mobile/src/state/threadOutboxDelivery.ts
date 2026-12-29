@@ -439,6 +439,9 @@ export const recoverEditedCreationAfterDelivery = Effect.fn("ThreadOutbox.recove
       );
       updateComposerDraftSettings(draftKey, {
         ...(kept.modelSelection !== undefined ? { modelSelection: kept.modelSelection } : {}),
+        ...((kept.accountPinned || kept.creation?.balanceAccount === false) && kept.modelSelection
+          ? { pinnedInstanceId: kept.modelSelection.instanceId }
+          : {}),
         ...(kept.runtimeMode !== undefined ? { runtimeMode: kept.runtimeMode } : {}),
         ...(kept.interactionMode !== undefined ? { interactionMode: kept.interactionMode } : {}),
       });
@@ -556,6 +559,10 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
       if (editing()) return yield* withdraw(getComposerDraftSnapshot(draftKey));
       updateComposerDraftSettings(draftKey, {
         ...(queuedMessage.modelSelection ? { modelSelection: queuedMessage.modelSelection } : {}),
+        ...((queuedMessage.accountPinned || queuedMessage.creation?.balanceAccount === false) &&
+        queuedMessage.modelSelection
+          ? { pinnedInstanceId: queuedMessage.modelSelection.instanceId }
+          : {}),
         ...(queuedMessage.runtimeMode ? { runtimeMode: queuedMessage.runtimeMode } : {}),
         ...(queuedMessage.interactionMode
           ? { interactionMode: queuedMessage.interactionMode }
@@ -1051,6 +1058,7 @@ export function createThreadOutboxDelivery(): {
             idleCompaction: "onReturn",
           },
           modelSelection: sendSettings.modelSelection,
+          ...(queuedMessage.accountPinned ? { accountPinned: true } : {}),
           runtimeMode: sendSettings.runtimeMode,
           interactionMode: sendSettings.interactionMode,
           createdAt: queuedMessage.createdAt,
@@ -1096,6 +1104,7 @@ export function createThreadOutboxDelivery(): {
           attachments: prepared.attachments,
         },
         modelSelection: sendSettings.modelSelection,
+        ...(queuedMessage.accountPinned ? { accountPinned: true } : {}),
         titleSeed: deriveThreadTitleSeed(
           { text: queuedMessage.text, attachments: queuedMessage.attachments },
           m,
@@ -1326,7 +1335,9 @@ export function createThreadOutboxDelivery(): {
           ),
           uploadedAttachments: prepared.attachments,
           modelSelection: sendSettings.modelSelection,
-          ...(creation.balanceAccount ? { balanceAccount: true } : {}),
+          ...(creation.balanceAccount === undefined
+            ? {}
+            : { balanceAccount: creation.balanceAccount }),
           runtimeMode: sendSettings.runtimeMode,
           interactionMode: sendSettings.interactionMode,
           workspaceMode: workspace.workspaceMode,

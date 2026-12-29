@@ -114,6 +114,7 @@ export type ThreadLaunchWorkspaceStrategy =
 
 export interface ThreadLaunchInitialMessage {
   readonly messageId?: MessageId;
+  readonly accountPinned?: true;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
   readonly linkedSender?: OrchestrationV2LinkedSender;
@@ -1704,7 +1705,7 @@ const make = Effect.gen(function* () {
       }
 
       const launchReceipt = yield* readReceipt(input, input.commandId);
-      if (input.balanceAccount === true) {
+      if (input.balanceAccount === true && !input.initialMessage?.accountPinned) {
         // A replay keeps the account its accepted attempt started on; only a fresh launch ranks.
         const acceptedThreadId =
           Option.isSome(launchReceipt) && launchReceipt.value.status === "accepted"
@@ -1792,6 +1793,7 @@ const make = Effect.gen(function* () {
                   .message({ threadId: candidateThreadId, ordinal: 1 })
                   .pipe(Effect.mapError(mapError(input, "dispatch-message", candidateThreadId)))),
               text: input.initialMessage.text,
+              ...(input.initialMessage.accountPinned ? { accountPinned: true as const } : {}),
               ...(input.initialMessage.scheduledTaskId === undefined
                 ? {}
                 : { scheduledTaskId: input.initialMessage.scheduledTaskId }),

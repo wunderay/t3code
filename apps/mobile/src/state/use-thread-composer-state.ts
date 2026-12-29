@@ -12,10 +12,7 @@ import {
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import {
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  type RuntimeMode,
-} from "@t3tools/contracts/providerPolicy";
+import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@t3tools/contracts/providerPolicy";
 import { readEnvironmentScope } from "./session";
 import { useAtomValue } from "@effect/atom-react";
 import { compactBeforeSendTokens } from "@t3tools/client-runtime/state/context-window";
@@ -153,7 +150,7 @@ import { useAtomCommand } from "./use-atom-command";
 
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
-import type { SideChatStart } from "../features/threads/sideChatDraft";
+import type { SideChatSettings, SideChatStart } from "../features/threads/sideChatDraft";
 
 const EMPTY_QUEUE_WORKFLOW_ATOM = Atom.make<null>(null).pipe(
   Atom.withLabel("mobile-thread-queue-workflow:empty"),
@@ -285,7 +282,7 @@ export function useThreadComposerState(input: {
   readonly startSideChat: (
     source: ScopedThreadRef,
     content: SideChatStart,
-    settings: { readonly runtimeMode: RuntimeMode; readonly modelSelection: ModelSelection },
+    settings: SideChatSettings,
   ) => Promise<boolean>;
 }) {
   const {
@@ -838,6 +835,7 @@ export function useThreadComposerState(input: {
             {
               runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
               modelSelection,
+              accountPinned: draft.pinnedInstanceId === modelSelection.instanceId,
             },
           );
         });
@@ -1004,6 +1002,9 @@ export function useThreadComposerState(input: {
       attachments,
       context: draft.context,
       modelSelection,
+      ...(draft.pinnedInstanceId === modelSelection.instanceId
+        ? { accountPinned: true as const }
+        : {}),
       runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       ...(compactBeforeSend
@@ -1103,7 +1104,11 @@ export function useThreadComposerState(input: {
       .startSideChat(
         { environmentId: thread.environmentId, threadId: thread.id },
         { draft: `${serializeAssistantCitation(citation)} ` },
-        { runtimeMode: draft.runtimeMode ?? thread.runtimeMode, modelSelection },
+        {
+          runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
+          modelSelection,
+          accountPinned: draft.pinnedInstanceId === modelSelection.instanceId,
+        },
       )
       .finally(() => {
         askingInSideChatRef.current = false;

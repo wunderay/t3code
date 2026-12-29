@@ -1,6 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   UsageLimitsReport,
@@ -254,6 +255,41 @@ export function cloudRunHoldsAccount(
   return run?.instanceId !== undefined && run.instanceId === instanceId;
 }
 
+export interface SubagentAccountLoad {
+  readonly instanceId: string;
+  readonly active: number;
+  readonly assigned: number;
+}
+
+// Two instances signed into the same workspace share one allowance, even with separate homes.
+function subagentLoads(
+  providers: readonly ServerProvider[],
+  loads: readonly SubagentAccountLoad[],
+) {
+  const resolve = accountKeyResolver(providers.map(nativeReport));
+  const keys = new Map<string, string>();
+  for (const provider of providers) {
+    keys.set(
+      provider.instanceId,
+      resolve(nativeReport(provider)) ?? `instance:${provider.instanceId}`,
+    );
+  }
+  const totals = new Map<string, { active: number; assigned: number }>();
+  for (const { instanceId, active, assigned } of loads) {
+    const key = keys.get(instanceId);
+    if (key === undefined) continue;
+    const total = totals.get(key) ?? { active: 0, assigned: 0 };
+    total.active += active;
+    total.assigned += assigned;
+    totals.set(key, total);
+  }
+  return (id: string) => {
+    const key = keys.get(id);
+    const total = key === undefined ? undefined : totals.get(key);
+    return { key, active: total?.active ?? 0, assigned: total?.assigned ?? 0 };
+  };
+}
+
 /**
  * The account of the selected provider with the most usage left for the selected model, as the
  * Guild routes: accounts with known headroom first (most left, then soonest reset), then accounts
@@ -269,11 +305,20 @@ export function balanceAccount(input: {
   readonly limited?: ReadonlySet<ProviderInstanceId>;
   /** A started thread: only accounts that continue its conversation, never a handoff. */
   readonly sameConversation?: boolean;
+  /** For a new child only. Prefer less busy logins, then spread this run's siblings. */
+  readonly subagent?: {
+    readonly parent: ProviderInstanceId;
+    readonly load: readonly SubagentAccountLoad[];
+    readonly runtimeMode: RuntimeMode;
+    readonly accepts?: (provider: ServerProvider) => boolean;
+  };
 }) {
   const { selection, now, limited } = input;
   const from = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   if (
     !from ||
+    (input.subagent &&
+      (isBillingAccountId(from.instanceId) || input.settings.billingPriority?.enabled)) ||
     !(limited
       ? input.settings.switchAccountOnUsageLimit
       : accountBalancingEnabled(input.settings, from.driver))
@@ -281,6 +326,8 @@ export function balanceAccount(input: {
     return null;
   const conversation = from.continuation?.groupKey;
   if (input.sameConversation && conversation === undefined) return null;
+  const load = input.subagent && subagentLoads(input.providers, input.subagent.load);
+  const parentKey = input.subagent && load?.(input.subagent.parent).key;
   const ranked = input.providers
     .filter(
       (provider) =>
@@ -290,6 +337,12 @@ export function balanceAccount(input: {
         (!input.sameConversation || provider.continuation?.groupKey === conversation) &&
         provider.enabled &&
         provider.installed &&
+        (!input.subagent ||
+          (provider.status !== "error" &&
+            provider.status !== "disabled" &&
+            (!provider.supportedRuntimeModes?.length ||
+              provider.supportedRuntimeModes.includes(input.subagent.runtimeMode)) &&
+            (input.subagent.accepts?.(provider) ?? true))) &&
         provider.auth.status !== "unauthenticated" &&
         isProviderAvailable(provider) &&
         provider.models.some((model) => model.slug === selection.model) &&
@@ -303,6 +356,15 @@ export function balanceAccount(input: {
     .map((provider) => ({ provider, headroom: accountHeadroom(provider, selection.model, now) }))
     // A fresh array from map, so sorting in place mutates nothing shared.
     .sort((left, right) => {
+      if (load) {
+        const a = load(left.provider.instanceId);
+        const b = load(right.provider.instanceId);
+        const pressure =
+          a.active - b.active ||
+          a.assigned - b.assigned ||
+          Number(a.key === parentKey) - Number(b.key === parentKey);
+        if (pressure !== 0) return pressure;
+      }
       const order =
         left.headroom === null || right.headroom === null
           ? Number(left.headroom === null) - Number(right.headroom === null)
@@ -312,7 +374,12 @@ export function balanceAccount(input: {
       return order || Number(right.provider === from) - Number(left.provider === from);
     });
   const best = ranked[0];
-  if (!best || best.provider === from) return null;
+  if (
+    !best ||
+    best.provider === from ||
+    (load && load(best.provider.instanceId).key === load(from.instanceId).key)
+  )
+    return null;
   return {
     selection: { ...selection, instanceId: best.provider.instanceId },
     from,

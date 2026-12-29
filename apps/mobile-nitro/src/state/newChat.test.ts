@@ -103,7 +103,7 @@ vi.mock("./threads.ts", () => ({
       : threadId === "unpicked"
         ? Atom.make({})
         : threadId === "picked"
-          ? Atom.make({ modelSelection: lastUsed })
+          ? Atom.make({ modelSelection: lastUsed, pinnedInstanceId: lastUsed.instanceId })
           : Atom.make({ modelSelection: { instanceId: "codex", model: "gpt-5" } }),
   environmentProjects: {
     projectAtom: () =>
@@ -327,4 +327,6 @@ it("starts a new chat on the model and options the last one was sent with", asyn
   await send({ threadId: "unpicked" });
   expect(enqueueNewChat.mock.calls[0]?.[0].modelSelection).toEqual(lastUsed);
   expect(enqueueNewChat.mock.calls[1]?.[0].modelSelection).toEqual(lastUsed);
+  expect(enqueueNewChat.mock.calls[0]?.[0].accountPinned).toBe(true);
+  expect(enqueueNewChat.mock.calls[1]?.[0].accountPinned).toBeUndefined();
 });

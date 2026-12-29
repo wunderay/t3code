@@ -482,6 +482,13 @@ it.live(
         const picked = yield* launches.launch(
           launchInput({ command: "command:picked", thread: "thread:picked" }),
         );
+        const pinned = yield* launches.launch({
+          ...launchInput({ command: "command:pinned", thread: "thread:pinned" }),
+          balanceAccount: true,
+          initialMessage: { text: "Stay on this account", attachments: [], accountPinned: true },
+        });
+        assert.equal(pinned.projection.runs[0]?.providerInstanceId, modelSelection.instanceId);
+        assert.equal(pinned.projection.runs[0]?.accountPinned, true);
         const cloud = yield* launches.launch({
           ...launchInput({ command: "command:private-cloud", thread: "thread:private-cloud" }),
           balanceAccount: true,

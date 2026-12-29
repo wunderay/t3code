@@ -271,7 +271,7 @@ export async function moveUnsentNewChats(
       if (sameMachine) {
         setNewChatTarget(moved, picks);
       } else {
-        const { modelSelection, attachments, ...rest } = picks;
+        const { modelSelection, pinnedInstanceId: _pinnedInstanceId, attachments, ...rest } = picks;
         const settings = {
           ...rest,
           ...(modelSelection && findModelOption(config, models, modelSelection)
@@ -345,7 +345,11 @@ function moveNewChatContent(
   if (fromKey in appAtomRegistry.get(composerDraftsAtom)) moveComposerDraft(fromKey, toKey);
   moveDraftAttachments(fromKey, toKey, to.environmentId);
   moveReviewComments(from, to);
-  const { modelSelection, ...settings } = appAtomRegistry.get(composerSettingsAtom(from));
+  const {
+    modelSelection,
+    pinnedInstanceId: _pinnedInstanceId,
+    ...settings
+  } = appAtomRegistry.get(composerSettingsAtom(from));
   const config = appAtomRegistry.get(serverEnvironment.configValueAtom(to.environmentId));
   // A model the machine lacks gives way to its default; what an unread machine has is unknown.
   const keepsModel =
@@ -547,6 +551,9 @@ export async function startNewChat(input: {
     attachments: input.attachments,
     title,
     modelSelection,
+    ...(settings.pinnedInstanceId === modelSelection.instanceId && settings.modelSelection
+      ? { accountPinned: true as const }
+      : {}),
     runtimeMode,
     interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
     projectId: project.id,

@@ -3243,6 +3243,206 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
   );
 
   it.effect.each([
+    { driver: "codex", enabled: true, pin: "none" },
+    { driver: "claudeAgent", enabled: true, pin: "none" },
+    { driver: "codex", enabled: true, pin: "parent" },
+    { driver: "codex", enabled: true, pin: "target" },
+    { driver: "codex", enabled: false, pin: "none" },
+  ] as const)(
+    "assigns concurrent delegateTask children across $driver accounts (enabled=$enabled, pin=$pin)",
+    ({ driver, enabled, pin }) =>
+      Effect.gen(function* () {
+        const ids = ["a", "b", "c"].map((id) => ProviderInstanceId.make(`${driver}-${id}`));
+        const [a, b, c] = ids as [ProviderInstanceId, ProviderInstanceId, ProviderInstanceId];
+        const model = "requested-review-model";
+        const options = [{ id: "reasoningEffort", value: "high" }];
+        const providers: ServerProvider[] = ids.map((instanceId, index) => ({
+          ...providerSnapshot({ instanceId, driver: ProviderDriverKind.make(driver) }),
+          auth: { status: "authenticated", email: `${instanceId}@example.test` },
+          // Each account has a different default; balancing must retain the requested model and options.
+          models: [
+            {
+              slug: `default-${instanceId}`,
+              name: "Account default",
+              isCustom: false,
+              capabilities: null,
+            },
+            {
+              slug: model,
+              name: "Requested review model",
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "reasoningEffort",
+                    label: "Effort",
+                    type: "select",
+                    options: [
+                      { id: "low", label: "Low", isDefault: true },
+                      { id: "high", label: "High" },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+          usageLimits: {
+            checkedAt: "2026-01-01T00:00:00.000Z",
+            credentialFingerprint: instanceId,
+            windows: [
+              {
+                id: "weekly",
+                kind: "weekly",
+                label: "Week",
+                usedPercent: [80, 10, 40][index]!,
+                resetsAt: "2099-01-01T00:00:00.000Z",
+              },
+            ],
+          },
+        }));
+        const assignments: ModelSelection[] = [];
+        const layer = layerIsolatedMcpEnvironment({
+          name: `mcp-account-dispatch-${driver}-${enabled}-${pin}`,
+          providers,
+          adapters: ids.map((id) => makeStubAdapter(id, ProviderDriverKind.make(driver))),
+          settings: {
+            balanceCodexAccounts: enabled && driver === "codex",
+            balanceClaudeAccounts: enabled && driver === "claudeAgent",
+            providerInstances: Object.fromEntries(ids.map((id) => [id, { driver, enabled: true }])),
+          },
+          wrapThreads: (real) => ({
+            ...real,
+            dispatch: (command) =>
+              real.dispatch(command).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    if (command.type === "delegated_task.request")
+                      assignments.push(command.modelSelection);
+                  }),
+                ),
+              ),
+          }),
+        });
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const caller: McpInvocationScope = {
+            ...scope,
+            thread: {
+              threadId: parentThreadId,
+              providerSessionId: "provider-session:mcp-providers",
+              providerInstanceId: a,
+            },
+          };
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("account-parent:create"),
+            threadId: parentThreadId,
+            projectId,
+            title: "Delegate account test",
+            modelSelection: { instanceId: a, model, options },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("account-parent:start"),
+            threadId: parentThreadId,
+            messageId: MessageId.make("account-parent:message"),
+            text: "Run six independent reviews.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            ...(pin === "parent" ? { accountPinned: true as const } : {}),
+          });
+          const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+          assert.equal(parent.runs[0]?.accountPinned, pin === "parent" ? true : undefined);
+          const requests = Array.from({ length: 6 }, (_, index) => ({
+            task: `Review part ${index}.`,
+            mode: "async" as const,
+            clientRequestId: `account-review-${index}`,
+            // Exercise both default inheritance and explicit provider/model requests.
+            ...(index < 3 && pin !== "target"
+              ? {}
+              : {
+                  target: {
+                    driverKind: ProviderDriverKind.make(driver),
+                    model,
+                    options,
+                    ...(pin === "target" ? { providerInstanceId: a } : {}),
+                  },
+                }),
+          }));
+          const results = yield* Effect.forEach(
+            requests,
+            (request) => mcp.delegateTask(caller, request),
+            { concurrency: "unbounded" },
+          );
+          const balanced = enabled && pin === "none";
+          assert.lengthOf(assignments, 6);
+          if (balanced) {
+            assert.deepEqual(
+              assignments.slice(0, 3).map((selection) => selection.instanceId),
+              [b, c, a],
+            );
+            assert.deepEqual(
+              ids.map(
+                (id) => assignments.filter((selection) => selection.instanceId === id).length,
+              ),
+              [2, 2, 2],
+            );
+          } else
+            assert.deepEqual(
+              assignments.map((selection) => selection.instanceId),
+              Array(6).fill(a),
+            );
+          for (const result of results) {
+            assert.isNotNull(result.childThreadId);
+            const child = yield* orchestrator.getThreadProjection(result.childThreadId!);
+            assert.deepEqual(child.thread.modelSelection, {
+              instanceId: child.thread.modelSelection.instanceId,
+              model,
+              options,
+            });
+            assert.deepEqual(child.runs[0]?.modelSelection, child.thread.modelSelection);
+            assert.equal(child.runs[0]?.accountPinned, pin === "none" ? undefined : true);
+          }
+          const originalChild = yield* orchestrator.getThreadProjection(results[0]!.childThreadId!);
+          // A receipt replay keeps its original child even after quota changes prefer another account.
+          providers[1] = {
+            ...providers[1]!,
+            usageLimits: {
+              ...providers[1]!.usageLimits!,
+              windows: [
+                {
+                  id: "weekly",
+                  kind: "weekly",
+                  label: "Week",
+                  usedPercent: 99,
+                  resetsAt: "2099-01-01T00:00:00.000Z",
+                },
+              ],
+            },
+          };
+          const retried = yield* mcp.delegateTask(caller, requests[0]!);
+          assert.equal(retried.taskId, results[0]!.taskId);
+          assert.equal(retried.childThreadId, results[0]!.childThreadId);
+          const replayedChild = yield* orchestrator.getThreadProjection(retried.childThreadId!);
+          assert.deepEqual(
+            replayedChild.thread.modelSelection,
+            originalChild.thread.modelSelection,
+          );
+          assert.lengthOf((yield* orchestrator.getThreadProjection(parentThreadId)).subagents, 6);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect.each([
     { name: "parent instance", parentEnabled: true, model: "gpt-5.4" },
     { name: "alternate instance", parentEnabled: false, model: "gpt-5.5" },
   ])(
