@@ -7,6 +7,7 @@ import { defineConfig, mergeConfig } from "vite-plus";
 
 import baseConfig from "../../vite.config.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { serverEntries } from "../../scripts/lib/server-entries.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
 import packageJson from "./package.json" with { type: "json" };
@@ -151,19 +152,7 @@ export default mergeConfig(
       ],
       // SEA embeds one entry; expose the workers as hidden subcommands.
       // Desktop precompiles server.mjs. Shared chunks can also be named server-<hash>.mjs.
-      entry: packBootstrap
-        ? ["src/bin.ts"]
-        : packExecutable
-          ? ["src/binMain.ts"]
-          : {
-              bin: "src/bin.ts",
-              server: "src/server.ts",
-              "claude-history-worker": "src/claude-history-worker.ts",
-              // For hot/LiveBuilds.ts, which runs both from a copy of this folder. Neither source
-              // may start with "#!": the banner below does.
-              "live-build": "src/hot/liveBuild.ts",
-              "install-client-patch": "../../scripts/install-client-patch.ts",
-            },
+      entry: packBootstrap ? ["src/bin.ts"] : packExecutable ? ["src/binMain.ts"] : serverEntries,
       outDir: packBootstrap ? "dist-exe" : packExecutable ? cliAssetDir : "dist",
       sourcemap: !packExecutable,
       // V8 keeps every loaded module's source resident.

@@ -45,6 +45,7 @@ import {
 import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
+import { serverEntries } from "./lib/server-entries.ts";
 import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -3620,7 +3621,7 @@ export const stageWindowsServerDist = Effect.fn("stageWindowsServerDist")(functi
         cwd: source,
         tsconfig: false,
         platform: "node",
-        input: ["./bin.mjs", "./server.mjs", "./claude-history-worker.mjs"],
+        input: Object.keys(serverEntries).map((name) => `./${name}.mjs`),
         external: (id) => !id.startsWith(".") && !path.isAbsolute(id),
         preserveEntrySignatures: "allow-extension",
         treeshake: false,
