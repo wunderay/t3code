@@ -835,7 +835,9 @@ export function useThreadComposerState(input: {
             {
               runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
               modelSelection,
-              accountPinned: draft.pinnedInstanceId === modelSelection.instanceId,
+              ...(draft.pinnedInstanceId === modelSelection.instanceId
+                ? { accountPinned: true }
+                : {}),
             },
           );
         });
@@ -1107,7 +1109,7 @@ export function useThreadComposerState(input: {
         {
           runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
           modelSelection,
-          accountPinned: draft.pinnedInstanceId === modelSelection.instanceId,
+          ...(draft.pinnedInstanceId === modelSelection.instanceId ? { accountPinned: true } : {}),
         },
       )
       .finally(() => {
