@@ -1081,6 +1081,7 @@ apps/server/src/provider/ProviderInstanceRegistryHydration.ts
 apps/server/src/provider/ProviderOrchestrationAdapterInfrastructure.test.ts
 apps/server/src/provider/ProviderOrchestrationAdapterInfrastructure.ts
 apps/server/src/provider/ProviderRegistry.test.ts
+apps/server/src/provider/ProviderRegistry.ts
 apps/server/src/provider/ThreadIsolationOverrideCleanup.test.ts
 apps/server/src/provider/ThreadIsolationOverrideCleanup.ts
 apps/server/src/provider/VendorCliInstallation.test.ts
@@ -1095,6 +1096,7 @@ apps/server/src/provider/codexLaunchArgs.ts
 apps/server/src/provider/keptInstallation.ts
 apps/server/src/provider/providerMaintenanceRunner.test.ts
 apps/server/src/provider/providerMaintenanceRunner.ts
+apps/server/src/provider/testUtils/providerRegistryMock.ts
 apps/server/src/provider/threadIsolation.integration.test.ts
 apps/server/src/provider/threadIsolation.test.ts
 apps/server/src/provider/threadIsolation.ts

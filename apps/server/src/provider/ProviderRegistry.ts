@@ -71,6 +71,10 @@ export class ProviderRegistry extends Context.Service<
   ProviderRegistry,
   {
     readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
+    /** Live registries can wait for already running startup checks without starting another probe. */
+    readonly afterInitialChecks?: (
+      ids: ReadonlyArray<ProviderInstanceId>,
+    ) => Effect.Effect<ReadonlyArray<ServerProvider>>;
     readonly preloadAdapter: (instanceId: ProviderInstanceId) => Effect.Effect<void>;
 
     readonly refresh: (
@@ -601,10 +605,10 @@ export const layer = Layer.effect(
       fallbackByInstance.set(source.instanceId, provider);
     }
     // Read after the snapshots: a snapshot read as awaiting is the pre-check placeholder.
-    const awaitingBootInstances = new Set<ProviderInstance>();
+    const awaitingBootInstances = new Map<ProviderInstance, Deferred.Deferred<void>>();
     for (const instance of bootInstances) {
       if (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false)) {
-        awaitingBootInstances.add(instance);
+        awaitingBootInstances.set(instance, yield* Deferred.make<void>());
       }
     }
 
@@ -848,6 +852,12 @@ export const layer = Layer.effect(
       source: SnapshotSource,
     ) {
       const providers = yield* upsertProviders([provider], { source });
+      // Release first turns only after readers can see the checked snapshot.
+      const ready = awaitingBootInstances.get(source.instance);
+      if (ready && !(yield* source.instance.snapshot.isAwaitingFirstCheck!)) {
+        awaitingBootInstances.delete(source.instance);
+        yield* Deferred.succeed(ready, undefined);
+      }
       yield* refreshCompatibility;
       return providers;
     });
@@ -1792,6 +1802,21 @@ export const layer = Layer.effect(
 
     return {
       getProviders: Ref.get(providersRef),
+      afterInitialChecks: Effect.fn("ProviderRegistry.afterInitialChecks")(function* (ids) {
+        const live = yield* Ref.get(liveSubsRef);
+        const pending = ids.flatMap((id) => {
+          const instance = live.get(id);
+          const ready = instance && awaitingBootInstances.get(instance);
+          return ready ? [Deferred.await(ready)] : [];
+        });
+        if (pending.length > 0) {
+          // A stuck CLI must never hold a turn indefinitely or cancel discovery for other clients.
+          yield* Effect.all(pending, { concurrency: "unbounded", discard: true }).pipe(
+            Effect.timeoutOption("3 seconds"),
+          );
+        }
+        return yield* Ref.get(providersRef);
+      }),
       refresh: (provider?: ProviderDriverKind) =>
         refresh(provider).pipe(Effect.catchCause(recoverRefreshFailure)),
       refreshInstance: (instanceId: ProviderInstanceId) =>
