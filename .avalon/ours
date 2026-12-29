@@ -1,4 +1,4 @@
-# upstream 34f0f06a614531d1e016364e39641bcf1c54bb7c
+# upstream 818ac07287d5dd761b5d95c9f4736851cd138900
 .avalon/ci.test.cjs
 .avalon/merge-catalogs.cjs
 .avalon/merge-catalogs.test.cjs
@@ -23,6 +23,8 @@
 .github/scripts/fork-release-version.test.cjs
 .github/scripts/fork-upstream-sync.sh
 .github/scripts/fork-upstream-sync.test.cjs
+.github/scripts/publish-release.cjs
+.github/scripts/publish-release.test.cjs
 .github/scripts/relay-state-output.test.cjs
 .github/workflows/agent-context-budget.yml
 .github/workflows/ci.yml
@@ -197,6 +199,7 @@ apps/mobile-nitro/src/features/settings/scheduledTaskDraft.ts
 apps/mobile-nitro/src/features/settings/scheduledTaskForm.ts
 apps/mobile-nitro/src/features/thread/AgentRequestCards.tsx
 apps/mobile-nitro/src/features/thread/ComposerSecretSheet.tsx
+apps/mobile-nitro/src/features/thread/LinkedThreadScreen.tsx
 apps/mobile-nitro/src/features/thread/McpApp.tsx
 apps/mobile-nitro/src/features/thread/NativeChildWorkSheet.tsx
 apps/mobile-nitro/src/features/thread/QueueSheet.tsx
@@ -204,7 +207,9 @@ apps/mobile-nitro/src/features/thread/ThreadGuestShareBar.tsx
 apps/mobile-nitro/src/features/thread/ThreadGuestShareScreen.tsx
 apps/mobile-nitro/src/features/thread/ThreadHandoffSheet.tsx
 apps/mobile-nitro/src/features/thread/ThreadScreen.tsx
+apps/mobile-nitro/src/features/thread/ThreadWorkspaceSheet.tsx
 apps/mobile-nitro/src/features/thread/Timeline.tsx
+apps/mobile-nitro/src/features/thread/composerLocalCommands.ts
 apps/mobile-nitro/src/features/thread/git/GitBranchesScreen.tsx
 apps/mobile-nitro/src/features/thread/threadToolbar.test.ts
 apps/mobile-nitro/src/features/thread/threadToolbar.ts
@@ -219,6 +224,8 @@ apps/mobile-nitro/src/navigation/navigationTabs.test.ts
 apps/mobile-nitro/src/navigation/navigationTabs.ts
 apps/mobile-nitro/src/navigation/rootNavigation.ts
 apps/mobile-nitro/src/routes.ts
+apps/mobile-nitro/src/state/composerAttachments.test.ts
+apps/mobile-nitro/src/state/composerDrafts.ts
 apps/mobile-nitro/src/state/environments.ts
 apps/mobile-nitro/src/state/forge.ts
 apps/mobile-nitro/src/state/newChat.test.ts
@@ -227,6 +234,8 @@ apps/mobile-nitro/src/state/preferences.logic.test.ts
 apps/mobile-nitro/src/state/preferences.logic.ts
 apps/mobile-nitro/src/state/server.ts
 apps/mobile-nitro/src/state/threadList.ts
+apps/mobile-nitro/src/state/threadOutbox.ts
+apps/mobile-nitro/src/state/threadRun.ts
 apps/mobile-nitro/src/state/threads.ts
 apps/mobile-nitro/src/ui/Button.tsx
 apps/mobile-nitro/src/ui/DragHandle.tsx
@@ -520,6 +529,7 @@ apps/mobile/src/features/threads/ComposerAttachmentButton.tsx
 apps/mobile/src/features/threads/DraftThreadHeader.tsx
 apps/mobile/src/features/threads/FeedbackRequestCard.tsx
 apps/mobile/src/features/threads/LinkRequestCard.tsx
+apps/mobile/src/features/threads/LinkedThreadSheet.tsx
 apps/mobile/src/features/threads/McpAppFullscreenScreen.tsx
 apps/mobile/src/features/threads/McpSignInSheet.test.tsx
 apps/mobile/src/features/threads/McpSignInSheet.tsx
@@ -616,7 +626,6 @@ apps/mobile/src/features/threads/useHandoffProject.tsx
 apps/mobile/src/features/threads/useStartSideChat.ts
 apps/mobile/src/features/threads/useSubmitAfterNativeImages.test.tsx
 apps/mobile/src/features/threads/useSubmitAfterNativeImages.ts
-apps/mobile/src/features/threads/useThreadGroupHeadingProps.ts
 apps/mobile/src/features/threads/useThreadList.ts
 apps/mobile/src/features/threads/useThreadRevert.ts
 apps/mobile/src/features/threads/useThreadTranscriptImport.ts
@@ -701,6 +710,8 @@ apps/mobile/src/state/browserProfileSessions.test.ts
 apps/mobile/src/state/browserProfileSessions.ts
 apps/mobile/src/state/coordinator.test.ts
 apps/mobile/src/state/coordinator.ts
+apps/mobile/src/state/edit-pending-thread-message.ts
+apps/mobile/src/state/entities.ts
 apps/mobile/src/state/peerLinks.ts
 apps/mobile/src/state/preferences.ts
 apps/mobile/src/state/preview.ts
@@ -712,16 +723,20 @@ apps/mobile/src/state/promptStash.test.ts
 apps/mobile/src/state/promptStash.ts
 apps/mobile/src/state/queries.debounce.test.tsx
 apps/mobile/src/state/queries.ts
+apps/mobile/src/state/queued-run-edit.test.ts
+apps/mobile/src/state/queued-run-edit.ts
 apps/mobile/src/state/review.ts
 apps/mobile/src/state/server.ts
 apps/mobile/src/state/settingsSync.ts
 apps/mobile/src/state/shell.ts
 apps/mobile/src/state/textGenerators.test.ts
 apps/mobile/src/state/textGenerators.ts
+apps/mobile/src/state/thread-model-selection.ts
 apps/mobile/src/state/thread-outbox-model.ts
 apps/mobile/src/state/thread-outbox.test.ts
 apps/mobile/src/state/thread-task-permissions.test.ts
 apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts
+apps/mobile/src/state/threadOutboxDelivery.test.ts
 apps/mobile/src/state/threadOutboxDelivery.ts
 apps/mobile/src/state/threads.ts
 apps/mobile/src/state/use-composer-drafts.test.ts
@@ -893,7 +908,9 @@ apps/server/src/mcp/McpToolExposure.ts
 apps/server/src/mcp/OrchestratorMcpService.schedules.test.ts
 apps/server/src/mcp/OrchestratorMcpService.test.ts
 apps/server/src/mcp/OrchestratorMcpService.ts
+apps/server/src/mcp/OrchestratorMcpToolkit.integration.test.ts
 apps/server/src/mcp/PreviewAutomationBroker.ts
+apps/server/src/mcp/advertisedJsonSchema.test.ts
 apps/server/src/mcp/coordinatorRole.test.ts
 apps/server/src/mcp/coordinatorRole.ts
 apps/server/src/mcp/localMcpAuthority.ts
@@ -942,6 +959,8 @@ apps/server/src/orchestration-v2/CheckpointService.test.ts
 apps/server/src/orchestration-v2/CheckpointService.ts
 apps/server/src/orchestration-v2/CommandOutputHub.ts
 apps/server/src/orchestration-v2/ContextHandoffBudget.test.ts
+apps/server/src/orchestration-v2/ContextHandoffService.test.ts
+apps/server/src/orchestration-v2/ContextHandoffService.ts
 apps/server/src/orchestration-v2/DelegateLaunches.ts
 apps/server/src/orchestration-v2/EffectOutbox.test.ts
 apps/server/src/orchestration-v2/EffectOutbox.ts
@@ -950,6 +969,7 @@ apps/server/src/orchestration-v2/EventSink.ts
 apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts
 apps/server/src/orchestration-v2/Orchestrator.ts
 apps/server/src/orchestration-v2/PendingSettleScripts.ts
+apps/server/src/orchestration-v2/ProjectionControlReads.test.ts
 apps/server/src/orchestration-v2/ProjectionStore.test.ts
 apps/server/src/orchestration-v2/ProjectionStore.ts
 apps/server/src/orchestration-v2/ProviderCommitBatch.test.ts
@@ -976,10 +996,14 @@ apps/server/src/orchestration-v2/ThreadImportService.ts
 apps/server/src/orchestration-v2/ThreadLaunchService.test.ts
 apps/server/src/orchestration-v2/ThreadLaunchService.ts
 apps/server/src/orchestration-v2/ThreadManagementService.ts
+apps/server/src/orchestration-v2/ThreadSearch.test.ts
+apps/server/src/orchestration-v2/ThreadSearch.ts
 apps/server/src/orchestration-v2/ThreadSettlementService.ts
 apps/server/src/orchestration-v2/ThreadViewers.ts
 apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.test.ts
 apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.ts
+apps/server/src/orchestration-v2/messageSearchIndex.ts
+apps/server/src/orchestration-v2/restartSteerPrompt.ts
 apps/server/src/orchestration-v2/runtimeLayer.test.ts
 apps/server/src/orchestration-v2/runtimeLayer.ts
 apps/server/src/peer/PeerClientPairing.test.ts
@@ -1077,6 +1101,7 @@ apps/server/src/provider/threadIsolation.ts
 apps/server/src/provider/threadIsolation.windows-live.test.ts
 apps/server/src/provider/windowsSandbox.test.ts
 apps/server/src/provider/windowsSandbox.ts
+apps/server/src/provider/windowsSandboxSignIn.ts
 apps/server/src/pullRequest/PullRequestReviewGuideService.test.ts
 apps/server/src/pullRequest/PullRequestReviewGuideService.ts
 apps/server/src/pullRequest/PullRequestService.test.ts
@@ -1208,6 +1233,7 @@ apps/web/src/components/CommandPalette.tsx
 apps/web/src/components/CommandPaletteLookups.ts
 apps/web/src/components/CommandPaletteProjectItems.tsx
 apps/web/src/components/CommandPaletteSettingsItems.tsx
+apps/web/src/components/CommandPaletteThreadActions.tsx
 apps/web/src/components/ComposerContextLabel.tsx
 apps/web/src/components/ConfirmDialogHost.tsx
 apps/web/src/components/CoordinatorDashboard.tsx
@@ -1227,8 +1253,6 @@ apps/web/src/components/PersistentThreadTerminals.tsx
 apps/web/src/components/ProjectEnvironmentBadge.tsx
 apps/web/src/components/ProjectMonogram.tsx
 apps/web/src/components/Sidebar.browser.test.tsx
-apps/web/src/components/Sidebar.logic.test.ts
-apps/web/src/components/Sidebar.logic.ts
 apps/web/src/components/Sidebar.tsx
 apps/web/src/components/TailnetAutoConnectCoordinator.tsx
 apps/web/src/components/ThreadGroupDialog.tsx
@@ -1245,6 +1269,7 @@ apps/web/src/components/WorktreeRepositoriesControl.tsx
 apps/web/src/components/auth/PairingRouteSurface.tsx
 apps/web/src/components/chat/BillingPriorityDialog.tsx
 apps/web/src/components/chat/ChatComposer.tsx
+apps/web/src/components/chat/ChatHeader.browser.test.tsx
 apps/web/src/components/chat/ChatHeader.tsx
 apps/web/src/components/chat/CommandOutputPanel.tsx
 apps/web/src/components/chat/ComposerAttachmentStrip.browser.test.tsx
@@ -1276,6 +1301,8 @@ apps/web/src/components/chat/PersonalizationPicker.tsx
 apps/web/src/components/chat/ProviderInstanceIcon.tsx
 apps/web/src/components/chat/ProviderModelPicker.browser.test.tsx
 apps/web/src/components/chat/ProviderModelPicker.tsx
+apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx
+apps/web/src/components/chat/QueuedRunsControl.tsx
 apps/web/src/components/chat/RightPanelSurfaceContent.tsx
 apps/web/src/components/chat/SideThreadPane.tsx
 apps/web/src/components/chat/SubagentGroupCard.logic.test.ts
@@ -1306,6 +1333,7 @@ apps/web/src/components/chat/pendingDraftWork.ts
 apps/web/src/components/chat/pendingKeys.ts
 apps/web/src/components/chat/preparingComposerImages.ts
 apps/web/src/components/chat/threadSelections.ts
+apps/web/src/components/chat/timelineMinimapItems.ts
 apps/web/src/components/chat/timelineScrollAnchoring.ts
 apps/web/src/components/chat/useComposerProviderModel.ts
 apps/web/src/components/chat/useComposerResume.ts
@@ -1369,8 +1397,6 @@ apps/web/src/components/pullRequest/usePullRequestListView.ts
 apps/web/src/components/settings/AccessClientsSettings.tsx
 apps/web/src/components/settings/AcpRegistryIcon.test.ts
 apps/web/src/components/settings/AcpRegistryIcon.tsx
-apps/web/src/components/settings/AcpRegistrySearchStep.tsx
-apps/web/src/components/settings/AddCodexAccountDialog.tsx
 apps/web/src/components/settings/AddEnvironmentDialog.tsx
 apps/web/src/components/settings/AddProviderAccountDialog.browser.test.tsx
 apps/web/src/components/settings/AddProviderAccountDialog.tsx
@@ -1416,14 +1442,14 @@ apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts
 apps/web/src/components/settings/ProjectSettingsPanel.tsx
 apps/web/src/components/settings/ProjectsSettings.tsx
 apps/web/src/components/settings/ProviderAuthenticationSection.tsx
-apps/web/src/components/settings/ProviderInstanceCard.tsx
+apps/web/src/components/settings/ProviderEnvironmentSection.tsx
+apps/web/src/components/settings/ProviderInstanceDetail.tsx
 apps/web/src/components/settings/ProviderSettingsForm.tsx
 apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx
 apps/web/src/components/settings/ProviderSettingsPanel.tsx
 apps/web/src/components/settings/ProviderSignInLink.logic.test.ts
 apps/web/src/components/settings/ProviderSignInLink.logic.ts
 apps/web/src/components/settings/ProviderSignInLink.tsx
-apps/web/src/components/settings/ProviderWizardAuthenticationStep.tsx
 apps/web/src/components/settings/RepairSettings.browser.test.tsx
 apps/web/src/components/settings/RepairSettings.tsx
 apps/web/src/components/settings/ResourceTelemetryDiagnostics.logic.ts
@@ -1470,7 +1496,6 @@ apps/web/src/components/sidebar/SidebarChrome.tsx
 apps/web/src/components/sidebar/SidebarHostPressureWarning.tsx
 apps/web/src/components/sidebar/SidebarLoadingRows.tsx
 apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
-apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 apps/web/src/components/sidebar/SidebarThreadRow.tsx
 apps/web/src/components/sidebar/dismissAllAttention.ts
 apps/web/src/components/sidebar/mainAppLocation.ts
@@ -1523,6 +1548,7 @@ apps/web/src/hooks/useThreadActionMenu.ts
 apps/web/src/hooks/useThreadActions.permissions.test.ts
 apps/web/src/hooks/useThreadActions.ts
 apps/web/src/hooks/useThreadCloudRun.ts
+apps/web/src/hooks/useThreadIsolationOverride.ts
 apps/web/src/i18n/translations/de.json
 apps/web/src/i18n/translations/en.json
 apps/web/src/i18n/translations/es.json
@@ -1661,6 +1687,7 @@ evals/mcp-tool-use/README.md
 evals/mcp-tool-use/backgroundWait.ts
 evals/mcp-tool-use/cases/coordinator.ndjson
 evals/mcp-tool-use/cases/orchestration.ndjson
+evals/mcp-tool-use/cases/threads-vs-tasks.ndjson
 evals/mcp-tool-use/run.ts
 evals/package.json
 evals/shared/chat.ts
@@ -1720,6 +1747,7 @@ packages/client-runtime/src/mcpFailureDismissals.ts
 packages/client-runtime/src/modelTraits.test.ts
 packages/client-runtime/src/modelTraits.ts
 packages/client-runtime/src/newProvider.ts
+packages/client-runtime/src/operations/commands.test.ts
 packages/client-runtime/src/operations/commands.ts
 packages/client-runtime/src/projectProviderOverrides.test.ts
 packages/client-runtime/src/projectProviderOverrides.ts
@@ -1733,6 +1761,7 @@ packages/client-runtime/src/providerSettingsForm.ts
 packages/client-runtime/src/providerStatus.ts
 packages/client-runtime/src/pullRequestList.ts
 packages/client-runtime/src/pullRequestProjectFilter.ts
+packages/client-runtime/src/queuedRunEdit.ts
 packages/client-runtime/src/rpc/client.test.ts
 packages/client-runtime/src/rpc/client.ts
 packages/client-runtime/src/rpc/session.ts
@@ -1784,8 +1813,6 @@ packages/client-runtime/src/state/threadExecution.test.ts
 packages/client-runtime/src/state/threadExecution.ts
 packages/client-runtime/src/state/threadFamilySort.test.ts
 packages/client-runtime/src/state/threadFamilySort.ts
-packages/client-runtime/src/state/threadGroups.test.ts
-packages/client-runtime/src/state/threadGroups.ts
 packages/client-runtime/src/state/threadHistoryController.test.ts
 packages/client-runtime/src/state/threadHistoryController.ts
 packages/client-runtime/src/state/threadHistoryMerge.test.ts
@@ -1795,7 +1822,6 @@ packages/client-runtime/src/state/threadRelationships.ts
 packages/client-runtime/src/state/threadRepositories.test.ts
 packages/client-runtime/src/state/threadRepositories.ts
 packages/client-runtime/src/state/threadRevert.ts
-packages/client-runtime/src/state/threadState.ts
 packages/client-runtime/src/state/threads-sync.test.ts
 packages/client-runtime/src/state/updateScreen.test.ts
 packages/client-runtime/src/state/updateScreen.ts
@@ -1815,6 +1841,7 @@ packages/client-runtime/src/toolbars.test.ts
 packages/client-runtime/src/toolbars.ts
 packages/client-runtime/src/usageSources.test.ts
 packages/client-runtime/src/usageSources.ts
+packages/client-runtime/src/userMessage.ts
 packages/client-runtime/src/work-log/threadFeed.test.ts
 packages/client-runtime/src/work-log/threadFeed.ts
 packages/client-runtime/src/workflows.test.ts
@@ -1888,6 +1915,7 @@ packages/provider-muse/src/server/sdk.ts
 packages/provider-opencode/package.json
 packages/provider-opencode/src/server/OllamaRuntime.test.ts
 packages/provider-opencode/src/server/OllamaRuntime.ts
+packages/provider-opencode/src/server/OpenCodeRuntime.environment.test.ts
 packages/provider-opencode/src/server/OpenCodeRuntime.isolation.test.ts
 packages/provider-opencode/src/server/OpenCodeRuntime.ts
 packages/provider-opencode/src/server/OpenCodeServerOwner.ts
@@ -1908,6 +1936,9 @@ packages/shared/src/cliRelease.test.ts
 packages/shared/src/cliRelease.ts
 packages/shared/src/clientSwap.ts
 packages/shared/src/codexAuthCallback.ts
+packages/shared/src/composerContextClipboard.test.ts
+packages/shared/src/composerContextClipboard.ts
+packages/shared/src/composerContextReferences.ts
 packages/shared/src/favicon.test.ts
 packages/shared/src/favicon.ts
 packages/shared/src/keybindings.ts
@@ -1934,6 +1965,7 @@ packages/shared/src/shell.ts
 packages/shared/src/syncedBackgroundImage.ts
 packages/shared/src/testing/providerEnv.ts
 packages/shared/src/themePalettes.ts
+packages/shared/src/threadFindText.ts
 packages/shared/src/toolActivity.ts
 packages/shared/src/usageLimits.test.ts
 packages/shared/src/usageLimits.ts
