@@ -3243,21 +3243,25 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
   );
 
   it.effect.each([
-    { driver: "codex", enabled: true, pin: "none" },
-    { driver: "claudeAgent", enabled: true, pin: "none" },
-    { driver: "codex", enabled: true, pin: "parent" },
-    { driver: "codex", enabled: true, pin: "target" },
-    { driver: "codex", enabled: false, pin: "none" },
+    { driver: "codex", enabled: true, pin: "none", legacy: false },
+    { driver: "claudeAgent", enabled: true, pin: "none", legacy: false },
+    { driver: "codex", enabled: true, pin: "parent", legacy: false },
+    { driver: "codex", enabled: true, pin: "target", legacy: false },
+    { driver: "codex", enabled: false, pin: "none", legacy: false },
+    { driver: "codex", enabled: true, pin: "none", legacy: true },
+    { driver: "codex", enabled: true, pin: "parent", legacy: true },
   ] as const)(
-    "assigns concurrent delegateTask children across $driver accounts (enabled=$enabled, pin=$pin)",
-    ({ driver, enabled, pin }) =>
+    "assigns concurrent delegateTask children across $driver accounts (enabled=$enabled, pin=$pin, legacy=$legacy)",
+    ({ driver, enabled, pin, legacy }) =>
       Effect.gen(function* () {
         const ids = ["a", "b", "c"].map((id) => ProviderInstanceId.make(`${driver}-${id}`));
         const [a, b, c] = ids as [ProviderInstanceId, ProviderInstanceId, ProviderInstanceId];
         const model = "requested-review-model";
         const options = [{ id: "reasoningEffort", value: "high" }];
         const requested =
-          driver === "codex" ? [...options, { id: "serviceTier", value: "priority" }] : options;
+          driver === "codex"
+            ? [...options, { id: "serviceTier", value: legacy ? "default" : "priority" }]
+            : options;
         const providers: ServerProvider[] = ids.map((instanceId, index) => ({
           ...providerSnapshot({ instanceId, driver: ProviderDriverKind.make(driver) }),
           auth: { status: "authenticated", email: `${instanceId}@example.test` },
@@ -3360,7 +3364,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             threadId: parentThreadId,
             projectId,
             title: "Delegate account test",
-            modelSelection: { instanceId: a, model, options },
+            modelSelection: {
+              instanceId: a,
+              model,
+              options: legacy ? [...options, { id: "fastMode", value: true }] : options,
+            },
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
@@ -3380,22 +3388,32 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           });
           const parent = yield* orchestrator.getThreadProjection(parentThreadId);
           assert.equal(parent.runs[0]?.accountPinned, pin === "parent" ? true : undefined);
-          const requests = Array.from({ length: 6 }, (_, index) => ({
-            task: `Review part ${index}.`,
-            mode: "async" as const,
-            clientRequestId: `account-review-${index}`,
-            // Exercise both default inheritance and explicit provider/model requests.
-            ...(index < 3 && pin !== "target"
-              ? {}
-              : {
-                  target: {
-                    driverKind: ProviderDriverKind.make(driver),
-                    model,
-                    options: requested,
-                    ...(pin === "target" ? { providerInstanceId: a } : {}),
-                  },
-                }),
-          }));
+          if (legacy)
+            assert.deepEqual(parent.thread.modelSelection.options, [
+              ...options,
+              { id: "fastMode", value: true },
+            ]);
+          const requests: Array<Parameters<typeof mcp.delegateTask>[1]> = Array.from(
+            { length: 6 },
+            (_, index) => ({
+              task: `Review part ${index}.`,
+              mode: "async" as const,
+              clientRequestId: `account-review-${index}`,
+              // Exercise both default inheritance and explicit provider/model requests.
+              ...(index < 3 && pin !== "target"
+                ? legacy && index === 2
+                  ? { target: { options: [] } }
+                  : {}
+                : {
+                    target: {
+                      driverKind: ProviderDriverKind.make(driver),
+                      model,
+                      options: requested,
+                      ...(pin === "target" ? { providerInstanceId: a } : {}),
+                    },
+                  }),
+            }),
+          );
           const results = yield* Effect.forEach(
             requests,
             (request) => mcp.delegateTask(caller, request),
@@ -3424,8 +3442,9 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             const child = yield* orchestrator.getThreadProjection(result.childThreadId!);
             const { instanceId } = child.thread.modelSelection;
             // Moving to B must not pick up its configured Fast speed. C may keep its slower Flex.
-            const implicit =
-              driver === "codex" && instanceId === b
+            const implicit = legacy
+              ? [...options, { id: "serviceTier", value: "priority" }]
+              : driver === "codex" && instanceId === b
                 ? [...options, { id: "serviceTier", value: "default" }]
                 : options;
             assert.deepEqual(child.thread.modelSelection, {
@@ -3435,6 +3454,20 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             });
             assert.deepEqual(child.runs[0]?.modelSelection, child.thread.modelSelection);
             assert.equal(child.runs[0]?.accountPinned, pin === "none" ? undefined : true);
+          }
+          if (legacy) {
+            const capabilities = yield* mcp.capabilities(caller);
+            assert.deepEqual(capabilities.inheritedOptions, [
+              ...options,
+              { id: "serviceTier", value: "priority" },
+            ]);
+            assert.equal(
+              capabilities.providers
+                .find((provider) => provider.providerInstanceId === a)
+                ?.models.find((candidate) => candidate.id === model)
+                ?.options?.find((option) => option.id === "serviceTier")?.default,
+              "priority",
+            );
           }
           const originalChild = yield* orchestrator.getThreadProjection(results[0]!.childThreadId!);
           // A receipt replay keeps its original child even after quota changes prefer another account.
@@ -4921,6 +4954,24 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             },
           },
           {
+            name: "an explicit inherited Standard tier outranks the older Fast toggle",
+            parent: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [
+                { id: "fastMode", value: true },
+                { id: "serviceTier", value: "default" },
+              ],
+            },
+            target: {},
+            inheritedOptions: [{ id: "serviceTier", value: "default" }],
+            expected: {
+              instanceId: codexInstanceId,
+              model: "config-fast",
+              options: [{ id: "serviceTier", value: "default" }],
+            },
+          },
+          {
             name: "clearing options does not fall back to a configured Fast tier",
             parent: {
               instanceId: codexInstanceId,
@@ -5065,7 +5116,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           yield* Effect.gen(function* () {
             const service = yield* OrchestratorMcpService.OrchestratorMcpService;
             const capabilities = yield* service.capabilities(scope);
-            assert.deepEqual(capabilities.inheritedOptions, parent.options ?? []);
+            assert.deepEqual(
+              capabilities.inheritedOptions,
+              "inheritedOptions" in testCase ? testCase.inheritedOptions : (parent.options ?? []),
+            );
             const advertised = capabilities.providers[0]?.models.find(
               ({ id }) => id === "config-fast",
             )?.options;
