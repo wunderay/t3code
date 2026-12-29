@@ -1185,6 +1185,7 @@ apps/server/src/workspace/workspaceLease.ts
 apps/server/src/worktreesDirectory.ts
 apps/server/src/ws.test.ts
 apps/server/src/ws.ts
+apps/server/stories/QueueAndHolds.story.ts
 apps/server/stories/SelectionRestart.story.ts
 apps/server/testkit/CheckpointFixtures.ts
 apps/server/testkit/LiveBuildHost.ts
@@ -1822,6 +1823,7 @@ packages/client-runtime/src/state/threadRelationships.ts
 packages/client-runtime/src/state/threadRepositories.test.ts
 packages/client-runtime/src/state/threadRepositories.ts
 packages/client-runtime/src/state/threadRevert.ts
+packages/client-runtime/src/state/threadState.ts
 packages/client-runtime/src/state/threads-sync.test.ts
 packages/client-runtime/src/state/updateScreen.test.ts
 packages/client-runtime/src/state/updateScreen.ts
