@@ -164,6 +164,19 @@ test("ci tests: the compiler check covers the changed components, or ours, or al
   assert.deepStrictEqual(covered({ ours: [check, "apps/mobile/src/b.tsx"] }), names.slice(2));
 });
 
+test("ci tests: check the managed policy baseline when the settings contract changes", () => {
+  const policy = "src/policy/ManagedPolicy.test.ts";
+  const files = { ["apps/server/" + policy]: "", "apps/server/src/a.test.ts": "" };
+  const run = (file) =>
+    starts("server_tests_near", {
+      near: "t3\tapps/server/src/a.test.ts\n",
+      files,
+      changed: [file],
+    });
+  assert.deepStrictEqual(run("packages/contracts/src/settings.ts"), ["src/a.test.ts", policy]);
+  assert.deepStrictEqual(run("apps/server/src/a.ts"), ["src/a.test.ts"]);
+});
+
 test("ci tests: the server's near ones that exist and need no Chromium, on a sync all of ours, and with a gate change those near the rest", () => {
   const files = {
     "apps/server/src/a.test.ts": "",
