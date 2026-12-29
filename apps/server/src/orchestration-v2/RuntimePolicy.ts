@@ -152,7 +152,6 @@ export const layerFromProjectStore: Layer.Layer<
   never,
   | ProjectStore.ProjectStoreV2
   | ProviderInstanceRegistry.ProviderInstanceRegistry
-  | ProviderRegistry.ProviderRegistry
   | ServerSettings.ServerSettingsService
   | WorkspaceFolders.WorkspaceFolders
   | FileSystem.FileSystem
@@ -200,7 +199,9 @@ export const layerFromProjectStore: Layer.Layer<
     const threadIsolation = yield* ThreadIsolation.ThreadIsolation;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-    const providers = yield* ProviderRegistry.ProviderRegistry;
+    const providers = Option.getOrUndefined(
+      yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
+    );
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const { managedPolicy } = serverSettings;
@@ -334,6 +335,7 @@ export const layerFromProjectStore: Layer.Layer<
         // Native children inherit one login. Only route through T3 when another can run this model.
         const balanceSubagents =
           !input.accountPinned &&
+          providers !== undefined &&
           settings !== undefined &&
           instance !== undefined &&
           accountBalancingEnabled(settings, instance.driverKind) &&

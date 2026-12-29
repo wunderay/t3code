@@ -17,7 +17,6 @@ import {
 } from "./presentation.ts";
 import { type EnvironmentShellSummary, shellErrorText } from "./shell.ts";
 
-export { isEnvironmentShellPending } from "./environmentShells.ts";
 export type { EnvironmentConnectionSummary as WorkspaceEnvironment } from "./presentation.ts";
 
 export interface WorkspaceConnectionState {
