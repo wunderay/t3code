@@ -60,6 +60,7 @@ import {
   CoordinatorBuildOutputMissingError,
   coordinatorExecutableName,
 } from "./build-desktop-artifact.ts";
+import { serverEntries } from "./lib/server-entries.ts";
 import {
   ReleasePackageManifestError,
   releasePackageFiles,
@@ -870,6 +871,33 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const requireFromStage = NodeModule.createRequire(path.join(stage, "server.cjs"));
         assert.equal(requireFromStage("undici").name, "EnvHttpProxyAgent");
         assert.equal(yield* fs.readFileString(original), source);
+      }),
+    ),
+  );
+
+  it.effect("stages Windows live-build entries by name and rejects unreachable modules", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const source = path.join(root, "shared");
+        const stage = path.join(root, "stage");
+        const archive = path.join(root, "server.asar");
+        yield* fs.makeDirectory(source);
+        for (const name of Object.keys(serverEntries)) {
+          yield* fs.writeFileString(
+            path.join(source, name + ".mjs"),
+            `export const entry = "${name}";`,
+          );
+        }
+        yield* stageWindowsServerDist(source, stage, archive);
+        for (const name of ["live-build", "install-client-patch"]) {
+          assert.include(yield* fs.readFileString(path.join(stage, name + ".mjs")), name);
+        }
+        yield* fs.writeFileString(path.join(source, "orphan.mjs"), "export const orphan = true;");
+        const error = yield* stageWindowsServerDist(source, stage, archive).pipe(Effect.flip);
+        assert.include(String(error.cause), "Windows server entries do not reach orphan.mjs");
       }),
     ),
   );

@@ -2005,6 +2005,7 @@ scripts/lib/brand-assets.ts
 scripts/lib/cli-external-packages.ts
 scripts/lib/server-compile-cache.test.ts
 scripts/lib/server-compile-cache.ts
+scripts/lib/server-entries.ts
 scripts/mobile-parity.test.ts
 scripts/prepare-server-compile-cache.cjs
 scripts/scenarios/android-release.ts
