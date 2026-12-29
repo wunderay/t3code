@@ -356,7 +356,7 @@ it("moves the unsent review note with the draft to the other machine", async () 
 
 const threadModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 const pickedModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
-const beginModelEdit = (threadId: string) => {
+const beginModelEdit = (threadId: string, accountPinned = false) => {
   appAtomRegistry.set(detail, { projection: { runs: [{ id: runId, status: "queued" }] } });
   const target = { environmentId: ref.environmentId, threadId: ThreadId.make(threadId) };
   beginQueuedRunEdit(target, {
@@ -366,6 +366,7 @@ const beginModelEdit = (threadId: string) => {
     existingAttachments: [],
     modelSelection: threadModel,
     followsThreadSelection: true,
+    accountPinned,
   });
   return target;
 };
@@ -374,19 +375,44 @@ it("saves a model picked in a queued edit on the message, not the thread", async
   const target = beginModelEdit("model-save");
   expect(await saveQueuedRunEdit(target, "changed", [], [])).toBeNull();
   expect(savedEditInput.current).not.toHaveProperty("modelSelection");
+  expect(savedEditInput.current).not.toHaveProperty("accountPinned");
 
   beginModelEdit("model-save");
   selectComposerModel(target, pickedModel, true);
   expect(await saveQueuedRunEdit(target, "changed", [], [])).toBeNull();
-  expect(savedEditInput.current).toMatchObject({ modelSelection: pickedModel });
+  expect(savedEditInput.current).toMatchObject({
+    modelSelection: pickedModel,
+    accountPinned: true,
+  });
   expect(selectThreadModel).not.toHaveBeenCalled();
 });
 
 it("returns the picked model with the edit's text when the run starts", () => {
   const target = beginModelEdit("model-recovery");
-  selectComposerModel(target, pickedModel);
+  selectComposerModel(target, pickedModel, true);
   setComposerDraftText(composerDraftKey(target), "changed");
 
   appAtomRegistry.set(detail, { projection: { runs: [{ id: runId, status: "running" }] } });
-  expect(setComposerModelSelection).toHaveBeenCalledWith(target, pickedModel);
+  expect(setComposerModelSelection).toHaveBeenCalledWith(target, pickedModel, true);
 });
+
+it.each([
+  { initial: false, picked: true },
+  { initial: true, picked: false },
+  { initial: true, picked: undefined },
+  { initial: false, picked: undefined },
+])(
+  "saves account intent for an unchanged queued model ($initial → $picked)",
+  async ({ initial, picked }) => {
+    const target = beginModelEdit(`pin-${initial}-${picked}`, initial);
+    if (picked !== undefined) selectComposerModel(target, threadModel, picked);
+    expect(await saveQueuedRunEdit(target, "changed", [], [])).toBeNull();
+    if (picked === undefined) expect(savedEditInput.current).not.toHaveProperty("accountPinned");
+    else
+      expect(savedEditInput.current).toMatchObject({
+        modelSelection: threadModel,
+        accountPinned: picked,
+      });
+    expect(selectThreadModel).not.toHaveBeenCalled();
+  },
+);

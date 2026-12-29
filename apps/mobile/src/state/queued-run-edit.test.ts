@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as Atom from "effect/reactivity/Atom";
-import { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import { ChatAttachmentId, type ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
   ComposerContextId,
   type ComposerContextRecord,
   type OrchestrationMessageContext,
 } from "@t3tools/contracts/composerContext";
+import { mSource } from "gt-react-native";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { selectThreadModel } from "./thread-model-selection";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { appAtomRegistry } from "./atom-registry";
 import { startComposerDraftOperation } from "./composerDraftOperations";
@@ -23,6 +26,7 @@ import {
   getComposerDraftSnapshot,
   setComposerDraftText,
   waitForComposerDraftsLoaded,
+  updateComposerDraftSettings,
 } from "./use-composer-drafts";
 
 vi.mock("../components/ui/Dialog", () => ({ alert: vi.fn() }));
@@ -227,4 +231,62 @@ describe("beginQueuedRunEdit", () => {
       "That message already started, so the edit was discarded.",
     );
   });
+});
+
+it.each([
+  { initial: false, picked: true, changedModel: false },
+  { initial: true, picked: false, changedModel: false },
+  { initial: false, picked: true, changedModel: true },
+  { initial: true, picked: undefined, changedModel: false },
+  { initial: false, picked: undefined, changedModel: false },
+])(
+  "keeps queued account intent separate from the live draft ($initial → $picked, model $changedModel)",
+  ({ initial, picked, changedModel }) => {
+    const ref = {
+      environmentId: EnvironmentId.make("env-queue-pin"),
+      threadId: ThreadId.make(`${initial}-${picked}-${changedModel}`),
+    };
+    const threadKey = `${ref.environmentId}:${ref.threadId}`;
+    const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+    const runs = Atom.make([{ id: RunId.make("run-1"), status: "queued" }]);
+    updateComposerDraftSettings(threadKey, { pinnedInstanceId: "live-account" });
+    beginQueuedRunEdit(
+      threadKey,
+      { ...edit([]), modelSelection, followsThreadSelection: true, accountPinned: initial },
+      runs,
+    );
+    if (picked !== undefined)
+      selectThreadModel(
+        { ...ref, draftKey: queuedEditDraftKey(threadKey, RunId.make("run-1")) },
+        { ...modelSelection, model: changedModel ? "gpt-5.5" : modelSelection.model },
+        mSource,
+        picked,
+      );
+    const current = getQueuedRunEdit(threadKey)!;
+    expect(current.pickedAccountPinned ?? current.accountPinned).toBe(picked ?? initial);
+    const payload = resolveQueuedEditPayload({
+      edit: current,
+      draftContext: undefined,
+      draftAttachments: [],
+      uploaded: [],
+    });
+    if (picked === undefined) expect(payload).not.toHaveProperty("accountPinned");
+    else expect(payload).toHaveProperty("accountPinned", picked);
+    expect(getComposerDraftSnapshot(threadKey).pinnedInstanceId).toBe("live-account");
+  },
+);
+
+it("clears a live draft's account pin without editing its queued turn", () => {
+  const ref = {
+    environmentId: EnvironmentId.make("env-live-pin"),
+    threadId: ThreadId.make("thread"),
+  };
+  const threadKey = `${ref.environmentId}:${ref.threadId}`;
+  const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+  selectThreadModel(ref, selection, mSource, true);
+  expect(getComposerDraftSnapshot(threadKey).pinnedInstanceId).toBe(selection.instanceId);
+  selectThreadModel(ref, selection, mSource);
+  expect(getComposerDraftSnapshot(threadKey).pinnedInstanceId).toBe(selection.instanceId);
+  selectThreadModel(ref, selection, mSource, false);
+  expect(getComposerDraftSnapshot(threadKey).pinnedInstanceId).toBeUndefined();
 });

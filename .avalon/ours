@@ -925,6 +925,7 @@ apps/server/src/mcp/toolkits/orchestrator/handlers.ts
 apps/server/src/mcp/toolkits/orchestrator/tools.ts
 apps/server/src/mcp/toolkits/project/handlers.test.ts
 apps/server/src/mcp/toolkits/project/handlers.ts
+apps/server/src/mcp/toolkits/thread/handlers.test.ts
 apps/server/src/mcp/toolkits/thread/handlers.ts
 apps/server/src/mcp/toolkits/thread/tools.ts
 apps/server/src/mcpApps/McpAppRequests.ts
@@ -1197,6 +1198,7 @@ apps/server/testkit/ServerGeneration.ts
 apps/server/testkit/ServerGenerationsRunner.ts
 apps/server/testkit/fixtures/shared.ts
 apps/server/testkit/story/StubAdapter.ts
+apps/server/testkit/story/ThreadCommands.ts
 apps/server/vite.config.ts
 apps/web/gt.config.json
 apps/web/index.html

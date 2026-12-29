@@ -167,6 +167,7 @@ function Harness(props: {
   readonly hookRef: RefObject<HookResult | null>;
   readonly messages: ReadonlyArray<unknown>;
   readonly composer?: ComposerRefs | undefined;
+  readonly accountPinned?: boolean | undefined;
 }) {
   const threadKey = scopedThreadKey(props.threadRef);
   const currentRouteThreadKeyRef = useRef<string | null>(threadKey);
@@ -187,6 +188,7 @@ function Harness(props: {
         {
           id: RUN,
           status: props.runStatus,
+          ...(props.accountPinned ? { accountPinned: true } : {}),
           modelSelection: savedContent("").modelSelection,
           userMessageId: MessageId.make("message-1"),
         },
@@ -925,5 +927,55 @@ it.each([false, true])(
           input: expect.not.objectContaining({ modelSelection: expect.anything() }),
         }),
       );
+  },
+);
+
+it.each([undefined, true, false])(
+  "keeps queued account intent independent of an unchanged model: %s",
+  async (accountPinned) => {
+    const { hook } = setup();
+    mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <Harness
+          threadRef={THREAD_A}
+          runStatus="queued"
+          hookRef={hook}
+          messages={[{ id: MessageId.make("message-1"), followsThreadSelection: true }]}
+          accountPinned
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await beginChangedEdit(hook);
+    expect(requireHook(hook).editingAccountPinned).toBe(true);
+    const target = requireHook(hook).draftTarget;
+    if (accountPinned !== undefined)
+      await act(() =>
+        useComposerDraftStore
+          .getState()
+          .setQueuedAccountPin(
+            target,
+            accountPinned ? projection([], []).thread.modelSelection.instanceId : null,
+          ),
+      );
+    expect(
+      useComposerDraftStore.getState().getComposerDraft(target)?.modelSelectionExplicit,
+    ).toBeUndefined();
+    const content = {
+      ...savedContent("changed"),
+      modelSelection: projection([], []).thread.modelSelection,
+    };
+    await requireHook(hook).saveEdit(content, () => {});
+    const request = mocks.editQueuedRun.mock.calls[0]?.[0] as { input: Record<string, unknown> };
+    if (accountPinned === undefined) {
+      expect(request.input).not.toHaveProperty("accountPinned");
+      expect(request.input).not.toHaveProperty("modelSelection");
+    } else {
+      expect(request.input).toMatchObject({
+        accountPinned,
+        modelSelection: content.modelSelection,
+      });
+    }
+    expect(useComposerDraftStore.getState().getComposerDraft(THREAD_A)).toBeNull();
   },
 );

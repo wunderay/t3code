@@ -13,6 +13,7 @@ import type {
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts/providerUsageLimits";
 import {
+  type ServerConfig,
   type ServerProviderSlashCommand,
   type ServerProvider,
   isProviderAvailable,
@@ -290,6 +291,51 @@ function subagentLoads(
   };
 }
 
+function canRunOnAccount(
+  provider: ServerProvider,
+  model: string,
+  settings: ServerSettings,
+  projectId: ProjectId | null,
+) {
+  return (
+    !isBillingAccountId(provider.instanceId) &&
+    provider.enabled &&
+    provider.installed &&
+    provider.auth.status !== "unauthenticated" &&
+    isProviderAvailable(provider) &&
+    provider.models.some((entry) => entry.slug === model) &&
+    resolveProjectProviderInstanceEnabled(settings, projectId, provider.instanceId)
+  );
+}
+
+/** Keep the choice available through a temporary quota limit. Dispatch checks actual headroom. */
+export function canChooseAutomaticAccount(
+  config: Pick<ServerConfig, "providers" | "settings"> | null | undefined,
+  selection: ModelSelection,
+  projectId: ProjectId | null,
+): boolean {
+  if (!config || config.settings.billingPriority?.enabled) return false;
+  const { providers, settings } = config;
+  const current = providers.find((p) => p.instanceId === selection.instanceId);
+  if (
+    !current ||
+    !accountBalancingEnabled(settings, current.driver) ||
+    !canRunOnAccount(current, selection.model, settings, projectId)
+  )
+    return false;
+  const resolve = accountKeyResolver(providers.map(nativeReport));
+  const login = resolve(nativeReport(current));
+  return providers.some(
+    (other) =>
+      other.driver === current.driver &&
+      other.instanceId !== selection.instanceId &&
+      other.status !== "disabled" &&
+      other.status !== "error" &&
+      canRunOnAccount(other, selection.model, settings, projectId) &&
+      (login === null || resolve(nativeReport(other)) !== login),
+  );
+}
+
 /**
  * The account of the selected provider with the most usage left for the selected model, as the
  * Guild routes: accounts with known headroom first (most left, then soonest reset), then accounts
@@ -332,25 +378,15 @@ export function balanceAccount(input: {
     .filter(
       (provider) =>
         provider.driver === from.driver &&
-        !isBillingAccountId(provider.instanceId) &&
         !limited?.has(provider.instanceId) &&
         (!input.sameConversation || provider.continuation?.groupKey === conversation) &&
-        provider.enabled &&
-        provider.installed &&
+        canRunOnAccount(provider, selection.model, input.settings, input.projectId ?? null) &&
         (!input.subagent ||
           (provider.status !== "error" &&
             provider.status !== "disabled" &&
             (!provider.supportedRuntimeModes?.length ||
               provider.supportedRuntimeModes.includes(input.subagent.runtimeMode)) &&
             (input.subagent.accepts?.(provider) ?? true))) &&
-        provider.auth.status !== "unauthenticated" &&
-        isProviderAvailable(provider) &&
-        provider.models.some((model) => model.slug === selection.model) &&
-        resolveProjectProviderInstanceEnabled(
-          input.settings,
-          input.projectId ?? null,
-          provider.instanceId,
-        ) &&
         !exhaustedUsageWindow(provider, now, selection.model),
     )
     .map((provider) => ({ provider, headroom: accountHeadroom(provider, selection.model, now) }))

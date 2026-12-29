@@ -273,6 +273,8 @@ export interface QueuedRunEdit {
   readonly followsThreadSelection: boolean;
   /** Picked while editing; the thread's own model stays as it is. */
   readonly pickedModel?: ModelSelection;
+  readonly accountPinned?: boolean;
+  readonly pickedAccountPinned?: boolean;
 }
 
 const queuedRunEdits = makeQueuedRunEditStore<QueuedRunEdit>({
@@ -389,7 +391,12 @@ function exitQueuedRunEdit(ref: ThreadRef, edit: QueuedRunEdit) {
     !draftImportsPending(key);
   const exit = resolveQueuedEditExit({
     editChanged:
-      modelChanged || draft.text !== edit.originalText || attachments.length > 0 || pasting,
+      modelChanged ||
+      (edit.pickedAccountPinned !== undefined &&
+        edit.pickedAccountPinned !== (edit.accountPinned === true)) ||
+      draft.text !== edit.originalText ||
+      attachments.length > 0 ||
+      pasting,
     // A cleared edit has nothing to put back, so it can only be discarded.
     threadDraftEmpty:
       (recoveredText.trim() !== "" || attachments.length > 0 || pasting) && threadDraftEmpty,
@@ -400,7 +407,7 @@ function exitQueuedRunEdit(ref: ThreadRef, edit: QueuedRunEdit) {
     discardEditDraft(ref, edit.runId);
     return;
   }
-  if (edit.pickedModel) setComposerModelSelection(ref, edit.pickedModel);
+  if (edit.pickedModel) setComposerModelSelection(ref, edit.pickedModel, edit.pickedAccountPinned);
   setComposerDraftText(editKey, recoveredText);
   moveComposerDraft(editKey, key);
   moveDraftAttachments(editKey, key, ref.environmentId);
@@ -504,12 +511,17 @@ export function endQueuedRunEdit(ref: ThreadRef) {
 export function selectComposerModel(
   ref: ThreadRef,
   modelSelection: ModelSelection,
-  pinAccount = false,
+  pinAccount?: boolean,
 ) {
   if (isQueuedRunEditSaving(ref)) return;
   const key = threadKey(ref);
   if (queuedRunEdits.get(key) === null) selectThreadModel(ref, modelSelection, pinAccount);
-  else queuedRunEdits.update(key, (edit) => ({ ...edit, pickedModel: modelSelection }));
+  else
+    queuedRunEdits.update(key, (edit) => ({
+      ...edit,
+      pickedModel: modelSelection,
+      ...(pinAccount !== undefined ? { pickedAccountPinned: pinAccount } : {}),
+    }));
 }
 
 /** Drops one of the queued message's attachments from the edit; saving sends the rest. */
@@ -586,6 +598,9 @@ export async function saveQueuedRunEdit(
         restoreAttachmentOnlyBootstrapPrompt(trimMessageText(text), attachments.length > 0) +
         (edit.hiddenReferences ?? ""),
       ...(modelSelection ? { modelSelection } : {}),
+      ...(edit.pickedAccountPinned !== undefined
+        ? { accountPinned: edit.pickedAccountPinned }
+        : {}),
       edit: {
         messageId: edit.messageId,
         attachments,

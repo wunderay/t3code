@@ -22,6 +22,7 @@ import {
   getProviderOptionCurrentValue,
   normalizeSelectionOptions,
 } from "@t3tools/shared/model";
+import { canChooseAutomaticAccount } from "@t3tools/shared/usageLimits";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import {
   modelFavoriteChanges,
@@ -87,6 +88,7 @@ import {
   buildModelOptions,
   findModelOption,
   groupByProvider,
+  isModelSelectionUnavailable,
   type ModelOption,
   optionDescriptors,
   withOption,
@@ -168,6 +170,9 @@ export function useThreadPicks(ref: ThreadRef | null) {
     selection,
     /** The model saved on the thread, whatever the composer has picked since. */
     stored: shell?.modelSelection ?? null,
+    accountPinned: queuedEdit
+      ? (queuedEdit.pickedAccountPinned ?? queuedEdit.accountPinned) === true
+      : settings.pinnedInstanceId === selection?.instanceId,
     current,
     runtimeMode:
       settings.runtimeMode ??
@@ -243,10 +248,13 @@ type PickerActions = {
   readonly toggleFavorite: (option: ModelOption) => void;
   readonly setOption: (id: string, value: string | boolean) => void;
   readonly setRuntimeMode: (mode: RuntimeMode) => void;
+  readonly setAccountPinned: (pinned: boolean) => void;
 };
 
 type OptionsState = {
   readonly billingEnabled: boolean;
+  readonly showAutomatic: boolean;
+  readonly accountPinned: boolean;
   readonly descriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly selection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
@@ -598,6 +606,17 @@ function OptionsCardView(props: { readonly state: OptionsState; readonly bottomI
   const runtimeTitle = m(msg({ context: "agent permission mode setting" })`Runtime`);
 
   const rows: Array<{ readonly key: string; readonly node: ReactNode }> = [];
+  if (state.showAutomatic)
+    rows.push({
+      key: "automatic",
+      node: (
+        <OptionToggleRow
+          label={m(msg("Automatic"))}
+          value={!state.accountPinned}
+          onChange={(automatic) => actions?.current.setAccountPinned(!automatic)}
+        />
+      ),
+    });
   for (const item of state.descriptors) {
     if (item.type === "select" && item.options.length > 0) {
       const selectedValue = getProviderOptionCurrentValue(item, state.selection) as
@@ -822,10 +841,16 @@ function ModelPickerContent() {
     toggleFavorite: () => {},
     setOption: () => {},
     setRuntimeMode: () => {},
+    setAccountPinned: () => {},
   });
   useLayoutEffect(() => {
-    const applySelection = (next: ModelSelection, pinAccount: boolean) => {
-      if (target === null) return;
+    const applySelection = (next: ModelSelection, pinAccount?: boolean) => {
+      if (
+        target === null ||
+        !options.some((option) => option.selection.instanceId === next.instanceId) ||
+        isModelSelectionUnavailable(config, next, draftTarget?.projectId ?? threadPicks.projectId)
+      )
+        return;
       if (isDraftTarget(target)) {
         appAtomRegistry.set(targetAtom, { ...target, selection: next });
         target.onSelectModel(next);
@@ -880,8 +905,11 @@ function ModelPickerContent() {
           },
         });
       },
+      setAccountPinned: (pinned) => {
+        if (selection) applySelection(selection, pinned);
+      },
       setOption: (id, value) => {
-        if (selection) applySelection(withOption(selection, id, value), false);
+        if (selection) applySelection(withOption(selection, id, value));
       },
       setRuntimeMode: (mode) => {
         if (target === null) return;
@@ -946,7 +974,13 @@ function ModelPickerContent() {
   const showProviderOnRow = searching || rail === "favorites";
   const currentInVisibleRail =
     current !== null && visible.some((option) => option.key === current.key);
+  const showAutomatic =
+    threadTarget !== null &&
+    current !== null &&
+    canChooseAutomaticAccount(config, current.selection, threadPicks.projectId);
   const optionsSignature = [
+    String(showAutomatic),
+    String(threadPicks.accountPinned),
     String(billingEnabled),
     current?.key ?? "",
     currentInVisibleRail ? "1" : "0",
@@ -961,6 +995,8 @@ function ModelPickerContent() {
 
   const optionsState: OptionsState = {
     billingEnabled,
+    showAutomatic,
+    accountPinned: threadPicks.accountPinned,
     descriptors,
     selection,
     runtimeMode,

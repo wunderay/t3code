@@ -619,6 +619,7 @@ export interface ChatComposerProps {
   onPageScrollKeyUp: (key: string) => void;
   onPageScrollRelease: () => void;
 
+  editingQueuedAccountPinned?: boolean;
   editingQueuedAttachments: ReadonlyArray<{
     readonly attachment: ContractChatAttachment;
     readonly url: string | null;
@@ -1301,6 +1302,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [pinnedAccountId, onPinnedAccountChange] = usePinnedAccount(
     scopedThreadKey(routeThreadRef),
     activeThreadModelSelection?.instanceId,
+    isEditingQueuedMessage
+      ? { target: composerDraftTarget, accountPinned: props.editingQueuedAccountPinned === true }
+      : undefined,
   );
   const {
     providerInstanceEntries,

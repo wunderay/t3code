@@ -15701,10 +15701,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
-    let updatedRun =
-      command.modelSelection === undefined
-        ? queuedRun
-        : { ...queuedRun, modelSelection, providerInstanceId: modelSelection.instanceId };
+    // A pin without a model locks the account the message would use now, even if it
+    // followed the live thread before this edit. Plain text edits keep following it.
+    const fixSelection = command.modelSelection !== undefined || command.accountPinned === true;
+    let updatedRun = queuedRun;
+    if (fixSelection || command.accountPinned !== undefined) {
+      const { accountPinned, ...run } = queuedRun;
+      updatedRun = {
+        ...run,
+        ...(fixSelection ? { modelSelection, providerInstanceId: modelSelection.instanceId } : {}),
+        ...((command.accountPinned ?? accountPinned) ? { accountPinned: true as const } : {}),
+      };
+    }
     if (
       updatedRun.steerWhenReadyRunId !== undefined &&
       (isSlashCommand({
@@ -15738,7 +15746,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerInstanceId: queuedRun.providerInstanceId,
       occurredAt: now,
       payload: withoutGuestAttribution({
-        ...(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
+        ...(fixSelection ? pinnedMessage : queuedMessage),
         text,
         ...editedAttachments,
         ...(command.context ? { context: command.context } : {}),

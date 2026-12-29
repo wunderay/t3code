@@ -13,11 +13,13 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 ## Share work across accounts
 
-Turn on **Balance Codex accounts** or **Balance Claude accounts** in **Settings → Threads → Usage limits**. Leave the provider set to **Automatic** in the model picker.
+Turn on **Balance Codex accounts** or **Balance Claude accounts** in **Settings → Threads → Usage limits**. Select **Automatic** in the model picker. On a phone, open the selected model’s options and turn on **Automatic**. The switch appears when a second login can run the model.
 
 When another login can run the same model, T3 uses delegated subagents for local work. It spreads them across compatible accounts, starting with the least busy. With three idle accounts, for example, the first two children can use the other two logins. An account with no usage left for that model is skipped.
 
 Pick an account to keep that turn's same-provider children on it, or name an account for a specific child. The CLI also keeps a login you name with `t3 thread start --provider` and `--model` for that first turn. Choose **Automatic** again to resume sharing. Running children keep their original accounts.
+
+When you edit a queued message, choosing a login or **Automatic** applies to that message and its children. A text-only edit keeps the previous choice. The live turn keeps its own account.
 
 ## Sandbox a local child
 

@@ -343,8 +343,18 @@ function updateComposerSettings(
 }
 
 /** Stores a composer pick without applying it to the live thread. */
-export function setComposerModelSelection(ref: ThreadRef, modelSelection: ModelSelection) {
-  updateComposerSettings(ref, (current) => ({ ...current, modelSelection: { ...modelSelection } }));
+export function setComposerModelSelection(
+  ref: ThreadRef,
+  modelSelection: ModelSelection,
+  pinAccount?: boolean,
+) {
+  updateComposerSettings(ref, (current) => ({
+    ...current,
+    modelSelection: { ...modelSelection },
+    ...(pinAccount !== undefined
+      ? { pinnedInstanceId: pinAccount ? modelSelection.instanceId : undefined }
+      : {}),
+  }));
 }
 
 /**
@@ -355,13 +365,15 @@ export function setComposerModelSelection(ref: ThreadRef, modelSelection: ModelS
 export function selectThreadModel(
   ref: ThreadRef,
   modelSelection: ModelSelection,
-  pinAccount = false,
+  pinAccount?: boolean,
 ) {
   const pick = { ...modelSelection };
   updateComposerSettings(ref, (current) => ({
     ...current,
     modelSelection: pick,
-    ...(pinAccount ? { pinnedInstanceId: pick.instanceId } : {}),
+    ...(pinAccount !== undefined
+      ? { pinnedInstanceId: pinAccount ? pick.instanceId : undefined }
+      : {}),
   }));
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
   if (thread?.modelSelection.instanceId !== pick.instanceId) return;

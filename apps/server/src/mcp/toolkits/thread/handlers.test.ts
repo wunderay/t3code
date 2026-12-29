@@ -156,18 +156,32 @@ it.effect("t3_queue edit keeps the context a person attached to the waiting mess
     }
     const { runs } = yield* orchestrator.getThreadProjection(threadId);
     const queuedRunId = runs.find((run) => run.userMessageId === "waiting")!.id;
-    const edit = Effect.fnUntraced(function* (text: string) {
+    const edit = Effect.fnUntraced(function* (text: string, accountPinned?: boolean) {
       yield* toolkit
-        .handle("t3_queue", { action: "edit", threadId, queuedRunId, text })
+        .handle("t3_queue", {
+          action: "edit",
+          threadId,
+          queuedRunId,
+          text,
+          ...(accountPinned === undefined ? {} : { accountPinned }),
+        })
         .pipe(Stream.unwrap, Stream.runDrain);
       const { messages } = yield* orchestrator.getThreadProjection(threadId);
       return messages.find((message) => message.id === "waiting")!.text;
     });
 
+    const pin = Effect.gen(function* () {
+      const p = yield* orchestrator.getThreadProjection(threadId);
+      return p.runs.find((run) => run.id === queuedRunId)?.accountPinned;
+    });
+
     // The machine is a word of the old sentence, so it stays out.
-    expect(yield* edit("Run the tests")).toBe(`Run the tests\n\n${build} ${tests}`);
+    expect(yield* edit("Run the tests", true)).toBe(`Run the tests\n\n${build} ${tests}`);
+    expect(yield* pin).toBe(true);
     expect(yield* edit(`Fix ${tests} first`)).toBe(`Fix ${tests} first\n\n${build}`);
-    expect(yield* edit(`${build}, then ${tests}`)).toBe(`${build}, then ${tests}`);
+    expect(yield* pin).toBe(true);
+    expect(yield* edit(`${build}, then ${tests}`, false)).toBe(`${build}, then ${tests}`);
+    expect(yield* pin).toBeUndefined();
     // An empty edit stays refused instead of sending the links alone.
     expect(yield* edit(" ")).toBe(`${build}, then ${tests}`);
     // Compaction runs only when the command is the whole text.

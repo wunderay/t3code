@@ -661,6 +661,7 @@ export function useThreadComposerState(input: {
       input: {
         threadId: thread.id,
         runId: edit.runId,
+        ...(payload.accountPinned !== undefined ? { accountPinned: payload.accountPinned } : {}),
         text:
           restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0) +
           (edit.hiddenReferences ?? ""),
