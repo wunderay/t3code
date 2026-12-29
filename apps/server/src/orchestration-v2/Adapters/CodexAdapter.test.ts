@@ -720,6 +720,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
   options: {
     readonly scenario?: string;
     readonly client?: FakeCodexClientOptions;
+    readonly cloudSession?: boolean;
     readonly windowsShellThreads?: Effect.Effect<ReadonlyArray<string>>;
     readonly compatibility?: CodexAdapter.CodexAdapterOptions["compatibility"];
     readonly onUsageLimits?: CodexAdapter.CodexAdapterOptions["onUsageLimits"];
@@ -751,11 +752,13 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     environment: {},
     clientFactory: {
       open: () =>
-        Effect.succeed(
-          options.windowsShellThreads === undefined
-            ? fake.client
-            : { ...fake.client, windowsShellThreads: options.windowsShellThreads },
-        ),
+        Effect.succeed({
+          ...fake.client,
+          cloudSession: options.cloudSession === true,
+          ...(options.windowsShellThreads
+            ? { windowsShellThreads: options.windowsShellThreads }
+            : {}),
+        }),
     },
     ...(options.compatibility === undefined ? {} : { compatibility: options.compatibility }),
     ...(options.resolveRuntime === undefined ? {} : { resolveRuntime: options.resolveRuntime }),
@@ -829,6 +832,13 @@ describe("CodexAdapter session lifecycle & initialize", () => {
       assert.isTrue(yield* hasPendingBackgroundWork);
       yield* Ref.set(workers, []);
       assert.isFalse(yield* hasPendingBackgroundWork);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("delivers cloud follow-ups as full prompts without local message references", () =>
+    Effect.gen(function* () {
+      const { harness } = yield* openCodexHarness({ cloudSession: true });
+      assert.equal(harness.session.prefersMessageReferences, false);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

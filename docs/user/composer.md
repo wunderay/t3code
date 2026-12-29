@@ -181,6 +181,23 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 - Changes in **Settings → Tools** [apply with your next message](./tools.md). After changing skills, plugins, or MCP servers in the agent's own config files, run **Restart agent session** from the command palette so your next message picks them up.
 - Turn on **Settings → Appearance → Thread details → Context window** to view reported context usage. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
 
+## Persistent mode
+
+Turn on **Persistent mode** (∞) beside the model picker, then send a message as usual. For example, ask the agent to fix a failing build, watch the next run and check the logs before reporting success. The switch stays on for that thread. On web and desktop you can also search for **Toggle persistent mode** in the command palette or assign it a shortcut in Settings.
+
+T3 Code can start follow-up turns even when the provider has no native goals. The agent reports progress and the next step, and gets a separate turn to verify its answer. Open the status line to see what it reported. Verification uses the same agent and can still miss mistakes.
+
+- **While working**, you can turn on Persistent mode for the current request, steer the agent or queue a message. Your latest instructions take priority. **Stop** interrupts the turn and pauses follow-ups.
+- **While waiting**, the next check runs on the host. You can close the client. Keep the T3 Code server running for on-time checks. A saved check survives a server restart. **Pause** holds it and **Resume** picks up the work.
+- **When the agent needs input**, reply in the thread. T3 Code keeps the existing permissions and never answers approvals for you.
+- **Turn off** prevents more automatic turns. A turn already running can finish.
+
+T3 stops as soon as the agent verifies that your request is met. Each request has a **24-hour limit**, including waits and time the host spends offline. There is no turn limit. Automatic turns use your selected provider and count toward its usage limits.
+
+T3 pauses if the agent repeats a step without progress or cannot confirm its answer. At the deadline, T3 stops scheduling work and requests an interrupt for the active turn. A provider that cannot interrupt may finish its current turn. **Resume** keeps the original deadline until it expires. After expiry, choosing **Resume** gives the unfinished request another 24 hours.
+
+Plan mode, provider commands such as `/goal` and `/compact`, scheduled prompts and delegated tasks do not start persistent work. Authorized clients can request Persistent mode through `t3_thread_launch` or `t3_thread_configure`. An agent cannot change its own Persistent mode.
+
 ## Goals
 
 With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `/goal all tests in packages/api pass`) so the agent keeps working across turns until the goal is met.

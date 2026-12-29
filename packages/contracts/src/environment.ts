@@ -257,6 +257,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadEventSchedules: Schema.optionalKey(Schema.Boolean),
   /** Server honors `freshContext` on sends; older servers ignore it and keep the old context. */
   freshContext: Schema.optionalKey(Schema.Boolean),
+  persistentMode: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `threadMode`; older servers ignore it. */
   scheduledTaskThreadModes: Schema.optionalKey(Schema.Boolean),
   /** Server stores a scheduled task's `sendMode`; older servers drop it and always queue. */

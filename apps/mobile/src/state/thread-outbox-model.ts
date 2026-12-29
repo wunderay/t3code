@@ -60,6 +60,7 @@ const QueuedThreadCreationSchema = Schema.Struct({
   startFromOrigin: Schema.optional(Schema.Boolean),
   pullRequestReference: Schema.optional(Schema.String),
   balanceAccount: Schema.optional(Schema.Boolean),
+  persistentMode: Schema.optional(Schema.Boolean),
   repositories: Schema.optional(Schema.Array(Schema.String)),
   isolation: Schema.optional(ThreadIsolationOverride),
   repositoryFolders: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -103,6 +104,7 @@ export interface QueuedThreadCreation {
   readonly pullRequestReference?: string;
   /** The user did not pick the account, so the server may balance it. */
   readonly balanceAccount?: boolean;
+  readonly persistentMode?: boolean;
   /** Tracked repositories the new worktree takes, by path; absent leaves the choice to the server. */
   readonly repositories?: ReadonlyArray<string>;
   readonly isolation?: ThreadIsolationOverride;

@@ -38,10 +38,30 @@ import type { CheckpointStoreError } from "../checkpointing/Errors.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { kept } from "../hot/Generation.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { CHECKPOINT_REFS_PREFIX } from "../vcs/VcsDriver.ts";
 import { GIT_INDEX_LOCKED_DETAIL } from "../vcs/VcsProcess.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+
+// The local checkout belongs to the parent. A side chat or a remote turn
+// must neither snapshot the parent's edits nor spend local disk scanning them.
+export const makeSkipLocalCapture = Effect.gen(function* () {
+  const settings = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+  );
+  return (id: ThreadId, sideChat?: boolean) =>
+    sideChat || !settings
+      ? Effect.succeed(sideChat === true)
+      : settings.getSettings.pipe(
+          Effect.map((current) => current.threadCloudRuns[id] !== undefined),
+          Effect.catch(() =>
+            Effect.logWarning("Could not determine the checkpoint workspace.", {
+              threadId: id,
+            }).pipe(Effect.as(true)),
+          ),
+        );
+});
 
 const ROOT_CHECKPOINT_SCOPE_NAME = "root";
 // The provider turn waits on the baseline, so a workspace too slow for this starts without one.
@@ -232,7 +252,7 @@ export interface CheckpointServiceV2Shape {
     /** The run materializing the baseline: its root node, and when it was requested. */
     readonly nodeId: NodeId;
     readonly capturedAt: DateTime.Utc;
-    /** Records a missing checkpoint without touching git, for side chats sharing a parent's worktree. */
+    /** Record a missing checkpoint when a turn does not own a local checkout. */
     readonly forceMissing?: boolean;
   }) => Effect.Effect<OrchestrationV2Checkpoint, CheckpointServiceV2Error>;
   readonly capture: (input: {

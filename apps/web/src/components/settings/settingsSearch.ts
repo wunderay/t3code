@@ -1502,6 +1502,16 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "cloud-offload",
+    title: msg("Offload work when this machine is busy"),
+    to: "/settings/threads",
+    environmentOnly: true,
+    scope: "environment-defaults",
+    searchTerms: [
+      "codex cloud claude code cloud orchestrator cpu memory ram storage disk remote delegate subagent quota",
+    ],
+  },
+  {
     id: "delegate-to-cloud",
     title: msg("Delegate to provider clouds"),
     to: "/settings/browser",

@@ -459,6 +459,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const clearComposerDraftContent = useComposerDraftStore((store) => store.clearComposerContent);
   const sendToMultipleModels = useMultipleModelSend({
+    persistentMode: draftThread?.persistentMode === true,
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -1844,6 +1845,9 @@ export function useComposerSend(input: ComposerSendInput) {
               runtimeMode,
               interactionMode: DEFAULT_INTERACTION_MODE,
               dispatchMode: turnDispatchMode,
+              ...(isLocalDraftThread && draftThread?.persistentMode
+                ? { persistentMode: true }
+                : {}),
               ...(freshArm === undefined ? {} : { freshContext: true }),
               ...(bootstrap ? { bootstrap } : {}),
               createdAt: messageCreatedAt,

@@ -325,6 +325,7 @@ export type ComposerSettings = {
   readonly pinnedInstanceId?: string;
   readonly modelSelection?: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
+  readonly persistentMode?: boolean;
 };
 
 const composerSettingsFamily = Atom.family((_key: string) =>
@@ -431,6 +432,10 @@ export function reconcileAnswerModel(ref: ThreadRef, pick: ModelSelection, seque
 /** The permissions the next message runs with; the server records them on the turn. */
 export function setComposerRuntimeMode(ref: ThreadRef, runtimeMode: RuntimeMode) {
   updateComposerSettings(ref, (current) => ({ ...current, runtimeMode }));
+}
+
+export function setDraftPersistentMode(ref: ThreadRef, persistentMode: boolean) {
+  updateComposerSettings(ref, (current) => ({ ...current, persistentMode }));
 }
 
 const BUSY_THREAD_STATUSES: ReadonlySet<string> = new Set([

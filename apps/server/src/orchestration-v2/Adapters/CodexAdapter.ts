@@ -2712,18 +2712,23 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
         );
   // A thread runs in Codex cloud when the instance always does or when it chose an environment.
   const threadClientFactory: CodexAppServerClientFactoryShape = {
-    open: (openInput) =>
-      cloudFactory === undefined
-        ? clientFactory.open(openInput)
-        : threadCloudRun(openInput.threadId).pipe(
-            Effect.flatMap((run) =>
-              run !== undefined
-                ? cloudFactory.open(run.environmentId)
-                : config.cloud
-                  ? cloudFactory.open()
-                  : clientFactory.open(openInput),
-            ),
-          ),
+    open: Effect.fn("CodexAdapter.openThreadClient")(function* (openInput) {
+      const run = yield* threadCloudRun(openInput.threadId);
+      if (!run && !config.cloud) return yield* clientFactory.open(openInput);
+      if (!cloudFactory)
+        return yield* new ProviderAdapter.ProviderAdapterOpenSessionError({
+          driver: CODEX_PROVIDER,
+          providerSessionId: openInput.providerSessionId,
+          cause: "The Codex cloud transport is unavailable.",
+        });
+      const client = yield* cloudFactory.open(
+        openInput.threadId,
+        instanceId,
+        run?.environmentId || undefined,
+        run?.offload !== undefined,
+      );
+      return { ...client, cloudSession: true };
+    }),
   };
 
   return yield* makeCodexAdapter({
@@ -10865,7 +10870,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               }
             }),
           resumeTurn: (input) => runtime.startTurn(ProviderAdapter.resumeTurnInput(input)),
-          prefersMessageReferences: true,
+          prefersMessageReferences: !client.cloudSession,
           supportsRestartSteerReceipts: () => supportsRestartSteerReceipts,
           reportsSteerAcceptance: true,
           startTurn: (turnInput) => {

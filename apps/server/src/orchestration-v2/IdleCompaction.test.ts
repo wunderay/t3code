@@ -368,6 +368,21 @@ function makeIdleCompactionRuntime(input: {
 }
 
 describe("idleCompactionWindow", () => {
+  it("does not displace a scheduled persistent check with idle compaction", () => {
+    const waiting = records({ cacheExpiresInMs: 60 * MINUTE_MS });
+    expect(idleCompactionWindow(waiting, NOW_MS)?.runId).toBe(runId);
+    waiting.thread = {
+      ...waiting.thread,
+      persistentMode: {
+        status: "waiting",
+        turns: 2,
+        runId,
+        wakeAt: DateTime.formatIso(at(70 * MINUTE_MS)),
+      },
+    };
+    expect(idleCompactionWindow(waiting, NOW_MS)).toBeNull();
+  });
+
   it("skips small contexts, unknown expiry, other providers, switched threads or models, compactions, and side chats", () => {
     const cache = { cacheExpiresInMs: 60 * MINUTE_MS };
     expect(idleCompactionWindow(records({ ...cache, usedTokens: 199_999 }), NOW_MS)).toBeNull();

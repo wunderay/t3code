@@ -3,10 +3,11 @@ import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon, InfinityIcon } from "lucide-react";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerLocalModelControl } from "../LocalModelControls";
-import { ComposerControl } from "./ComposerControl";
+import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
   ComposerModelPicker,
@@ -39,6 +40,7 @@ import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
 
 export function ComposerControlsBar(props: {
+  persistentMode: ChatComposerProps["persistentMode"];
   environmentId: EnvironmentId;
   workspaceCwd: string | null;
   routeKind: ChatComposerProps["routeKind"];
@@ -283,6 +285,34 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      {props.persistentMode ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <ComposerControl
+                size={controlSize}
+                aria-label={gt`Persistent mode`}
+                aria-pressed={props.persistentMode.enabled}
+                onClick={props.persistentMode.toggle}
+              />
+            }
+          >
+            <ComposerControlIcon
+              icon={InfinityIcon}
+              size={controlSize}
+              className={props.persistentMode.enabled ? "text-primary" : undefined}
+            />
+            {props.persistentMode.enabled && !composerControlsCollapsed ? (
+              <span data-composer-control-label className="hidden @min-[26rem]/controls:inline">
+                {gt`Persistent mode`}
+              </span>
+            ) : null}
+          </TooltipTrigger>
+          <TooltipPopup>
+            {gt`Persistent mode works for up to 24 hours and stops as soon as the result is verified.`}
+          </TooltipPopup>
+        </Tooltip>
+      ) : null}
       {selectedProvider === "opencode" ? (
         <ComposerLocalModelControl
           environmentId={environmentId}

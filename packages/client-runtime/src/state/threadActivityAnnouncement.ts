@@ -1,7 +1,9 @@
 import type { RunId } from "@t3tools/contracts/baseSchemas";
-import type {
-  OrchestrationV2Run,
-  OrchestrationV2RunStatus,
+import {
+  hasUnfinishedPersistentWork,
+  type OrchestrationV2PersistentMode,
+  type OrchestrationV2Run,
+  type OrchestrationV2RunStatus,
 } from "@t3tools/contracts/orchestrationV2";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { mSource, msg } from "gt-i18n";
@@ -95,7 +97,9 @@ export function isDetailBehindShell(detailRun: RunState | null, shellRun: RunSta
 export function announcedRun(
   activityRun: (RunState & { readonly startedAt: string | null }) | null,
   runs: ReadonlyArray<OrchestrationV2Run>,
+  mode?: OrchestrationV2PersistentMode | null,
 ): RunState | null {
+  if (activityRun?.status === "completed" && hasUnfinishedPersistentWork(mode)) return null;
   if (activityRun?.status !== "cancelled" || activityRun.startedAt !== null) return activityRun;
   const run = latestExecutedRun(runs);
   return run === null ? null : { runId: run.id, status: run.status };

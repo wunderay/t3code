@@ -3,6 +3,7 @@ import type { Icon } from "@tabler/icons-react-native/types";
 import IconAdjustmentsHorizontal from "@tabler/icons-react-native/IconAdjustmentsHorizontal";
 import IconAlarm from "@tabler/icons-react-native/IconAlarm";
 import IconAlarmFilled from "@tabler/icons-react-native/IconAlarmFilled";
+import IconInfinity from "@tabler/icons-react-native/IconInfinity";
 import IconAlignLeft from "@tabler/icons-react-native/IconAlignLeft";
 import IconAlertCircle from "@tabler/icons-react-native/IconAlertCircle";
 import IconAlertCircleFilled from "@tabler/icons-react-native/IconAlertCircleFilled";
@@ -167,6 +168,7 @@ import { StyleSheet, View } from "react-native";
 import { withUniwind } from "uniwind";
 
 const ANDROID_ICON_BY_SF_SYMBOL = {
+  infinity: IconInfinity,
   plusminus: IconPlusMinus,
   "git.pull-request.closed": IconGitPullRequestClosed,
   "git.pull-request.draft": IconGitPullRequestDraft,

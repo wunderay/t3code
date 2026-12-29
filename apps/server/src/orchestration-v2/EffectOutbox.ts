@@ -38,6 +38,11 @@ import { kept } from "../hot/Generation.ts";
 
 export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
+    type: Schema.Literal("persistent.advance"),
+    runId: RunId,
+    trigger: Schema.Literals(["turn", "wake", "deadline"]),
+  }),
+  Schema.Struct({
     type: Schema.Literal("provider-runtime.continue"),
     sourceRunId: RunId,
     /** Queued runs only a restart paused, including those from earlier restarts of the same turn. */
@@ -155,6 +160,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
 export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;
 
 export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
+  "persistent.advance",
   "provider-runtime.continue",
   "provider-session.detach",
   "provider-thread.rollback",
@@ -194,6 +200,7 @@ const EFFECT_LANE_BY_TYPE: Record<OrchestrationEffectRequestV2["type"], EffectLa
   "provider-turn.restart": "turns",
   "provider-turn.steer": "turns",
   "provider-runtime.continue": "turns",
+  "persistent.advance": "turns",
   "thread-title.generate": "titles",
   "checkpoint.capture": "housekeeping",
   "scheduled-tasks.cleanup": "housekeeping",
@@ -570,6 +577,8 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               OR (
                 active.status = 'pending'
                 AND active.rowid < candidate.rowid
+                -- A sleeping thread must still accept user work, including Stop.
+                AND active.effect_type != 'persistent.advance'
                 AND ${
                   excludeRestartContinuations
                     ? sql`active.effect_type != 'provider-runtime.continue'`
@@ -930,7 +939,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           const eligible = sql`
             FROM orchestration_v2_effect_outbox AS candidate
             WHERE ${claimableCandidatePredicate(nowIso, excludeRestartContinuations, lane, delegateFilter)}
-              AND ${excludeRestartContinuations ? sql`candidate.effect_type != 'provider-runtime.continue'` : sql`1 = 1`}
+              AND ${excludeRestartContinuations ? sql`candidate.effect_type NOT IN ('provider-runtime.continue', 'persistent.advance')` : sql`1 = 1`}
           `;
           const first = sql`ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id LIMIT 1`;
           const canClaimDeletedThreadCleanup = lane === undefined || lane === "housekeeping";

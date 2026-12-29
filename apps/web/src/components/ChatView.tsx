@@ -183,6 +183,8 @@ import {
   limitRecoveryOwnsSnooze,
   threadLimitNoticeResetAt,
 } from "@t3tools/client-runtime/state/thread-execution";
+import { persistentModeActivity } from "@t3tools/contracts/orchestrationV2";
+import { canOfferPersistentMode } from "@t3tools/client-runtime/state/models";
 import {
   resolveWorkflowOpening,
   workflowOpeningParentThreadId,
@@ -3086,6 +3088,8 @@ export default function ChatView(props: ChatViewProps) {
     workNow,
     childInputNow,
     goalNow,
+    persistentNow,
+    actOnPersistentMode,
     handleSwitchCheckoutToThread,
     handleSwitchCheckoutToThreadStable,
     isRestoringThreadBranch,
@@ -3245,6 +3249,17 @@ export default function ChatView(props: ChatViewProps) {
     pendingUserInputs.length > 0;
   // A typed /compact queues behind a running turn, so only the immediate compaction waits for idle.
   const compactDisabled = compactThreadUnavailable || isWorking || missingWorkspace !== null;
+  const persistentEnabled = serverThread
+    ? serverThread.persistentMode != null
+    : draftThread?.persistentMode === true;
+  const togglePersistentMode = useStableCallback(async () => {
+    if (!canOperateThread) return;
+    if (!serverThread) {
+      setDraftThreadContext(composerDraftTarget, { persistentMode: !persistentEnabled });
+      return;
+    }
+    await actOnPersistentMode(persistentEnabled ? "disable" : "enable");
+  });
   // The context window is the current conversation's, so neither a handoff destination nor
   // the fresh session armed by /clear inherits it.
   const resumeCompactionDeadlineMs =
@@ -4156,7 +4171,8 @@ export default function ChatView(props: ChatViewProps) {
   ]);
 
   const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
-  const hasThreadNow = attentionNow !== null || workNow !== null || goalNow !== null;
+  const hasThreadNow =
+    attentionNow !== null || workNow !== null || goalNow !== null || persistentNow !== null;
   const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
   // The queue control is mounted for every server thread but joins the footer only while it shows
   // something, by its own rule: an optimistic message stops counting once the server has it.
@@ -4203,7 +4219,13 @@ export default function ChatView(props: ChatViewProps) {
             <PendingMergeBackRow />
           </div>
         ) : null}
-        <ThreadNow key={routeThreadKey} attention={attentionNow} work={workNow} goal={goalNow} />
+        <ThreadNow
+          key={routeThreadKey}
+          attention={attentionNow}
+          work={workNow}
+          goal={goalNow}
+          persistent={persistentNow}
+        />
         {threadStatusLine}
         {pendingGuestMessageCount > 0 && isServerThread && activeThread ? (
           <GuestPendingMessages
@@ -4628,7 +4650,8 @@ export default function ChatView(props: ChatViewProps) {
                       ? "approval"
                       : activePendingUserInput !== null ||
                           // A secret request has no runtime request; the shell carries it.
-                          activeThreadShell?.hasPendingUserInput === true
+                          activeThreadShell?.hasPendingUserInput === true ||
+                          persistentModeActivity(activeThreadShell?.persistentMode) === "input"
                         ? "input"
                         : null
                   }
@@ -4664,7 +4687,11 @@ export default function ChatView(props: ChatViewProps) {
                   listRef={legendListRef}
                   runs={serverProjection?.runs ?? []}
                   latestRun={activeActivityRun}
-                  announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
+                  announcedRun={announcedRun(
+                    activeActivityRun,
+                    serverProjection?.runs ?? [],
+                    activeThreadShell?.persistentMode,
+                  )}
                   detailBehindShell={isDetailBehindShell(
                     activeLatestRun,
                     activeThreadShell?.latestRun ?? null,
@@ -4896,6 +4923,13 @@ export default function ChatView(props: ChatViewProps) {
                                 sideChatAvailable={sideChat.available}
                                 sideChatDisabledReason={sideChatDisabledReason}
                                 onForkLatest={onForkLatest}
+                                persistentMode={
+                                  canOperateThread &&
+                                  serverConfig?.environment.capabilities.persistentMode === true &&
+                                  canOfferPersistentMode(activeThreadShell)
+                                    ? { enabled: persistentEnabled, toggle: togglePersistentMode }
+                                    : undefined
+                                }
                                 onFreshSession={
                                   freshSessionCommandAvailable ? armFreshSessionStable : undefined
                                 }

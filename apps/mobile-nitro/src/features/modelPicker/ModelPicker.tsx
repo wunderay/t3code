@@ -165,6 +165,8 @@ export function useThreadPicks(ref: ThreadRef | null) {
   const current = findModelOption(config, options, selection);
   return {
     config,
+    shell,
+    draftPersistentMode: settings.persistentMode === true,
     projectId,
     options,
     selection,

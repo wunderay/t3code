@@ -12,6 +12,10 @@ import type {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { ProviderRequestKind } from "@t3tools/contracts/providerPolicy";
+import * as ServerSettings from "../serverSettings.ts";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
@@ -38,6 +42,17 @@ export class DelegatedTaskQuestionReactor extends Context.Service<
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const isApproval = Schema.is(ProviderRequestKind);
+  const offloaded = (threadId: ThreadId) =>
+    Option.isNone(settings)
+      ? Effect.succeed(false)
+      : settings.value.getSettings.pipe(
+          Effect.map(
+            (current) => current.cloudOffload && !!current.threadCloudRuns[threadId]?.offload,
+          ),
+          Effect.orElseSucceed(() => false),
+        );
 
   const wakeParent = Effect.fnUntraced(function* (
     task: OrchestrationV2Subagent,
@@ -46,6 +61,9 @@ const make = Effect.gen(function* () {
     if (task.childThreadId === null) return;
     const key = `${task.threadId}:${request.id}`;
     const label = reportLabel(task.title?.trim() || task.prompt);
+    const cloud = yield* offloaded(task.childThreadId);
+    const approval = isApproval(request.kind);
+    if (approval && !cloud) return;
     const situation =
       request.responseCapability.type === "message"
         ? `Delegated task ${task.id} asked a question and is still working.`
@@ -55,11 +73,17 @@ const make = Effect.gen(function* () {
       commandId: CommandId.make(`server:delegated-task-question:${key}`),
       threadId: task.threadId,
       messageId: MessageId.make(`message:delegated-task-question:${key}`),
-      text: `${situation} Read it with t3_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.`,
+      text: cloud
+        ? `Cloud task ${task.id} is waiting. Use t3_pending_request action read with threadId ${task.childThreadId} and requestId ${request.id}. ${
+            approval
+              ? "Inspect the entire operation. Respond once with action respond and decision accept for work authorized by the user, or decline if unsafe, unclear or outside scope. Never approve account consent, access to secrets or changes to your own permissions."
+              : "Answer it yourself with action respond and answers, using the user's instructions and the task. If outside scope, tell the child to stop that step."
+          } Continue supervising the same child. Ignore already settled requests.`
+        : `${situation} Read it with t3_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.`,
       notification: {
         source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },
         outcome: "updated",
-        summary: `Delegated task${label === undefined ? "" : ` "${label}"`} has a question`,
+        summary: `Delegated task${label === undefined ? "" : ` "${label}"`} ${approval ? "needs approval" : "has a question"}`,
       },
       attachments: [],
       dispatchMode: { type: "queue_after_active" },
@@ -129,7 +153,10 @@ const make = Effect.gen(function* () {
             },
           );
           for (const request of child.runtimeRequests) {
-            if (request.kind !== "user_input" || request.responseCapability.type !== "live") {
+            if (
+              (request.kind !== "user_input" && !isApproval(request.kind)) ||
+              request.responseCapability.type !== "live"
+            ) {
               continue;
             }
             yield* wakeParent(task, request).pipe(
@@ -158,7 +185,9 @@ const make = Effect.gen(function* () {
         const { runtimeRequests } = yield* projections.getThreadRecords(task.childThreadId, [
           "runtimeRequests",
         ]);
-        const questions = runtimeRequests.filter((request) => request.kind === "user_input");
+        const questions = runtimeRequests.filter(
+          (request) => request.kind === "user_input" || isApproval(request.kind),
+        );
         if (questions.length === 0) return;
         const { nodes } = yield* projections.getThreadRecords(task.childThreadId, ["nodes"], {
           nodeIds: questions.map((request) => request.nodeId),
@@ -190,7 +219,10 @@ const make = Effect.gen(function* () {
         );
         return;
       }
-      if (event.type !== "runtime-request.updated" || event.payload.kind !== "user_input") {
+      if (
+        event.type !== "runtime-request.updated" ||
+        (event.payload.kind !== "user_input" && !isApproval(event.payload.kind))
+      ) {
         return;
       }
       const child = yield* projections.getThread(event.threadId);
@@ -266,7 +298,7 @@ const make = Effect.gen(function* () {
       case "subagent.updated":
         return Effect.succeed(event.payload.threadId);
       case "runtime-request.updated":
-        return event.payload.kind === "user_input"
+        return event.payload.kind === "user_input" || isApproval(event.payload.kind)
           ? projections
               .getThread(event.threadId)
               .pipe(Effect.map((child) => child.lineage.parentThreadId))

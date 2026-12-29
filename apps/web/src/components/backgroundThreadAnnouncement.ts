@@ -1,5 +1,9 @@
 import type { RunId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
+import {
+  persistentModeActivity,
+  hasUnfinishedPersistentWork,
+  type OrchestrationV2RunStatus,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   backgroundWorkHoldsCompletion,
   monitorHoldsWakeCompletion,
@@ -32,7 +36,7 @@ export interface BackgroundThreadSnapshot {
 export function resolveBackgroundThreadRequest(
   thread: Pick<
     SidebarThreadSummary,
-    "hasPendingApprovals" | "hasPendingUserInput" | "pendingSubagentRequest"
+    "hasPendingApprovals" | "hasPendingUserInput" | "pendingSubagentRequest" | "persistentMode"
   > & {
     readonly source: Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest">;
   },
@@ -42,6 +46,8 @@ export function resolveBackgroundThreadRequest(
   if (thread.pendingSubagentRequest === "approval") return { request: "approval", requestId: null };
   if (thread.hasPendingUserInput) return { request: "input", requestId: ownRequestId };
   if (thread.pendingSubagentRequest === "user_input") return { request: "input", requestId: null };
+  if (persistentModeActivity(thread.persistentMode) === "input")
+    return { request: "input", requestId: null };
   return { request: null, requestId: null };
 }
 
@@ -55,6 +61,7 @@ export function resolveBackgroundThreadRunStatus(thread: {
     | "latestRunQuiet"
     | "latestRunStopRequested"
     | "pendingBackgroundTasks"
+    | "persistentMode"
   >;
 }): OrchestrationV2RunStatus | null {
   const status = thread.latestRun?.status ?? null;
@@ -62,6 +69,7 @@ export function resolveBackgroundThreadRunStatus(thread: {
     status === "completed" &&
     (thread.source.latestRunStopRequested === true ||
       thread.source.latestRunQuiet === true ||
+      hasUnfinishedPersistentWork(thread.source.persistentMode) ||
       backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks) ||
       monitorHoldsWakeCompletion(thread.source))
   ) {

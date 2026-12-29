@@ -43,7 +43,10 @@ import {
   AuthTerminalReadScope,
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, MessageId, ThreadId, type RunId } from "@t3tools/contracts/baseSchemas";
-import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
+import {
+  persistentModeActivity,
+  isProviderNativeSubagentThread,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
@@ -797,7 +800,9 @@ function ThreadRouteContent(
     approvalRequestId: requests.activePendingApproval?.requestId ?? null,
     userInputRequestId: requests.activePendingUserInput?.requestId ?? null,
     shellRequestId: selectedThread?.source.pendingRuntimeRequest?.id ?? null,
-    shellPendingUserInput: selectedThread?.hasPendingUserInput === true,
+    shellPendingUserInput:
+      selectedThread?.hasPendingUserInput === true ||
+      persistentModeActivity(selectedThread?.persistentMode) === "input",
     working: composer.activeWorkStartedAt !== null || composer.isCompacting,
     run: composer.selectedThreadAnnouncedRun,
     detailBehind: composer.selectedThreadDetailBehindShell,
@@ -1456,6 +1461,7 @@ function ThreadRouteContent(
           modelSelection: selectedThread.modelSelection,
           runtimeMode: selectedThread.runtimeMode,
           interactionMode: selectedThread.interactionMode,
+          ...(selectedThread.persistentMode ? { persistentMode: true } : {}),
           workspaceMode: "local",
           branch: null,
           worktreePath: null,

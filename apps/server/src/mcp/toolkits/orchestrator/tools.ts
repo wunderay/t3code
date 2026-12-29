@@ -6,6 +6,8 @@ import {
 import {
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
+  OrchestratorMcpCloudPlanInput,
+  OrchestratorMcpCloudPlanResult,
   OrchestratorMcpEnvironmentLinkInput,
   OrchestratorMcpEnvironmentLinkResult,
   OrchestratorMcpEnvironmentLinksResult,
@@ -97,9 +99,23 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
+const CloudPlanTool = Tool.make("t3_cloud_plan", {
+  description:
+    "Size a large divisible job across this thread's existing cloud workers. Give CPU, RAM and storage estimates for the unassigned work. Returns recent measurements, a probe to send if stale, and how many more independent cloud sessions to start.",
+  parameters: OrchestratorMcpCloudPlanInput,
+  success: OrchestratorMcpCloudPlanResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Plan cloud work")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent with only `task`. No parent history. Use `sandbox:true` for a sandboxed local child and `isolation:'worktree'` for a separate checkout or PR. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "Start one child agent with only `task`. No parent history. Use `sandbox:true` for a sandboxed local child and `isolation:'worktree'` for a separate checkout or PR. Keep `taskId` for `task_status` and `task_cancel`. For portable work set `offload` to estimates or {}. To attach inputs use `offload.attachmentIds` from this thread's `t3_thread_read`. No secrets.",
   parameters: OrchestratorMcpDelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
@@ -404,6 +420,7 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
 
 export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
+  CloudPlanTool,
   DelegateTaskTool,
   TaskStatusTool,
   TaskCancelTool,

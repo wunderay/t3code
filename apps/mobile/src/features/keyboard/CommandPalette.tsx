@@ -24,7 +24,7 @@ import { searchMatchHintLabel } from "@t3tools/shared/paletteSearchCopy";
 import { POP_DIRECTIONAL_ISOLATE, textDirectionIsolate } from "@t3tools/shared/textDirection";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -84,7 +84,12 @@ import {
   type CommandPaletteResult,
   workflowsReachable,
 } from "./commandPaletteItems";
-import { parseActiveThreadPath, type HardwareKeyboardCommand } from "./hardwareKeyboardCommands";
+import {
+  parseActiveThreadPath,
+  getRegisteredHardwareKeyboardCommands,
+  subscribeToHardwareKeyboardCommandRegistrations,
+  type HardwareKeyboardCommand,
+} from "./hardwareKeyboardCommands";
 import { threadJumpIndex } from "./threadKeyboardShortcuts";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { openSettings } from "../settings/settings-navigation";
@@ -126,6 +131,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   terminal: "terminal",
   review: PullRequestGlyph.pullRequest,
   copyThreadReference: "link",
+  persistentMode: "infinity",
 };
 
 function itemIcon(item: CommandPaletteItem): AppSymbolName {
@@ -264,6 +270,10 @@ export function CommandPalette(props: {
   const { themeVariables } = useAppearancePreferences();
   const selectDetail = useSelectWorkspaceDetail();
   const runCommand = props.onCommand;
+  const canTogglePersistent = useSyncExternalStore(
+    subscribeToHardwareKeyboardCommandRegistrations,
+    () => getRegisteredHardwareKeyboardCommands().has("persistentMode"),
+  );
   const projects = useProjects();
   const projectScopes = useProjectScopesAcrossMachines();
   const threads = usePaletteThreadShells();
@@ -508,6 +518,15 @@ export function CommandPalette(props: {
         },
       });
     }
+    if (canTogglePersistent) {
+      actions.push({
+        key: "persistentMode",
+        kind: "action",
+        title: gt`Toggle persistent mode`,
+        searchTerms: ["persistent", "continue", "verify", "monitor"],
+        run: () => runCommand("persistentMode"),
+      });
+    }
     if (activeThreadRef) {
       const threadActions = [
         ["files", gt`Go to file`, ["open", "files", "browse", "search"]],
@@ -667,6 +686,7 @@ export function CommandPalette(props: {
     canEditFolders,
     canMoveThreads,
     canMoveWorkspace,
+    canTogglePersistent,
     navigation,
     projects,
     projectScopes,

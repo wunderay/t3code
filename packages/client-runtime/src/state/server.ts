@@ -7,12 +7,14 @@ import {
   withI18nMessage,
 } from "../errors/translatable.ts";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { CloudSession } from "@t3tools/contracts/cloudSession";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   type ServerConfig,
   type ServerFeatureFlags,
   type ServerLifecycleStreamReadyEvent,
+  type ServerProvider,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
   ServerSelfUpdateError,
@@ -130,6 +132,26 @@ export function hasFeatureFlag(
   flag: keyof ServerFeatureFlags,
 ): boolean {
   return config?.featureFlags?.[flag] === true;
+}
+
+export function cloudSessionsForProject(
+  sessions: readonly CloudSession[],
+  projectId: ProjectId | null,
+) {
+  if (projectId === null) return sessions;
+  return sessions
+    .filter((session) => session.projectId === projectId)
+    .sort((a, b) => (b.updatedAt ?? b.startedAt ?? 0) - (a.updatedAt ?? a.startedAt ?? 0));
+}
+
+export function cloudSessionAccount(
+  session: CloudSession,
+  providers: readonly Pick<ServerProvider, "instanceId" | "displayName">[] | null | undefined,
+) {
+  return (
+    providers?.find((p) => p.instanceId === session.providerInstanceId)?.displayName ??
+    (session.cloud === "claude" ? "Claude Code" : "Codex")
+  );
 }
 
 export function diagnosticsHistorySinceTimestamp(

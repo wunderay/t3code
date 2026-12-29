@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -12,13 +13,20 @@ const fakes = (input: {
   readonly events: ReadonlyArray<CodexExecEvent>;
   readonly code?: number;
   readonly problem?: string;
+  readonly failSave?: boolean;
 }) => {
   let stored = input.stored;
   const turns: Array<Omit<CodexCloudTurnInput, "launch">> = [];
   const threads = {
     all: Effect.sync(() => (stored ? [stored] : [])),
-    get: (id: string) => Effect.sync(() => (stored?.nativeThreadId === id ? stored : undefined)),
-    put: (thread: CloudThread) => Effect.sync(() => void (stored = thread)),
+    get: (id: string, assignment?: ThreadId) =>
+      Effect.sync(() =>
+        (assignment ? stored?.threadId === assignment : stored?.nativeThreadId === id)
+          ? stored
+          : undefined,
+      ),
+    put: (thread: CloudThread) =>
+      input.failSave ? Effect.fail("no space") : Effect.sync(() => void (stored = thread)),
   } as unknown as CloudThreads;
   const runTurn = (turn: Omit<CodexCloudTurnInput, "launch">) =>
     Effect.sync(() => {
@@ -30,9 +38,13 @@ const fakes = (input: {
 };
 
 /** Starts the app-server, runs one turn on `threadId` (a new thread without it), returns what came back. */
-const runOneTurn = (fake: ReturnType<typeof fakes>, threadId?: string) =>
+const runOneTurn = (fake: ReturnType<typeof fakes>, threadId?: string, assignment?: ThreadId) =>
   Effect.gen(function* () {
-    const client = yield* make({ threads: fake.threads, runTurn: fake.runTurn });
+    const client = yield* make({
+      threads: fake.threads,
+      runTurn: fake.runTurn,
+      ...(assignment ? { threadId: assignment, offload: true } : {}),
+    });
     const completed = yield* Deferred.make<unknown>();
     const messages: Array<string> = [];
     const seen: Array<string> = [];
@@ -128,6 +140,19 @@ it.effect("fails the turn with what Codex said when the CLI fails", () =>
   }),
 );
 
+it.effect("reports an offload that cannot be resumed instead of silently losing its session", () =>
+  Effect.gen(function* () {
+    const id = ThreadId.make("cloud-assignment");
+    const started = { type: "thread.started", thread_id: "new-cloud" } as const;
+    const noSpace = yield* runOneTurn(fakes({ failSave: true, events: [started] }), undefined, id);
+    assert.equal(noSpace.turn.status, "failed");
+    assert.match(noSpace.turn.error!.message, /save the Codex cloud session/);
+    const noId = yield* runOneTurn(fakes({ events: [] }), undefined, id);
+    assert.equal(noId.turn.status, "failed");
+    assert.match(noId.turn.error!.message, /provide a cloud session/);
+  }),
+);
+
 it.effect("keeps each turn's messages apart though every run numbers its items from item_0", () =>
   Effect.gen(function* () {
     const fake = fakes({
@@ -207,5 +232,27 @@ it.effect("keeps cloud activities and warnings in order", () =>
       "plan",
       "Review this",
     ]);
+  }),
+);
+
+it.effect("resumes a cloud assignment even when a fresh native thread is allocated", () =>
+  Effect.gen(function* () {
+    const assignment = ThreadId.make("child-1");
+    const fake = fakes({
+      stored: {
+        threadId: assignment,
+        nativeThreadId: "old",
+        sessionId: "cloud-1",
+        url: "https://chatgpt.com/codex",
+        title: "Test",
+        startedAt: 1,
+      },
+      events: [{ type: "thread.started", thread_id: "cloud-1" }, { type: "turn.completed" }],
+    });
+    const { turn } = yield* runOneTurn(fake, undefined, assignment);
+    assert.equal(turn.status, "completed");
+    assert.equal(fake.turns[0]?.resume, "cloud-1");
+    yield* runOneTurn(fake, undefined, ThreadId.make("child-2"));
+    assert.isUndefined(fake.turns[1]?.resume);
   }),
 );

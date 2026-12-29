@@ -309,6 +309,7 @@ export const make = Effect.gen(function* () {
       oneTimeSchedules: true,
       threadEventSchedules: true,
       freshContext: true,
+      persistentMode: true,
       scheduledTaskThreadModes: true,
       scheduledTaskSendMode: true,
       scheduledTaskGateScripts: true,

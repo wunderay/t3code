@@ -1,3 +1,4 @@
+import * as ServerSettings from "../serverSettings.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
@@ -5,6 +6,7 @@ import type {
 import { CommandId, EnvironmentId, ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   isProviderNativeSubagentThread,
+  type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -134,6 +136,15 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
       message: `\`${threadId}\` is a thread link, not a thread id. Pass \`${suggested}\` instead.`,
     });
   }
+  if (
+    !suggested &&
+    scope.capabilities.has("cloud") &&
+    threadId.startsWith("thread:delegated-task:")
+  )
+    return yield* new OrchestratorMcpFailure({
+      code: "thread_not_found",
+      message: `${message} Check every character of the childThreadId returned by task_status. For a local parent's cloud child, copy threadId exactly from t3_thread_list with includeSubagents and retry t3_thread_read here. The cloud session ID and environmentId are different identifiers.`,
+    });
   const mcpHint = suggested === null ? "" : ` Did you mean \`${suggested}\`?`;
   const caller =
     scope.thread === undefined
@@ -195,6 +206,34 @@ export interface Caller {
   readonly caller: OrchestrationV2ThreadShell | undefined;
   readonly limits: CallerLimits;
 }
+
+export const ownsOffload = Effect.fn("mcp.ownsOffload")(function* (
+  context: Caller & { projection: Pick<OrchestrationV2ThreadProjection, "thread"> },
+) {
+  const { scope, projection, caller } = context;
+  const child = projection.thread;
+  if (
+    !caller ||
+    !scope.capabilities.has("cloud") ||
+    child.lineage.relationshipToParent !== "subagent" ||
+    child.lineage.parentThreadId !== caller.id ||
+    child.runtimeMode !== "full-access" ||
+    child.interactionMode !== "default" ||
+    child.projectId !== caller.projectId ||
+    child.archivedAt !== null ||
+    child.deletedAt !== null
+  )
+    return false;
+  const service = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  if (Option.isNone(service)) return false;
+  const settings = yield* service.value.getSettings.pipe(Effect.mapError(unavailable));
+  const route = settings.threadCloudRuns[child.id];
+  return (
+    settings.cloudOffload &&
+    !!route?.offload &&
+    route.instanceId === child.modelSelection.instanceId
+  );
+});
 
 export const readCaller = Effect.fn("mcp.readCaller")(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;

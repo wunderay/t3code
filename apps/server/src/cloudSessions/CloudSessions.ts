@@ -9,12 +9,14 @@ import {
   CloudSession as CloudSessionSchema,
   type CloudSessionStatus as Status,
 } from "@t3tools/contracts/cloudSession";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -36,6 +38,8 @@ import {
   makeSessionReader,
   sessionMetadata,
 } from "../coordinator/cloud/claudeCloud.ts";
+import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
@@ -50,7 +54,12 @@ import { CODEX_CLOUD_URL, makeRunTurn } from "./codexCloudExec.ts";
 const POLL_INTERVAL = "1 minute";
 const STORE_FILE = "cloud-sessions.json";
 
-const Store = Schema.fromJsonString(Schema.Struct({ sessions: Schema.Array(CloudSessionSchema) }));
+const Store = Schema.fromJsonString(
+  Schema.Struct({
+    sessions: Schema.Array(CloudSessionSchema),
+    hidden: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+);
 const encodeStore = Schema.encodeEffect(Store);
 const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
@@ -75,6 +84,8 @@ export const claudeStatus = (body: string): Status => {
 
 interface State {
   readonly stored: ReadonlyArray<CloudSession>;
+  readonly linked: ReadonlyArray<CloudSession>;
+  readonly hidden: ReadonlyArray<string>;
   readonly refreshedAt: number | null;
 }
 
@@ -112,6 +123,8 @@ const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const settings = yield* ServerSettings.ServerSettingsService;
   const projects = yield* ProjectService.ProjectService;
+  const projections = yield* ProjectionStoreV2;
+  const orchestrator = yield* OrchestratorV2;
   const environment = yield* HostProcess.Environment;
   const home = yield* HostProcess.HomeDirectory;
   const platform = yield* HostProcess.Platform;
@@ -126,15 +139,22 @@ const make = Effect.gen(function* () {
 
   const initial = yield* fs.readFileString(storePath).pipe(
     Effect.flatMap(Schema.decodeEffect(Store)),
-    Effect.map((store) => store.sessions),
-    Effect.orElseSucceed((): ReadonlyArray<CloudSession> => []),
+    Effect.orElseSucceed((): typeof Store.Type => ({ sessions: [] })),
   );
-  const state = yield* SubscriptionRef.make<State>({ stored: initial, refreshedAt: null });
+  const state = yield* SubscriptionRef.make<State>({
+    stored: initial.sessions.filter((session) => !session.threadId),
+    linked: [],
+    hidden: initial.hidden ?? [],
+    refreshedAt: null,
+  });
   const writeGate = yield* Semaphore.make(1);
   let watchers = 0;
 
   const snapshot = (value: State): CloudSessionListResult => ({
-    sessions: value.stored.toSorted(
+    sessions: [
+      ...value.stored,
+      ...value.linked.filter((session) => !value.hidden.includes(session.id)),
+    ].toSorted(
       (left, right) =>
         (right.startedAt ?? right.updatedAt ?? 0) - (left.startedAt ?? left.updatedAt ?? 0),
     ),
@@ -148,8 +168,8 @@ const make = Effect.gen(function* () {
         const before = yield* SubscriptionRef.get(state);
         const after = change(before);
         yield* SubscriptionRef.set(state, after);
-        if (after.stored !== before.stored)
-          yield* encodeStore({ sessions: after.stored }).pipe(
+        if (after.stored !== before.stored || after.hidden !== before.hidden)
+          yield* encodeStore({ sessions: after.stored, hidden: after.hidden }).pipe(
             Effect.flatMap((contents) =>
               writeFileStringAtomically({ filePath: storePath, contents }),
             ),
@@ -231,45 +251,85 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const refreshUnsafe = Effect.gen(function* () {
+  const statusOf = (shell: OrchestrationV2ThreadShell | null): Status =>
+    !shell
+      ? "unknown"
+      : shell.archivedAt || shell.deletedAt
+        ? "archived"
+        : ["failed", "cancelled", "interrupted"].includes(shell.status)
+          ? "failed"
+          : ["idle", "completed", "rolled_back"].includes(shell.status)
+            ? "finished"
+            : "running";
+  const readLinked = Effect.gen(function* () {
     // Cloud threads T3 threads created are listed and followed like those started here.
     const threads = [
       ...(yield* claudeThreads.all).map((thread) => ({ thread, cloud: "claude" as const })),
       ...(yield* codexThreads.all).map((thread) => ({ thread, cloud: "codex" as const })),
     ];
-    yield* update((value) => {
-      const known = new Set(value.stored.map((session) => session.id));
-      const added = threads
-        .filter(({ thread }) => !known.has(thread.sessionId))
-        .map(({ thread, cloud }): CloudSession => ({
-          id: thread.sessionId,
-          cloud,
-          title: thread.title,
-          url: thread.url,
-          // A Codex thread's turns are followed in its T3 thread.
-          status: cloud === "claude" ? "running" : "unknown",
-          projectId: null,
-          providerInstanceId: null,
-          startedAt: thread.startedAt,
-          updatedAt: thread.startedAt,
-          problem: null,
-        }));
-      return added.length === 0 ? value : { ...value, stored: [...added, ...value.stored] };
-    });
-    const { stored } = yield* SubscriptionRef.get(state);
-    const claude = new Map<string, CloudSession>();
-    for (const session of stored)
-      if (isOpenClaude(session)) claude.set(session.id, yield* claudeSession(session));
-    const now = yield* Clock.currentTimeMillis;
-    yield* update((value) => ({
-      stored: value.stored.map((session) => claude.get(session.id) ?? session),
-      refreshedAt: now,
-    }));
+    // The T3 thread already owns its status, title and history. Read only the
+    // shell for the list instead of polling the provider or storing it twice.
+    return yield* Effect.forEach(
+      threads,
+      ({ thread, cloud }) =>
+        Effect.gen(function* () {
+          const shell = thread.threadId
+            ? yield* projections
+                .getThreadShell(thread.threadId)
+                .pipe(Effect.orElseSucceed(() => null))
+            : null;
+          return {
+            id: thread.sessionId,
+            cloud,
+            title: shell?.title ?? thread.title,
+            status: statusOf(shell),
+            url: thread.url,
+            projectId: shell?.projectId ?? null,
+            providerInstanceId: thread.providerInstanceId ?? null,
+            ...(thread.threadId && !shell?.deletedAt ? { threadId: thread.threadId } : {}),
+            startedAt: thread.startedAt,
+            updatedAt: shell ? DateTime.toEpochMillis(shell.updatedAt) : thread.startedAt,
+            problem: null,
+          } satisfies CloudSession;
+        }),
+      { concurrency: 4 },
+    );
   });
   const refreshGate = yield* Semaphore.make(1);
-  const refresh = refreshGate
-    .withPermits(1)(refreshUnsafe)
-    .pipe(Effect.andThen(SubscriptionRef.get(state)), Effect.map(snapshot));
+  const refreshLinked = refreshGate.withPermits(1)(
+    Effect.gen(function* () {
+      const linked = yield* readLinked;
+      const now = yield* Clock.currentTimeMillis;
+      yield* update((value) => ({
+        ...value,
+        linked: linked.filter((session) => !value.stored.some((s) => s.id === session.id)),
+        refreshedAt: now,
+      }));
+    }),
+  );
+  // The older standalone Claude sessions still need provider polling. Never
+  // hold up a local status change while waiting on that network request.
+  const remoteGate = yield* Semaphore.make(1);
+  const refreshRemote = remoteGate.withPermits(1)(
+    Effect.gen(function* () {
+      const { stored } = yield* SubscriptionRef.get(state);
+      const claude = new Map<string, CloudSession>();
+      for (const session of stored)
+        if (isOpenClaude(session)) claude.set(session.id, yield* claudeSession(session));
+      if (!claude.size) return;
+      const now = yield* Clock.currentTimeMillis;
+      yield* update((value) => ({
+        ...value,
+        stored: value.stored.map((session) => claude.get(session.id) ?? session),
+        refreshedAt: now,
+      }));
+    }),
+  );
+  const refresh = refreshLinked.pipe(
+    Effect.andThen(refreshRemote),
+    Effect.andThen(SubscriptionRef.get(state)),
+    Effect.map(snapshot),
+  );
 
   const startClaude = Effect.fn("CloudSessions.startClaude")(function* (
     input: CloudSessionStartInput,
@@ -376,6 +436,9 @@ const make = Effect.gen(function* () {
     yield* update((value) => ({
       ...value,
       stored: value.stored.filter((item) => !(item.cloud === input.cloud && item.id === input.id)),
+      hidden: value.linked.some((item) => item.id === input.id && item.cloud === input.cloud)
+        ? [...new Set([...value.hidden, input.id])]
+        : value.hidden,
     }));
   });
 
@@ -413,6 +476,55 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  // Only watch local bindings and run transitions. No provider requests,
+  // repeated history reads or per-token pushes to the cloud list.
+  const registrations = yield* CloudThreads.registrations(config.stateDir);
+  yield* forkParked(
+    Stream.runForEach(Stream.fromQueue(registrations), () =>
+      watchers > 0 ? refreshLinked : Effect.void,
+    ),
+  );
+  yield* forkParked(
+    Stream.runForEach(orchestrator.streamReactorEvents("lifecycle"), (event) => {
+      if (
+        !watchers ||
+        (event.type !== "run.updated" &&
+          event.type !== "run.created" &&
+          event.type !== "thread.metadata-updated" &&
+          event.type !== "thread.unarchived" &&
+          event.type !== "thread.archived" &&
+          event.type !== "thread.deleted")
+      )
+        return Effect.void;
+      return refreshGate.withPermits(1)(
+        Effect.gen(function* () {
+          const { linked } = yield* SubscriptionRef.get(state);
+          const session = linked.find((s) => s.threadId === event.threadId);
+          if (!session) return;
+          const shell = yield* projections
+            .getThreadShell(event.threadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (!shell) return;
+          const status = statusOf(shell);
+          if (!shell.deletedAt && status === session.status && session.title === shell.title)
+            return;
+          const { threadId, ...fields } = session;
+          const updated = {
+            ...fields,
+            status,
+            title: shell.title,
+            ...(shell.deletedAt || !threadId ? {} : { threadId }),
+            updatedAt: DateTime.toEpochMillis(shell.updatedAt),
+          };
+          yield* update((value) => ({
+            ...value,
+            linked: value.linked.map((item) => (item.id === session.id ? updated : item)),
+          }));
+        }),
+      );
+    }).pipe(Effect.ignoreCause({ log: true })),
+  );
+
   const watch = Stream.unwrap(
     Effect.gen(function* () {
       watchers += 1;
@@ -426,11 +538,11 @@ const make = Effect.gen(function* () {
 
   // Sessions started here are followed until they finish, including after a restart.
   yield* forkParked(
-    Effect.gen(function* () {
-      const { stored } = yield* SubscriptionRef.get(state);
-      if (watchers > 0 || stored.some(isOpenClaude))
-        yield* refresh.pipe(Effect.ignoreCause({ log: true }));
-    }).pipe(Effect.andThen(Effect.sleep(POLL_INTERVAL)), Effect.forever),
+    refreshRemote.pipe(
+      Effect.ignoreCause({ log: true }),
+      Effect.andThen(Effect.sleep(POLL_INTERVAL)),
+      Effect.forever,
+    ),
   );
 
   return CloudSessions.of({

@@ -21,6 +21,7 @@ import {
   type OrchestrationV2NotificationSource,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderGoal,
+  type OrchestrationV2PersistentMode,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2LimitRecovery,
@@ -1194,6 +1195,48 @@ export function providerGoalControls(input: {
       goal.status !== "active" &&
       goal.status !== "complete",
   };
+}
+
+const persistentTitles = {
+  ready: msg("Persistent mode"),
+  working: msg("Working"),
+  verifying: msg("Verifying results"),
+  waiting: msg("Waiting"),
+  blocked: msg("Waiting for input"),
+  paused: msg("Paused"),
+  complete: msg("Completed"),
+};
+
+const persistentPauseReasons = {
+  limit: msg("24-hour limit reached"),
+  stalled: msg("The agent repeated a step without making progress."),
+  unconfirmed: msg("The agent did not confirm the result."),
+};
+
+export function presentPersistentMode(mode: OrchestrationV2PersistentMode, resolve: M = mSource) {
+  const title = mode.wakeAt
+    ? resolve(
+        msg`Next check ${{ time: DateTime.formatLocal(DateTime.makeUnsafe(mode.wakeAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }) }}`,
+      )
+    : resolve(persistentTitles[mode.status]);
+  const count = resolve(msg`Turn ${{ turn: mode.turns }}`);
+  const deadline =
+    mode.deadlineAt && mode.status !== "complete" && mode.pauseReason !== "limit"
+      ? resolve(
+          msg`Time limit ${{ time: DateTime.formatLocal(DateTime.makeUnsafe(mode.deadlineAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) }}`,
+        )
+      : undefined;
+  const next = mode.next ? resolve(msg`Up next: ${{ action: mode.next }}`) : undefined;
+  const reason = mode.pauseReason && resolve(persistentPauseReasons[mode.pauseReason]);
+  const ready = mode.resultReady && resolve(msg("Result ready"));
+  const detail = [ready, mode.progress, reason, next, deadline].filter(Boolean).join("\n");
+  const action =
+    mode.status === "waiting" ? "pause" : mode.status === "paused" ? "resume" : "disable";
+  const label = resolve(
+    action === "pause" ? msg("Pause") : action === "resume" ? msg("Resume") : msg("Turn off"),
+  );
+  const description = [ready, reason ?? next ?? mode.progress].filter(Boolean).join(" · ");
+  return { title, count, detail, action, label, description } as const;
 }
 
 const PROVIDER_GOAL_TITLES: Record<OrchestrationV2ProviderGoal["status"], string> = {

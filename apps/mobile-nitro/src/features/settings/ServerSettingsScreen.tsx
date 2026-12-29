@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { cloudSessionAccount, cloudSessionsForProject } from "@t3tools/client-runtime/state/server";
 import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
 import {
   T3_TOOLS_TITLE,
@@ -32,6 +34,9 @@ import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { openAppLink } from "../../navigation/rootNavigation.ts";
+import { openUrl } from "../../platform/native.ts";
+import { formatQueryError } from "../../state/forge.ts";
 import type { ServerSettingsPage, SettingsRoutes } from "../../routes.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import {
@@ -440,6 +445,70 @@ function BranchNamingSettings(props: {
   );
 }
 
+function CloudSessionLinks({ target }: { readonly target: ScopedMobileSettingsTarget }) {
+  const [expanded, setExpanded] = useState(false);
+  const theme = useTheme();
+  return (
+    <>
+      <GroupedRow
+        icon="cloud"
+        title={target.environment.label}
+        accessory={
+          <Icon name={expanded ? "chevron.up" : "chevron.down"} size={16} color={theme.chevron} />
+        }
+        onPress={() => setExpanded(!expanded)}
+      />
+      {expanded ? <CloudSessionList target={target} /> : null}
+    </>
+  );
+}
+
+function CloudSessionList({ target }: { readonly target: ScopedMobileSettingsTarget }) {
+  const m = useMessages();
+  const [all, setAll] = useState(false);
+  const { environmentId } = target.environment;
+  const result = useAtomValue(serverEnvironment.cloudSessionsLive({ environmentId, input: {} }));
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  if (result._tag === "Failure") return <Note>{formatQueryError(result.cause, m)}</Note>;
+  if (result._tag === "Initial") return <SkeletonRows label={m(msg("Loading…"))} rows={2} />;
+  const sessions = cloudSessionsForProject(result.value.sessions, target.projectId);
+  if (!sessions.length) return <Note>{m(msg("No cloud sessions yet."))}</Note>;
+  const status = {
+    running: m(msg("Running")),
+    finished: m(msg("Finished")),
+    failed: m(msg("Failed")),
+    archived: m(msg("Archived")),
+    unknown: m(msg("Unknown")),
+  };
+  return (
+    <>
+      {(all ? sessions : sessions.slice(0, 3)).map((session) => {
+        const { cloud, id, title, threadId, url } = session;
+        const open = threadId
+          ? () => openAppLink({ kind: "thread", environmentId, threadId })
+          : url?.startsWith("https://")
+            ? () => openUrl(url)
+            : undefined;
+        return (
+          <GroupedRow
+            key={JSON.stringify([cloud, id])}
+            title={title || id}
+            subtitle={`${cloudSessionAccount(session, providers)} · ${status[session.status]}${session.problem ? " · " + session.problem : ""}`}
+            chevron={open !== undefined}
+            {...(open ? { onPress: open } : {})}
+          />
+        );
+      })}
+      {sessions.length > 3 ? (
+        <GroupedRow
+          title={all ? m(msg("Show less")) : m(msg("Show all"))}
+          onPress={() => setAll(!all)}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function ServerSettingsScreen() {
   const { page } = useRoute().params as SettingsRoutes["ServerSettings"];
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
@@ -724,6 +793,25 @@ export function ServerSettingsScreen() {
             {choices("defaultThreadEnvMode", m(msg("Default workspace")), WORKSPACE_CHOICES, true)}
             {choices("defaultRuntimeMode", m(msg("Default permissions")), RUNTIME_MODE_CHOICES)}
             {choices("responseStreamingMode", m(msg("Response streaming")), STREAMING_CHOICES)}
+            <GroupedSection title={m(msg("Cloud sessions"))} separated>
+              {projectSelected
+                ? null
+                : toggle(
+                    "cloudOffload",
+                    m(msg("Offload work when this machine is busy")),
+                    m(
+                      msg(
+                        "Let full-access threads send independent tasks and attachments to Codex or Claude Code cloud when CPU, memory or storage runs low. Uses GitHub and your provider quota. The parent handles cloud requests.",
+                      ),
+                    ),
+                  )}
+              {targets.map((target) => (
+                <CloudSessionLinks
+                  key={JSON.stringify([target.environment.environmentId, target.projectId])}
+                  target={target}
+                />
+              ))}
+            </GroupedSection>
             {projectSelected ? null : (
               <GroupedSection>
                 {toggle(

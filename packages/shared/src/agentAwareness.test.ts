@@ -30,6 +30,7 @@ describe("projectThreadAwarenessV2", () => {
         | "status"
         | "pendingBackgroundTasks"
         | "pendingRuntimeRequest"
+        | "persistentMode"
         | "lineage"
         | "settledOverride"
       >
@@ -249,6 +250,21 @@ describe("projectThreadAwarenessV2", () => {
         environmentId: "env-1" as EnvironmentId,
         project,
         thread: v2Thread({ status: "completed", pendingBackgroundTasks: tasks }),
+      }),
+    ).toMatchObject({ phase });
+  });
+
+  it.each([
+    ["verifying", "running"],
+    ["waiting", "running"],
+    ["blocked", "waiting_for_input"],
+    ["complete", "completed"],
+  ] as const)("reports a persistent thread that is %s as %s", (status, phase) => {
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({ status: "completed", persistentMode: { status, turns: 2 } }),
       }),
     ).toMatchObject({ phase });
   });

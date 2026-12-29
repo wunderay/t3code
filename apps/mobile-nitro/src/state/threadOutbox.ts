@@ -73,6 +73,7 @@ const QueuedNewChat = Schema.Struct({
   modelSelection: ModelSelection,
   accountPinned: Schema.optional(Schema.Literal(true)),
   runtimeMode: RuntimeMode,
+  persistentMode: Schema.optionalKey(Schema.Boolean),
   interactionMode: ProviderInteractionMode,
   projectId: ProjectId,
   projectTitle: Schema.String,
@@ -391,6 +392,7 @@ async function deliver(chat: QueuedNewChat) {
           ...(chat.accountPinned ? { accountPinned: true } : {}),
           titleSeed: chat.title,
           runtimeMode: chat.runtimeMode,
+          ...(chat.persistentMode ? { persistentMode: true } : {}),
           interactionMode: chat.interactionMode,
           bootstrap: {
             createThread: {

@@ -20,6 +20,7 @@ import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
+import { isPersistentTurn } from "./persistentMode.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 
 // Git processes are already capped server-wide; this keeps one thread from taking every slot.
@@ -62,6 +63,7 @@ export const layer: Layer.Layer<
   CheckpointCaptureServiceV2,
   Effect.gen(function* () {
     const checkpoints = yield* CheckpointService.CheckpointServiceV2;
+    const skipLocalCapture = yield* CheckpointService.makeSkipLocalCapture;
     const eventSink = yield* EventSink.EventSinkV2;
     const ids = yield* IdAllocator.IdAllocatorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -109,6 +111,7 @@ export const layer: Layer.Layer<
         });
       }
 
+      const forceMissing = yield* skipLocalCapture(input.threadId, sideChat);
       const capturedAt = yield* DateTime.now;
       const baselineOrdinalWithinScope = Math.max(0, run.ordinal - 1);
       const isPreserved = (ordinalWithinScope: number) =>
@@ -121,12 +124,12 @@ export const layer: Layer.Layer<
           ordinalWithinScope,
           nodeId: rootNode.id,
           capturedAt: run.requestedAt,
-          forceMissing: sideChat,
+          forceMissing,
         });
       // The tracked Git folders the thread reaches now. One added since the turn began has no
       // baseline, so its first checkpoint lists no files; one removed is simply not captured.
       const repositoryScopes =
-        sideChat || context.thread === undefined
+        forceMissing || context.thread === undefined
           ? []
           : yield* checkpoints.repositoryScopes({ rootScope: scope, ...context.thread });
       const nested =
@@ -153,7 +156,7 @@ export const layer: Layer.Layer<
           ordinalWithinScope: run.ordinal,
           appRunOrdinal: run.ordinal,
           capturedAt,
-          forceMissing: sideChat,
+          forceMissing,
           capturesBeforeLock,
           ...excluded(scope),
         });
@@ -253,7 +256,7 @@ export const layer: Layer.Layer<
       yield* threadCommands.withLock(
         input.threadId,
         Effect.gen(function* () {
-          const { runs } = yield* projections.getThreadRecords(input.threadId, ["runs"], {
+          const { thread, runs } = yield* projections.getThreadRecords(input.threadId, ["runs"], {
             runIds: [run.id],
           });
           const currentRun = runs[0];
@@ -294,7 +297,17 @@ export const layer: Layer.Layer<
             threadId: input.threadId,
             commandType: "checkpoint.capture",
             acceptedAt: capturedAt,
-            effects: [],
+            // Decide under the thread lock so a switch or Stop during the turn takes effect.
+            effects: isPersistentTurn(thread.persistentMode, run.id)
+              ? [
+                  {
+                    id: `effect:persistent.advance:${run.id}`,
+                    commandId: CommandId.make(`command:persistent.advance:${run.id}`),
+                    threadId: input.threadId,
+                    request: { type: "persistent.advance", runId: run.id, trigger: "turn" },
+                  },
+                ]
+              : [],
             events: [
               // Root records come last: a client that takes the latest ordinal-0 baseline gets the thread's.
               ...repositoryEvents.flat(),

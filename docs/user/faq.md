@@ -61,7 +61,7 @@ Yes. Add another provider instance in **Settings → Providers** with its own en
 
 ## Does T3 Code support local models?
 
-No. T3 Code focuses on frontier coding agents.
+You can use a local model through a coding agent that supports it, such as [OpenCode](./providers-opencode.md). If the model can call T3's orchestrator tools, it can also [offload work](./cloud-offload.md) to a signed-in cloud account.
 
 ## Does my code go to T3 servers?
 

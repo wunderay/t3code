@@ -1,6 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2PendingBackgroundTask,
+  OrchestrationV2PersistentMode,
   OrchestrationV2ProviderGoal,
   OrchestrationV2ProviderSession,
 } from "@t3tools/contracts/orchestrationV2";
@@ -13,6 +14,7 @@ import {
 import {
   compactBackgroundWorkLabels,
   presentPendingBackgroundWork,
+  presentPersistentMode,
   presentProviderGoal,
   providerGoalControls,
   type RunStopPresentation,
@@ -25,6 +27,7 @@ import {
   CircleDashedIcon,
   CircleStopIcon,
   GitBranchIcon,
+  InfinityIcon,
   MessageCircleIcon,
   ShieldQuestionIcon,
   TargetIcon,
@@ -117,6 +120,40 @@ export function childInputNowItem(
         {first.hasPendingApprovals ? <T>Open approval</T> : <T>Open question</T>}
       </InlineButton>
     ),
+  };
+}
+
+export function persistentModeNowItem(
+  mode: OrchestrationV2PersistentMode,
+  onAction: ((action: "disable" | "resume" | "pause") => void) | undefined,
+  resolve: MessageResolver,
+): ThreadNowItem {
+  const { title, count, detail, description, label, action } = presentPersistentMode(mode, resolve);
+  return {
+    id: "persistent-mode",
+    icon: <InfinityIcon />,
+    title: (
+      <Popover>
+        <PopoverTrigger openOnHover render={<InlineButton />}>
+          {title} · {count}
+        </PopoverTrigger>
+        <PopoverPopup
+          side="top"
+          width="md"
+          padding="compact"
+          aria-label={resolve(msg("Persistent mode"))}
+        >
+          <p className="font-medium">
+            <T>Persistent mode</T> · {count}
+          </p>
+          <p className="whitespace-pre-wrap wrap-anywhere text-sm">{detail || title}</p>
+        </PopoverPopup>
+      </Popover>
+    ),
+    description,
+    actions: onAction ? (
+      <InlineButton onClick={() => onAction(action)}>{label}</InlineButton>
+    ) : null,
   };
 }
 

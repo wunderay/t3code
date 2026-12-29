@@ -4066,6 +4066,7 @@ const layerWsRpc = (
                           : { balanceAccount: input.balanceAccount }),
                         runtimeMode: input.runtimeMode,
                         interactionMode: input.interactionMode,
+                        ...(input.persistentMode ? { persistentMode: true } : {}),
                         workspaceStrategy,
                         ...(input.group === undefined ? {} : { group: input.group }),
                         ...(input.initialMessage === undefined

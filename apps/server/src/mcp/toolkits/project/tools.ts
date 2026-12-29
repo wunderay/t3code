@@ -214,6 +214,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ),
     title: TrimmedNonEmptyString,
     generateTitle: Schema.optional(Schema.Boolean),
+    persistentMode: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "Only when requested by the user. Follow up and verify for up to 24 hours. Incompatible with outputSchema.",
+      }),
+    ),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),

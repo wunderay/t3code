@@ -1,5 +1,6 @@
 import { SkeletonRows } from "../LoadingGhosts";
 import { useAtomValue } from "@effect/atom-react";
+import { Link } from "@tanstack/react-router";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
@@ -48,11 +49,10 @@ const STATUS_VARIANT = {
 } as const satisfies Record<CloudSessionStatus, string>;
 const AMBIENT = "ambient";
 
-/** The command that brings a session's work to this machine with the official CLI. */
-const localCommand = (session: CloudSession) =>
+const resumeCommand = (session: CloudSession) =>
   session.cloud === "claude"
-    ? `claude --teleport ${session.id}`
-    : `codex cloud apply ${session.id}`;
+    ? `claude --cloud ${session.id}`
+    : `codex resume --cloud ${session.id}`;
 
 export function CloudSessionsPage() {
   const environmentId = usePrimaryEnvironmentId();
@@ -211,9 +211,9 @@ function CloudSessions({ environmentId }: { readonly environmentId: EnvironmentI
               </h2>
               <p className="text-xs text-muted-foreground">
                 <T>
-                  The session runs on the provider's machines from the project's pushed branch and
-                  uses your provider quota. To work in the cloud from a thread instead, turn on Run
-                  in Claude Code cloud or Run in Codex cloud for an instance in Settings.
+                  Start a standalone session on a pushed branch using your provider quota. To let a
+                  local thread delegate work, enable cloud offload in Settings → Threads. Select a
+                  linked session below to continue its conversation in T3 Code.
                 </T>
               </p>
               <div className="flex flex-wrap gap-2">
@@ -318,7 +318,17 @@ function CloudSessions({ environmentId }: { readonly environmentId: EnvironmentI
                     >
                       <div className="flex min-w-0 flex-1 flex-col gap-1">
                         <div className="flex min-w-0 items-center gap-2">
-                          <span className="truncate text-sm">{session.title}</span>
+                          {session.threadId ? (
+                            <Link
+                              to="/$environmentId/$threadId"
+                              params={{ environmentId, threadId: session.threadId }}
+                              className="truncate text-sm font-medium hover:underline"
+                            >
+                              {session.title}
+                            </Link>
+                          ) : (
+                            <span className="truncate text-sm">{session.title}</span>
+                          )}
                           <Badge size="sm" variant={STATUS_VARIANT[session.status]}>
                             {statusLabel(session.status, gt)}
                           </Badge>
@@ -327,6 +337,13 @@ function CloudSessions({ environmentId }: { readonly environmentId: EnvironmentI
                           <span>
                             {session.cloud === "claude" ? gt`Claude Code cloud` : gt`Codex cloud`}
                           </span>
+                          {session.providerInstanceId ? (
+                            <span>
+                              {providers.find(
+                                (item) => item.instanceId === session.providerInstanceId,
+                              )?.displayName ?? session.providerInstanceId}
+                            </span>
+                          ) : null}
                           {session.updatedAt ? (
                             <span>{new Date(session.updatedAt).toLocaleString()}</span>
                           ) : null}
@@ -349,8 +366,9 @@ function CloudSessions({ environmentId }: { readonly environmentId: EnvironmentI
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label={gt`Copy the command that brings it to this machine`}
-                          onClick={() => copy(localCommand(session))}
+                          aria-label={gt`Copy the command to resume this cloud session`}
+                          disabled={!/^[a-z0-9][a-z0-9_-]*$/i.test(session.id)}
+                          onClick={() => copy(resumeCommand(session))}
                         >
                           <CopyIcon />
                         </Button>

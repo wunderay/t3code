@@ -1,6 +1,7 @@
 import type { ProviderThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   isListedThreadLineage,
+  hasUnfinishedPersistentWork,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
@@ -101,6 +102,7 @@ export function idleCompactionWindow(
   readonly hasNativeBackgroundWork: boolean;
 } | null {
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
+  if (hasUnfinishedPersistentWork(thread.persistentMode)) return null;
   if (thread.settledAt !== null || thread.settledOverride === "settled") return null;
   if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
     return null;

@@ -45,6 +45,11 @@ import {
 } from "./NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
+  isPersistentTurn,
+  pausePersistentMode,
+  persistentDeadlineReached,
+} from "./persistentMode.ts";
+import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
 } from "@t3tools/provider-core/server/subagentProjection";
@@ -552,11 +557,15 @@ export const make = Effect.gen(function* () {
             return queuedMessages.some(
               (message) =>
                 message.id === run.userMessageId &&
-                message.notification === undefined &&
                 message.delegatedCompletion === undefined &&
-                (message.scheduledTaskId !== undefined ||
-                  message.creationSource === "mcp" ||
-                  systemMessageIds.has(message.id)),
+                ((message.notification === undefined &&
+                  (message.scheduledTaskId !== undefined ||
+                    message.creationSource === "mcp" ||
+                    systemMessageIds.has(message.id))) ||
+                  (message.creationSource === "server" &&
+                    message.notification?.source.kind === "system" &&
+                    isPersistentTurn(projection.thread.persistentMode, run.id) &&
+                    !persistentDeadlineReached(projection.thread.persistentMode, now))),
             );
           })
         : [];
@@ -768,7 +777,10 @@ export const make = Effect.gen(function* () {
       const limitRecovery = projection.thread.limitRecovery;
       // The unsent resume spent the worker's request id, so a fresh one lets it send again. An
       // untagged resume from an older server stays cancelled: its copy couldn't be hidden.
-      if (limitRecovery?.autoResume === true && unsentResumeRunIds.length > 0) {
+      const retryResume = limitRecovery?.autoResume === true && unsentResumeRunIds.length > 0;
+      const mode = projection.thread.persistentMode;
+      const lostPersistentTurn = mode && runs.some((run) => isPersistentTurn(mode, run.id));
+      if (retryResume || lostPersistentTurn) {
         events.push({
           id: yield* allocateEventId(),
           type: "thread.metadata-updated",
@@ -776,7 +788,15 @@ export const make = Effect.gen(function* () {
           occurredAt: now,
           payload: {
             ...projection.thread,
-            limitRecovery: { ...limitRecovery, requestId: commandId },
+            ...(retryResume ? { limitRecovery: { ...limitRecovery, requestId: commandId } } : {}),
+            ...(lostPersistentTurn
+              ? {
+                  persistentMode: pausePersistentMode(
+                    mode,
+                    persistentDeadlineReached(mode, now) ? "limit" : undefined,
+                  ),
+                }
+              : {}),
             updatedAt: now,
           },
         });

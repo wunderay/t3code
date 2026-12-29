@@ -1,5 +1,7 @@
 import { CloudSessionError } from "@t3tools/contracts/cloudSession";
+import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -24,6 +26,7 @@ export interface ClaudeLaunch {
 export const CloudEvent = Schema.Struct({
   event_id: Schema.String,
   event_type: Schema.String,
+  sequence_num: Schema.optional(Schema.String),
   created_at: Schema.String,
   payload: Schema.Unknown,
 });
@@ -36,6 +39,9 @@ const decodeSendReply = Schema.decodeOption(SendReply);
 
 const failure = (message: string, cause?: unknown) =>
   new CloudSessionError({ message, ...(cause === undefined ? {} : { cause }) });
+
+const unavailable = (message: string, cause?: unknown) =>
+  new CloudSessionError({ message, cause, retryable: true });
 
 const tail = (text: string) => text.replace(ESCAPES, "").trim().slice(-300);
 
@@ -78,15 +84,21 @@ export const make = Effect.gen(function* () {
     readonly name: string;
     readonly model?: string | undefined;
     readonly effort?: string | undefined;
+    readonly branch?: string | undefined;
+    readonly permissionMode?: "acceptEdits" | "auto" | undefined;
     /** The environment to run in; Claude Code's own default without one. */
     readonly environment?: { readonly id: string; readonly kind?: string | null | undefined };
   }) {
     // A prompt that starts with "-" would otherwise parse as an option.
     const prompt = input.prompt.startsWith("-") ? `Task:\n${input.prompt}` : input.prompt;
+    const binary = yield* resolveSpawnCommand(input.launch.binary, [], { env: input.launch.env });
     const child = yield* pty
       .spawn({
-        shell: input.launch.binary,
+        shell: binary.command,
         args: [
+          ...binary.args,
+          ...(input.branch ? ["--ref", input.branch] : []),
+          ...(input.permissionMode ? ["--permission-mode", input.permissionMode] : []),
           ...(input.model ? ["--model", input.model] : []),
           ...(input.effort ? ["--effort", input.effort] : []),
           ...environmentArgs(input.environment),
@@ -147,7 +159,8 @@ export const make = Effect.gen(function* () {
     const output = yield* runner
       .run({
         command: input.launch.binary,
-        args: ["-p", "--cloud", input.sessionId, "--output-format", "json", input.text],
+        args: ["-p", "--cloud", input.sessionId, "--output-format", "json"],
+        stdin: input.text,
         cwd: input.cwd,
         env: launchEnv(input.launch.env),
         timeout: "120 seconds",
@@ -160,12 +173,13 @@ export const make = Effect.gen(function* () {
       );
   });
 
-  /** The session's newest events, oldest first. */
+  /** A saved sequence reads forward. Only legacy sessions need a last-page baseline. */
   const events = Effect.fn("ClaudeCloudClient.events")(
     function* (input: {
       readonly token: string;
       readonly sessionId: string;
       readonly limit: number;
+      readonly cursor?: string | undefined;
     }) {
       const response = yield* (
         http
@@ -173,7 +187,12 @@ export const make = Effect.gen(function* () {
             HttpClientRequest.get(
               `https://api.anthropic.com/v1/code/sessions/${input.sessionId}/events`,
             ).pipe(
-              HttpClientRequest.setUrlParams({ limit: String(input.limit), sort_order: "desc" }),
+              HttpClientRequest.setUrlParams({
+                limit: String(input.limit),
+                ...(input.cursor === undefined
+                  ? { sort_order: "desc" }
+                  : { sort_order: "asc", cursor: input.cursor }),
+              }),
               HttpClientRequest.setHeaders({
                 authorization: `Bearer ${input.token}`,
                 "anthropic-version": "2023-06-01",
@@ -184,26 +203,66 @@ export const make = Effect.gen(function* () {
           // The token must never follow a redirect.
           .pipe(
             Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-            Effect.mapError((cause) => failure("Claude did not answer.", cause)),
+            Effect.mapError((cause) => unavailable("Claude did not answer.", cause)),
           )
       );
-      if (response.status !== 200)
-        return yield* failure(`Claude answered HTTP ${response.status} for the session's events.`);
+      if (response.status !== 200) {
+        const message = `Claude answered HTTP ${response.status} for the session's events.`;
+        return yield* response.status === 408 || response.status === 429 || response.status >= 500
+          ? unavailable(message)
+          : failure(message);
+      }
       const body = yield* response.text.pipe(
-        Effect.mapError((cause) => failure("Claude's answer could not be read.", cause)),
+        Effect.mapError((cause) => unavailable("Claude's answer could not be read.", cause)),
       );
       const page = body.length > MAX_EVENTS_BYTES ? undefined : decodeEventPage(body);
       if (page === undefined || page._tag === "None")
         return yield* failure("Claude's answer held no session events.");
-      return page.value.data.toReversed();
+      return input.cursor === undefined ? page.value.data.toReversed() : page.value.data;
     },
     Effect.timeoutOrElse({
       duration: "30 seconds",
-      orElse: () => Effect.fail(failure("Claude did not answer in time.")),
+      orElse: () => Effect.fail(unavailable("Claude did not answer in time.")),
     }),
   );
 
-  return { create, send, events };
+  const respond = Effect.fn("ClaudeCloudClient.respond")(function* (input: {
+    readonly token: string;
+    readonly sessionId: string;
+    readonly requestId: string;
+    readonly uuid: string;
+    readonly result: PermissionResult;
+  }) {
+    const event = {
+      type: "control_response",
+      uuid: input.uuid,
+      response: { subtype: "success", request_id: input.requestId, response: input.result },
+    };
+    const response = yield* http
+      .execute(
+        HttpClientRequest.post(
+          `https://api.anthropic.com/v1/code/sessions/${encodeURIComponent(input.sessionId)}/events`,
+        ).pipe(
+          HttpClientRequest.setHeaders({
+            authorization: `Bearer ${input.token}`,
+            "anthropic-version": "2023-06-01",
+            "anthropic-client-platform": "claude_code_cli",
+          }),
+          HttpClientRequest.bodyJsonUnsafe({
+            events: [{ event_id: input.uuid, event_type: event.type, payload: event }],
+          }),
+        ),
+      )
+      .pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+        Effect.timeout("30 seconds"),
+        Effect.mapError(() => failure("Claude did not acknowledge the cloud response.")),
+      );
+    if (response.status < 200 || response.status >= 300)
+      return yield* failure(`Claude answered HTTP ${response.status} for the cloud response.`);
+  });
+
+  return { create, send, events, respond };
 });
 
 export type ClaudeCloudClient = Effect.Success<typeof make>;

@@ -1,10 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import { cloudSessionsForProject } from "@t3tools/client-runtime/state/server";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import type {
-  CloudEnvironment,
-  CloudSessionCloud,
-  CloudSessionStatus,
-} from "@t3tools/contracts/cloudSession";
+import type { CloudEnvironment, CloudSessionCloud } from "@t3tools/contracts/cloudSession";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
@@ -16,12 +13,10 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import { PaneSheet } from "../../components/ui/PaneSheet";
 import { KeyboardSheetBody } from "../../components/ui/KeyboardSheetBody";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import * as Dialog from "../../components/ui/Dialog";
-import { Menu } from "../../components/ui/Menu";
-import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { CloudSessionRows } from "./components/CloudSessionRows";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsError } from "./ProviderSettingsPage";
 import { settingsActionOptions, useSettingsAction } from "./useSettingsAction";
@@ -41,29 +36,16 @@ export function ProjectCloudSessions(props: Props) {
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
   const canStart = useAtomValue(serverEnvironment.startCloudSession.permissionAtom(environmentId));
-  const statusLabel = {
-    running: gt`Running`,
-    finished: gt`Finished`,
-    archived: gt`Archived`,
-    failed: gt`Failed`,
-    unknown: gt`Unknown`,
-  } satisfies Record<CloudSessionStatus, string>;
   const query = useEnvironmentQuery(
     serverEnvironment.cloudSessionsLive({ environmentId, input: {} }),
   );
   const refresh = useAtomCommand(serverEnvironment.refreshCloudSessions, settingsActionOptions);
-  const forget = useAtomCommand(serverEnvironment.forgetCloudSession, settingsActionOptions);
   const canRefresh = useAtomValue(
     serverEnvironment.refreshCloudSessions.permissionAtom(environmentId),
   );
-  const canForget = useAtomValue(
-    serverEnvironment.forgetCloudSession.permissionAtom(environmentId),
-  );
   const action = useSettingsAction();
 
-  const sessions = query.data?.sessions
-    .filter((item) => item.projectId === projectId)
-    .sort((a, b) => (b.updatedAt ?? b.startedAt ?? 0) - (a.updatedAt ?? a.startedAt ?? 0));
+  const sessions = query.data ? cloudSessionsForProject(query.data.sessions, projectId) : undefined;
   return (
     <SettingsSection
       title={gt`Cloud sessions`}
@@ -74,7 +56,7 @@ export function ProjectCloudSessions(props: Props) {
             accessibilityLabel={gt`Refresh`}
             disabled={action.pending}
             onPress={() => void action.run(() => refresh({ environmentId, input: {} }))}
-            className="size-11 items-center justify-center active:opacity-60"
+            className="size-14 items-center justify-center active:opacity-60"
           >
             {action.pending ? (
               <AppActivityIndicator colorClassName="accent-icon-muted" />
@@ -113,73 +95,16 @@ export function ProjectCloudSessions(props: Props) {
       {sessions?.length === 0 ? (
         <Text className="px-4 py-4 text-sm text-foreground-muted">{gt`No cloud sessions yet.`}</Text>
       ) : null}
-      {(all ? sessions : sessions?.slice(0, 3))?.map(
-        ({ cloud, id, title, status, problem, url }) => (
-          <View key={JSON.stringify([cloud, id])}>
-            <View className="mx-4 h-px bg-separator" />
-            <View className="flex-row items-center pl-4 pr-1">
-              <Pressable
-                disabled={!url?.startsWith("https://")}
-                accessibilityRole={url?.startsWith("https://") ? "link" : "text"}
-                className="min-w-0 flex-1 flex-row items-center gap-3 py-3.5 active:opacity-60"
-                onPress={async () => {
-                  if (url?.startsWith("https://") && !(await tryOpenExternalUrl(url)))
-                    action.setError(gt`Could not open link.`);
-                }}
-              >
-                <View className="size-9 items-center justify-center rounded-full bg-card">
-                  <ProviderIcon provider={driver[cloud]} size={20} />
-                </View>
-                <View className="min-w-0 flex-1 gap-1">
-                  <Text className="font-t3-medium text-base" numberOfLines={2}>
-                    {title || id}
-                  </Text>
-                  <View className="flex-row flex-wrap items-center gap-2">
-                    <Text className="text-xs text-foreground-muted">{names[cloud]}</Text>
-                    <View
-                      className={`size-1.5 rounded-full ${status === "running" ? "bg-primary" : status === "finished" ? "bg-emerald-500" : status === "failed" ? "bg-danger-foreground" : "bg-icon-muted"}`}
-                    />
-                    <Text className="text-xs text-foreground-muted">{statusLabel[status]}</Text>
-                  </View>
-                </View>
-              </Pressable>
-              {canForget ? (
-                <Menu
-                  accessibilityLabel={gt`More options`}
-                  accessibilityRole="button"
-                  actions={[
-                    {
-                      id: "forget",
-                      title: gt`Forget`,
-                      attributes: { destructive: true, disabled: action.pending },
-                    },
-                  ]}
-                  onPressAction={({ nativeEvent }) => {
-                    if (nativeEvent.event === "forget")
-                      Dialog.confirm({
-                        title: gt`Forget`,
-                        message: title || id,
-                        confirmText: gt`Forget`,
-                        destructive: true,
-                        onConfirm: () =>
-                          void action.run(() => forget({ environmentId, input: { cloud, id } })),
-                      });
-                  }}
-                >
-                  <View className="size-12 items-center justify-center">
-                    <SymbolView name="ellipsis" size={20} tintColorClassName="accent-icon-muted" />
-                  </View>
-                </Menu>
-              ) : null}
-            </View>
-            <SettingsError message={problem} />
-          </View>
-        ),
-      )}
+      {sessions?.length ? (
+        <CloudSessionRows
+          environmentId={environmentId}
+          sessions={all ? sessions : sessions.slice(0, 3)}
+        />
+      ) : null}
       {sessions && sessions.length > 3 ? (
         <Pressable
           accessibilityRole="button"
-          className="min-h-12 items-center justify-center"
+          className="min-h-14 items-center justify-center"
           onPress={() => setAll(!all)}
         >
           <Text className="font-t3-medium text-primary-text">

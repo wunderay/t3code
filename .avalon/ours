@@ -168,6 +168,7 @@ apps/mobile-nitro/src/features/issues/IssueScreen.tsx
 apps/mobile-nitro/src/features/issues/IssuesScreen.tsx
 apps/mobile-nitro/src/features/keyboard/CommandPalette.tsx
 apps/mobile-nitro/src/features/keyboard/commandPaletteItems.ts
+apps/mobile-nitro/src/features/keyboard/hardwareKeyboardCommands.logic.ts
 apps/mobile-nitro/src/features/modelPicker/ModelPicker.tsx
 apps/mobile-nitro/src/features/newChat/NewChatEnvironmentScreen.tsx
 apps/mobile-nitro/src/features/newChat/NewChatProjectScreen.tsx
@@ -198,6 +199,7 @@ apps/mobile-nitro/src/features/settings/scheduledTaskDraft.test.ts
 apps/mobile-nitro/src/features/settings/scheduledTaskDraft.ts
 apps/mobile-nitro/src/features/settings/scheduledTaskForm.ts
 apps/mobile-nitro/src/features/thread/AgentRequestCards.tsx
+apps/mobile-nitro/src/features/thread/Composer.tsx
 apps/mobile-nitro/src/features/thread/ComposerSecretSheet.tsx
 apps/mobile-nitro/src/features/thread/LinkedThreadScreen.tsx
 apps/mobile-nitro/src/features/thread/McpApp.tsx
@@ -362,6 +364,7 @@ apps/mobile/src/features/issues/issueThreadLinks.logic.ts
 apps/mobile/src/features/keyboard/CommandPalette.tsx
 apps/mobile/src/features/keyboard/commandPaletteItems.test.ts
 apps/mobile/src/features/keyboard/commandPaletteItems.ts
+apps/mobile/src/features/keyboard/hardwareKeyboardCommands.ts
 apps/mobile/src/features/layout/AdaptiveWorkspaceLayout.tsx
 apps/mobile/src/features/layout/adaptive-workspace-context.ts
 apps/mobile/src/features/layout/workspace-inspector-pane.tsx
@@ -925,6 +928,7 @@ apps/server/src/mcp/toolkits/orchestrator/handlers.ts
 apps/server/src/mcp/toolkits/orchestrator/tools.ts
 apps/server/src/mcp/toolkits/project/handlers.test.ts
 apps/server/src/mcp/toolkits/project/handlers.ts
+apps/server/src/mcp/toolkits/project/tools.ts
 apps/server/src/mcp/toolkits/thread/handlers.test.ts
 apps/server/src/mcp/toolkits/thread/handlers.ts
 apps/server/src/mcp/toolkits/thread/tools.ts
@@ -955,6 +959,7 @@ apps/server/src/orchestration-v2/BackgroundCompactionService.ts
 apps/server/src/orchestration-v2/BillingPriority.test.ts
 apps/server/src/orchestration-v2/BillingPriority.ts
 apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts
+apps/server/src/orchestration-v2/CheckpointCaptureService.ts
 apps/server/src/orchestration-v2/CheckpointRollbackService.taskFolder.test.ts
 apps/server/src/orchestration-v2/CheckpointRollbackService.ts
 apps/server/src/orchestration-v2/CheckpointService.test.ts
@@ -968,15 +973,20 @@ apps/server/src/orchestration-v2/EffectOutbox.test.ts
 apps/server/src/orchestration-v2/EffectOutbox.ts
 apps/server/src/orchestration-v2/EffectWorker.ts
 apps/server/src/orchestration-v2/EventSink.ts
+apps/server/src/orchestration-v2/IdleCompaction.test.ts
+apps/server/src/orchestration-v2/IdleCompaction.ts
 apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts
 apps/server/src/orchestration-v2/Orchestrator.ts
 apps/server/src/orchestration-v2/PendingSettleScripts.ts
 apps/server/src/orchestration-v2/ProjectionControlReads.test.ts
+apps/server/src/orchestration-v2/ProjectionMaintenance.test.ts
+apps/server/src/orchestration-v2/ProjectionMaintenance.ts
 apps/server/src/orchestration-v2/ProjectionStore.test.ts
 apps/server/src/orchestration-v2/ProjectionStore.ts
 apps/server/src/orchestration-v2/ProviderCommitBatch.test.ts
 apps/server/src/orchestration-v2/ProviderCommitBatch.ts
 apps/server/src/orchestration-v2/ProviderContinuationService.ts
+apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts
 apps/server/src/orchestration-v2/ProviderSessionManager.test.ts
 apps/server/src/orchestration-v2/ProviderSessionManager.ts
 apps/server/src/orchestration-v2/ProviderTurnControlService.ts
@@ -992,6 +1002,7 @@ apps/server/src/orchestration-v2/RuntimePolicy.ts
 apps/server/src/orchestration-v2/RuntimeRequestService.ts
 apps/server/src/orchestration-v2/ShellChangeLog.ts
 apps/server/src/orchestration-v2/ThreadCommandExecutor.ts
+apps/server/src/orchestration-v2/ThreadDeletion.test.ts
 apps/server/src/orchestration-v2/ThreadDeletion.ts
 apps/server/src/orchestration-v2/ThreadImportService.test.ts
 apps/server/src/orchestration-v2/ThreadImportService.ts
@@ -1000,11 +1011,14 @@ apps/server/src/orchestration-v2/ThreadLaunchService.ts
 apps/server/src/orchestration-v2/ThreadManagementService.ts
 apps/server/src/orchestration-v2/ThreadSearch.test.ts
 apps/server/src/orchestration-v2/ThreadSearch.ts
+apps/server/src/orchestration-v2/ThreadSettlementService.test.ts
 apps/server/src/orchestration-v2/ThreadSettlementService.ts
 apps/server/src/orchestration-v2/ThreadViewers.ts
 apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.test.ts
 apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.ts
 apps/server/src/orchestration-v2/messageSearchIndex.ts
+apps/server/src/orchestration-v2/persistentMode.test.ts
+apps/server/src/orchestration-v2/persistentMode.ts
 apps/server/src/orchestration-v2/restartSteerPrompt.ts
 apps/server/src/orchestration-v2/runtimeLayer.test.ts
 apps/server/src/orchestration-v2/runtimeLayer.ts
@@ -1259,6 +1273,7 @@ apps/web/src/components/PersistentThreadTerminals.tsx
 apps/web/src/components/ProjectEnvironmentBadge.tsx
 apps/web/src/components/ProjectMonogram.tsx
 apps/web/src/components/Sidebar.browser.test.tsx
+apps/web/src/components/Sidebar.logic.ts
 apps/web/src/components/Sidebar.tsx
 apps/web/src/components/TailnetAutoConnectCoordinator.tsx
 apps/web/src/components/ThreadGroupDialog.tsx
@@ -1273,6 +1288,7 @@ apps/web/src/components/WorktreeBaseBranchPicker.tsx
 apps/web/src/components/WorktreeRepositoriesControl.browser.test.tsx
 apps/web/src/components/WorktreeRepositoriesControl.tsx
 apps/web/src/components/auth/PairingRouteSurface.tsx
+apps/web/src/components/backgroundThreadAnnouncement.ts
 apps/web/src/components/chat/BillingPriorityDialog.tsx
 apps/web/src/components/chat/ChatComposer.tsx
 apps/web/src/components/chat/ChatHeader.browser.test.tsx
@@ -1315,11 +1331,13 @@ apps/web/src/components/chat/SubagentGroupCard.logic.test.ts
 apps/web/src/components/chat/SubagentGroupCard.logic.ts
 apps/web/src/components/chat/SubagentGroupCard.tsx
 apps/web/src/components/chat/SubagentTooltipContent.tsx
+apps/web/src/components/chat/ThreadActivityBanners.tsx
 apps/web/src/components/chat/ThreadAutomationsPanel.permissions.browser.test.tsx
 apps/web/src/components/chat/ThreadAutomationsPanel.tsx
 apps/web/src/components/chat/ThreadDetailsPanel.tsx
 apps/web/src/components/chat/ThreadIsolationDialog.tsx
 apps/web/src/components/chat/ThreadMessageBars.tsx
+apps/web/src/components/chat/ThreadNow.tsx
 apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx
 apps/web/src/components/chat/ThreadRelationshipsControl.tsx
 apps/web/src/components/chat/ThreadRepositorySections.tsx
@@ -1334,6 +1352,7 @@ apps/web/src/components/chat/blocked-paths.png
 apps/web/src/components/chat/chatViewSend.test.ts
 apps/web/src/components/chat/chatViewSend.ts
 apps/web/src/components/chat/composerFocusRedirect.ts
+apps/web/src/components/chat/composerShortcuts.ts
 apps/web/src/components/chat/freshSessionArms.ts
 apps/web/src/components/chat/pendingDraftWork.ts
 apps/web/src/components/chat/pendingKeys.ts
@@ -1357,6 +1376,7 @@ apps/web/src/components/chat/usePromptSuggestion.ts
 apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx
 apps/web/src/components/chat/useQueuedRunEdit.ts
 apps/web/src/components/chat/useSideChat.ts
+apps/web/src/components/chat/useThreadLifecycle.tsx
 apps/web/src/components/clerk/clerkAppearance.test.ts
 apps/web/src/components/cloudSessions/CloudSessionsPage.browser.test.tsx
 apps/web/src/components/cloudSessions/CloudSessionsPage.tsx
@@ -1790,6 +1810,7 @@ packages/client-runtime/src/state/liveBuilds.test.ts
 packages/client-runtime/src/state/liveBuilds.ts
 packages/client-runtime/src/state/loadStep.test.ts
 packages/client-runtime/src/state/loadStep.ts
+packages/client-runtime/src/state/models.ts
 packages/client-runtime/src/state/olderSettledThreads.test.ts
 packages/client-runtime/src/state/olderSettledThreads.ts
 packages/client-runtime/src/state/orchestration.ts
@@ -1823,12 +1844,15 @@ packages/client-runtime/src/state/threadHistoryController.test.ts
 packages/client-runtime/src/state/threadHistoryController.ts
 packages/client-runtime/src/state/threadHistoryMerge.test.ts
 packages/client-runtime/src/state/threadHistoryMerge.ts
+packages/client-runtime/src/state/threadInbox.test.ts
+packages/client-runtime/src/state/threadInbox.ts
 packages/client-runtime/src/state/threadRelationships.test.ts
 packages/client-runtime/src/state/threadRelationships.ts
 packages/client-runtime/src/state/threadRepositories.test.ts
 packages/client-runtime/src/state/threadRepositories.ts
 packages/client-runtime/src/state/threadRevert.ts
 packages/client-runtime/src/state/threadState.ts
+packages/client-runtime/src/state/threadStatus.ts
 packages/client-runtime/src/state/threads-sync.test.ts
 packages/client-runtime/src/state/updateScreen.test.ts
 packages/client-runtime/src/state/updateScreen.ts
@@ -1872,9 +1896,12 @@ packages/contracts/src/desktopBootstrap.ts
 packages/contracts/src/environment.ts
 packages/contracts/src/environmentHttp.ts
 packages/contracts/src/ipc.ts
+packages/contracts/src/keybindings.ts
 packages/contracts/src/liveBuilds.ts
 packages/contracts/src/managedPolicy.ts
 packages/contracts/src/orchestrationV2.ts
+packages/contracts/src/orchestrationV2ShellWire.test.ts
+packages/contracts/src/orchestrationV2ShellWire.ts
 packages/contracts/src/orchestratorMcp.ts
 packages/contracts/src/project.test.ts
 packages/contracts/src/providerInstance.ts
@@ -1938,6 +1965,8 @@ packages/provider-pi/src/server/adapter.ts
 packages/shared/package.json
 packages/shared/src/AgentIsolation.ts
 packages/shared/src/AgentScope.ts
+packages/shared/src/agentAwareness.test.ts
+packages/shared/src/agentAwareness.ts
 packages/shared/src/agentTools.ts
 packages/shared/src/cliRelease.test.ts
 packages/shared/src/cliRelease.ts
@@ -2019,6 +2048,7 @@ scripts/scenarios/auto-machine-uses-destination-workspace.e2e.ts
 scripts/scenarios/dismissed-machine-clone-keeps-new-dialog.e2e.ts
 scripts/scenarios/ignored-file-search-reaches-large-inventory.e2e.ts
 scripts/scenarios/machine-switch-reads-workspace-default.e2e.ts
+scripts/scenarios/persistent-mode.e2e.ts
 scripts/scenarios/second-server.ts
 scripts/smoke-cli-archive.test.ts
 scripts/smoke-cli-archive.ts

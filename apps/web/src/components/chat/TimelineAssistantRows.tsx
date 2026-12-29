@@ -16,7 +16,8 @@ import {
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
-import { type ChatMessage } from "../../types";
+import { type ChatMessage, isFileAttachment } from "../../types";
+import { MessageFileCards } from "./TimelineUserMessageRow";
 import ChatMarkdown from "../ChatMarkdown";
 import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
 import {
@@ -51,7 +52,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   );
   const text = liveText ?? row.message.text;
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
-  const emptyResponse = !row.message.streaming && text.trim().length === 0;
+  const files = row.message.attachments?.filter(isFileAttachment);
+  const emptyResponse = !row.message.streaming && !files?.length && text.trim().length === 0;
   const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
 
   return (
@@ -120,6 +122,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
+        {files?.length ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            <MessageFileCards files={files} />
+          </div>
+        ) : null}
         {!row.showAssistantMeta &&
         !row.assistantMetaBelow &&
         row.projectedItem?.item.status === "interrupted" ? (

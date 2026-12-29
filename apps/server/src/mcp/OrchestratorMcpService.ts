@@ -33,6 +33,8 @@ import {
   orchestratorMcpThreadReadOnly,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
+  type OrchestratorMcpCloudPlanInput,
+  type OrchestratorMcpCloudPlanResult,
   type OrchestratorMcpModelOption,
   type OrchestratorMcpCreateThreadsInput,
   type OrchestratorMcpCreateThreadsResult,
@@ -124,6 +126,13 @@ import {
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
 import * as Clock from "effect/Clock";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as CloudOffload from "./cloudOffload.ts";
+import * as CloudFiles from "../cloudSessions/cloudFiles.ts";
+import { disableOptionalEgress } from "../optionalEgress.ts";
+import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -261,6 +270,10 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input?: OrchestratorMcpCapabilitiesInput,
   ) => Effect.Effect<OrchestratorMcpCapabilitiesResult, OrchestratorMcpFailure>;
+  readonly cloudPlan: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpCloudPlanInput,
+  ) => Effect.Effect<OrchestratorMcpCloudPlanResult, OrchestratorMcpFailure>;
   readonly delegateTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
@@ -1779,6 +1792,16 @@ function timelineItem(
   return {
     position: input.row.position,
     visibility: input.row.visibility,
+    ...(message?.attachments.length
+      ? {
+          attachments: message.attachments.map(({ id, name, mimeType, sizeBytes }) => ({
+            id,
+            name,
+            mimeType,
+            sizeBytes,
+          })),
+        }
+      : {}),
     sourceThreadId: input.row.sourceThreadId,
     itemId: input.row.sourceItemId,
     ...(input.row.item.type === "subagent" ? { subagentId: input.row.item.subagentId } : {}),
@@ -1919,6 +1942,11 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const egressDisabled = yield* disableOptionalEgress;
+  const resources = Option.getOrUndefined(yield* Effect.serviceOption(HostResources.HostResources));
+  const runner = Option.getOrUndefined(yield* Effect.serviceOption(ProcessRunner.ProcessRunner));
+  const fs = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
+  const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
   // Absent where no provider cloud can be reached: delegate_task then offers no cloud target.
   const cloudDelegation = Option.getOrUndefined(
     yield* Effect.serviceOption(CloudDelegation.CloudDelegation),
@@ -2282,6 +2310,91 @@ const make = Effect.gen(function* () {
   });
 
   const loadProviders = providerRegistry.getProviders;
+
+  const pickCloudAccount = CloudOffload.makePicker();
+  const cloudAccounts = Effect.fn("OrchestratorMcpService.cloudAccounts")(function* (
+    providers: readonly ServerProvider[],
+    settings: ServerSettingsValues,
+    parent: OrchestrationV2ThreadProjection["thread"],
+    target?: OrchestratorMcpDelegateTaskInput["target"],
+  ) {
+    const provider = providers.find((p) => p.instanceId === parent.modelSelection.instanceId);
+    if (
+      !provider ||
+      CloudOffload.excluded(provider.driver, parent.modelSelection.model) ||
+      parent.runtimeMode !== "full-access" ||
+      parent.interactionMode === "plan" ||
+      settings.threadCloudRuns[parent.id] ||
+      !settings.cloudOffload ||
+      egressDisabled ||
+      !runner ||
+      !fs ||
+      !path
+    )
+      return [];
+    const adapters = yield* loadOrchestrationCapableInstanceIds();
+    return CloudOffload.candidates(
+      providers.filter(
+        (p) =>
+          resolveProjectProviderInstanceEnabled(settings, parent.projectId, p.instanceId) &&
+          providerConstraints(p, adapters.has(p.instanceId)).length === 0,
+      ),
+      yield* Clock.currentTimeMillis,
+      target,
+    );
+  });
+
+  const cloudWorkers = Effect.fn("OrchestratorMcpService.cloudWorkers")(function* (
+    parent: OrchestrationV2ThreadProjection["thread"],
+    settings: ServerSettingsValues,
+    accounts: ReturnType<typeof CloudOffload.candidates>,
+  ) {
+    const eligible = new Set(accounts.map((a) => a.providerInstanceId));
+    const { subagents } = yield* loadThreadRecords(parent.id, ["subagents"]);
+    const ids = new Set(
+      subagents.flatMap(({ childThreadId: id }) => {
+        const run = id && settings.threadCloudRuns[id];
+        return run?.offload && run.instanceId && eligible.has(run.instanceId) ? [id!] : [];
+      }),
+    );
+    const now = yield* Clock.currentTimeMillis;
+    const workers = yield* Effect.forEach(
+      ids,
+      (id) =>
+        Effect.gen(function* () {
+          const child = yield* loadThreadRecords(id, ["messages", "runs"], {
+            messageRoles: ["assistant"],
+            recentMessageLimit: 8,
+            runStatuses: ThreadManagementService.ACTIVE_RUN_STATUSES,
+          });
+          const { thread } = child;
+          if (
+            thread.lineage.parentThreadId !== parent.id ||
+            thread.lineage.relationshipToParent !== "subagent" ||
+            thread.projectId !== parent.projectId ||
+            thread.deletedAt !== null ||
+            thread.archivedAt !== null ||
+            thread.modelSelection.instanceId !== settings.threadCloudRuns[id]?.instanceId
+          )
+            return [];
+          const worker = {
+            threadId: id,
+            providerInstanceId: thread.modelSelection.instanceId,
+            busy: child.runs.length > 0,
+          };
+          for (const message of child.messages.toReversed()) {
+            if (message.role !== "assistant" || message.streaming) continue;
+            const measuredAt = DateTime.toEpochMillis(message.createdAt);
+            if (measuredAt > now || now - measuredAt > 15 * 60 * 1000) continue;
+            const resources = CloudOffload.reportedResources(message.text);
+            if (resources) return [{ ...worker, resources, measuredAt }];
+          }
+          return [{ ...worker, resources: null, measuredAt: null }];
+        }).pipe(Effect.orElseSucceed(() => [])),
+      { concurrency: 3 },
+    );
+    return workers.flat();
+  });
 
   /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
@@ -2773,8 +2886,15 @@ const make = Effect.gen(function* () {
         instanceId: task.providerInstanceId,
         model: task.model,
       };
+    const offload = scope.capabilities.has("cloud")
+      ? yield* serverSettings.getSettings.pipe(
+          Effect.map((settings) => settings.threadCloudRuns[childControls.thread.id]?.offload),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : undefined;
     const result = {
       taskId: task.id,
+      ...(offload ? { offload } : {}),
       childThreadId: task.childThreadId,
       link: formatThreadLink(
         { environmentId: scope.environmentId, threadId: task.childThreadId },
@@ -3806,10 +3926,20 @@ const make = Effect.gen(function* () {
       const searchTerms = foldSearchText(input.search ?? "")
         .split(/\s+/)
         .filter(Boolean);
+      const offload =
+        parent !== undefined && settings.cloudOffload && scope.capabilities.has("cloud");
       const cloudTargets =
-        parent === undefined || cloudDelegation === undefined || !scope.capabilities.has("cloud")
+        parent === undefined || !scope.capabilities.has("cloud")
           ? []
-          : yield* cloudDelegation.targets(parent.thread.projectId);
+          : offload
+            ? yield* cloudAccounts(providers, settings, parent.thread)
+            : cloudDelegation
+              ? yield* cloudDelegation.targets(parent.thread.projectId)
+              : [];
+      const cloudCapacity =
+        offload && cloudTargets.length > 0 && resources
+          ? CloudOffload.capacity(yield* resources.read)
+          : undefined;
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3895,6 +4025,7 @@ const make = Effect.gen(function* () {
           };
         }),
         ...(cloudTargets.length === 0 ? {} : { cloudTargets }),
+        ...(cloudCapacity === undefined ? {} : { cloudCapacity }),
         features: {
           appOwnedSubagents: true,
           asyncPolling: true,
@@ -3907,6 +4038,32 @@ const make = Effect.gen(function* () {
         },
       };
     }),
+    cloudPlan: Effect.fn("OrchestratorMcpService.cloudPlan")(function* (callerScope, input) {
+      const { scope, parent } = yield* loadThreadCaller(callerScope, "t3_cloud_plan");
+      yield* assertLiveCaller(scope, parent);
+      if (!scope.capabilities.has("cloud"))
+        return yield* failure(
+          "capability_denied",
+          "A live parent with cloud offload enabled is required.",
+        );
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read cloud settings.")),
+      );
+      const accounts = yield* cloudAccounts(
+        yield* loadProviders,
+        settings,
+        parent.thread,
+        input.providerInstanceId ? { providerInstanceId: input.providerInstanceId } : undefined,
+      );
+      if (!accounts.length)
+        return yield* failure("invalid_request", "No eligible cloud account for this assignment.");
+      const workers = yield* cloudWorkers(parent.thread, settings, accounts);
+      return CloudOffload.planWork(
+        input,
+        workers,
+        accounts.map((a) => a.providerInstanceId),
+      );
+    }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       const environmentId =
         input.target === undefined
@@ -3915,7 +4072,28 @@ const make = Effect.gen(function* () {
       if (input.sandbox && (input.target?.cloud !== undefined || environmentId !== undefined)) {
         return yield* failure("invalid_request", "A sandboxed child must run on this machine.");
       }
-      if (input.target?.cloud !== undefined) {
+      const requestedCloud = input.target?.cloud;
+      if (input.offload && environmentId !== undefined)
+        return yield* failure("invalid_request", "Choose remote or cloud work, not both.");
+      const offloadSettings =
+        callerScope.capabilities.has("cloud") && (input.offload || requestedCloud)
+          ? yield* serverSettings.getSettings.pipe(
+              Effect.mapError(() =>
+                failure("orchestration_error", "Unable to read cloud settings."),
+              ),
+            )
+          : undefined;
+      if (requestedCloud && environmentId !== undefined)
+        return yield* failure(
+          "invalid_request",
+          "Choose a provider cloud or a linked environment.",
+        );
+      if (input.target?.cloud !== undefined && !offloadSettings?.cloudOffload) {
+        if (input.offload)
+          return yield* failure(
+            "invalid_request",
+            "Enable cloud offload before requesting this destination.",
+          );
         yield* requireCapability(callerScope);
         // Granted only while "Delegate to provider clouds" is on.
         if (!callerScope.capabilities.has("cloud"))
@@ -3926,7 +4104,8 @@ const make = Effect.gen(function* () {
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         if (cloudDelegation === undefined)
           return yield* failure("invalid_request", "No provider cloud is available here.");
-        const { taskId } = yield* cloudDelegation.delegate(scope, input, input.target.cloud);
+        const { sandbox: _localOnly, ...cloudInput } = input;
+        const { taskId } = yield* cloudDelegation.delegate(scope, cloudInput, input.target.cloud);
         return yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
@@ -3977,9 +4156,77 @@ const make = Effect.gen(function* () {
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
       const cwd = yield* parentWorkspaceCwd(parent);
+      const childId = IdAllocator.derive.delegatedTaskThread({ commandId });
+      const prior = offloadSettings?.threadCloudRuns[childId];
+      let route = prior?.offload ? prior : undefined;
+      if (
+        !isRetryOfAcceptedDelegation &&
+        !input.sandbox &&
+        !route &&
+        offloadSettings?.cloudOffload &&
+        environmentId === undefined
+      ) {
+        const pressure = requestedCloud
+          ? "requested"
+          : resources
+            ? CloudOffload.capacity(yield* resources.read, input.offload).pressure
+            : null;
+        if (pressure !== null) {
+          const eligible = yield* cloudAccounts(
+            providers,
+            offloadSettings,
+            parent.thread,
+            input.target,
+          );
+          const supervised =
+            (input.runtimeMode &&
+              input.runtimeMode !== "inherit" &&
+              input.runtimeMode !== "full-access") ||
+            input.interactionMode === "plan";
+          if (supervised || !eligible.length || !runner || !fs || !path || !cwd) {
+            if (requestedCloud)
+              return yield* failure(
+                "invalid_request",
+                "No eligible signed-in cloud account. Cloud children require full access and default interaction mode.",
+              );
+          } else {
+            const { subagents } = yield* loadThreadRecords(parent.thread.id, ["subagents"], {
+              omitSettledSubagents: true,
+            });
+            const active = (id: string) =>
+              subagents.filter((s) => s.providerInstanceId === id && s.result === null).length;
+            const destinations = input.offload?.storageMiB
+              ? CloudOffload.storageTargets(
+                  eligible,
+                  yield* cloudWorkers(parent.thread, offloadSettings, eligible),
+                )
+              : eligible;
+            if (!destinations.length)
+              return yield* failure(
+                "invalid_request",
+                "These cloud workers reported no writable storage. Choose a different account or split out the read-only work.",
+              );
+            const selected = pickCloudAccount(
+              destinations,
+              active,
+              parent.thread.modelSelection.instanceId,
+            );
+            route = yield* CloudOffload.plan({
+              fs,
+              path,
+              runner,
+              cwd,
+              source: input.offload,
+              target: selected,
+              reason: pressure,
+              id: yield* random.uuidV4(),
+            });
+          }
+        }
+      }
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: route ? { ...input.target, providerInstanceId: route.instanceId } : input.target,
         providers,
         cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -4019,6 +4266,7 @@ const make = Effect.gen(function* () {
       });
       if (
         input.isolation === "worktree" &&
+        !route &&
         !isRetryOfAcceptedDelegation &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
       ) {
@@ -4030,7 +4278,7 @@ const make = Effect.gen(function* () {
           baseRef: parent.thread.branch ?? "HEAD",
           ...repositories,
         };
-      } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
+      } else if (input.isolation === "worktree" && !route && !isRetryOfAcceptedDelegation) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
           .resolveCommit({
@@ -4077,17 +4325,72 @@ const make = Effect.gen(function* () {
           ...(parent.thread.worktreePath === null ? yield* childRepositories() : {}),
         };
       }
+      const attachmentIds = input.offload?.attachmentIds;
+      if (attachmentIds && !fs)
+        return yield* failure("invalid_request", "Attachment storage is unavailable.");
+      const attachments =
+        attachmentIds && fs && !isRetryOfAcceptedDelegation
+          ? yield* CloudFiles.copyInputs(
+              fs,
+              attachmentsDir,
+              childId,
+              attachmentIds,
+              (yield* loadThreadRecords(parent.thread.id, ["messages"])).messages.flatMap(
+                (message) => message.attachments,
+              ),
+            )
+          : undefined;
       const parentNodeId = parentRun.rootNodeId;
       // The command commits the child's preparing run, which only this call
       // prepares, so a caller that goes away must not stop it in between.
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
-          if (input.sandbox)
+          if (input.sandbox && !route)
             yield* sandboxChild(commandId, parent.thread, isRetryOfAcceptedDelegation);
+          if (route && !isRetryOfAcceptedDelegation) {
+            if (
+              runtimeMode !== "full-access" ||
+              interactionMode === "plan" ||
+              route.instanceId !== target.modelSelection.instanceId
+            )
+              return yield* failure(
+                "invalid_request",
+                "The child cannot keep the requested cloud limits.",
+              );
+            const saved = yield* serverSettings
+              .updateSettings(
+                { threadCloudRuns: { [childId]: route } },
+                (current) =>
+                  current.cloudOffload &&
+                  current.threadCloudRuns[childId] === undefined &&
+                  resolveProjectProviderInstanceEnabled(
+                    current,
+                    parent.thread.projectId,
+                    target.modelSelection.instanceId,
+                  ),
+              )
+              .pipe(
+                Effect.mapError(() =>
+                  failure("orchestration_error", "Unable to reserve the cloud session."),
+                ),
+              );
+            const reserved = saved.threadCloudRuns[childId];
+            if (
+              !saved.cloudOffload ||
+              !reserved?.offload ||
+              reserved.instanceId !== route.instanceId
+            )
+              return yield* failure(
+                "invalid_request",
+                "The cloud destination changed before launch.",
+              );
+            route = reserved;
+          }
           // ThreadManagementService.dispatch is the chokepoint for this command
           // type's own enablement check, using the same command id and its
           // receipt-replay exemption, so no separate assert runs here.
           const accountPinned =
+            route !== undefined ||
             input.target?.providerInstanceId !== undefined ||
             (parentRun.accountPinned === true &&
               target.modelSelection.instanceId === parentRun.providerInstanceId);
@@ -4101,7 +4404,12 @@ const make = Effect.gen(function* () {
                 parentThreadId: scope.thread.threadId,
                 parentRunId: parentRun.id,
                 parentNodeId,
-                task: taskPrompt(input),
+                task: route?.offload
+                  ? CloudOffload.cloudBrief(taskPrompt(input), route.offload) +
+                    "\n" +
+                    CloudFiles.returnInstructions
+                  : taskPrompt(input),
+                ...(attachments ? { attachments } : {}),
                 ...(title === undefined ? {} : { title }),
                 modelSelection,
                 ...(accountPinned ? { accountPinned: true as const } : {}),

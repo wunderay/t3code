@@ -1982,6 +1982,8 @@ export const ServerSettings = Schema.Struct({
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Agents may hand work to Codex cloud and Claude Code cloud through `delegate_task`. */
   delegateToCloud: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Route portable orchestrator tasks to signed-in cloud accounts under resource pressure. */
+  cloudOffload: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   threadIsolation: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   threadIsolationPolicy: ThreadIsolationPolicy.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /**
@@ -2906,6 +2908,7 @@ export const ServerSettingsPatch = Schema.Struct({
   trustTailnetDevices: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   delegateToCloud: Schema.optionalKey(Schema.Boolean),
+  cloudOffload: Schema.optionalKey(Schema.Boolean),
   threadIsolation: Schema.optionalKey(Schema.Boolean),
   /** Replaces the fields given. */
   threadIsolationPolicy: Schema.optionalKey(ThreadIsolationPolicyPatch),

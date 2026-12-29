@@ -132,6 +132,7 @@ export interface ThreadLaunchInput {
   readonly threadId?: ThreadId;
   readonly reuseExistingThread?: boolean;
   readonly projectCheckStartedAt?: string;
+  readonly persistentMode?: boolean;
   readonly projectId: ProjectId;
   readonly title: string;
   readonly reviewPullRequest?: ResolvedTarget;
@@ -1817,6 +1818,7 @@ const make = Effect.gen(function* () {
               commandId: input.commandId,
               threadId: candidateThreadId,
               expectedEmpty: true,
+              ...(input.persistentMode ? { persistentMode: "enable" as const } : {}),
             })
           : threads.dispatch({
               type: "thread.create",
@@ -1828,6 +1830,7 @@ const make = Effect.gen(function* () {
               modelSelection: input.modelSelection,
               runtimeMode: input.runtimeMode,
               interactionMode: input.interactionMode,
+              ...(input.persistentMode ? { persistentMode: true } : {}),
               branch: initialBranch,
               worktreePath: initialWorktreePath,
               ...(input.reviewPullRequest === undefined

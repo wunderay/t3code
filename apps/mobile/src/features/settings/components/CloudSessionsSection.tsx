@@ -3,10 +3,11 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { CloudSessionCloud } from "@t3tools/contracts/cloudSession";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { Linking, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import * as Dialog from "../../../components/ui/Dialog";
 import { Menu } from "../../../components/ui/Menu";
 import { SkeletonRows } from "../../../components/ui/Loading";
@@ -14,7 +15,7 @@ import { useProjects } from "../../../state/entities";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { useAtomCommand } from "../../../state/use-atom-command";
-import { SettingsSection } from "./SettingsSection";
+import { CloudSessionRows } from "./CloudSessionRows";
 
 export function CloudSessionsSection({
   environmentId,
@@ -26,17 +27,25 @@ export function CloudSessionsSection({
   const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
-    <SettingsSection title={gt`Cloud sessions`}>
-      <View className="gap-3 px-4 py-3">
-        <Button
-          label={label}
-          icon={open ? "chevron.up" : "chevron.down"}
-          onPress={() => setOpen(!open)}
-          fullWidth
+    <View className="gap-3 pb-3">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${gt`Cloud sessions`}, ${label}`}
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        className="mx-4 min-h-14 flex-row items-center justify-between rounded-full bg-secondary px-4 active:opacity-70"
+      >
+        <Text className="min-w-0 flex-1 font-t3-medium" numberOfLines={1}>
+          {label}
+        </Text>
+        <SymbolView
+          name={open ? "chevron.up" : "chevron.down"}
+          size={16}
+          tintColorClassName="accent-icon-muted"
         />
-        {open ? <Sessions environmentId={environmentId} /> : null}
-      </View>
-    </SettingsSection>
+      </Pressable>
+      {open ? <Sessions environmentId={environmentId} /> : null}
+    </View>
   );
 }
 
@@ -49,12 +58,11 @@ function Sessions({ environmentId }: { readonly environmentId: EnvironmentId }) 
     serverEnvironment.cloudSessionsLive({ environmentId, input: {} }),
   );
   const canStart = useAtomValue(serverEnvironment.startCloudSession.permissionAtom(environmentId));
-  const canForget = useAtomValue(
-    serverEnvironment.forgetCloudSession.permissionAtom(environmentId),
+  const canRefresh = useAtomValue(
+    serverEnvironment.refreshCloudSessions.permissionAtom(environmentId),
   );
   const start = useAtomCommand(serverEnvironment.startCloudSession, "start cloud session");
   const refresh = useAtomCommand(serverEnvironment.refreshCloudSessions, "refresh cloud sessions");
-  const forget = useAtomCommand(serverEnvironment.forgetCloudSession, "forget cloud session");
   const [id, setId] = useState<ProjectId | null>(null);
   const [prompt, setPrompt] = useState("");
   const [starting, setStarting] = useState<CloudSessionCloud | null>(null);
@@ -80,97 +88,74 @@ function Sessions({ environmentId }: { readonly environmentId: EnvironmentId }) 
   };
   return (
     <>
-      {canStart && projects.length ? (
-        <>
-          <Menu
-            actions={projects.map((item) => ({ id: item.id, title: item.title }))}
-            onPressAction={({ nativeEvent }) =>
-              setId(projects.find((item) => item.id === nativeEvent.event)?.id ?? null)
-            }
-          >
-            <Text className="py-3 font-t3-medium text-primary-text">
-              {project?.title ?? gt`Choose project`}
-            </Text>
-          </Menu>
-          <AppTextInput
-            multiline
-            editable={!busy}
-            value={prompt}
-            placeholder={gt`Prompt`}
-            accessibilityLabel={gt`Prompt`}
-            onChangeText={setPrompt}
-            className="min-h-20 rounded-2xl px-4 py-3"
-          />
-          <View className="flex-row flex-wrap gap-2">
-            <Button
-              label="Claude Code"
-              loading={starting === "claude"}
-              disabled={!project || !prompt.trim() || busy}
-              onPress={() => launch("claude")}
+      <View className="gap-3 px-4">
+        {canStart && projects.length ? (
+          <>
+            <Menu
+              accessibilityRole="button"
+              accessibilityLabel={project?.title ?? gt`Choose project`}
+              actions={projects.map((item) => ({ id: item.id, title: item.title }))}
+              onPressAction={({ nativeEvent }) =>
+                setId(projects.find((item) => item.id === nativeEvent.event)?.id ?? null)
+              }
+            >
+              <View className="min-h-14 justify-center">
+                <Text className="font-t3-medium text-primary-text">
+                  {project?.title ?? gt`Choose project`}
+                </Text>
+              </View>
+            </Menu>
+            <AppTextInput
+              multiline
+              editable={!busy}
+              value={prompt}
+              placeholder={gt`Prompt`}
+              accessibilityLabel={gt`Prompt`}
+              onChangeText={setPrompt}
+              className="min-h-20 rounded-2xl px-4 py-3"
             />
-            <Button
-              label="Codex"
-              loading={starting === "codex"}
-              disabled={!project || !prompt.trim() || busy}
-              onPress={() => launch("codex")}
-            />
-          </View>
-        </>
-      ) : null}
-      <Button
-        label={gt`Refresh`}
-        tone="text"
-        loading={refreshing}
-        onPress={() => {
-          setRefreshing(true);
-          void refresh({ environmentId, input: {} }).finally(() => setRefreshing(false));
-        }}
-      />
-      {query.error ? (
-        <Text className="text-danger-foreground">{query.error}</Text>
-      ) : query.data === null ? (
-        <SkeletonRows label={gt`Loading…`} rows={2} detail className="px-0" />
-      ) : null}
-      {query.data?.sessions.map((session) => {
-        const url = session.url;
-        return (
-          <View
-            key={session.cloud + session.id}
-            className="gap-2 border-t border-border-subtle pt-3"
-          >
-            <Text className="font-t3-medium">{session.title}</Text>
-            <Text className="text-foreground-muted">
-              {session.cloud === "claude" ? "Claude Code" : "Codex"} · {session.status}
-            </Text>
-            {session.problem ? (
-              <Text className="text-danger-foreground">{session.problem}</Text>
-            ) : null}
             <View className="flex-row flex-wrap gap-2">
-              {url?.startsWith("https://") ? (
-                <Button label={gt`Open`} onPress={() => void Linking.openURL(url)} />
-              ) : null}
-              {canForget ? (
-                <Button
-                  label={gt`Forget`}
-                  tone="text"
-                  onPress={() =>
-                    Dialog.confirm({
-                      title: gt`Forget session?`,
-                      message: session.title,
-                      confirmText: gt`Forget`,
-                      onConfirm: () =>
-                        void forget({
-                          environmentId,
-                          input: { cloud: session.cloud, id: session.id },
-                        }),
-                    })
-                  }
-                />
-              ) : null}
+              <Button
+                label="Claude Code"
+                loading={starting === "claude"}
+                disabled={!project || !prompt.trim() || busy}
+                onPress={() => launch("claude")}
+              />
+              <Button
+                label="Codex"
+                loading={starting === "codex"}
+                disabled={!project || !prompt.trim() || busy}
+                onPress={() => launch("codex")}
+              />
             </View>
-          </View>
-        );
-      })}
+          </>
+        ) : null}
+        {canRefresh ? (
+          <Pressable
+            accessibilityLabel={gt`Refresh`}
+            accessibilityRole="button"
+            accessibilityState={{ busy: refreshing }}
+            disabled={refreshing}
+            className="min-h-14 justify-center self-start px-3 active:opacity-60"
+            onPress={() => {
+              setRefreshing(true);
+              void refresh({ environmentId, input: {} }).finally(() => setRefreshing(false));
+            }}
+          >
+            <Text className="font-t3-medium text-primary-text">
+              {refreshing ? gt`Loading…` : gt`Refresh`}
+            </Text>
+          </Pressable>
+        ) : null}
+        {query.error ? (
+          <Text className="text-danger-foreground">{query.error}</Text>
+        ) : query.data === null ? (
+          <SkeletonRows label={gt`Loading…`} rows={2} detail className="px-0" />
+        ) : null}
+      </View>
+      {query.data ? (
+        <CloudSessionRows environmentId={environmentId} sessions={query.data.sessions} />
+      ) : null}
     </>
   );
 }

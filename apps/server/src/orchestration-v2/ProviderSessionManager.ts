@@ -59,6 +59,7 @@ import {
   withMetrics,
 } from "../observability/Metrics.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+import * as CloudFiles from "../cloudSessions/cloudFiles.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
@@ -624,6 +625,7 @@ export const layerWithOptions = (
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
       const fileSystem = yield* FileSystem.FileSystem;
       const prepareTextCache = yield* DocumentText.makeAttachmentTextPreparer();
+      const cloudFiles = yield* CloudFiles.make;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       const agentPullRequestEnds = yield* AgentPullRequestEnds.AgentPullRequestEnds;
@@ -722,7 +724,7 @@ export const layerWithOptions = (
       const cloudDelegation = Option.isNone(serverSettings)
         ? Effect.succeed(false)
         : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.delegateToCloud),
+            Effect.map((settings) => settings.delegateToCloud || settings.cloudOffload),
             Effect.orElseSucceed(() => false),
           );
       const mcpProjectFor = (settings: ServerSettingsValue, thread: OrchestrationV2AppThread) => ({
@@ -765,6 +767,7 @@ export const layerWithOptions = (
                 access.browser,
                 access.device,
                 settings.delegateToCloud,
+                settings.cloudOffload,
               ]),
             });
             const entries = Object.values(settings.projectSettingsOverrides);
@@ -3528,9 +3531,26 @@ export const layerWithOptions = (
             ),
           startTurn: (input) =>
             busyTurn(input, () =>
-              prepareTextCache(input.message.attachments).pipe(
-                Effect.andThen(agentFeedbackMode),
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+              cloudFiles.prepare(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterTurnStartError({
+                      driver: runtime.driver,
+                      threadId: input.threadId,
+                      providerThreadId: input.providerThread.id,
+                      runId: input.runId,
+                      cause,
+                      refusedBeforePrompt: true,
+                    }),
+                ),
+                Effect.flatMap((prepared) =>
+                  prepareTextCache(prepared.message.attachments).pipe(
+                    Effect.andThen(agentFeedbackMode),
+                    Effect.flatMap((agentFeedback) =>
+                      runtime.startTurn({ ...prepared, agentFeedback }),
+                    ),
+                  ),
+                ),
                 turnMetrics("send", input.modelSelection.model),
               ),
             ),
@@ -3962,6 +3982,7 @@ export const layerWithOptions = (
         return entry.runtime.events.pipe(
           // Several adapters never end their event stream, and a parked pump retains the whole session.
           Stream.interruptWhen(Deferred.await(sessionClosed)),
+          Stream.mapEffect(cloudFiles.incoming),
           Stream.runForEach((nativeEvent) => {
             if (shutdownSignal.received) return Effect.void;
             // Live output bypasses persistence and subscribers so floods cannot delay domain events.
@@ -4482,6 +4503,16 @@ export const layerWithOptions = (
                   Effect.mapError((cause) => new ProviderSessionOpenError({ ...target, cause })),
                 );
                 const destination = settings.threadCloudRuns[input.threadId];
+                if (
+                  destination?.offload &&
+                  input.providerSessionId ===
+                    idAllocator.derive.providerSession({ providerInstanceId: target.instanceId })
+                ) {
+                  return yield* new ProviderSessionOpenError({
+                    ...target,
+                    cause: "This cloud task requires its own provider session.",
+                  });
+                }
                 // A destination for the other driver stays dormant while this model runs locally.
                 if (
                   destination?.instanceId !== undefined &&

@@ -272,13 +272,13 @@ function UserFileCard({
 // Past this many, a message shows one fewer and folds the rest behind a toggle.
 const USER_FILE_CARDS_FOLD_AT = 4;
 
-function UserFileCards({
+export function MessageFileCards({
   files,
   copyMarkdownFor,
   lastCardClassName,
 }: {
   readonly files: ReadonlyArray<ChatFileAttachment>;
-  readonly copyMarkdownFor: (file: ChatFileAttachment) => string | undefined;
+  readonly copyMarkdownFor?: (file: ChatFileAttachment) => string | undefined;
   readonly lastCardClassName?: string | undefined;
 }) {
   const gt = useGT();
@@ -292,7 +292,7 @@ function UserFileCards({
         <UserFileCard
           key={file.id}
           file={file}
-          copyMarkdown={copyMarkdownFor(file)}
+          copyMarkdown={copyMarkdownFor?.(file)}
           className={index === shown.length - 1 && !foldable ? lastCardClassName : undefined}
         />
       ))}
@@ -1223,7 +1223,7 @@ function UserTimelineRow({
           onCopyCapture={onBodyCopyCapture}
         >
           {mediaAboveText ? null : <MessageAuthorHeading>{author}</MessageAuthorHeading>}
-          <UserFileCards
+          <MessageFileCards
             files={otherUserFiles}
             copyMarkdownFor={fileCopyMarkdown}
             lastCardClassName="rounded-br-md"
@@ -1309,7 +1309,7 @@ function UserTimelineRow({
               ) : null}
               {fileCardsOnly ? (
                 <div className="flex flex-col items-end gap-1" onCopyCapture={onBodyCopyCapture}>
-                  <UserFileCards files={otherUserFiles} copyMarkdownFor={fileCopyMarkdown} />
+                  <MessageFileCards files={otherUserFiles} copyMarkdownFor={fileCopyMarkdown} />
                 </div>
               ) : null}
               {!fileCardsOnly &&

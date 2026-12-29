@@ -58,6 +58,8 @@ export interface CodexCloudTurnInput {
   readonly resume?: string | undefined;
   /** New threads only: Codex cloud keeps a thread's model and environment. */
   readonly model?: string | undefined;
+  readonly effort?: string | undefined;
+
   readonly environment?: string | undefined;
   readonly images?: ReadonlyArray<string> | undefined;
   readonly onEvent: (event: CodexExecEvent) => void;
@@ -83,6 +85,8 @@ const runTurn = (runner: ProcessRunner.ProcessRunner["Service"], input: CodexClo
         "exec",
         "--cloud",
         "--json",
+
+        ...(resume === undefined && input.effort ? ["--effort", input.effort] : []),
         ...(resume === undefined && input.environment ? ["--env", input.environment] : []),
         ...(resume === undefined && input.model ? ["-m", input.model] : []),
         ...(input.images ?? []).flatMap((image) => ["--image", image]),

@@ -61,6 +61,24 @@ describe("createInboxReturnTracker", () => {
     expect(held.returnedAt(thread("a", false))).toBeUndefined();
   });
 
+  it("keeps timed checks working until the result or a question needs attention", () => {
+    const tracker = createInboxReturnTracker();
+    const waiting = {
+      ...thread("a", false),
+      persistentMode: { status: "waiting", turns: 2 } as const,
+    };
+    expect(tracker.observe([waiting]).isWorking(waiting)).toBe(true);
+    const ready = {
+      ...waiting,
+      persistentMode: { ...waiting.persistentMode, resultReady: true } as const,
+    };
+    expect(tracker.observe([ready]).isWorking(ready)).toBe(false);
+    expect(isThreadWorking({ ...waiting, hasPendingApprovals: true })).toBe(false);
+    expect(
+      isThreadWorking({ ...thread("b", true), persistentMode: { status: "blocked", turns: 3 } }),
+    ).toBe(false);
+  });
+
   it("holds only placement, then expires and notifies without another shell event", () => {
     const tracker = createInboxReturnTracker();
     const notify = vi.fn();
@@ -216,6 +234,18 @@ describe("resolveThreadListStatus", () => {
     updatedAt: "2026-03-09T10:00:00.000Z",
   };
   const idle = { hasPendingApprovals: false, hasPendingUserInput: false, runtime: null };
+
+  it("shows persistent checks and questions between runs without hiding approvals", () => {
+    const blocked = { ...idle, persistentMode: { status: "blocked", turns: 2 } as const };
+    expect(resolveThreadListStatus(blocked)).toBe("input");
+    expect(resolveThreadListStatus({ ...blocked, hasPendingApprovals: true })).toBe("approval");
+    expect(
+      resolveThreadListStatus({ ...idle, persistentMode: { status: "waiting", turns: 2 } }),
+    ).toBe("waiting");
+    expect(
+      resolveThreadListStatus({ ...idle, persistentMode: { status: "verifying", turns: 3 } }),
+    ).toBe("working");
+  });
 
   it("prioritizes awaiting input over a running runtime, below approval", () => {
     expect(

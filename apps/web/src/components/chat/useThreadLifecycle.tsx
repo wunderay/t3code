@@ -88,6 +88,7 @@ import {
   backgroundWorkNowItems,
   childInputNowItem,
   goalNowItem,
+  persistentModeNowItem,
   runStopNowItem,
 } from "./ThreadActivityBanners";
 import { useForceStopThread } from "./useForceStopThread";
@@ -667,6 +668,33 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     sendInFlightRef.current = false;
   };
   const sendStandaloneCommandStable = useStableCallback(sendStandaloneCommand);
+  const actOnPersistentMode = useStableCallback(
+    async (action: "enable" | "disable" | "pause" | "resume") => {
+      if (!activeThread || !canOperateThread) return;
+      const result = await updateThreadMetadata({
+        environmentId,
+        input: { threadId: activeThread.id, persistentMode: action },
+      });
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        setThreadError(
+          activeThread.id,
+          thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+            gt`Could not update thread`,
+        );
+      }
+    },
+  );
+  const persistentMode = activeThreadShell?.persistentMode;
+  const persistentNow =
+    persistentMode && persistentMode.status !== "ready"
+      ? persistentModeNowItem(
+          persistentMode,
+          canOperateThread && !(persistentMode.status === "paused" && isWorking)
+            ? actOnPersistentMode
+            : undefined,
+          messages,
+        )
+      : null;
   const activeGoal = activeThreadShell?.goal ?? null;
   const goalNow =
     activeThread && activeGoal !== null
@@ -866,6 +894,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     workNow: runStop?.state === "stopping" ? runStopNow : (backgroundWorkNow?.background ?? null),
     childInputNow,
     goalNow,
+    persistentNow,
+    actOnPersistentMode,
     handleSwitchCheckoutToThread,
     handleSwitchCheckoutToThreadStable,
     isRestoringThreadBranch,

@@ -120,6 +120,18 @@ describe("isAutoSettlementCandidate", () => {
     ).toBe(false);
   });
 
+  it.each(["waiting", "verifying", "working", "blocked", "paused"] as const)(
+    "keeps %s persistent work visible",
+    (status) => {
+      expect(
+        ThreadSettlementService.isAutoSettlementCandidate(
+          shell({ persistentMode: { status, turns: 2 } }),
+          NOW_MS,
+        ),
+      ).toBe(false);
+    },
+  );
+
   it("keeps snoozed threads snoozed until a fresh failure or timer wake", () => {
     const snoozed = shell({
       snoozedUntil: at(60 * 60 * 1_000),

@@ -28,6 +28,7 @@ export interface ProjectThreadStartTurnSpec {
   readonly uploadedAttachments: ReadonlyArray<UploadedMobileAttachment | ChatAttachment>;
   readonly modelSelection: ModelSelection;
   readonly balanceAccount?: boolean;
+  readonly persistentMode?: boolean;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly workspaceMode: "local" | "worktree";
@@ -64,6 +65,7 @@ export function buildProjectThreadStartTurnInput(
     modelSelection: spec.modelSelection,
     ...(spec.balanceAccount === false ? { accountPinned: true } : {}),
     ...(spec.balanceAccount ? { balanceAccount: true } : {}),
+    ...(spec.persistentMode ? { persistentMode: true } : {}),
     titleSeed: title,
     runtimeMode: spec.runtimeMode,
     interactionMode: spec.interactionMode,

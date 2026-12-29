@@ -581,6 +581,7 @@ export async function startNewChat(input: {
       ? { accountPinned: true as const }
       : {}),
     runtimeMode,
+    ...(settings.persistentMode ? { persistentMode: true } : {}),
     interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
     projectId: project.id,
     projectTitle: project.title,

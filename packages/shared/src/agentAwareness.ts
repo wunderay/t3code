@@ -1,6 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   isListedThreadLineage,
+  persistentModeActivity,
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
@@ -136,6 +137,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "modelSelection"
     | "pendingBackgroundTasks"
     | "pendingRuntimeRequest"
+    | "persistentMode"
     | "settledOverride"
     | "status"
     | "title"
@@ -232,11 +234,16 @@ function resolveThreadAwarenessPhaseV2(
     case "running":
     case "waiting":
       return "running";
-    case "completed":
+    case "completed": {
+      const activity = persistentModeActivity(thread.persistentMode);
+      if (activity === "input") return "waiting_for_input";
+      if (activity) return "running";
+      if (thread.persistentMode?.status === "paused") return null;
       return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ||
         monitorHoldsWakeCompletion(thread)
         ? "running"
         : "completed";
+    }
     case "failed":
       return "failed";
     case "idle":

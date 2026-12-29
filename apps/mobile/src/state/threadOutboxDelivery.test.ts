@@ -416,6 +416,7 @@ describe("thread outbox recovery rollback", () => {
         modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
         creation: {
           balanceAccount: false,
+          persistentMode: true,
           projectId: ProjectId.make("project-1"),
           workspaceMode: "local",
           branch: null,
@@ -433,6 +434,7 @@ describe("thread outbox recovery rollback", () => {
         attachments: message.attachments,
         modelSelection: message.modelSelection,
         pinnedInstanceId: message.modelSelection!.instanceId,
+        persistentMode: true,
         project: {
           environmentId: message.environmentId,
           projectId: message.creation!.projectId,

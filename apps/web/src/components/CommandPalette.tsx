@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { canOfferPersistentMode } from "@t3tools/client-runtime/state/models";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
@@ -86,6 +87,7 @@ import {
   PlugIcon,
   SquarePenIcon,
   TextSearchIcon,
+  InfinityIcon,
   UserPlusIcon,
   WorkflowIcon,
   CloudIcon,
@@ -543,6 +545,7 @@ function OpenCommandPaletteDialog(props: {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
+  const composer = useComposerHandleContext();
   const projects = useProjects();
   const issuesPanelEnvironmentId =
     environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
@@ -898,6 +901,10 @@ function OpenCommandPaletteDialog(props: {
       ?.serverConfig?.threadFind === true;
   const currentProjectEnvironmentId =
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
+  const canOperateComposer = useEnvironmentScope(
+    currentProjectEnvironmentId,
+    AuthOrchestrationOperateScope,
+  );
   const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
   const scratchTargetEnvironmentId = scratchEnvironmentId(currentProjectEnvironmentId);
   const supportsTriage = (environmentId: EnvironmentId | null) =>
@@ -1667,6 +1674,24 @@ function OpenCommandPaletteDialog(props: {
           ],
         },
       ],
+    });
+  }
+
+  if (
+    paletteRouteTarget &&
+    canOperateComposer &&
+    environments.find((environment) => environment.environmentId === currentProjectEnvironmentId)
+      ?.serverConfig?.environment.capabilities.persistentMode &&
+    canOfferPersistentMode(activeThread)
+  ) {
+    actionItems.push({
+      kind: "action",
+      value: "toggle-persistent-mode",
+      title: gt`Toggle persistent mode`,
+      searchTerms: ["persistent", "continue", "verify", "monitor"],
+      icon: <InfinityIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "composer.persistentMode",
+      run: async () => composer?.current?.openControl("composer.persistentMode"),
     });
   }
 

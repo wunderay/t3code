@@ -1,4 +1,12 @@
-import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
+import {
+  persistentModeActivity,
+  hasUnfinishedPersistentWork,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  threadAwaitsInput,
+  resolveThreadConnectionStatus,
+  type EnvironmentThreadShell,
+} from "./models.ts";
 import { hasUnseenPermissionDenial, hasUnseenRunFailure } from "./threadSettled.ts";
 
 export type ThreadListStatus =
@@ -18,6 +26,7 @@ export type ThreadListStatus =
 
 export type ThreadListStatusInput = Pick<
   EnvironmentThreadShell,
+  | "persistentMode"
   | "hasPendingApprovals"
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
@@ -31,7 +40,10 @@ export type ThreadListStatusInput = Pick<
   readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
 };
 
-export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRun"> & {
+export type ThreadUnseenCompletionInput = Pick<
+  EnvironmentThreadShell,
+  "latestRun" | "persistentMode"
+> & {
   readonly lastVisitedAt?: string | null | undefined;
   readonly source?:
     | Pick<EnvironmentThreadShell["source"], "latestRunQuiet" | "lastResultAt">
@@ -43,6 +55,8 @@ export type ThreadListRowStatusInput = ThreadListStatusInput &
   Parameters<typeof hasUnseenPermissionDenial>[0];
 
 export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolean {
+  if (hasUnfinishedPersistentWork(thread.persistentMode) && !thread.persistentMode?.resultReady)
+    return false;
   // A scheduled check that said nothing has no result to mark Done, but the one before it may.
   const completedAtMs =
     thread.source?.latestRunQuiet === true
@@ -76,7 +90,7 @@ export function resolveThreadRequest(thread: ThreadListStatusInput) {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
     return "approval";
   }
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (threadAwaitsInput(thread)) {
     return waitsOnlyOnUserAction(thread) ? "action" : "input";
   }
   // A guest is waiting on the owner; the agent's own requests come first.
@@ -110,7 +124,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
-  return "ready";
+  return persistentModeActivity(thread.persistentMode) ?? "ready";
 }
 
 /** Row status: a failure the user has already opened settles to ready, like Done. */

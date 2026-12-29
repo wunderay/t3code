@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const CloudSessionCloud = Schema.Literals(["claude", "codex"]);
@@ -24,6 +24,7 @@ export const CloudSession = Schema.Struct({
   url: Schema.NullOr(Schema.String),
   status: CloudSessionStatus,
   projectId: Schema.NullOr(ProjectId),
+  threadId: Schema.optionalKey(ThreadId),
   providerInstanceId: Schema.NullOr(ProviderInstanceId),
   /** Epoch milliseconds. */
   startedAt: Schema.NullOr(Schema.Number),
@@ -63,6 +64,7 @@ export class CloudSessionError extends Schema.TaggedError<CloudSessionError>()(
   {
     message: Schema.String,
     cause: Schema.optional(Schema.Defect()),
+    retryable: Schema.optionalKey(Schema.Boolean),
   },
 ) {}
 
@@ -91,6 +93,17 @@ export const CloudEnvironmentListResult = Schema.Struct({
 });
 export type CloudEnvironmentListResult = typeof CloudEnvironmentListResult.Type;
 
+export const CloudOffload = Schema.Struct({
+  /** Relative to the thread's workspace. Never a machine-specific absolute path. */
+  folder: Schema.String,
+  repository: TrimmedNonEmptyString,
+  branch: TrimmedNonEmptyString,
+  base: TrimmedNonEmptyString,
+  resultBranch: TrimmedNonEmptyString,
+  reason: Schema.Literals(["requested", "cpu", "memory", "storage"]),
+});
+export type CloudOffload = typeof CloudOffload.Type;
+
 /** Where a thread runs instead of this machine: a Claude Code or Codex cloud environment. */
 export const ThreadCloudRun = Schema.Struct({
   /** The account that chose this environment; another account may not reach it. */
@@ -98,6 +111,7 @@ export const ThreadCloudRun = Schema.Struct({
   cloud: CloudSessionCloud,
   environmentId: Schema.String,
   environmentName: Schema.String,
+  offload: Schema.optionalKey(CloudOffload),
   /** Claude: the environment's kind, which decides how Claude Code is told to use it. */
   kind: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });

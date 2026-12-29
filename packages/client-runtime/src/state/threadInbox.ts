@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-timers -- Shelf placement timers run in web and native clients, outside an Effect runtime.
-import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
+import { persistentModeActivity } from "@t3tools/contracts/orchestrationV2";
+import { threadAwaitsInput, threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
 import {
   activeOrderKeyAt,
   sortActiveThreadsByOrderKey,
@@ -15,6 +16,7 @@ type WorkingThreadInput = Pick<
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
   | "pendingGuestMessageCount"
+  | "persistentMode"
   | "interactionMode"
   | "latestRun"
   | "runtime"
@@ -28,8 +30,10 @@ export function isThreadWorking(thread: WorkingThreadInput): boolean {
 
 /** Like `isThreadWorking`, but a pending guest request does not pause the run itself. */
 export function isThreadRunWorking(thread: WorkingThreadInput): boolean {
-  if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
+  if (thread.hasPendingApprovals || threadAwaitsInput(thread)) return false;
   if (thread.pendingSubagentRequest != null) return false;
+  if (persistentModeActivity(thread.persistentMode))
+    return thread.persistentMode?.resultReady !== true;
   if (thread.remoteWorking) return true;
   if (!threadRuntimeIsActive(thread.runtime) && thread.runtime?.status !== "idle") return false;
   const run = thread.latestRun;
@@ -354,7 +358,8 @@ export function createInboxReturnTracker() {
             endedAt !== previous.endedAt ? endedAt : (previous.pending?.completedAt ?? null);
           const actionable =
             thread.hasPendingApprovals ||
-            thread.hasPendingUserInput ||
+            threadAwaitsInput(thread) ||
+            thread.persistentMode?.resultReady === true ||
             thread.pendingSubagentRequest != null ||
             (thread.pendingGuestMessageCount ?? 0) > 0 ||
             (thread.interactionMode === "plan" && thread.hasActionableProposedPlan) ||

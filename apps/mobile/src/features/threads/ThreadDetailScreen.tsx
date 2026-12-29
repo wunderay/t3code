@@ -101,10 +101,12 @@ import {
   splitPendingBackgroundWork,
   presentProviderGoal,
   providerGoalControls,
+  presentPersistentMode,
   formatModelSelectionEffort,
   type ProviderSubagentStatus,
   type RunStopPresentation,
 } from "@t3tools/client-runtime/state/thread-execution";
+import { canOfferPersistentMode } from "@t3tools/client-runtime/state/models";
 import { resolveSubagentPillSegment } from "@t3tools/client-runtime/state/thread-subagents";
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
 import { getQueuedRunEdit, type QueuedRunEdit } from "../../state/queued-run-edit";
@@ -758,6 +760,7 @@ function ThreadDetailBody(
     AuthOrchestrationOperateScope,
   );
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
+  const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata, { reportFailure: false });
   const latestRun = props.selectedThread.latestRun;
   useFocusEffect(useCallback(() => reviewPrompt.threadShown(latestRun), [latestRun]));
   const anyRunStop = useAtomValue(
@@ -1009,7 +1012,43 @@ function ThreadDetailBody(
       },
     };
   })();
-  const statusLines = [userActionLine, lifecycleLine].filter((line) => line !== null);
+  const changePersistentMode = async (
+    persistentMode: "enable" | "disable" | "pause" | "resume",
+  ) => {
+    if (!props.canOperateThread) return;
+    const result = await updateMetadata({
+      environmentId: props.environmentId,
+      input: { threadId: props.selectedThread.id, persistentMode },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      Dialog.alert(
+        gt`Could not update thread`,
+        errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? gt`Try again.`,
+      );
+    }
+  };
+  const persistentLine = ((): ThreadStatusLineModel | null => {
+    const mode = props.selectedThread.persistentMode;
+    if (!mode || mode.status === "ready" || contentPresentationKind !== "ready") return null;
+    const view = presentPersistentMode(mode, messages);
+    return {
+      key: "persistent-mode",
+      icon: "infinity",
+      label: [view.title, view.description].filter(Boolean).join(" · "),
+      accessibilityLabel: [view.title, view.count, view.detail].join(" · "),
+      onOpen: () =>
+        Dialog.alert(gt`Persistent mode`, [view.title, view.count, view.detail].join("\n")),
+      action: {
+        label: view.label,
+        accessibilityLabel: view.label,
+        disabled: !props.canOperateThread || (view.action === "resume" && props.activeThreadBusy),
+        onPress: () => void changePersistentMode(view.action),
+      },
+    };
+  })();
+  const statusLines = [userActionLine, persistentLine, lifecycleLine].filter(
+    (line) => line !== null,
+  );
   const goalPresentation =
     props.selectedThread.goal !== null && contentPresentationKind === "ready"
       ? presentProviderGoal(
@@ -2438,6 +2477,11 @@ function ThreadDetailBody(
                         environmentLabel={props.environmentLabel}
                         selectedThread={props.selectedThread}
                         compactBeforeSend={props.compactBeforeSend ?? null}
+                        {...(props.canOperateThread &&
+                        props.serverConfig?.environment.capabilities.persistentMode === true &&
+                        canOfferPersistentMode(props.selectedThread)
+                          ? { onPersistentModeChange: changePersistentMode }
+                          : {})}
                         hasCompactableConversation={
                           hasCompactableConversation && !props.isCompacting
                         }

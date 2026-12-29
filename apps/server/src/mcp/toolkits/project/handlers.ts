@@ -299,6 +299,11 @@ const launchesThread = McpToolAccess.startsThreads(
           code: "invalid_request",
           message: "Title generation requires a message or attachments. No thread was created.",
         });
+      if (input.persistentMode && input.outputSchema !== undefined)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Use persistentMode or outputSchema separately.",
+        });
       const schemaProblem =
         input.outputSchema === undefined
           ? null
@@ -612,6 +617,7 @@ const launchesThread = McpToolAccess.startsThreads(
         balanceAccount: input.modelSelection === undefined && !replaying,
         runtimeMode: startedRuntimeMode,
         interactionMode,
+        ...(input.persistentMode ? { persistentMode: true } : {}),
         // A worker gets its caller's tools as they are now; later changes stay with the caller.
         ...(caller?.toolOverrides === undefined ? {} : { toolOverrides: caller.toolOverrides }),
         workspaceStrategy: strategy ?? { type: "root" },

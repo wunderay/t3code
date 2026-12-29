@@ -153,17 +153,20 @@ export function ThreadNow({
   attention,
   work,
   goal,
+  persistent,
 }: {
   /** Something that needs you elsewhere, such as a subagent's question. */
   readonly attention: ThreadNowItem | null;
   readonly work: ThreadNowItem | null;
   readonly goal: ThreadNowItem | null;
+  readonly persistent?: ThreadNowItem | null;
 }): ReactNode {
   return (
     <>
       {attention ? <ThreadNowLine item={attention} announce /> : null}
       {work ? <ThreadNowLine item={work} /> : null}
       {goal ? <ThreadNowLine item={goal} /> : null}
+      {persistent ? <ThreadNowLine item={persistent} /> : null}
     </>
   );
 }

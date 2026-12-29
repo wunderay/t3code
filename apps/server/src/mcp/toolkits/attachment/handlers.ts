@@ -4,6 +4,11 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as ServerConfig from "../../../config.ts";
+import * as CloudFiles from "../../../cloudSessions/cloudFiles.ts";
+import { resolveAttachmentPath } from "../../../attachmentStore.ts";
 import * as Hex from "effect/encoding/Hex";
 import type * as Tool from "effect/ai/Tool";
 import * as AssetSigner from "../../../assets/AssetSigner.ts";
@@ -20,6 +25,9 @@ import {
 } from "../../OrchestratorMcpService.ts";
 import {
   assertSendableThread,
+  assertFullAccess,
+  assertLiveCaller,
+  ownsOffload,
   dispatchFailure,
   newCommandId,
   readThread,
@@ -98,6 +106,52 @@ export const layer = McpToolAccess.toLayer(
           }),
         { linkedCallers: "allowed" },
       ),
+      t3_attachment_read: McpToolAccess.reads((input) =>
+        Effect.gen(function* () {
+          const context = yield* readThread(input.threadId, ["messages"], {
+            messageIds: [input.messageId],
+          });
+          yield* assertLiveCaller(context);
+          yield* assertFullAccess(context, "Only a full-access parent may read the cloud result.");
+          if (!(yield* ownsOffload(context)))
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: "This thread does not own that cloud child.",
+            });
+          const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+          const fs = yield* FileSystem.FileSystem;
+          const message = context.projection.messages.find(
+            (m) => m.id === input.messageId && m.role === "assistant",
+          );
+          const attachment = message?.attachments.find((a) => a.id === input.attachmentId);
+          const path = attachment && resolveAttachmentPath({ attachmentsDir, attachment });
+          const offset = input.offset ?? 0;
+          const bad = () =>
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "The cloud file or offset is unavailable.",
+            });
+          if (!attachment || !path || offset >= attachment.sizeBytes) return yield* bad();
+          const file = yield* fs.open(path).pipe(Effect.mapError(bad));
+          const block = yield* file
+            .readAlloc(Math.min(24 * 1024, attachment.sizeBytes - offset), {
+              position: BigInt(offset),
+            })
+            .pipe(Effect.mapError(bad));
+          if (Option.isNone(block) || !block.value.length) return yield* bad();
+          const next = offset + block.value.length;
+          return {
+            name: attachment.name,
+            sizeBytes: attachment.sizeBytes,
+            ...CloudFiles.fileContent(
+              Buffer.from(block.value),
+              attachment.sizeBytes,
+              input.asBase64,
+            ),
+            nextOffset: next < attachment.sizeBytes ? next : null,
+          };
+        }).pipe(Effect.scoped),
+      ),
       t3_attachment_discard: McpToolAccess.writes(
         (input) =>
           Effect.gen(function* () {
@@ -120,23 +174,49 @@ export const layer = McpToolAccess.toLayer(
         (input) => [input.threadId],
         (input) =>
           Effect.gen(function* () {
-            const { caller, projection, scope } = yield* readThread(
+            const context = yield* readThread(
               input.threadId,
               ["messages"],
-              input.attachments.every(Claims.attachmentIsPendingUpload)
+              "parentMessageId" in input.attachments ||
+                input.attachments.every(Claims.attachmentIsPendingUpload)
                 ? { messageIds: [] }
                 : undefined,
             );
+            const { caller, projection, scope } = context;
             yield* assertSendableThread(projection.thread, caller?.id);
             if (projection.thread.archivedAt !== null)
               return yield* new OrchestratorMcpFailure({
                 code: "invalid_request",
                 message: "Unarchive the target thread before sending attachments.",
               });
-            const attachments = yield* resolveAttachmentReferences(
-              input.attachments,
-              projection.messages.flatMap((message) => message.attachments),
-            );
+            const requested = input.attachments;
+            const attachments = yield* "parentMessageId" in requested
+              ? Effect.gen(function* () {
+                  yield* assertLiveCaller(context);
+                  yield* assertFullAccess(context, "Only a full-access parent may forward files.");
+                  if (!caller || !(yield* ownsOffload(context)))
+                    return yield* new OrchestratorMcpFailure({
+                      code: "capability_denied",
+                      message: "Files may only be forwarded to this thread's cloud child.",
+                    });
+                  const source = yield* context.threads
+                    .getThreadRecords(caller.id, ["messages"], {
+                      messageIds: [requested.parentMessageId],
+                    })
+                    .pipe(Effect.mapError(unavailable));
+                  const message = source.messages.find((m) => m.id === requested.parentMessageId);
+                  return yield* CloudFiles.copyInputs(
+                    yield* FileSystem.FileSystem,
+                    (yield* ServerConfig.ServerConfig).attachmentsDir,
+                    projection.thread.id,
+                    requested.attachmentIds,
+                    message?.attachments ?? [],
+                  );
+                })
+              : resolveAttachmentReferences(
+                  requested,
+                  projection.messages.flatMap((message) => message.attachments),
+                );
             const { commandId, messageId } = yield* attachmentSendIds(
               scope,
               projection.thread.id,

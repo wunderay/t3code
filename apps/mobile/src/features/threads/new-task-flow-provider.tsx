@@ -952,6 +952,7 @@ export function NewTaskFlowProvider(
           : draft.pinnedInstanceId === pickedModelSelection.instanceId
             ? { balanceAccount: false }
             : {}),
+        ...(draft.persistentMode ? { persistentMode: true } : {}),
         ...(mode === "worktree" ? worktreeCreation(workspaceSelection) : {}),
         ...(group ? { group } : {}),
       },

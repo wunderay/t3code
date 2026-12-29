@@ -12,7 +12,7 @@ import {
   useResizeImageAttachments,
 } from "../../hooks/useResizeImageAttachments";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
-import { CheckIcon } from "lucide-react";
+import { ArrowUpRightIcon, CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -796,6 +796,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
+      cloudOffload: DEFAULT_UNIFIED_SETTINGS.cloudOffload,
       balanceClaudeAccounts: DEFAULT_UNIFIED_SETTINGS.balanceClaudeAccounts,
       balanceCodexAccounts: DEFAULT_UNIFIED_SETTINGS.balanceCodexAccounts,
       switchAccountOnUsageLimit: DEFAULT_UNIFIED_SETTINGS.switchAccountOnUsageLimit,
@@ -2307,6 +2308,32 @@ export function ThreadsSettingsPanel() {
 
       {environmentId !== null && !isProjectScope ? (
         <ThreadIsolationSection environmentId={environmentId} />
+      ) : null}
+
+      {!isProjectScope ? (
+        <SettingsSection
+          title={
+            <Link to="/cloud-sessions" className="inline-flex items-center gap-1 hover:underline">
+              <T>Cloud sessions</T>
+              <ArrowUpRightIcon className="size-3.5 text-muted-foreground" />
+            </Link>
+          }
+        >
+          <SettingsRow
+            serverScoped
+            {...setting("cloud-offload")}
+            settingKeys={["cloudOffload"]}
+            description={gt`Let full-access threads send independent tasks and attachments to Codex or Claude Code cloud when CPU, memory or storage runs low. Uses GitHub and your provider quota. The parent handles cloud requests.`}
+            control={
+              <ScopedSwitch
+                settingKeys={["cloudOffload"]}
+                checked={settings.cloudOffload}
+                onCheckedChange={(enabled) => updateSettings({ cloudOffload: enabled })}
+                aria-label={gt`Offload work when this machine is busy`}
+              />
+            }
+          />
+        </SettingsSection>
       ) : null}
 
       <SettingsSection {...subsection("usage-limits")}>

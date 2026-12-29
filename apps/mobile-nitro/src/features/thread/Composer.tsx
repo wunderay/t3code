@@ -14,7 +14,15 @@ import {
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
-import { atomCommandFailureMessage, executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { canOfferPersistentMode } from "@t3tools/client-runtime/state/models";
+import {
+  atomCommandFailureMessage,
+  executeAtomQuery,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { presentPersistentMode } from "@t3tools/client-runtime/state/thread-execution";
 import {
   type ActiveTurnComposerAction,
   composerRunsDraftLocally,
@@ -94,6 +102,7 @@ import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
 
 import { openModelPicker, useModelSummary, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
+import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands.ts";
 import { isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
 import { ProviderInstanceIcon } from "../modelPicker/ProviderIcon.tsx";
 import type { DetailRoutes } from "../../routes.ts";
@@ -154,7 +163,12 @@ import {
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
 import { pendingReviewCommentsAtom, takeReviewComments } from "../../state/reviewComments.ts";
-import { environmentThreadDetails, sendMessage } from "../../state/threads.ts";
+import {
+  environmentThreadDetails,
+  sendMessage,
+  setDraftPersistentMode,
+  threadEnvironment,
+} from "../../state/threads.ts";
 import {
   ComposerEditor,
   type ComposerEditorHandle,
@@ -937,6 +951,41 @@ export const Composer = memo(function Composer(props: {
   );
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const operateDenied = connected && !canOperate;
+  const persistent = picks.shell?.persistentMode;
+  const persistentEnabled = props.onSend ? picks.draftPersistentMode : persistent != null;
+  const offerPersistent =
+    queuedEdit === null &&
+    canOperate &&
+    picks.config?.environment.capabilities.persistentMode === true &&
+    (props.onSend !== undefined || (picks.shell !== null && canOfferPersistentMode(picks.shell)));
+  const [changingPersistent, setChangingPersistent] = useState(false);
+  const togglePersistent = () =>
+    void changePersistentMode(persistentEnabled ? "disable" : "enable");
+  useHardwareKeyboardCommand(
+    offerPersistent && !changingPersistent ? "persistentMode" : [],
+    togglePersistent,
+  );
+  const persistentView =
+    persistent && persistent.status !== "ready" ? presentPersistentMode(persistent, m) : null;
+  async function changePersistentMode(action: "enable" | "disable" | "pause" | "resume") {
+    if (!offerPersistent || changingPersistent) return;
+    if (props.onSend) {
+      setDraftPersistentMode(props.threadRef, action === "enable");
+      return;
+    }
+    setChangingPersistent(true);
+    const result = await runAtomCommand(appAtomRegistry, threadEnvironment.updateMetadata, {
+      environmentId,
+      input: { threadId: props.threadRef.threadId, persistentMode: action },
+    });
+    setChangingPersistent(false);
+    if (result._tag === "Failure") {
+      setError(
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ??
+          m(msg("Could not update thread")),
+      );
+    }
+  }
   const modelUnavailable =
     connected && isModelSelectionUnavailable(picks.config, picks.selection, picks.projectId);
   const attachments = useDraftAttachments(draftKey);
@@ -1838,6 +1887,23 @@ export const Composer = memo(function Composer(props: {
       {compactControl}
       {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
       <ModelChip threadRef={props.threadRef} compact={!expanded} summary={summary} />
+      {offerPersistent ? (
+        <Pressable
+          accessibilityTitle={
+            persistentEnabled ? m(msg("Turn off persistent mode")) : m(msg("Persistent mode"))
+          }
+          onPress={togglePersistent}
+          layout={{ width: BUTTON, height: BUTTON, justifyContent: "center", alignItems: "center" }}
+        >
+          <Text
+            fontSize={23}
+            fontWeight="medium"
+            color={persistentEnabled ? theme.primaryText : theme.muted}
+          >
+            ∞
+          </Text>
+        </Pressable>
+      ) : null}
       {expanded ? <View layout={{ flex: 1 }} /> : null}
       {dictation.isAvailable || dictating ? (
         <RoundButton
@@ -2027,6 +2093,41 @@ export const Composer = memo(function Composer(props: {
             {m(msg("Model unavailable. Open model settings."))}
           </Text>
         </Pressable>
+      ) : null}
+      {persistentView && queuedEdit === null ? (
+        <View
+          layout={{
+            flexDirection: "row",
+            alignItems: "center",
+            paddingLeft: 16,
+            paddingRight: 16,
+            gap: 8,
+          }}
+        >
+          <Pressable
+            layout={{ flex: 1, paddingTop: 6, paddingBottom: 6 }}
+            onPress={() =>
+              void showAlert(
+                m(msg("Persistent mode")),
+                [persistentView.title, persistentView.count, persistentView.detail].join("\n"),
+              )
+            }
+          >
+            <Text fontSize={12} color={theme.foreground} numberOfLines={2}>
+              {[persistentView.title, persistentView.description].filter(Boolean).join(" · ")}
+            </Text>
+          </Pressable>
+          {offerPersistent && !(persistentView.action === "resume" && controls?.busy) ? (
+            <Pressable
+              onPress={() => void changePersistentMode(persistentView.action)}
+              layout={{ paddingTop: 6, paddingBottom: 6 }}
+            >
+              <Text fontSize={13} color={theme.primaryText}>
+                {persistentView.label}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
       {freshSession && local.offersFreshSession && queuedEdit === null && !redirectsApproval ? (
         <ComposerNotice

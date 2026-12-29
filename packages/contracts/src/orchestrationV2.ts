@@ -619,8 +619,58 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+export const PERSISTENT_MODE_HOURS = 24;
+export const PersistentModeAction = Schema.Literals(["enable", "disable", "pause", "resume"]);
+
+export const OrchestrationV2PersistentMode = Schema.Struct({
+  status: Schema.Literals([
+    "ready",
+    "working",
+    "verifying",
+    "waiting",
+    "blocked",
+    "paused",
+    "complete",
+  ]),
+  turns: NonNegativeInt,
+  runId: Schema.optional(RunId),
+  requestId: Schema.optional(MessageId),
+  guidanceId: Schema.optional(MessageId),
+  progress: Schema.optional(TrimmedNonEmptyString),
+  next: Schema.optional(TrimmedNonEmptyString),
+  pauseReason: Schema.optional(Schema.Literals(["limit", "stalled", "unconfirmed"])),
+  deadlineAt: Schema.optional(IsoDateTime),
+  wakeAt: Schema.optional(IsoDateTime),
+  resultReady: Schema.optional(Schema.Literal(true)),
+});
+export type OrchestrationV2PersistentMode = typeof OrchestrationV2PersistentMode.Type;
+
+export function hasUnfinishedPersistentWork(
+  mode: OrchestrationV2PersistentMode | null | undefined,
+) {
+  return mode != null && mode.status !== "ready" && mode.status !== "complete";
+}
+
+/** The provider can be idle between turns while T3 still owns work or needs a reply. */
+export function persistentModeActivity(mode: OrchestrationV2PersistentMode | null | undefined) {
+  switch (mode?.status) {
+    case "working":
+    case "verifying":
+      return "working";
+    case "waiting":
+      return "waiting";
+    case "blocked":
+      return "input";
+    case "paused":
+      return mode.pauseReason ? "input" : null;
+    default:
+      return null;
+  }
+}
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
+  persistentMode: Schema.optional(Schema.NullOr(OrchestrationV2PersistentMode)),
   id: ThreadId,
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
@@ -988,7 +1038,7 @@ export const ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE = "workspace_pr
 /** On a failed run or a rejected command: background work blocks it until the user presses Stop. */
 export const ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE = "background_work_running";
 
-/** What a run returned as data: a value the server accepted against the run's `outputSchema`. */
+/** A value validated against the run's output schema or the active persistent mode report. */
 export const OrchestrationV2RunOutput = Schema.Struct({
   value: Schema.Json,
   // A string, not a DateTime: the run's JSON form only converts its own top-level dates.
@@ -2889,6 +2939,7 @@ export type OrchestrationV2LatestVisibleMessageSummary =
 
 export const OrchestrationV2ThreadShell = Schema.Struct({
   ...OrchestrationV2CreationFields,
+  persistentMode: OrchestrationV2AppThread.fields.persistentMode,
   id: ThreadId,
   projectId: ProjectId,
   title: Schema.String,
@@ -3058,6 +3109,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   runningSubagentCount: OrchestrationV2ThreadShell.fields.runningSubagentCount,
   providerInstanceHistory: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
   goal: OrchestrationV2ThreadShell.fields.goal,
+  persistentMode: OrchestrationV2ThreadShell.fields.persistentMode,
   itemCount: Schema.optionalKey(OrchestrationV2ThreadShell.fields.itemCount),
   visibleItemCount: Schema.optionalKey(OrchestrationV2ThreadShell.fields.visibleItemCount),
   createdAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.createdAt),
@@ -3753,6 +3805,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.create"),
+    persistentMode: Schema.optional(Schema.Boolean),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     threadId: ThreadId,
@@ -3946,6 +3999,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.metadata.update"),
+    persistentMode: Schema.optional(PersistentModeAction),
     commandId: CommandId,
     threadId: ThreadId,
     title: Schema.optional(TrimmedNonEmptyString),
@@ -4273,6 +4327,7 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("delegated_task.request"),
     ...OrchestrationV2CreationFields,
+    attachments: Schema.optional(Schema.Array(ChatAttachment)),
     commandId: CommandId,
     parentThreadId: ThreadId,
     parentRunId: RunId,
@@ -4329,6 +4384,13 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("thread.persistent.advance"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    trigger: Schema.Literals(["turn", "wake", "deadline"]),
+  }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),
@@ -4751,6 +4813,7 @@ export type OrchestrationV2PrepareDraftInput = typeof OrchestrationV2PrepareDraf
 
 export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   commandId: CommandId,
+  persistentMode: Schema.optional(Schema.Boolean),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   threadId: Schema.optional(ThreadId),
   reuseExistingThread: Schema.optional(Schema.Boolean),

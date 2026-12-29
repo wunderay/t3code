@@ -2,6 +2,7 @@ import {
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { persistentModeActivity } from "@t3tools/contracts/orchestrationV2";
 import { isThreadPullRequestDismissed, threadPullRequestsOf } from "../threadPullRequests.ts";
 import type {
   EnvironmentId,
@@ -151,21 +152,48 @@ export function threadRuntimeIsActive(runtime: ThreadStructureRuntime | null | u
   return runtime !== null && runtime !== undefined && threadRunStatusIsActive(runtime.status);
 }
 
+export function threadAwaitsInput(
+  thread: Pick<
+    EnvironmentThreadShell,
+    "hasPendingUserInput" | "pendingSubagentRequest" | "persistentMode"
+  >,
+) {
+  return (
+    thread.hasPendingUserInput ||
+    thread.pendingSubagentRequest === "user_input" ||
+    persistentModeActivity(thread.persistentMode) === "input"
+  );
+}
+
+export function canOfferPersistentMode(
+  thread:
+    | Pick<EnvironmentThreadShell, "lineage" | "workflowRun" | "persistentMode" | "goal">
+    | null
+    | undefined,
+) {
+  return (
+    thread?.lineage.relationshipToParent !== "subagent" &&
+    !thread?.workflowRun &&
+    (thread?.persistentMode != null || thread?.goal?.status !== "active")
+  );
+}
+
 /** Whether the thread is at work, so its row shows its environment's connection. */
 export function threadFollowsConnection(
-  thread: Pick<EnvironmentThreadShell, "runtime"> & {
+  thread: Pick<EnvironmentThreadShell, "runtime" | "persistentMode"> & {
     readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   },
 ): boolean {
   return (
     threadRuntimeIsActive(thread.runtime) ||
+    persistentModeActivity(thread.persistentMode) !== null ||
     (thread.runtime?.status === "idle" &&
       backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []))
   );
 }
 
 export function resolveThreadConnectionStatus(
-  thread: Pick<EnvironmentThreadShell, "connectionPhase" | "runtime"> & {
+  thread: Pick<EnvironmentThreadShell, "connectionPhase" | "runtime" | "persistentMode"> & {
     readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   },
 ): "connecting" | "reconnecting" | "offline" | null {
@@ -249,6 +277,7 @@ export interface EnvironmentThreadShell {
   readonly runningSubagentCount?: number;
   readonly providerInstanceHistory: ReadonlyArray<ProviderInstanceId>;
   readonly goal: OrchestrationV2ProviderGoal | null;
+  readonly persistentMode?: OrchestrationV2ThreadShell["persistentMode"];
   readonly itemCount: number;
   readonly visibleItemCount: number;
   readonly createdAt: string;
@@ -448,6 +477,7 @@ export function presentThreadShell(
       (thread.pendingBackgroundTasks ?? []).filter((task) => task.kind === "subagent").length,
     providerInstanceHistory: thread.providerInstanceHistory ?? [],
     goal: thread.goal ?? null,
+    persistentMode: thread.persistentMode,
     itemCount: thread.itemCount,
     visibleItemCount: thread.visibleItemCount,
     createdAt: iso(thread.createdAt),

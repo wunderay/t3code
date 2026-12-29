@@ -335,6 +335,7 @@ it.effect(
           readonly generateTitle?: boolean;
           readonly message?: string;
           readonly outputSchema?: { readonly type: "object" };
+          readonly persistentMode?: boolean;
           readonly runtimeMode?: RuntimeMode;
           readonly targeted?: false;
           readonly overrideModel?: ModelSelection;
@@ -377,6 +378,23 @@ it.effect(
       expect(belowCeiling.launched[0]?.initialMessage?.senderThreadId).toBeUndefined();
       // A default model leaves the account to balancing; a named one keeps it.
       expect(belowCeiling.launched[0]?.balanceAccount).toBe(true);
+      const persistent = yield* launchWith("full-access", "approval-required", {
+        title: "Watch the build",
+        message: "Check it until it finishes",
+        persistentMode: true,
+      });
+      expect(persistent.launched[0]).toMatchObject({
+        persistentMode: true,
+        runtimeMode: "approval-required",
+      });
+      const incompatible = yield* launchWith("full-access", "approval-required", {
+        title: "Build",
+        message: "Check it",
+        persistentMode: true,
+        outputSchema: { type: "object" },
+      });
+      expect(incompatible.result).toMatchObject({ code: "invalid_request" });
+      expect(incompatible.launched).toHaveLength(0);
       const named = yield* launchWith("full-access", "full-access", {
         title: "Fix",
         message: "Fix the bug",

@@ -239,6 +239,12 @@ describe("compact shell wire codec", () => {
 
   it("round-trips shell stream items and keeps thread.patched sparse without array defaults", () => {
     const thread = makeFullThreadShell("thread:stream-1", {
+      persistentMode: {
+        status: "waiting",
+        turns: 42,
+        deadlineAt: "2026-10-03T12:30:00.000Z",
+        wakeAt: "2026-10-02T12:35:00.000Z",
+      },
       itemCount: 4,
       visibleItemCount: 4,
       updatedAt: t1,
@@ -299,6 +305,7 @@ describe("compact shell wire codec", () => {
       patch: {
         itemCount: 5,
         visibleItemCount: 5,
+        persistentMode: null,
         updatedAt: t1,
       },
     } as const satisfies OrchestrationV2ShellStreamItem;

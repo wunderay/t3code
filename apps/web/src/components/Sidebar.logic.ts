@@ -1,6 +1,7 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   resolveThreadConnectionStatus,
+  threadAwaitsInput,
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
@@ -26,6 +27,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { persistentModeActivity } from "@t3tools/contracts/orchestrationV2";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
@@ -880,6 +882,7 @@ export interface ThreadStatusPill {
 
 type ThreadStatusInput = Pick<
   SidebarThreadSummary,
+  | "persistentMode"
   | "hasActionableProposedPlan"
   | "hasPendingApprovals"
   | "hasPendingUserInput"
@@ -1285,7 +1288,7 @@ export function resolveThreadStatusPill(input: {
     dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
     pulse: false,
   };
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (threadAwaitsInput(thread)) {
     return waitsOnlyOnUserAction(thread) ? needsYou : { ...needsYou, label: msg("Awaiting Input") };
   }
 
@@ -1356,7 +1359,11 @@ export function resolveThreadStatusPill(input: {
 
   if (hasUnseenPermissionDenial(thread)) return needsYou;
 
-  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting;
+  if (
+    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ||
+    persistentModeActivity(thread.persistentMode) === "waiting"
+  )
+    return waiting;
 
   const hasPlanReadyPrompt =
     !thread.hasPendingUserInput &&

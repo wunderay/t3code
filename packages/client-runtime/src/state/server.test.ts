@@ -1,4 +1,5 @@
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CloudSession } from "@t3tools/contracts/cloudSession";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerConfig, ServerConfigStreamEvent } from "@t3tools/contracts/server";
 import { UsageDay, type UsageSummary } from "@t3tools/contracts/usage";
@@ -17,6 +18,8 @@ import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as Socket from "effect/socket/Socket";
 
 import {
+  cloudSessionAccount,
+  cloudSessionsForProject,
   diagnosticsHistorySinceTimestamp,
   hydrateUsageSummary,
   isLegacyUpdateHandoffLoss,
@@ -53,6 +56,48 @@ const snapshotEvent = (config: ServerConfig): ServerConfigStreamEvent => ({
 });
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
+
+describe("cloud sessions", () => {
+  const projectId = ProjectId.make("project-a");
+  const instanceId = ProviderInstanceId.make("worker-a");
+  const session: CloudSession = {
+    id: "first",
+    cloud: "codex",
+    title: "Package",
+    url: null,
+    status: "finished",
+    projectId,
+    threadId: ThreadId.make("thread-a"),
+    providerInstanceId: instanceId,
+    startedAt: 2,
+    updatedAt: null,
+    problem: null,
+  };
+
+  it("shows the latest activity in the selected project without changing the environment list", () => {
+    const newer = { ...session, id: "newer", startedAt: 1, updatedAt: 3 };
+    const sessions = [
+      session,
+      { ...session, id: "other", projectId: ProjectId.make("project-b") },
+      newer,
+    ];
+    expect(cloudSessionsForProject(sessions, projectId)).toEqual([newer, session]);
+    expect(cloudSessionsForProject(sessions, null)).toBe(sessions);
+    expect(sessions.map((s) => s.id)).toEqual(["first", "other", "newer"]);
+  });
+
+  it("labels the correct account and falls back to the cloud provider for missing accounts", () => {
+    const providers = [
+      { instanceId: ProviderInstanceId.make("worker-b"), displayName: "Other" },
+      { instanceId, displayName: "Build worker" },
+    ];
+    expect(cloudSessionAccount(session, providers)).toBe("Build worker");
+    expect(cloudSessionAccount(session, undefined)).toBe("Codex");
+    expect(
+      cloudSessionAccount({ ...session, cloud: "claude", providerInstanceId: null }, providers),
+    ).toBe("Claude Code");
+  });
+});
 
 describe("update restart reconnect nudges", () => {
   it.effect("retries a desktop commit that was lost before delivery", () =>

@@ -82,6 +82,19 @@ const readBare = (
     Effect.provide(makeThreadsLayer()),
   );
 
+it.effect("keeps a mistyped cloud child ID a miss and points back to the parent server", () =>
+  Effect.gen(function* () {
+    const error = yield* readBare(
+      [],
+      { ...client, capabilities: new Set(["orchestration", "cloud"]) },
+      ThreadId.make("thread:delegated-task:misspelled"),
+    );
+    expect(error.code).toBe("thread_not_found");
+    expect(error.message).toContain("includeSubagents");
+    expect(error.message).not.toContain("t3_environment_links");
+  }),
+);
+
 it.effect("points a bare uuid at the mcp: thread it belongs to", () =>
   Effect.gen(function* () {
     const error = yield* readBare([ThreadId.make(`mcp:${bareId}`)]);

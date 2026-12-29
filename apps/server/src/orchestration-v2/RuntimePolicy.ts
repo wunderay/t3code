@@ -26,6 +26,8 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import { matchOrigin, repositoryFolder } from "../mcp/cloudOffload.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -247,6 +249,7 @@ export const layerFromProjectStore: Layer.Layer<
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const { managedPolicy } = serverSettings;
+    const runner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
@@ -304,6 +307,36 @@ export const layerFromProjectStore: Layer.Layer<
           ...(projectRoot === undefined || cwd === projectRoot ? {} : { projectRoot }),
           ...(worktreeRoot === undefined ? {} : { worktreeRoot }),
         });
+        const failCloud = (cause: unknown) =>
+          new RuntimePolicyResolveError({
+            projectId: input.thread.projectId,
+            providerInstanceId: input.modelSelection.instanceId,
+            cause,
+          });
+        const settings = yield* serverSettings.getSettings.pipe(Effect.mapError(failCloud));
+        const route = settings.threadCloudRuns[input.thread.id];
+        if (route?.offload) {
+          if (
+            Option.isNone(runner) ||
+            route.instanceId !== input.modelSelection.instanceId ||
+            instance?.driverKind !== (route.cloud === "claude" ? "claudeAgent" : "codex") ||
+            input.thread.runtimeMode !== "full-access" ||
+            input.thread.interactionMode !== "default"
+          )
+            return yield* failCloud(
+              "The cloud account or permission mode changed. Restore the original destination.",
+            );
+          const cwd = yield* repositoryFolder(
+            fileSystem,
+            path,
+            worktree ?? projectRoot!,
+            route.offload.folder,
+          ).pipe(Effect.mapError(failCloud));
+          const origin = yield* matchOrigin(runner.value, cwd).pipe(Effect.mapError(failCloud));
+          if (route.offload.repository !== origin)
+            return yield* failCloud("The offloaded thread's GitHub repository changed.");
+          return ProviderAdapter.ProviderAdapterRuntimePolicy.make(policyIn(cwd, undefined));
+        }
         if (input.includeWorkspace === false)
           return ProviderAdapter.ProviderAdapterRuntimePolicy.make(
             policyIn(
@@ -326,10 +359,9 @@ export const layerFromProjectStore: Layer.Layer<
           );
         // Resolve the effective working folder before looking up its credentials.
         // An isolated thread gets only the credentials its policy granted.
-        const [workspace, settings, isolated] = yield* Effect.all(
+        const [workspace, isolated] = yield* Effect.all(
           [
             readWorkspace,
-            serverSettings.getSettings.pipe(Effect.orElseSucceed(() => undefined)),
             instance === undefined
               ? Effect.succeed(false)
               : (threadIsolation.isolates?.({

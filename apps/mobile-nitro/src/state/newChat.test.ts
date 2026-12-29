@@ -50,6 +50,7 @@ vi.mock("../platform/native.ts", () => ({
             newChatPicks: {
               modelSelection: { instanceId: "claude", model: "haiku" },
               runtimeMode: "approval-required",
+              persistentMode: true,
               attachments: [photo],
             },
           },
@@ -181,6 +182,7 @@ it("reopens only the unsent draft and takes its content along when it changes ma
   expect(pending()).toMatchObject([{ title: "Typed offline", draft: fresh }]);
   await restoreUnsentNewChats();
   expect(appAtomRegistry.get(unsentSettings("env"))).toEqual({
+    persistentMode: true,
     modelSelection: { instanceId: "claude", model: "haiku" },
     runtimeMode: "approval-required",
   });
@@ -212,12 +214,14 @@ it("reopens only the unsent draft and takes its content along when it changes ma
   });
   expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({
     environmentId: other,
+    persistentMode: true,
     modelSelection: { instanceId: "claude", model: "haiku" },
     runtimeMode: "approval-required",
   });
   // A machine that lacks the picked model starts on its own default.
   selectNewChatProject(EnvironmentId.make("bare"), ProjectId.make("next"));
   expect(appAtomRegistry.get(unsentSettings("bare"))).toEqual({
+    persistentMode: true,
     runtimeMode: "approval-required",
   });
 });

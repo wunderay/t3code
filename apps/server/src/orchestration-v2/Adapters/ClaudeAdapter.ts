@@ -3502,6 +3502,7 @@ export const CLAUDE_T3_MCP_TOOL_WILDCARD = "mcp__t3-code__*";
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapter.test.ts checks this.
 export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__orchestrator_capabilities",
+  "mcp__t3-code__t3_cloud_plan",
   "mcp__t3-code__list_scheduled_tasks",
   "mcp__t3-code__t3_background_wait",
   "mcp__t3-code__t3_thread_list",
@@ -16548,7 +16549,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           toolName: Parameters<CanUseTool>[0],
           toolInput: Parameters<CanUseTool>[1],
           callbackOptions: Parameters<CanUseTool>[2],
-          options?: { readonly startToolCall?: boolean },
+          options?: { readonly startToolCall?: boolean; readonly cloud?: boolean },
         ) {
           const asker = yield* askerOf(
             callbackOptions.agentID,
@@ -16591,8 +16592,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
           if (
             heldForEcho &&
-            toolName !== "ExitPlanMode" &&
-            (toolName === "AskUserQuestion" || requiresClaudeApproval(context))
+            (options?.cloud || toolName !== "ExitPlanMode") &&
+            (options?.cloud || toolName === "AskUserQuestion" || requiresClaudeApproval(context))
           ) {
             // The SDK blocks prompt echoes on permission answers; release held output except for ExitPlanMode.
             yield* releaseHeldRootFrames(context);
@@ -16677,7 +16678,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 } satisfies PermissionResult);
           }
 
-          if (toolName === "ExitPlanMode") {
+          if (toolName === "ExitPlanMode" && !options?.cloud) {
             const markdown = claudeProposedPlan(nativeToolInput);
             if (markdown !== null) capturedPlanToolUseIds.add(nativeRequestId);
             if (markdown !== null && heldToolUseIds(context).has(nativeRequestId)) {
@@ -16710,7 +16711,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             } satisfies PermissionResult;
           }
 
-          if (!requiresClaudeApproval(context)) {
+          if (!options?.cloud && !requiresClaudeApproval(context)) {
             return {
               behavior: "allow",
               updatedInput: toolInput,
@@ -17697,6 +17698,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             adapterOptions.cloudByDefault === true || cloudRun !== undefined
               ? adapterOptions.openCloudQuery
               : undefined;
+          if (cloudRun && !openCloudQuery)
+            return yield* new ClaudeAgentSdkQueryRunnerError({
+              method: "cloudCreate",
+              cause: "The Claude cloud transport is unavailable.",
+            });
           const now = yield* Clock.currentTimeMillis;
           for (const [key, until] of stalledMcpServers)
             if (until <= now) stalledMcpServers.delete(key);
@@ -17711,8 +17717,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 ? openCloudQuery({
                     nativeThreadId,
                     title: turnInput.appThread.title,
-                    options: queryOptions,
-                    ...(cloudRun === undefined
+                    threadId: turnInput.threadId,
+                    providerInstanceId: adapterOptions.instanceId,
+                    options: {
+                      ...queryOptions,
+                      canUseTool: (name, args, options) =>
+                        runPromise(canUseToolEffect(name, args, options, { cloud: true })),
+                    },
+                    ...(cloudRun?.offload ? { branch: cloudRun.offload.branch } : {}),
+                    ...(!cloudRun?.environmentId
                       ? {}
                       : { environment: { id: cloudRun.environmentId, kind: cloudRun.kind } }),
                   })
@@ -19784,6 +19797,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               if (
                 nativeThreadId !== undefined &&
                 nativeThreadId !== null &&
+                // A cloud conversation has no local JSONL. Trying to recover it here
+                // would resend the T3 history to the same remote conversation.
+                adapterOptions.cloudByDefault !== true &&
+                !(
+                  threadInput.providerThread.appThreadId &&
+                  (yield* threadCloudRun(threadInput.providerThread.appThreadId))
+                ) &&
                 // A live process holds the conversation even before saving it.
                 (yield* Ref.get(queryContext))?.nativeThreadId !== nativeThreadId
               ) {

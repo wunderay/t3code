@@ -1863,6 +1863,12 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "cloud-plan":
+      label = done ? resolve(msg`Planned cloud work`) : resolve(msg`Tried to plan cloud work`);
+      break;
+    case "attachment-read":
+      label = done ? resolve(msg`Read cloud files`) : resolve(msg`Tried to read cloud files`);
+      break;
     case "capabilities": {
       const count = selected.length;
       label = done

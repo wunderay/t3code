@@ -111,6 +111,11 @@ import {
 } from "./ContextHandoffDelivery.ts";
 import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import { canSuggestPrompt } from "@t3tools/provider-core/server/promptSuggestion";
+import {
+  isPersistentTurn,
+  persistentDeadlineReached,
+  persistentInstructions,
+} from "./persistentMode.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { joinWaitingSteers, restartSteerPrompt } from "./restartSteerPrompt.ts";
@@ -539,6 +544,7 @@ export const layer: Layer.Layer<
       readonly providerThreadId: OrchestrationV2ProviderThread["id"];
       readonly runOrdinal: number;
       readonly worktreePath: string | null;
+      readonly persistentDeadline?: string | undefined;
       readonly inheritedBackgroundTurnItems: ReturnType<
         typeof RunExecutionService.selectInheritedBackgroundTurnItems
       >;
@@ -551,8 +557,23 @@ export const layer: Layer.Layer<
               (run) => run?.activeAttemptId === input.attemptId && statuses.includes(run.status),
             ),
           );
-      const isCurrentAttemptInStatus = (expectedStatus: OrchestrationV2Run["status"]) =>
-        isCurrentAttemptIn([expectedStatus]);
+      const deadline = input.persistentDeadline && DateTime.makeUnsafe(input.persistentDeadline);
+      const isCurrentAttemptInStatus = (expectedStatus: OrchestrationV2Run["status"]) => {
+        const current = isCurrentAttemptIn([expectedStatus]);
+        if (!deadline) return current;
+        // Starting a provider can outlast the remaining time, holding the deadline effect
+        // behind this start. Recheck before offering a prompt, even after session recovery.
+        return Effect.gen(function* () {
+          if (!(yield* current)) return false;
+          const now = yield* DateTime.now;
+          if (DateTime.isLessThan(now, deadline)) return true;
+          const { persistentMode } = yield* projectionStore.getThread(input.threadId);
+          return (
+            !isPersistentTurn(persistentMode, input.runId) ||
+            !persistentDeadlineReached(persistentMode, now)
+          );
+        });
+      };
       return {
         isCurrentAttemptInStatus,
         loadInheritedBackgroundTurnItems: () =>
@@ -1141,6 +1162,10 @@ export const layer: Layer.Layer<
       if (projection.thread.deletedAt != null || run.status !== "starting") {
         return;
       }
+      const mode = projection.thread.persistentMode;
+      const persistent = isPersistentTurn(mode, run.id);
+      // The deadline may already be due on startup. Leave the interruption to its durable effect.
+      if (persistent && persistentDeadlineReached(mode, yield* DateTime.now)) return;
       const resolvePolicy = runtimePolicy
         .resolve({
           thread: projection.thread,
@@ -1673,6 +1698,7 @@ export const layer: Layer.Layer<
         providerThreadId: providerThread.id,
         runOrdinal: run.ordinal,
         worktreePath: projection.thread.worktreePath,
+        persistentDeadline: persistent ? mode.deadlineAt : undefined,
         inheritedBackgroundTurnItems,
       });
       const { isCurrentAttemptInStatus } = runControls;
@@ -2114,11 +2140,25 @@ export const layer: Layer.Layer<
           manualResume,
           session,
         }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
+      const context =
+        persistent && mode.requestId !== undefined && mode.requestId !== message.id
+          ? yield* projectionStore.getMessagesById(run.threadId, [
+              mode.requestId,
+              ...(mode.guidanceId && mode.guidanceId !== message.id ? [mode.guidanceId] : []),
+            ])
+          : undefined;
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const outputSuffix =
-        run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
-          ? ""
-          : `\n\n${outputInstructions(run.outputSchema)}`;
+        persistent && !slashCommand
+          ? `\n\n${persistentInstructions(
+              mode,
+              session.providerSession.capabilities.tools.supportsMcpTools,
+              mode.requestId && context?.get(mode.requestId)?.text,
+              mode.guidanceId && context?.get(mode.guidanceId)?.text,
+            )}`
+          : run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
+            ? ""
+            : `\n\n${outputInstructions(run.outputSchema)}`;
       const textForThread = (target: OrchestrationV2ProviderThread) =>
         (target.nativeThreadRef?.nativeId === providerThread.nativeThreadRef?.nativeId
           ? promptText

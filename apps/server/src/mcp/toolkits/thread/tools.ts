@@ -14,6 +14,8 @@ import {
   OrchestrationV2ThreadForkSourcePoint,
   OrchestrationV2ContextTransfer,
   OrchestrationV2DispatchCommandResult,
+  OrchestrationV2PersistentMode,
+  PersistentModeAction,
   ThreadGroup,
 } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -166,16 +168,23 @@ const question = Schema.Struct({
 const PendingRequestTool = Tool.make("t3_pending_request", {
   ...commandTool,
   description:
-    "Pending user questions in a thread. Omit `threadId` for this thread. list: their ids; approvals are not listed. read: one by `requestId`. respond: answer one with `answers`; this cannot approve a permission request.",
+    "List, read or respond to pending questions with answers. A full-access parent can also read an offloaded child's approval by requestId and respond with decision 'accept' or 'decline' for that operation once. Read the full operation first.",
   parameters: Schema.Struct({
     action: Schema.Literals(["list", "read", "respond"]),
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     requestId: Schema.optional(RuntimeRequestId),
     answers: Schema.optional(ProviderUserInputAnswers),
+    decision: Schema.optional(Schema.Literals(["accept", "decline"])),
   }),
   success: Schema.Union([
     Schema.Struct({ requestIds: Schema.Array(RuntimeRequestId) }),
+    Schema.Struct({
+      requestId: RuntimeRequestId,
+      operation: Schema.NullOr(Schema.String),
+      prompt: Schema.optional(Schema.String),
+      reason: Schema.optional(Schema.String),
+    }),
     Schema.Struct({ requestId: RuntimeRequestId, questions: Schema.Array(question) }),
     OrchestrationV2DispatchCommandResult,
   ]),
@@ -185,6 +194,7 @@ const PendingRequestTool = Tool.make("t3_pending_request", {
 
 const threadConfiguration = Schema.Struct({
   threadId: ThreadId,
+  persistentMode: Schema.NullOr(OrchestrationV2PersistentMode.fields.status),
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
@@ -197,6 +207,12 @@ const ThreadConfigureTool = Tool.make("t3_thread_configure", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
+    persistentMode: Schema.optional(
+      PersistentModeAction.annotate({
+        description:
+          "Change another thread's Persistent mode only on user request. Send separately from modelSelection. Resume after expiry starts a new 24-hour window.",
+      }),
+    ),
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),
   dependencies: [...commandTool.dependencies, ProviderRegistry.ProviderRegistry],

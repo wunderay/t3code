@@ -58,6 +58,8 @@ import {
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { CloudOffload } from "./cloudSession.ts";
+import { ChatAttachmentId } from "./chatAttachment.ts";
 import { ServerProviderUsageWindow } from "./providerUsageLimits.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
@@ -208,8 +210,79 @@ const OrchestratorMcpDelegateTarget = Schema.Struct({
   ),
 });
 
+const CloudWorkEstimates = {
+  cpuCores: Schema.optional(PositiveInt),
+  memoryMiB: Schema.optional(PositiveInt),
+  storageMiB: Schema.optional(PositiveInt),
+};
+
+export const OrchestratorMcpCloudPlanInput = Schema.Struct({
+  ...CloudWorkEstimates,
+  providerInstanceId: Schema.optional(ProviderInstanceId),
+  independentParts: Schema.optional(
+    PositiveInt.annotate({
+      description: "Maximum number of independent pieces the job can be split into.",
+    }),
+  ),
+});
+export type OrchestratorMcpCloudPlanInput = typeof OrchestratorMcpCloudPlanInput.Type;
+
+export const CloudWorkerResources = Schema.Struct({
+  cpuCores: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 65536 }))),
+  memoryMiB: Schema.NullOr(NonNegativeInt),
+  storageMiB: Schema.NullOr(NonNegativeInt),
+  writable: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  pool: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isPattern(/^[a-f0-9]{12}$/)))),
+});
+export type CloudWorkerResources = typeof CloudWorkerResources.Type;
+export const OrchestratorMcpCloudPlanResult = Schema.Struct({
+  workers: Schema.Array(
+    Schema.Struct({
+      threadId: ThreadId,
+      providerInstanceId: ProviderInstanceId,
+      busy: Schema.Boolean,
+      resources: Schema.NullOr(CloudWorkerResources),
+      measuredAt: Schema.NullOr(Schema.Number),
+    }),
+  ),
+  probe: Schema.String,
+  partitions: Schema.NullOr(PositiveInt),
+  reuse: Schema.Array(ThreadId),
+  additionalSessions: Schema.NullOr(NonNegativeInt),
+  startNow: NonNegativeInt,
+  startOn: Schema.Array(ProviderInstanceId),
+  next: Schema.String,
+});
+export type OrchestratorMcpCloudPlanResult = typeof OrchestratorMcpCloudPlanResult.Type;
+
+const CloudWork = Schema.Struct({
+  attachmentIds: Schema.optional(
+    Schema.Array(ChatAttachmentId).check(Schema.isMinLength(1), Schema.isMaxLength(8)).annotate({
+      description:
+        "Use t3_thread_read on the parent. Pass selected attachment IDs from its messages to the child's first turn.",
+    }),
+  ),
+  repository: Schema.optional(
+    TrimmedNonEmptyString.annotate({
+      description:
+        "GitHub repository folder inside a multi-repository project, e.g. 'app'. Omit at the repository root.",
+    }),
+  ),
+  branch: Schema.optional(
+    TrimmedNonEmptyString.annotate({
+      description: "Published source branch on origin. Omit for the parent's current commit.",
+    }),
+  ),
+  ...CloudWorkEstimates,
+});
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
+  offload: Schema.optional(
+    CloudWork.annotate({
+      description:
+        "For portable work, pass {} or estimated needs. T3 chooses local or cloud by current capacity. Requires only GitHub and the prompt. Never include credentials. target.cloud forces the cloud.",
+    }),
+  ),
   // Some providers send the whole target object as JSON text.
   target: Schema.optional(
     Schema.Union([
@@ -320,6 +393,7 @@ const OrchestratorMcpExecutedModel = Schema.NullOr(Schema.String).annotate({
 
 export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   taskId: NodeId,
+  offload: Schema.optional(CloudOffload),
   /** Null for a task that runs in a linked environment; see `remoteChild`. */
   childThreadId: Schema.NullOr(ThreadId),
   /** The linked environment and thread a remote task runs as. */
@@ -672,6 +746,16 @@ export type OrchestratorMcpThreadRun = typeof OrchestratorMcpThreadRun.Type;
 export const OrchestratorMcpThreadTimelineItem = Schema.Struct({
   position: NonNegativeInt,
   visibility: Schema.Literals(["local", "inherited", "synthetic"]),
+  attachments: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: ChatAttachmentId,
+        name: Schema.String,
+        mimeType: Schema.String,
+        sizeBytes: NonNegativeInt,
+      }),
+    ),
+  ),
   sourceThreadId: ThreadId,
   itemId: TurnItemId,
   subagentId: Schema.optional(NodeId),
@@ -1055,12 +1139,21 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   providers: Schema.Array(OrchestratorMcpProviderCapability),
+  cloudCapacity: Schema.optional(
+    Schema.Struct({
+      idleCores: Schema.NullOr(Schema.Number),
+      memoryMiB: Schema.Number,
+      storageMiB: Schema.NullOr(Schema.Number),
+      pressure: Schema.NullOr(CloudOffload.fields.reason),
+    }),
+  ),
   /** Provider clouds `delegate_task` can hand work to now; absent when there are none. */
   cloudTargets: Schema.optional(
     Schema.Array(
       Schema.Struct({
         cloud: OrchestratorMcpCloud,
-        /** The branch on origin a run starts from. */
+        providerInstanceId: Schema.optional(ProviderInstanceId),
+        /** A fixed source for legacy Coordinator jobs. Interactive children resolve the parent's checkout on dispatch. */
         branch: Schema.String,
         /** Claude Code cloud: the model used when `target.model` is omitted. */
         model: Schema.optional(Schema.String),

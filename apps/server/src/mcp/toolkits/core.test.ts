@@ -232,6 +232,19 @@ it.effect("checks capability through the production registration", () =>
     expect(declaredFailure(result)).toMatchObject({ code: "capability_denied" });
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toBeUndefined();
+    const self = yield* server
+      .callTool({
+        name: "t3_thread_configure",
+        arguments: { persistentMode: "enable" },
+      })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    expect(declaredFailure(self)).toMatchObject({
+      code: "capability_denied",
+      message: "An agent cannot change its own Persistent mode.",
+    });
   }).pipe(
     Effect.provide(
       layerThreadServer({ seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)] }),
@@ -661,6 +674,17 @@ it.effect(
       expect(pinned.isError).toBe(false);
       expect(pinned.structuredContent).toMatchObject({ sequence: expect.any(Number) });
 
+      const enabled = yield* call(
+        "t3_thread_configure",
+        { persistentMode: "enable", threadId: otherThreadId },
+        clientScope("auto"),
+      );
+      expect(enabled.isError).toBe(false);
+      expect(
+        (yield* call("t3_thread_configure", { threadId: otherThreadId }, clientScope("auto")))
+          .structuredContent,
+      ).toMatchObject({ persistentMode: "ready" });
+
       const aboveCeiling = yield* call(
         "t3_thread_organize",
         { action: "pin", threadId: otherThreadId },
@@ -725,6 +749,11 @@ it.effect("a read-only client reads threads and is refused every write before it
       modelSelection: { instanceId: "codex", model: "gpt-5" },
     });
     expect(declaredFailure(configure)).toMatchObject({ code: "capability_denied" });
+    const resume = yield* call("t3_thread_configure", {
+      threadId: otherThreadId,
+      persistentMode: "resume",
+    });
+    expect(declaredFailure(resume)).toMatchObject({ code: "capability_denied" });
     expect(dispatched).toEqual([]);
   }).pipe(
     Effect.provide(

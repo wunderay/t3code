@@ -11,7 +11,11 @@ import type {
   OrchestrationV2Command,
 } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
+import {
+  ProviderRequestKind,
+  type ProviderUserInputAnswers,
+} from "@t3tools/contracts/providerPolicy";
+
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -22,6 +26,8 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
+  ownsOffload,
+  assertFullAccess,
   assertLiveCaller,
   dispatchFailure,
   newCommandId,
@@ -133,6 +139,67 @@ export function normalizeAnswerKeys(
   );
   return changed ? normalized : answers;
 }
+
+const isApproval = Schema.is(ProviderRequestKind);
+
+const readCloudApproval = Effect.fn("mcp.readCloudApproval")(function* (
+  threadId: ThreadId | undefined,
+  requestId: RuntimeRequestId,
+) {
+  const context = yield* readThread(threadId, ["runtimeRequests", "turnItems", "nodes", "runs"], {
+    turnItemTypes: ["approval_request"],
+    runtimeRequestStatuses: ["pending"],
+  });
+  yield* assertLiveCaller(context);
+  yield* assertFullAccess(context, "Only a full-access parent may answer cloud approvals.");
+  const { threads, projection, caller } = context;
+  const request = projection.runtimeRequests.find(
+    (r) =>
+      r.id === requestId &&
+      isApproval(r.kind) &&
+      r.status === "pending" &&
+      r.responseCapability.type === "live",
+  );
+  const item = projection.turnItems.find(
+    (i) => i.type === "approval_request" && i.requestId === requestId,
+  );
+  const node = projection.nodes.find((n) => n.id === request?.nodeId);
+  const run = projection.runs.find((r) => r.id === node?.runId);
+  const taskId =
+    run?.delegatedTaskId ??
+    (projection.thread.forkedFrom?.type === "node"
+      ? projection.thread.forkedFrom.nodeId
+      : undefined);
+  const denied = () =>
+    new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "No pending approval on an active cloud child of this thread.",
+    });
+  if (
+    !caller ||
+    !request ||
+    item?.type !== "approval_request" ||
+    !run ||
+    !taskId ||
+    run.providerInstanceId !== projection.thread.modelSelection.instanceId ||
+    !(yield* ownsOffload(context))
+  )
+    return yield* denied();
+  const parent = yield* threads
+    .getThreadRecords(caller.id, ["subagents"], { subagentIds: [taskId] })
+    .pipe(Effect.mapError(unavailable));
+  if (
+    !parent.subagents.some(
+      (task) =>
+        task.id === taskId &&
+        task.origin === "app_owned" &&
+        task.childThreadId === projection.thread.id &&
+        task.result === null,
+    )
+  )
+    return yield* denied();
+  return { ...context, item };
+});
 
 export const readQuestion = Effect.fn("mcp.readQuestion")(function* (input: {
   threadId?: ThreadId | undefined;
@@ -314,7 +381,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
   ),
   t3_thread_configure: McpToolAccess.either(
-    (input) => input.modelSelection === undefined,
+    (input) => input.modelSelection === undefined && input.persistentMode === undefined,
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const {
@@ -323,6 +390,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         return {
           threadId: thread.id,
           modelSelection: thread.modelSelection,
+          persistentMode: thread.persistentMode?.status ?? null,
           runtimeMode: thread.runtimeMode,
           interactionMode: thread.interactionMode,
         };
@@ -330,11 +398,33 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
     writesThread((input) =>
       Effect.gen(function* () {
-        const modelSelection = yield* required(input.modelSelection, "modelSelection");
         const {
           threads,
+          caller,
           projection: { thread },
         } = yield* readThread(input.threadId);
+        if (input.persistentMode !== undefined) {
+          if (input.modelSelection !== undefined)
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "Send modelSelection and persistentMode separately.",
+            });
+          if (caller?.id === thread.id)
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: "An agent cannot change its own Persistent mode.",
+            });
+          const result = yield* threads
+            .dispatch({
+              type: "thread.metadata.update",
+              threadId: thread.id,
+              commandId: yield* newCommandId(),
+              persistentMode: input.persistentMode,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          return { sequence: result.sequence };
+        }
+        const modelSelection = yield* required(input.modelSelection, "modelSelection");
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
         yield* refuseAgentModePick({
           callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
@@ -360,16 +450,31 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         if (input.action === "list") {
-          const { projection } = yield* readThread(input.threadId, ["runtimeRequests"], {
+          const context = yield* readThread(input.threadId, ["runtimeRequests"], {
             runtimeRequestStatuses: ["pending"],
           });
+          const cloud = yield* ownsOffload(context);
           return {
-            requestIds: projection.runtimeRequests
-              .filter((request) => request.kind === "user_input" && request.status === "pending")
+            requestIds: context.projection.runtimeRequests
+              .filter(
+                (request) =>
+                  (request.kind === "user_input" || (cloud && isApproval(request.kind))) &&
+                  request.status === "pending",
+              )
               .map((request) => request.id),
           };
         }
         const requestId = yield* required(input.requestId, "requestId");
+        const { projection } = yield* readThread(input.threadId, ["runtimeRequests"]);
+        if (projection.runtimeRequests.some((r) => r.id === requestId && isApproval(r.kind))) {
+          const { item } = yield* readCloudApproval(input.threadId, requestId);
+          return {
+            requestId,
+            operation: item.operation ?? null,
+            prompt: item.prompt,
+            reason: item.reason,
+          };
+        }
         const { item } = yield* readQuestion({ threadId: input.threadId, requestId });
         return { requestId, questions: item.questions };
       }),
@@ -377,10 +482,34 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     writesThread((input) =>
       Effect.gen(function* () {
         const requestId = yield* required(input.requestId, "requestId");
-        const answers = yield* required(input.answers, "answers");
         const answeredBy = McpInvocationContext.callerThread(
           yield* McpInvocationContext.McpInvocationContext,
         );
+        if (input.decision !== undefined) {
+          const { threads, projection, item } = yield* readCloudApproval(input.threadId, requestId);
+          if (
+            input.answers !== undefined ||
+            (input.decision === "accept" && !item.operation?.trim())
+          )
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "Give only a decision. An approval requires the complete operation.",
+            });
+          const result = yield* threads
+            .dispatch({
+              type: "runtime-request.respond",
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              requestId,
+              decision: input.decision,
+              createdBy: "agent",
+              creationSource: "mcp",
+              ...(answeredBy ? { answeredBy } : {}),
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          return { sequence: result.sequence };
+        }
+        const answers = yield* required(input.answers, "answers");
         const { threads, projection, item } = yield* readQuestion({
           threadId: input.threadId,
           requestId,

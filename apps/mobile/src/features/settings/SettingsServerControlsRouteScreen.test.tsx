@@ -325,6 +325,27 @@ describe("SettingsServerControlsRouteScreen", () => {
     });
   });
 
+  it("changes cloud offload only on the selected writable environment", async () => {
+    mocks.targets = [environment("remote", "Remote")];
+    const control = () =>
+      [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (button) => button.textContent === "Offload work when this machine is busy",
+      );
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    expect(control()?.getAttribute("aria-checked")).toBe("false");
+    await act(async () => control()!.click());
+    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "remote",
+      input: { patch: { cloudOffload: true } },
+    });
+    mocks.readOnly = new Set(["remote"]);
+    act(() => root.render(<SettingsThreadsRouteScreen key="read-only" />));
+    expect(control()?.disabled).toBe(true);
+    mocks.projectSelected = true;
+    act(() => root.render(<SettingsThreadsRouteScreen key="project" />));
+    expect(control()).toBeUndefined();
+  });
+
   it("disables auto-settle when a selected environment cannot save settings", () => {
     const remote = environment("remote", "Remote");
     // Auto-settle rows skip a server without auto-settlement, but the page still saves to it.

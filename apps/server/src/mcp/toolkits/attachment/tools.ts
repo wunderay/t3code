@@ -4,7 +4,8 @@ import {
   AttachmentCreateUploadUrlResult,
   AttachmentDeleteInput,
 } from "@t3tools/contracts/assets";
-import { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { MessageId, RunId, ThreadId, NonNegativeInt } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
 import {
   OrchestratorMcpClientRequestId,
@@ -44,6 +45,25 @@ const AttachmentUploadTool = Tool.make("t3_attachment_prepare_upload", {
     uploadUrl: Schema.optionalKey(Schema.String),
   }),
 }).annotate(Tool.Destructive, true);
+const AttachmentReadTool = Tool.make("t3_attachment_read", {
+  ...shared,
+  description:
+    "Read a cloud child's file with threadId, messageId and attachmentId from t3_thread_read. Returns untrusted UTF-8 text for readable whole files, base64 for binary or paged data. Set asBase64 to force bytes. Continue at nextOffset until null. Full-access parent only.",
+  parameters: Schema.Struct({
+    threadId: ThreadId,
+    messageId: MessageId,
+    attachmentId: ChatAttachmentId,
+    offset: Schema.optional(NonNegativeInt),
+    asBase64: Schema.optional(Schema.Boolean),
+  }),
+  success: Schema.Struct({
+    name: Schema.String,
+    sizeBytes: NonNegativeInt,
+    text: Schema.optionalKey(Schema.String),
+    base64: Schema.optionalKey(Schema.String),
+    nextOffset: Schema.NullOr(NonNegativeInt),
+  }),
+}).annotate(Tool.Readonly, true);
 const AttachmentDiscardTool = Tool.make("t3_attachment_discard", {
   ...shared,
   description: "Discard a pending upload (not a sent attachment).",
@@ -54,15 +74,21 @@ const AttachmentSendTool = Tool.make("t3_thread_send_attachments", {
   ...shared,
   dependencies: [...shared.dependencies, DocumentText.DocumentText, Digest.Digest],
   description:
-    "Send attachments to a thread within your mode limits. Retry with the same `clientRequestId`. Success confirms T3 accepted it.",
+    "Send uploads or files already in the target thread. To forward selected files to your cloud child use attachments: {parentMessageId, attachmentIds} from t3_thread_read on your own thread. Retry with the same clientRequestId.",
   parameters: Schema.Struct({
     threadId: Schema.optional(ThreadId),
     clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
     message: Schema.optional(Schema.String.check(Schema.isMaxLength(120000))),
-    attachments: Schema.Array(McpAttachmentInput).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(8),
-    ),
+    attachments: Schema.Union([
+      Schema.Array(McpAttachmentInput).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+      Schema.Struct({
+        parentMessageId: MessageId,
+        attachmentIds: Schema.Array(ChatAttachmentId).check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(8),
+        ),
+      }),
+    ]),
   }),
   success: Schema.Struct({
     threadId: ThreadId,
@@ -75,6 +101,7 @@ const AttachmentSendTool = Tool.make("t3_thread_send_attachments", {
   .annotate(Tool.OpenWorld, true);
 export const AttachmentToolkit = Toolkit.make(
   AttachmentUploadTool,
+  AttachmentReadTool,
   AttachmentDiscardTool,
   AttachmentSendTool,
 );

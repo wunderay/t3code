@@ -60,6 +60,7 @@ const NewChatPicks = Schema.Struct({
   modelSelection: Schema.optionalKey(ModelSelection),
   pinnedInstanceId: Schema.optionalKey(Schema.String),
   runtimeMode: Schema.optionalKey(RuntimeMode),
+  persistentMode: Schema.optionalKey(Schema.Boolean),
   attachments: Schema.Array(SavedDraftAttachment),
 });
 

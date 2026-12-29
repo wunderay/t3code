@@ -53,6 +53,7 @@ function makeProjection(): OrchestrationV2ThreadProjection {
       creationSource: "web",
       projectId: ProjectId.make("project:delete-plan"),
       title: "Delete the thread",
+      persistentMode: { status: "blocked", turns: 1, progress: "A private question" },
       providerInstanceId,
       modelSelection,
       runtimeMode: "full-access",
@@ -194,6 +195,7 @@ it.effect("cancels active work without reviving a run while disposing delegated 
     });
     const deleted = plan.events.reduce(applyToProjection, projection);
     assert.deepEqual(deleted.thread.deletedAt, deletedAt);
+    assert.isNull(deleted.thread.persistentMode);
     assert.equal(deleted.thread.worktreePath, "/workspace/feature");
     assert.isNull(projection.thread.deletedAt);
     for (const run of deleted.runs) {

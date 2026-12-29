@@ -106,6 +106,7 @@ import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem, wasCutOwingOutput } from "./runOutput.ts";
+import { checkPersistentReport, isPersistentTurn } from "./persistentMode.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 import { busy } from "../hot/Duty.ts";
 import { makeRunUsage } from "./RunUsage.ts";
@@ -959,7 +960,7 @@ const make = Effect.gen(function* () {
   const assertDispatchTargetEnabled = (command: OrchestrationV2ServerCommand) => {
     switch (command.type) {
       case "thread.metadata.update":
-        return command.continuation === undefined
+        return command.continuation === undefined && command.persistentMode !== "resume"
           ? Effect.void
           : orchestrator.getThreadRecords(command.threadId, []).pipe(
               Effect.flatMap((projection) =>
@@ -1336,14 +1337,23 @@ const make = Effect.gen(function* () {
         }),
       ) > owing.ordinal;
     const owed = forgotten ? undefined : owing;
-    const run = active?.outputSchema !== undefined ? active : owed;
-    if (active === undefined || run?.outputSchema === undefined) {
+    const mode = records.thread.persistentMode;
+    const persistent = active && isPersistentTurn(mode, active.id);
+    const run = persistent || active?.outputSchema !== undefined ? active : owed;
+    if (
+      active === undefined ||
+      run === undefined ||
+      (!persistent && run.outputSchema === undefined)
+    ) {
       return yield* new ThreadManagementRunOutputRejectedError({
         threadId: input.threadId,
         problem: "This turn was not asked for a result. Reply in your message instead.",
       });
     }
-    const checked = yield* checkOutput(run.outputSchema, input.json);
+    const checked =
+      run.outputSchema !== undefined
+        ? yield* checkOutput(run.outputSchema, input.json)
+        : checkPersistentReport(input.json);
     if (Result.isFailure(checked)) {
       return yield* new ThreadManagementRunOutputRejectedError({
         threadId: input.threadId,

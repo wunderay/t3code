@@ -560,6 +560,28 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ delegateToCloud: value })}
                   />
                 </SettingsSection>
+                {!projectSelected ? (
+                  <SettingsSection title={gt`Cloud sessions`}>
+                    <SettingsSwitchRow
+                      icon="cloud"
+                      label={gt`Offload work when this machine is busy`}
+                      subtitle={managedSubtitle(
+                        "cloudOffload",
+                        gt`Let full-access threads send independent tasks and attachments to Codex or Claude Code cloud when CPU, memory or storage runs low. Uses GitHub and your provider quota. The parent handles cloud requests.`,
+                      )}
+                      value={uniform("cloudOffload")}
+                      disabled={disabledFor("cloudOffload")}
+                      onValueChange={(cloudOffload) => write({ cloudOffload })}
+                    />
+                    {selectedTargets.map((item) => (
+                      <CloudSessionsSection
+                        key={item.environmentId}
+                        environmentId={item.environmentId}
+                        label={item.label}
+                      />
+                    ))}
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection>
                   <SettingField
                     key={targetsKey}
@@ -571,14 +593,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 </SettingsSection>
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
-                {!projectSelected &&
-                  selectedTargets.map((item) => (
-                    <CloudSessionsSection
-                      key={item.environmentId}
-                      environmentId={item.environmentId}
-                      label={item.label}
-                    />
-                  ))}
                 {projectSelected
                   ? null
                   : selectedTargets.map((target) => (

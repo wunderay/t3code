@@ -1,4 +1,6 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as CodexClient from "effect-codex-app-server/client";
 import type * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -38,6 +40,9 @@ interface ThreadState {
 
 export interface CodexCloudAppServerInput {
   readonly threads: CloudThreads.CloudThreads;
+  readonly threadId?: ThreadId;
+  readonly offload?: boolean;
+  readonly providerInstanceId?: ProviderInstanceId;
   readonly runTurn: (
     input: Omit<CodexCloudTurnInput, "launch">,
   ) => Effect.Effect<
@@ -73,8 +78,7 @@ const NO_OPS = new Set([
 /**
  * A Codex app-server for threads that run in Codex cloud. The adapter speaks its usual
  * protocol; each turn is one `codex exec --cloud` run, and its JSON events become the
- * notifications a local app-server sends. Only what the cloud reports is shown: its
- * messages and reasoning, not its commands or file changes.
+ * notifications a local app-server sends. The CLI decides which activity is available.
  */
 export const make = Effect.fn("CodexCloudAppServer.make")(function* (
   input: CodexCloudAppServerInput,
@@ -150,10 +154,13 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
     turnId: string,
     prompt: string,
     images: ReadonlyArray<string>,
+    effort: string | undefined,
   ) {
     const startedAt = yield* seconds;
     const items: Array<object> = [];
     let failure: string | undefined;
+    let saved: Fiber.Fiber<void> | undefined;
+    const startedItems = new Set<string>();
     const item = (event: CodexExecEvent) => {
       const source = event.item;
       if (source === undefined) return;
@@ -239,7 +246,11 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
               ? { ...converted, status: "inProgress" }
               : converted;
       const ms = nowMs();
-      notify("item/started", { ...at, startedAtMs: ms, item: started });
+      if (!startedItems.has(id)) {
+        notify("item/started", { ...at, startedAtMs: ms, item: started });
+        startedItems.add(id);
+      }
+      if (event.type !== "item.completed") return;
       notify("item/completed", { ...at, completedAtMs: ms, item: converted });
       items.push(converted);
     };
@@ -247,21 +258,36 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
       if (event.type === "thread.started" && event.thread_id && state.cloudId === undefined) {
         state.cloudId = event.thread_id;
         const sessionId = event.thread_id;
-        runFork(
+        saved = runFork(
           Clock.currentTimeMillis.pipe(
             Effect.flatMap((startedMs) =>
               input.threads.put({
                 nativeThreadId: state.id,
                 sessionId,
+                ...(input.threadId ? { threadId: input.threadId } : {}),
+                ...(input.providerInstanceId
+                  ? { providerInstanceId: input.providerInstanceId }
+                  : {}),
                 url: CODEX_CLOUD_URL,
                 title: state.name ?? prompt.trim().split(/\r?\n/, 1)[0]?.slice(0, 80) ?? "",
                 startedAt: startedMs,
               }),
             ),
-            Effect.ignoreCause({ log: true }),
+            Effect.catchCause(() =>
+              Effect.sync(() => {
+                failure =
+                  "Cannot save the Codex cloud session. Check available storage before resuming.";
+              }),
+            ),
           ),
         );
-      } else if (event.type === "item.completed") item(event);
+      } else if (
+        event.type === "thread.started" &&
+        event.thread_id &&
+        event.thread_id !== state.cloudId
+      )
+        failure = "Codex resumed a different cloud session.";
+      else if (event.type === "item.started" || event.type === "item.completed") item(event);
       else if (event.type === "warning" && event.message)
         notify("warning", { threadId: state.id, message: event.message });
       else if (event.type === "turn.failed") failure = event.error?.message;
@@ -290,12 +316,16 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
         prompt,
         resume: state.cloudId,
         model: state.model || undefined,
+        effort,
         images,
         onEvent,
       })
       .pipe(
+        Effect.tap(() => (saved ? Fiber.join(saved) : Effect.void)),
         Effect.flatMap(({ code, problem }) => {
           if (code !== 0) failure ??= problem || `Codex exited with ${String(code)}.`;
+          if (input.offload && state.cloudId === undefined)
+            failure ??= "Codex did not provide a cloud session to resume.";
           return finish(failure === undefined ? "completed" : "failed");
         }),
         Effect.catchCause(() => {
@@ -304,6 +334,15 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
         }),
         Effect.onInterrupt(() => finish("interrupted")),
       );
+  });
+
+  const storedSession = Effect.fn("CodexCloudAppServer.storedSession")(function* (id: string) {
+    const stored = yield* input.threads
+      .get(id, input.offload ? input.threadId : undefined)
+      .pipe(Effect.mapError(() => "Cannot read the saved Codex cloud session."));
+    if (stored?.providerInstanceId && stored.providerInstanceId !== input.providerInstanceId)
+      return yield* Effect.fail("This cloud session belongs to another Codex account.");
+    return stored?.sessionId;
   });
 
   const request = Effect.fn("CodexCloudAppServer.request")(function* (
@@ -321,13 +360,15 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
         };
       case "config/read":
         return { config: {}, origins: {} };
-      case "thread/start":
-        return opened(open(yield* random.uuidV4(), params, now));
+      case "thread/start": {
+        const id = yield* random.uuidV4();
+        const sessionId = input.offload ? yield* storedSession(id) : undefined;
+        return opened(open(id, params, now, sessionId));
+      }
       case "thread/resume":
       case "thread/read": {
         const id = text(params.threadId) ?? "";
-        const stored = yield* input.threads.get(id);
-        const state = open(id, params, now, stored?.sessionId);
+        const state = open(id, params, now, yield* storedSession(id));
         return method === "thread/read" ? { thread: threadOf(state) } : opened(state);
       }
       case "thread/name/set": {
@@ -365,7 +406,7 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
         const at = { threadId: state.id, turnId };
         const go = yield* Deferred.make<void>();
         const fiber = yield* Deferred.await(go).pipe(
-          Effect.andThen(runTurn(state, turnId, prompt, images)),
+          Effect.andThen(runTurn(state, turnId, prompt, images, text(params.effort))),
           Effect.forkIn(scope),
         );
         state.turn = { id: turnId, fiber };
@@ -446,9 +487,17 @@ export const makeFactory = Effect.fn("CodexCloudAppServer.makeFactory")(function
   const random = yield* SecureRandom.SecureRandom;
   return {
     /** A new cloud thread starts in `environment`; Codex picks one from the repository without it. */
-    open: (environment?: string) =>
+    open: (
+      threadId: ThreadId,
+      providerInstanceId: ProviderInstanceId,
+      environment?: string,
+      offload = false,
+    ) =>
       make({
         threads,
+        offload,
+        threadId,
+        providerInstanceId,
         runTurn: (turn) =>
           runCloudTurn(runner.value, {
             ...turn,

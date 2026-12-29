@@ -30,7 +30,13 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { isForkComposerCommand } from "@t3tools/shared/composerTrigger";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
-import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
+import {
+  StackActions,
+  useFocusEffect,
+  useNavigation,
+  useIsFocused,
+} from "@react-navigation/native";
+import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ComponentProps, ReactNode } from "react";
 import {
@@ -69,6 +75,7 @@ import {
   insertComposerDraftText,
   getComposerDraftSnapshot,
   rememberComposerDraftSelection,
+  updateComposerDraftSettings,
   setComposerDraftText,
   composerContextImportsAtom,
   getComposerDraftAfterSelection,
@@ -202,6 +209,7 @@ export interface ThreadComposerProps {
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly onForkLatest?: ForkLatest | undefined;
+  readonly onPersistentModeChange?: (action: "enable" | "disable") => void;
   readonly offersSideChat?: boolean;
   readonly serverConfig: T3ServerConfig | null;
   readonly queueCount: number;
@@ -388,7 +396,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     attachments: draftAttachments,
     context: draftContext,
     freshContext,
+    persistentMode: draftPersistentMode,
   } = useComposerDraft(composerDraftKey);
+  const persistentEnabled = props.isDraft
+    ? draftPersistentMode === true
+    : props.selectedThread.persistentMode != null;
   const queuedEdit = props.queuedEdit ?? null;
   const ownsActiveDraft = () =>
     props.isDraft || getQueuedRunEdit(composerOwnerKey)?.runId === queuedEdit?.edit.runId;
@@ -694,6 +706,20 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   };
   const isEditorLocked = composerLocked || voiceInput.freezesEditor;
   const isSubmissionLocked = composerLocked || voiceInput.blocksSubmission;
+  const screenFocused = useIsFocused();
+  const togglePersistent = () => {
+    if (props.isDraft) {
+      updateComposerDraftSettings(composerDraftKey, { persistentMode: !persistentEnabled });
+    } else {
+      props.onPersistentModeChange?.(persistentEnabled ? "disable" : "enable");
+    }
+  };
+  useHardwareKeyboardCommand(
+    screenFocused && !isSubmissionLocked && props.onPersistentModeChange && queuedEdit === null
+      ? "persistentMode"
+      : [],
+    togglePersistent,
+  );
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,
     messages,
@@ -1481,6 +1507,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   entering={compactEditor.toolbarControlsEntering}
                 >
                   {compactControl}
+                  {props.onPersistentModeChange && queuedEdit === null ? (
+                    <ComposerInlineControl
+                      size={usesLargeControls ? "large" : "regular"}
+                      icon="infinity"
+                      iconOnly
+                      showChevron={false}
+                      label={gt`Persistent mode`}
+                      selected={persistentEnabled}
+                      disabled={isSubmissionLocked}
+                      accessibilityHint={gt`Persistent mode works for up to 24 hours and stops as soon as the result is verified.`}
+                      onPress={togglePersistent}
+                    />
+                  ) : null}
                 </Animated.View>
                 <ComposerDictationButton
                   size={usesLargeControls ? "large" : "regular"}

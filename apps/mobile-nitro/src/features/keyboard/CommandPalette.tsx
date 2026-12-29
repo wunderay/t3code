@@ -46,6 +46,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useSyncExternalStore,
   useRef,
   useState,
 } from "react";
@@ -98,7 +99,12 @@ import {
   filterCommandPaletteItems,
   nextPaletteIndex,
 } from "./commandPaletteItems.ts";
-import { type HardwareKeyboardCommand, threadJumpIndex } from "./hardwareKeyboardCommands.ts";
+import {
+  type HardwareKeyboardCommand,
+  getRegisteredHardwareKeyboardCommands,
+  subscribeToHardwareKeyboardCommandRegistrations,
+  threadJumpIndex,
+} from "./hardwareKeyboardCommands.ts";
 
 export const PALETTE_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "commandPalette",
@@ -137,6 +143,7 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
   terminal: "terminal",
   review: "doc.plaintext",
   copyThreadReference: "link",
+  persistentMode: "clock",
   shareWithGuest: "person.badge.plus",
   moveWorkspace: "folder",
   toggleSidebar: "sidebar.left",
@@ -392,6 +399,10 @@ function OpenCommandPaletteContent() {
     (config) => canShareWithGuest(guestSharePermitted, config ?? undefined),
   );
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
+  const canTogglePersistent = useSyncExternalStore(
+    subscribeToHardwareKeyboardCommandRegistrations,
+    () => getRegisteredHardwareKeyboardCommands().has("persistentMode"),
+  );
 
   const contentMatchByKey = useMemo(
     () =>
@@ -575,6 +586,15 @@ function OpenCommandPaletteContent() {
       });
     }
 
+    if (canTogglePersistent) {
+      actions.push({
+        key: "persistentMode",
+        kind: "action",
+        title: m(msg("Toggle persistent mode")),
+        searchTerms: ["persistent", "continue", "verify", "monitor"],
+        run: () => runCommand("persistentMode"),
+      });
+    }
     if (activeThreadRef) {
       const threadActions = [
         ["agents", m(msg("Agents")), ["agents", "subagents", "workers"]],
@@ -695,6 +715,7 @@ function OpenCommandPaletteContent() {
     activeThreadRef,
     boringSidebarEnabled,
     canMoveWorkspace,
+    canTogglePersistent,
     shareWithGuestAllowed,
     canTriage,
     labelByEnvironmentId,

@@ -849,6 +849,7 @@ export const layer: Layer.Layer<
     const scope = yield* Effect.scope;
     const launches = yield* DelegateLaunches.DelegateLaunches;
     const checkpointService = yield* CheckpointService.CheckpointServiceV2;
+    const skipLocalCapture = yield* CheckpointService.makeSkipLocalCapture;
     const viewers = yield* ThreadViewers;
     const eventSink = yield* EventSink.EventSinkV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -1311,8 +1312,7 @@ export const layer: Layer.Layer<
     const captureRunBaseline = Effect.fn("RunExecutionService.captureBaseline")(function* (
       input: RunBaselineInput,
     ) {
-      // Side chats share the parent's worktree; a snapshot would capture the parent's edits.
-      if (input.appThread.lineage.sideChat === true) return;
+      if (yield* skipLocalCapture(input.appThread.id, input.appThread.lineage.sideChat)) return;
       yield* checkpointService
         .captureBaseline({
           scope: input.checkpointScope,

@@ -1,6 +1,9 @@
 import { claudeProviderCard } from "./claudeProviderCard.ts";
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { assert, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CloudSessionError } from "@t3tools/contracts/cloudSession";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
@@ -39,16 +42,25 @@ const fakes = (input: {
       }),
     send: (send) => Effect.sync(() => void input.calls.push(`send ${send.sessionId} ${send.text}`)),
     events: () => Effect.sync(() => [...input.events]),
+    respond: () => Effect.undefined,
   };
   const threads = {
     all: Effect.sync(() => (stored ? [stored] : [])),
-    get: () => Effect.sync(() => stored),
+    get: (id: string, assignment?: ThreadId) =>
+      Effect.sync(() =>
+        (assignment ? stored?.threadId === assignment : stored?.nativeThreadId === id)
+          ? stored
+          : undefined,
+      ),
     put: (thread: CloudThread) => Effect.sync(() => void (stored = thread)),
   } as unknown as CloudThreads;
   return { client, threads, stored: () => stored };
 };
 
-const openWith = (fake: ReturnType<typeof fakes>) =>
+const openWith = (
+  fake: ReturnType<typeof fakes>,
+  options: Partial<Parameters<typeof open>[0]> = {},
+) =>
   open({
     nativeThreadId: "thread-1",
     title: "Fix the bug",
@@ -57,6 +69,7 @@ const openWith = (fake: ReturnType<typeof fakes>) =>
     threads: fake.threads,
     readToken: Effect.succeed("token"),
     uuid: Effect.succeed("uuid-1"),
+    ...options,
   });
 
 it("sends a prompt's text and names what it cannot send", () => {
@@ -102,7 +115,7 @@ it("names the prompt sent here in a result, not the cloud's copy of it", () => {
   const message = cloudMessage(
     { ...result, user_message_uuid: "cloud-copy", user_message_uuids: ["cloud-copy"] },
     "thread-1",
-    "prompt-1",
+    ["prompt-1"],
   );
   assert.deepInclude(message, {
     user_message_uuid: "prompt-1",
@@ -168,6 +181,170 @@ it.effect("sends later prompts to the stored session and skips what it already h
       messages.map((message) => (message.type === "assistant" ? "Test added." : message.type)),
       ["Test added.", "result"],
     );
+  }),
+);
+
+const promptWithId = (text: string, n: number): SDKUserMessage => ({
+  type: "user",
+  session_id: "thread-1",
+  parent_tool_use_id: null,
+  message: { role: "user", content: text },
+  uuid: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+});
+const echo = (id: string, text: string) =>
+  event(id, { type: "user", uuid: id, message: { content: text } });
+
+it.effect("matches repeated live steers and the original prompt in one cloud turn", () =>
+  Effect.gen(function* () {
+    const calls: string[] = [];
+    const events: CloudEvent[] = [];
+    const fake = fakes({ events, calls });
+    const query = yield* openWith(fake);
+    const seen = yield* query.messages.pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
+    const prompts = [promptWithId("build", 1), promptWithId("again", 2), promptWithId("again", 3)];
+    yield* Effect.forEach(prompts, (p) => query.offer(p), { concurrency: "unbounded" });
+    assert.deepEqual(calls, ["create build", "send session_new again", "send session_new again"]);
+    const ids = ["cloud1", "cloud2", "cloud3"];
+    events.push(
+      echo("cloud1", "build"),
+      echo("cloud2", "again"),
+      echo("cloud3", "again"),
+      event("status", { type: "system", subtype: "status", user_message_uuids: ids }),
+      event("end", { ...result, user_message_uuid: "cloud3", user_message_uuids: ids }),
+    );
+    yield* TestClock.adjust("2 seconds");
+    const frames = yield* Fiber.join(seen);
+    assert.deepEqual(
+      frames.map((m) => m.type),
+      ["system", "result"],
+    );
+    for (const frame of frames) {
+      assert.deepEqual(
+        Reflect.get(frame, "user_message_uuids"),
+        prompts.map((p) => p.uuid),
+      );
+    }
+    yield* query.close;
+  }),
+);
+
+it.effect("retains a steer when a foreign result and the original answer arrive first", () =>
+  Effect.gen(function* () {
+    const events: CloudEvent[] = [];
+    const query = yield* openWith(fakes({ events, calls: [] }));
+    const seen = yield* query.messages.pipe(Stream.take(3), Stream.runCollect, Effect.forkChild);
+    const first = promptWithId("build", 1);
+    const next = promptWithId("report progress", 2);
+    yield* query.offer(first);
+    yield* query.offer(next);
+    events.push(
+      echo("root", "build"),
+      echo("foreign", "unrelated"),
+      event("other", { ...result, user_message_uuids: ["foreign"] }),
+      event("first", { ...result, user_message_uuid: "root" }),
+      echo("steer", "report progress"),
+      event("second", { ...result, user_message_uuid: "steer" }),
+    );
+    yield* TestClock.adjust("2 seconds");
+    const frames = yield* Fiber.join(seen);
+    assert.deepEqual(
+      frames.map((m) => m.type),
+      ["user", "result", "result"],
+    );
+    assert.equal(Reflect.get(frames[1]!, "user_message_uuid"), first.uuid);
+    assert.equal(Reflect.get(frames[2]!, "user_message_uuid"), next.uuid);
+    yield* query.close;
+  }),
+);
+
+it.effect("a refused steer leaves the original cloud turn active", () =>
+  Effect.gen(function* () {
+    const events: CloudEvent[] = [];
+    const fake = fakes({ events, calls: [] });
+    const query = yield* openWith(fake, {
+      client: {
+        ...fake.client,
+        send: () => Effect.fail(new CloudSessionError({ message: "Offline" })),
+      },
+    });
+    const seen = yield* query.messages.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
+    const first = promptWithId("build", 1);
+    yield* query.offer(first);
+    assert.isTrue(yield* Effect.isFailure(query.offer(promptWithId("check", 2))));
+    events.push(echo("root", "build"), event("end", { ...result, user_message_uuid: "root" }));
+    yield* TestClock.adjust("2 seconds");
+    const [frame] = yield* Fiber.join(seen);
+    assert.equal(frame?.type, "result");
+    assert.equal(Reflect.get(frame!, "user_message_uuid"), first.uuid);
+    yield* query.close;
+  }),
+);
+
+it.effect("resumes after a long outage from the last cursor without sending the job again", () =>
+  Effect.gen(function* () {
+    const calls: string[] = [];
+    const fake = fakes({ events: [], calls });
+    const cursors: string[] = [];
+    let online = false;
+    const query = yield* openWith(fake, {
+      branch: "main",
+      client: {
+        ...fake.client,
+        events: ({ cursor }) =>
+          Effect.suspend(() => {
+            cursors.push(String(cursor));
+            if (cursor === "0")
+              return Effect.succeed([{ ...echo("root", "build"), sequence_num: "1" }]);
+            if (cursor === "2") return Effect.succeed([]);
+            if (!online)
+              return Effect.fail(new CloudSessionError({ message: "DNS down", retryable: true }));
+            return Effect.succeed([
+              { ...event("done", { ...result, user_message_uuid: "root" }), sequence_num: "2" },
+            ]);
+          }),
+      },
+    });
+    const seen = yield* query.messages.pipe(
+      Stream.takeUntil((m) => m.type === "result"),
+      Stream.runCollect,
+      Effect.forkChild,
+    );
+    yield* query.offer(promptWithId("build", 1));
+    yield* TestClock.adjust("3 minutes");
+    assert.equal(fake.stored()?.cursor, "1");
+    assert.isBelow(cursors.length, 15);
+    const retries = cursors.length;
+    online = true;
+    yield* TestClock.adjust("31 seconds");
+    const frames = yield* Fiber.join(seen);
+    assert.deepEqual(
+      frames.map((m) => m.type),
+      ["system", "result"],
+    );
+    assert.include(claudeProviderCard(frames[0]!)?.message ?? "", "Reconnecting");
+    assert.equal(fake.stored()?.cursor, "2");
+    assert.deepEqual(cursors.slice(0, retries + 1), ["0", ...Array<string>(retries).fill("1")]);
+    assert.isTrue(cursors.slice(retries + 1).every((cursor) => cursor === "2"));
+    assert.deepEqual(calls, ["create build"]);
+    yield* query.close;
+  }),
+);
+
+it.effect("permanent event errors still end the turn", () =>
+  Effect.gen(function* () {
+    const fake = fakes({ events: [], calls: [] });
+    const query = yield* openWith(fake, {
+      branch: "main",
+      client: {
+        ...fake.client,
+        events: () => Effect.fail(new CloudSessionError({ message: "Sign-in required" })),
+      },
+    });
+    const failed = yield* query.messages.pipe(Stream.runDrain, Effect.flip, Effect.forkChild);
+    yield* query.offer(prompt("test"));
+    yield* TestClock.adjust("61 seconds");
+    assert.equal((yield* Fiber.join(failed)).method, "cloudEvents");
+    yield* query.close;
   }),
 );
 
@@ -305,6 +482,101 @@ it.effect.each(["live", "reopened"] as const)(
         Reflect.get(frames.at(-1)!, "user_message_uuid"),
         "00000000-0000-4000-8000-000000000111",
       );
+      yield* query.close;
+    }),
+);
+
+it.effect("follows a burst over several pages without dropping events or replaying on reopen", () =>
+  Effect.gen(function* () {
+    const calls: string[] = [];
+    const fake = fakes({ events: [], calls });
+    const cursors: string[] = [];
+    const threadId = ThreadId.make("t3-assignment");
+    const account = ProviderInstanceId.make("cloud-account");
+    const history = Array.from({ length: 224 }, (_, i) => ({
+      ...event(String(i + 1), i === 223 ? result : assistant("message " + i)),
+      sequence_num: String(i + 1),
+    }));
+    const input = {
+      threadId,
+      providerInstanceId: account,
+      branch: "main",
+      client: {
+        ...fake.client,
+        events: ((request) =>
+          Effect.sync(() => {
+            const start = Number(request.cursor);
+            cursors.push(String(request.cursor));
+            return history.slice(start, start + request.limit);
+          })) satisfies ClaudeCloudClient["events"],
+      },
+    };
+    const first = yield* openWith(fake, input);
+    const seen = yield* first.messages.pipe(
+      Stream.takeUntil((m) => m.type === "result"),
+      Stream.runCollect,
+      Effect.forkChild,
+    );
+    yield* first.offer(prompt("burst"));
+    yield* TestClock.adjust("3 seconds");
+    const messages = yield* Fiber.join(seen);
+    assert.equal(messages.length, 224);
+    assert.deepEqual(cursors, ["0", "100", "200"]);
+    assert.equal(fake.stored()?.cursor, "224");
+    yield* first.close;
+    const reopened = yield* openWith(fake, { ...input, nativeThreadId: "new-native-id" });
+    yield* reopened.offer(prompt("continue"));
+    yield* TestClock.adjust("2 seconds");
+    assert.equal(cursors.at(-1), "224");
+    assert.deepEqual(calls, ["create burst", "send session_new continue"]);
+    yield* reopened.close;
+    assert.isTrue(
+      yield* Effect.isFailure(
+        openWith(fake, { ...input, providerInstanceId: ProviderInstanceId.make("other") }),
+      ),
+    );
+  }),
+);
+
+it.effect(
+  "forwards live permissions once and skips requests already answered by the provider",
+  () =>
+    Effect.gen(function* () {
+      const ask = (id: string) =>
+        event(id, {
+          type: "control_request",
+          request_id: id,
+          request: {
+            subtype: "can_use_tool",
+            tool_use_id: "tool-" + id,
+            tool_name: "ExitPlanMode",
+            input: { plan: "read the manifest" },
+          },
+        });
+      const events = [
+        ask("A"),
+        ask("B"),
+        event("stop", { type: "control_cancel_request", request_id: "B" }),
+      ];
+      const fake = fakes({ events, calls: [] });
+      const answers: string[] = [];
+      const query = yield* openWith(fake, {
+        client: {
+          ...fake.client,
+          respond: (response) =>
+            Effect.sync(() => {
+              answers.push(response.sessionId + "/" + response.requestId);
+              return undefined;
+            }),
+        },
+        options: {
+          cwd: "/repo",
+          canUseTool: () => Promise.resolve({ behavior: "deny", message: "Read only" }),
+        } as never,
+      });
+      yield* query.offer(prompt("plan"));
+      yield* TestClock.adjust("6 seconds");
+      assert.deepEqual(answers, ["session_new/A"]);
       yield* query.close;
     }),
 );
