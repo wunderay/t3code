@@ -7,6 +7,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   type LimitAccount,
+  collectExternalUsageLinks,
+  collectLimitNotices,
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
@@ -22,7 +24,6 @@ import {
   unshownFailedHubAccounts,
   sidebarSubscriptions,
   CHATGPT_USAGE_URL,
-  collectExternalUsageLinks,
   cloudRunHoldsAccount,
   balanceAccount,
   balancedAccountReason,
@@ -202,6 +203,65 @@ describe("account balancing", () => {
       ...overrides,
     })?.to.instanceId ?? null;
 
+  const subagent = {
+    parent: ProviderInstanceId.make("a"),
+    runtimeMode: "full-access",
+    load: [],
+  } as const;
+
+  it("spreads children by login and counts busy aliases together", () => {
+    const primary = {
+      ...account("a"),
+      auth: { status: "authenticated", email: "work@example.org" },
+    } as const;
+    const alias = { ...account("b"), auth: { ...primary.auth, email: "WORK@example.org" } };
+    expect(chosen([primary, alias], { subagent })).toBeNull();
+    const alternate = { ...alias, auth: { ...alias.auth, workspaceId: "second" } };
+    const first = { ...primary, auth: { ...primary.auth, workspaceId: "first" } };
+    expect(chosen([first, alternate], { subagent })).toBe("b");
+    const other = account("c");
+    const overrides = {
+      settings: {
+        ...settings,
+        providerInstances: {
+          ...settings.providerInstances,
+          [other.instanceId]: { driver, enabled: true, config: {} },
+        },
+      },
+      subagent: {
+        ...subagent,
+        load: [
+          { instanceId: alias.instanceId, active: 2, assigned: 0 },
+          { instanceId: other.instanceId, active: 1, assigned: 1 },
+        ],
+      },
+    };
+    expect(chosen([primary, alias, other], overrides)).toBe("c");
+  });
+
+  it("weighs active runs before sibling history, then favors the other login over quota", () => {
+    const providers = [account("a", { usedPercent: 1 }), account("b", { usedPercent: 90 })];
+    expect(chosen(providers, { subagent })).toBe("b");
+    const choose = (active: number) =>
+      chosen(providers, {
+        subagent: {
+          ...subagent,
+          load: [
+            { instanceId: "a", active, assigned: 0 },
+            { instanceId: "b", active: 0, assigned: 1 },
+          ],
+        },
+      });
+    expect(choose(0)).toBeNull();
+    expect(choose(1)).toBe("b");
+    for (const other of [
+      account("b", { usedPercent: 100 }),
+      { ...account("b"), status: "error" as const },
+      { ...account("b"), supportedRuntimeModes: ["approval-required"] as const },
+    ])
+      expect(chosen([account("a"), other], { subagent })).toBeNull();
+  });
+
   it.each([
     [
       "most usage left",
@@ -283,6 +343,7 @@ describe("account balancing", () => {
       { ...account("b", { usedPercent: 0 }), ...other },
     ];
     expect(chosen(providers, overrides)).toBeNull();
+    expect(chosen(providers, { ...overrides, subagent })).toBeNull();
   });
 
   it.each([
@@ -509,18 +570,14 @@ describe("new thread model fallback", () => {
       ),
     ).toBeUndefined();
   });
-  it.each([undefined])("treats an unknown reset as exhausted: %s", (resetsAt) => {
+  it("treats an unknown reset as exhausted", () => {
+    const exhausted = { ...window, usedPercent: 100, resetsAt: undefined };
     expect(
       exhaustedUsageWindow(
-        provider({
-          usageLimits: {
-            checkedAt: limited.checkedAt,
-            windows: [{ ...window, usedPercent: 100, resetsAt }],
-          },
-        }),
+        provider({ usageLimits: { checkedAt: limited.checkedAt, windows: [exhausted] } }),
         now,
       ),
-    ).toBeDefined();
+    ).toEqual(exhausted);
   });
   it.each([
     ["cursor", ["autoPercentUsed"], "claude-opus-5-5", false, undefined, undefined],
@@ -1695,5 +1752,40 @@ describe("cloudRunHoldsAccount", () => {
     // Saved before runs named their account: treated as before.
     expect(cloudRunHoldsAccount(run, "a")).toBe(false);
     expect(cloudRunHoldsAccount(undefined, "a")).toBe(false);
+  });
+});
+
+describe("external usage links", () => {
+  const managed = (auth: ServerProvider["auth"]) =>
+    new Map([
+      [
+        EnvironmentId.make("env-a"),
+        {
+          entry: { target: { label: "Laptop" } },
+          serverConfig: {
+            providers: [
+              provider({
+                auth,
+                usageLimits: {
+                  checkedAt: "2026-09-03T11:00:00.000Z",
+                  windows: [],
+                  unavailable: { reason: "unsupported", message: "Ask your administrator." },
+                  externalUsage: { label: "Quota", url: "https://example.com/quota" },
+                },
+              }),
+            ],
+          },
+        },
+      ],
+    ]);
+
+  it.each([
+    ["authenticated", 1, 0],
+    ["unknown", 1, 0],
+    ["unauthenticated", 0, 1],
+  ] as const)("shows a %s account's guidance exactly once", (status, links, notices) => {
+    const presentations = managed({ status });
+    expect(collectExternalUsageLinks(presentations)).toHaveLength(links);
+    expect(collectLimitNotices(presentations)).toHaveLength(notices);
   });
 });

@@ -77,6 +77,7 @@ function failureToast(title: string, error: unknown, m: M) {
 
 export function useThreadActionMenu(input: {
   readonly threadRef: ScopedThreadRef | null;
+  /** Null where the caller has no project at hand; the thread's own is then looked up. */
   readonly projectCwd: string | null;
   readonly selectedProvider?: string | undefined;
   readonly draft?: { readonly onOpenProjectSettings?: (() => void) | undefined } | undefined;
@@ -383,7 +384,14 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "copy-path": {
-          const workspacePath = thread.worktreePath ?? projectCwd;
+          const workspacePath =
+            thread.worktreePath ??
+            projectCwd ??
+            readProjects().find(
+              (candidate) =>
+                candidate.environmentId === thread.environmentId &&
+                candidate.id === thread.projectId,
+            )?.workspaceRoot;
           if (!workspacePath) {
             toastManager.add(
               stackedThreadToast({

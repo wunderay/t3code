@@ -1,8 +1,8 @@
 import {
   threadGroupRowLayout,
+  type ThreadGroupDestination,
   type ThreadGroupRow,
   threadGroupPinnable,
-  type ThreadGroupDestination,
 } from "@t3tools/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
@@ -153,6 +153,7 @@ import {
   type ThreadGroupHeadingChoice,
 } from "./threadGroupActions";
 import type { BulkThreadListHandlers } from "./ThreadListSelectionBar";
+import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import { threadCanArchive } from "../home/threadArchive";
 import {
   threadCanChangeProject,
@@ -758,6 +759,7 @@ function ThreadGroupRail(props: {
 }
 
 const GROUP_MENU_ACTION_IDS = {
+  newThread: "group:new-thread",
   edit: "group:edit",
   ungroup: "group:ungroup",
   pin: "group:pin",
@@ -779,16 +781,13 @@ export type ThreadGroupHeadingActions = Pick<
 
 /**
  * A thread group's heading: toggles its rows, + starts a thread in the group, and long press
- * or ⋯ pins, settles, snoozes, renames or ungroups it.
+ * or ⋯ starts a thread, pins, settles, snoozes, renames or ungroups it.
  */
 export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: {
   readonly heading: ThreadListGroupHeading;
   readonly sharedWakeLabelText: string | undefined;
   /** Every machine under the heading lets this connection change its threads. */
   readonly canEdit: boolean;
-  /** Where + can start a thread in the group; + is hidden when there is none. */
-  readonly newThreadDestinations: ReadonlyArray<ThreadGroupDestination>;
-  readonly onNewThread: (group: ThreadGroup, projectRef: ScopedProjectRef) => void;
   /** Every machine under the heading supports pinning and lets this connection change threads. */
   readonly canPin: boolean;
   /** Every machine under the heading supports settling and lets this connection triage. */
@@ -799,6 +798,9 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   readonly snoozePresets: ReadonlyArray<SnoozePreset> | undefined;
   readonly snoozePresetSettings: ReadonlyArray<SnoozePresetSetting> | undefined;
   readonly actions: ThreadGroupHeadingActions;
+  /** The projects and machines a new thread in the group can start in. */
+  readonly newThreadDestinations: ReadonlyArray<ThreadGroupDestination>;
+  readonly onNewThreadInGroup: (group: ThreadGroup, projectRef: ScopedProjectRef) => void;
   readonly pane?: "screen" | "sidebar";
   readonly onToggle: (heading: ThreadListGroupHeading) => void;
 }) {
@@ -830,7 +832,26 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   const settled = heading.section === "settled";
   const snoozed = heading.section === "snoozed";
   const pinned = heading.section === "pinned";
+  const destinations = props.newThreadDestinations;
+  const newThreadTitle = gt`New thread in group`;
   const menuActions: MenuAction[] = [
+    destinations.length > 1
+      ? {
+          id: GROUP_MENU_ACTION_IDS.newThread,
+          title: newThreadTitle,
+          image: "square.and.pencil",
+          subactions: destinations.map(({ projectRef, projectLabel, environmentLabel }) => ({
+            id: `${GROUP_MENU_ACTION_IDS.newThread}:${scopedProjectKey(projectRef)}`,
+            title: projectLabel,
+            ...(environmentLabel ? { subtitle: environmentLabel } : {}),
+          })),
+        }
+      : {
+          id: `${GROUP_MENU_ACTION_IDS.newThread}:${destinations[0] ? scopedProjectKey(destinations[0].projectRef) : ""}`,
+          title: newThreadTitle,
+          image: "square.and.pencil",
+          attributes: { disabled: destinations.length === 0 },
+        },
     ...(threadGroupPinnable(heading.section)
       ? [
           {
@@ -891,6 +912,13 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
     runThreadGroupHeadingAction(heading, choice, props.actions, m);
   const onMenuAction = ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
     const { event } = nativeEvent;
+    if (event.startsWith(`${GROUP_MENU_ACTION_IDS.newThread}:`)) {
+      // A queued selection can arrive after the destinations change: look the project up, not a row.
+      const key = event.slice(GROUP_MENU_ACTION_IDS.newThread.length + 1);
+      const destination = destinations.find((entry) => scopedProjectKey(entry.projectRef) === key);
+      if (destination) props.onNewThreadInGroup(heading.group, destination.projectRef);
+      return;
+    }
     if (event === GROUP_MENU_ACTION_IDS.edit) navigation.navigate("ThreadGroupEdit", heading.group);
     if (event === GROUP_MENU_ACTION_IDS.ungroup) ungroupThreadGroup(heading.group, m);
     if (event === GROUP_MENU_ACTION_IDS.pin && props.canPin) run("pin");
@@ -916,8 +944,6 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
       );
     }
   };
-  const destinations = props.newThreadDestinations;
-  const newThreadLabel = gt`New thread in group`;
   const newThreadIcon = (
     <View
       accessibilityElementsHidden
@@ -1030,25 +1056,27 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
       {destinations.length > 1 ? (
         <Menu
           accessible
-          accessibilityLabel={newThreadLabel}
+          accessibilityLabel={newThreadTitle}
           accessibilityRole="button"
-          actions={destinations.map(({ projectLabel, environmentLabel }, index) => ({
-            id: String(index),
+          actions={destinations.map(({ projectRef, projectLabel, environmentLabel }) => ({
+            id: scopedProjectKey(projectRef),
             title: projectLabel,
             ...(environmentLabel ? { subtitle: environmentLabel } : {}),
           }))}
           onPressAction={({ nativeEvent }) => {
-            const destination = destinations[Number(nativeEvent.event)];
-            if (destination) props.onNewThread(heading.group, destination.projectRef);
+            const destination = destinations.find(
+              (entry) => scopedProjectKey(entry.projectRef) === nativeEvent.event,
+            );
+            if (destination) props.onNewThreadInGroup(heading.group, destination.projectRef);
           }}
         >
           {newThreadIcon}
         </Menu>
       ) : destinations.length === 1 ? (
         <Pressable
-          accessibilityLabel={newThreadLabel}
+          accessibilityLabel={newThreadTitle}
           accessibilityRole="button"
-          onPress={() => props.onNewThread(heading.group, destinations[0]!.projectRef)}
+          onPress={() => props.onNewThreadInGroup(heading.group, destinations[0]!.projectRef)}
           style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
         >
           {newThreadIcon}
@@ -2422,7 +2450,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     projectDisplayName: props.projectDisplayName,
     projectIconFallbacks,
     branch: thread.branch,
-    isWorktree: Boolean(thread.worktreePath?.trim()),
+    isWorktree: !props.project?.isScratch && Boolean(thread.worktreePath?.trim()),
     issues: thread.issues,
     issueAction:
       !props.preview && !selectionMode && issueBadgeLabel
@@ -2523,7 +2551,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       <View
         className={cn(
           "items-center justify-center",
-          multiSelected ? "border-primary bg-primary" : "border-secondary-border bg-transparent",
+          multiSelected ? "border-primary bg-primary" : "border-foreground/55 bg-transparent",
         )}
         style={{
           width: checkboxSize,
@@ -2609,8 +2637,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   );
 
   // Keep one View around ThreadRowLines so sync/busy opacity changes do not remount its subtree mid-tap.
+  // Not collapsable: without an opacity Android drops the native view, and a quick change back can
+  // leave the row's old status text on screen under the new one.
   const dimmedCardContent = (
-    <View style={fadeCard ? FADED_CARD_STYLE : syncDimmed ? SYNC_DIMMED_STYLE : undefined}>
+    <View
+      collapsable={false}
+      style={fadeCard ? FADED_CARD_STYLE : syncDimmed ? SYNC_DIMMED_STYLE : undefined}
+    >
       {cardContent}
     </View>
   );
@@ -2795,6 +2828,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       >
         {folderLines ?? (
           <View
+            collapsable={false}
             style={syncDimmed ? SYNC_DIMMED_STYLE : undefined}
             className={cn(
               "flex-row items-center gap-2",
@@ -3171,8 +3205,9 @@ export function threadRowItemNode(
           )}
         </View>
       ) : null;
-    case "branch":
-      return content.branch ? (
+    case "branch": {
+      const branchLabel = content.branch || (content.isWorktree ? m(msg("Detached HEAD")) : null);
+      return branchLabel ? (
         <View className="min-w-0 flex-row items-center gap-1">
           {content.isWorktree ? (
             <ThreadWorktreeSymbol size={metrics.machineIconSize} tintColorClassName={tone.icon} />
@@ -3189,11 +3224,12 @@ export function threadRowItemNode(
               ellipsizeMode="middle"
               numberOfLines={1}
             >
-              {content.branch}
+              {branchLabel}
             </Text>
           )}
         </View>
       ) : null;
+    }
     case "issues": {
       if (!content.issues?.[0]) return null;
       const badge = (

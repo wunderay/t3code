@@ -136,6 +136,7 @@ vi.mock("../../state/use-worktree-repository-choices", () => ({
   useWorktreeRepositoryChoices: () => mocks.repositoryChoices(),
 }));
 
+import { scopedProjectKey } from "../../lib/scopedEntities";
 import { NewTaskFlowProvider, useNewTaskFlow } from "./new-task-flow-provider";
 
 function project(environment: string, id: string): EnvironmentProject {
@@ -407,6 +408,24 @@ it.each(["new", "saved"])("blocks a %s draft after its project is removed", asyn
   });
 });
 
+it("selects the checkout an open draft moved to when its own was removed", async () => {
+  using screen = setup();
+  await screen.render(true, screen.projects[0]);
+  const [, kept] = screen.projects;
+  act(() =>
+    mocks.retargetDraft(screen.current.draftKey, {
+      environmentId: kept!.environmentId,
+      projectId: kept!.id,
+    }),
+  );
+  mocks.projects.mockReturnValue(screen.projects.slice(1));
+  await screen.render(true);
+
+  expect(screen.current.selectedProject).toEqual(kept);
+  // Any other key makes the draft screen ask for a project again.
+  expect(screen.current.selectedProjectKey).toBe(scopedProjectKey(kept!.environmentId, kept!.id));
+});
+
 it("keeps the first line's indentation in a multiline first message", async () => {
   using screen = setup();
   mocks.serverConfig.mockReturnValue({
@@ -435,13 +454,17 @@ it("keeps the first line's indentation in a multiline first message", async () =
   });
   await screen.render(true, undefined, draftId);
 
-  const message = screen.current.buildPendingTaskMessage({
-    commandId: "command-1",
-    messageId: "message-1",
-    threadId: "thread-1",
-    createdAt: "2026-10-26T00:00:00Z",
-  });
-  expect(message?.text).toBe('    if ready:\n        print("go")');
+  const message = () =>
+    screen.current.buildPendingTaskMessage({
+      commandId: "command-1",
+      messageId: "message-1",
+      threadId: "thread-1",
+      createdAt: "2026-10-26T00:00:00Z",
+    });
+  expect(message()?.text).toBe('    if ready:\n        print("go")');
+  expect(message()?.creation?.balanceAccount).toBeUndefined();
+  act(() => screen.current.setSelectedModelKey(screen.current.selectedModelOption!.key));
+  expect(message()?.creation?.balanceAccount).toBe(false);
 });
 
 it("owns a status stream only while the draft is active, retaining draft choices on reopen", async () => {

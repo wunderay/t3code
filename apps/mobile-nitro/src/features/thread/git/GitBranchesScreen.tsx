@@ -189,7 +189,8 @@ export function GitBranchesScreen() {
             <SkeletonRows key="loading" label={m(msg("Loading branches..."))} height={72} detail />
           ) : null}
           {branches.map((branch) => {
-            const elsewhere = branch.worktreePath !== null && branch.worktreePath !== cwd;
+            const elsewhere =
+              !branch.current && branch.worktreePath !== null && branch.worktreePath !== cwd;
             return (
               <ChoiceRow
                 key={branch.name}

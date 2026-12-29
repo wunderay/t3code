@@ -12,19 +12,21 @@ import {
 
 describe("buildCodexAdditionalContext", () => {
   it("keeps every entry within Codex's per-entry cap with browser and device tools", () => {
-    const context = buildCodexAdditionalContext(
-      { model: "custom-model", modelName: "Custom 🦊 Model", reasoningEffort: "xhigh" },
-      { browser: true, device: true },
-    );
-
-    for (const [key, entry] of Object.entries(context)) {
-      // Codex counts ceil(UTF-8 bytes / 4) tokens, excluding keys and wrappers.
-      const bytes = Buffer.byteLength(entry.value, "utf8");
-      const limit = CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES;
-      NodeAssert.ok(
-        bytes <= limit,
-        `${key}: ${bytes} UTF-8 bytes exceeds Codex's ${limit}-byte per-entry cap by ${bytes - limit} bytes; split the instructions into separate entries to avoid silent truncation`,
+    for (const balanceSubagents of [false, true]) {
+      const context = buildCodexAdditionalContext(
+        { model: "custom-model", modelName: "Custom 🦊 Model", reasoningEffort: "xhigh" },
+        { browser: true, device: true, balanceSubagents },
       );
+
+      for (const [key, entry] of Object.entries(context)) {
+        // Codex counts ceil(UTF-8 bytes / 4) tokens, excluding keys and wrappers.
+        const bytes = Buffer.byteLength(entry.value, "utf8");
+        const limit = CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES;
+        NodeAssert.ok(
+          bytes <= limit,
+          `${key}: ${bytes} UTF-8 bytes exceeds Codex's ${limit}-byte per-entry cap by ${bytes - limit} bytes; split the instructions into separate entries to avoid silent truncation`,
+        );
+      }
     }
   });
 });

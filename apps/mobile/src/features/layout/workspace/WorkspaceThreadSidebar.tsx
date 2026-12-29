@@ -1,7 +1,4 @@
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
 import { use } from "react";
@@ -16,7 +13,6 @@ import { ThreadNavigationSidebar } from "../../threads/ThreadNavigationSidebar";
 import { useOpenThreadPullRequests } from "../../threads/use-open-thread-pull-requests";
 import { useSelectWorkspaceDetail } from "./useSelectWorkspaceDetail";
 import { readNewThreadProject } from "../../../state/new-thread-project";
-import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { openNewThreadInGroup } from "../../threads/threadGroupActions";
 
 type Route = { readonly name: string; readonly params?: object };
@@ -66,11 +62,10 @@ export function WorkspaceThreadSidebar() {
       selectedThreadKey={selectedThread}
       onOpenSettings={() => openWorkspaceTab("settings")}
       onOpenEnvironmentSettings={() => openSettings(navigation, "SettingsEnvironments")}
-      onNewThreadInProject={(folderProject: EnvironmentProject, group?: ThreadGroup) => {
-        if (group) {
-          openNewThreadInGroup(folderProject, group, (draft) => selectThreadRoute({ draft }));
-          return;
-        }
+      onNewThreadInGroup={(group, projectRef) =>
+        openNewThreadInGroup(projectRef, group, (draft) => selectThreadRoute({ draft }))
+      }
+      onNewThreadInProject={(folderProject) => {
         const project = readNewThreadProject(folderProject);
         selectThreadRoute({
           draft: {

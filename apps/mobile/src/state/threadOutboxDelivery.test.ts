@@ -168,6 +168,7 @@ import { recoverFailedThreadDraft } from "./recover-failed-thread-draft";
 import { editingQueuedMessageIdsAtom } from "./use-thread-outbox";
 import {
   completeQueuedMessageDelivery,
+  discardSentNewTaskDrafts,
   prepareQueuedMessageAttachments,
   restoreRejectedQueuedMessage,
 } from "./threadOutboxDelivery";
@@ -282,6 +283,26 @@ describe("thread outbox attachment preparation", () => {
 });
 
 describe("thread outbox drain delivery cleanup", () => {
+  it("drops the draft a queued task was sent from when a kill left both on disk", async () => {
+    const draft = { text: "Fix the build", attachments: [] };
+    const other = { text: "Not sent yet", attachments: [] };
+    appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+      "new-task:sent": draft,
+      "new-task:other": other,
+    });
+    await harness.manager.enqueue({
+      ...queuedMessage({ messageId: "message-sent", text: draft.text }),
+      sourceDraftKey: "new-task:sent",
+    });
+
+    await discardSentNewTaskDrafts();
+
+    expect(appAtomRegistry.get(composerDrafts.composerDraftsAtom)).toEqual({
+      "new-task:other": other,
+    });
+    expect(remainingMessages()).toHaveLength(1);
+  });
+
   it.effect(
     "drops an acknowledged row once the open thread catches up, so a reload cannot resurrect it",
     () =>
@@ -394,6 +415,7 @@ describe("thread outbox recovery rollback", () => {
         ...queuedMessage({ messageId: "message-creation-restore", text: "new task text" }),
         modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
         creation: {
+          balanceAccount: false,
           projectId: ProjectId.make("project-1"),
           workspaceMode: "local",
           branch: null,
@@ -410,6 +432,7 @@ describe("thread outbox recovery rollback", () => {
         text: message.text,
         attachments: message.attachments,
         modelSelection: message.modelSelection,
+        pinnedInstanceId: message.modelSelection!.instanceId,
         project: {
           environmentId: message.environmentId,
           projectId: message.creation!.projectId,

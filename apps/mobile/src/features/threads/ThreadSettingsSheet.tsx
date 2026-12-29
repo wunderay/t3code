@@ -1480,8 +1480,8 @@ export function ExistingThreadSettingsRouteScreen({
     lockedProviderInstanceId,
     selectedThread.projectId,
   );
-  const updateModelSelection = (selection: ModelSelection) =>
-    selectThreadModel(route.params, selection, m);
+  const updateModelSelection = (selection: ModelSelection, pinAccount: boolean) =>
+    selectThreadModel(route.params, selection, m, pinAccount);
 
   return (
     <ThreadSettingsPickerScreen
@@ -1498,13 +1498,14 @@ export function ExistingThreadSettingsRouteScreen({
       reportedModelSelection={reportedModelSelection}
       onSelectModel={(option) => {
         const selection = withStoredThreadModelOptions(option, selectedThread.modelSelection);
-        rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
-        updateModelSelection(selection);
+        rememberModelOptions(selection);
+        updateModelSelection(selection, true);
       }}
       restoreSelection={withRememberedModelOptions}
       onUpdateOptionSelections={(options) => {
-        rememberModelOptions(modelSelection.instanceId, modelSelection.model, options ?? []);
-        updateModelSelection({ ...modelSelection, options });
+        const selection = { ...modelSelection, options };
+        rememberModelOptions(selection);
+        updateModelSelection(selection, false);
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}

@@ -10,6 +10,8 @@ export const THREAD_SYNC_ERROR = msg("Could not synchronize the thread.");
 /** The thread stream failed; `detail` is the server's own message when it gave one. */
 export class ThreadSyncError extends Schema.TaggedError<ThreadSyncError>()("ThreadSyncError", {
   detail: Schema.optionalKey(Schema.String),
+  /** The first load failed again on the same session, which retains the error across retries. */
+  repeated: Schema.optionalKey(Schema.Literal(true)),
   cause: Schema.optionalKey(Schema.Defect()),
 }) {
   override get message(): string {

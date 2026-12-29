@@ -103,6 +103,8 @@ export const ServerProviderModel = Schema.Struct({
   isCustom: Schema.Boolean,
   isDefault: Schema.optional(Schema.Boolean),
   isLegacy: Schema.optional(Schema.Boolean),
+  /** What the provider wants users to know before they pick this model, in plain text. */
+  notice: Schema.optional(TrimmedNonEmptyString),
   // False when the provider can run this model in sessions but not for
   // application text generation. Absent means supported.
   supportsTextGeneration: Schema.optional(Schema.Boolean),
@@ -252,6 +254,8 @@ export const ServerProviderVersionAdvisory = Schema.Struct({
   updateCommand: Schema.NullOr(TrimmedNonEmptyString),
   canUpdate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   canInstallVersion: Schema.optionalKey(Schema.Boolean),
+  /** The last lookup failed, so `latestVersion` is missing or left from an earlier one. */
+  checkFailed: Schema.optionalKey(Schema.Boolean),
   checkedAt: Schema.NullOr(IsoDateTime),
   message: Schema.NullOr(TrimmedNonEmptyString),
 });
@@ -1253,6 +1257,12 @@ export const ServerFeatureFlags = Schema.Struct({
 });
 export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 
+export const ServerUpdateRefusal = Schema.Struct({
+  targetVersion: TrimmedNonEmptyString,
+  reason: TrimmedNonEmptyString,
+});
+export type ServerUpdateRefusal = typeof ServerUpdateRefusal.Type;
+
 export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
@@ -1274,6 +1284,8 @@ export const ServerConfig = Schema.Struct({
   threadIsolation: Schema.optionalKey(ThreadIsolationStatus),
   /** Present when an administrator's policy file manages this environment. */
   managedPolicy: Schema.optionalKey(ManagedPolicySummary),
+  /** Releases this server refuses to install until it restarts, oldest first. */
+  refusedUpdates: Schema.optionalKey(Schema.Array(ServerUpdateRefusal)),
   shellResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),
   /**
    * The shell can leave idle subagent children out of snapshots (`omitIdleSubagents`), and
@@ -1680,6 +1692,7 @@ export const ServerConfigDiscoveryUpdatedPayload = Schema.Struct({
   shellRevealInFileManagerKind: Schema.optionalKey(FileManagerRevealKind),
   remoteOpenTargets: Schema.optionalKey(ForwardCompatibleArray(RemoteOpenTarget)),
   directEndpoints: Schema.optionalKey(ForwardCompatibleArray(ServerDirectEndpoint)),
+  refusedUpdates: Schema.optionalKey(Schema.Array(ServerUpdateRefusal)),
 });
 export type ServerConfigDiscoveryUpdatedPayload = typeof ServerConfigDiscoveryUpdatedPayload.Type;
 

@@ -255,6 +255,7 @@ export interface FakeThread {
   readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
   readonly issues?: OrchestrationV2ThreadShell["issues"];
   readonly pullRequests?: OrchestrationV2ThreadShell["pullRequests"];
+  readonly pendingBackgroundTasks?: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   /** Makes this a thread a linked environment's agent started, delegated from that thread. */
   readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"];
   readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
@@ -308,6 +309,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
+    ...(thread.pendingBackgroundTasks === undefined
+      ? {}
+      : { pendingBackgroundTasks: thread.pendingBackgroundTasks }),
     ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
     ...(thread.delegatedFrom === undefined ? {} : { delegatedFrom: thread.delegatedFrom }),
     lineage: {
@@ -461,7 +465,8 @@ const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>
     }),
   );
 
-const handlers: Record<string, (input: never) => unknown> = {
+type RpcHandler = (input: never, environmentId: EnvironmentId) => unknown;
+const handlers: Record<string, RpcHandler> = {
   [WS_METHODS.projectsEnsureScratch]: () => {
     const scratch = projects.find(
       (candidate) => candidate.workspaceRoot === baseServerConfig.scratchWorkspaceRoot,
@@ -496,17 +501,19 @@ const handlers: Record<string, (input: never) => unknown> = {
       pendingDispatches.push({ command, reply });
       return Deferred.await(reply);
     }),
-  [WS_METHODS.subscribeTerminalMetadata]: () =>
+  [WS_METHODS.subscribeTerminalMetadata]: (_input, environmentId) =>
     subscribe<TerminalMetadataStreamEvent>([{ type: "snapshot", terminals: [] }], (queue) => {
+      if (environmentId !== ENVIRONMENT_ID) return () => {};
       terminalMetadataSubscriber = queue;
       return () => {
         if (terminalMetadataSubscriber === queue) terminalMetadataSubscriber = null;
       };
     }),
-  [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () =>
+  [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (_input, environmentId) =>
     subscribe<OrchestrationV2ShellStreamItem>(
       [shellSnapshot(), { kind: "synchronized" }],
       (queue) => {
+        if (environmentId !== ENVIRONMENT_ID) return () => {};
         shellSubscriber = queue;
         return () => {
           if (shellSubscriber === queue) shellSubscriber = null;
@@ -552,17 +559,17 @@ const handlers: Record<string, (input: never) => unknown> = {
 };
 
 // Unanswered calls stay pending, like a server that has not replied yet.
-const client = new Proxy(handlers, {
-  get: (target, method: string) =>
-    target[method] ??
-    (() => {
+const clientOf = (environmentId: EnvironmentId) =>
+  new Proxy(handlers, {
+    get: (target, method: string) => (input: never) => {
+      const handler = target[method];
+      if (handler) return handler(input, environmentId);
       const rpc = WsRpcGroup.requests.get(method);
       return rpc && RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never;
-    }),
-});
+    },
+  }) as unknown as WsRpcProtocolClient;
 
-const session: EnvironmentConnectionLease["session"] = {
-  client: client as unknown as WsRpcProtocolClient,
+const session: Omit<EnvironmentConnectionLease["session"], "client"> = {
   initialConfig: Effect.sync(serverConfig),
   subscribeServerConfig: subscribeConfig,
   ready: Effect.void,
@@ -616,8 +623,8 @@ function machineSession(machine: FakeMachine): EnvironmentConnectionLease["sessi
   };
   return {
     ...session,
-    client: new Proxy(client, {
-      get: (target, method: string) => own[method] ?? target[method],
+    client: new Proxy(clientOf(machine.id), {
+      get: (target, method: string) => own[method] ?? Reflect.get(target, method),
     }) as unknown as WsRpcProtocolClient,
     initialConfig: Effect.sync(config),
     subscribeServerConfig: subscribeOwnConfig,
@@ -634,14 +641,16 @@ export const fakeDriver = {
     return session.ready.pipe(
       Effect.as({
         prepared: {
-          environmentId: machine?.id ?? ENVIRONMENT_ID,
-          label: machine?.label ?? descriptor.label,
+          environmentId: entry.target.environmentId,
+          label: entry.target.label,
           httpBaseUrl: window.location.origin,
           socketUrl: window.location.origin.replace(/^http/, "ws"),
           httpAuthorization: null,
           target: entry.target,
         },
-        session: machine ? machineSession(machine) : session,
+        session: machine
+          ? machineSession(machine)
+          : { ...session, client: clientOf(entry.target.environmentId) },
         refusedRouteIds: [],
       }),
     );
@@ -684,6 +693,8 @@ export function installFakeEnvironment(
     readonly project?: Partial<OrchestrationProjectShell>;
     /** Machines the scenario registers in the app's connection catalog itself. */
     readonly machines?: ReadonlyArray<FakeMachine>;
+    /** Groups the project with its copy on another machine. */
+    readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
   },
 ): Disposable {
   machines = options?.machines ?? [];
@@ -701,7 +712,7 @@ export function installFakeEnvironment(
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
   projects = [
-    { ...project, ...options?.project },
+    { ...project, repositoryIdentity: options?.repositoryIdentity ?? null, ...options?.project },
     ...(options?.scratchProject
       ? [
           {
@@ -784,7 +795,7 @@ export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
 }
 
 /** Answers one RPC method with `handler` until disposed. */
-export function answerRpc(method: string, handler: (input: never) => unknown): Disposable {
+export function answerRpc(method: string, handler: RpcHandler): Disposable {
   const previous = handlers[method];
   handlers[method] = handler;
   return {

@@ -1,10 +1,7 @@
 import { groupDraft, threadGroupEdits } from "@t3tools/client-runtime/thread-group-editor";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   threadGroupEditTargets,
   threadGroupName,
@@ -14,6 +11,7 @@ import {
   type ThreadGroupHeadingAction,
   type ThreadListGroupHeading,
 } from "@t3tools/client-runtime/state/thread-list";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
@@ -165,20 +163,16 @@ export function ungroupThreadGroup(group: ThreadGroup, m: M) {
 
 /** Opens a draft whose first send starts its thread in the group, as web's New thread in group. */
 export function openNewThreadInGroup(
-  project: EnvironmentProject,
+  project: ScopedProjectRef,
   group: ThreadGroup,
   open: (draft: NewTaskDraftRouteParams) => void,
 ) {
   void waitForComposerDraftsLoaded().then(
     () => {
-      const draftId = createNewTaskDraft(
-        { environmentId: project.environmentId, projectId: project.id },
-        group,
-      );
+      const draftId = createNewTaskDraft(project, group);
       open({
         environmentId: String(project.environmentId),
-        projectId: String(project.id),
-        title: project.title,
+        projectId: String(project.projectId),
         draftId,
       });
     },

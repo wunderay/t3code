@@ -185,9 +185,9 @@ export interface WorkspaceConnectionStatusPresentation {
   readonly syncing: boolean;
 }
 
-function shouldShowWorkspaceConnectionStatus(state: WorkspaceState): boolean {
+function shouldShowWorkspaceConnectionStatus(state: WorkspaceState, quietSync: boolean): boolean {
   if (state.networkStatus === "offline") return true;
-  if (state.hasReadyEnvironment) return state.hasSyncingConnectedEnvironment;
+  if (state.hasReadyEnvironment) return state.hasSyncingConnectedEnvironment && !quietSync;
   return (
     state.connectionError !== null ||
     state.hasConnectingEnvironment ||
@@ -237,15 +237,16 @@ function workspaceConnectionStatusLabel(state: WorkspaceState, resolve: M): stri
 
 /**
  * What a header shows in place of its title while the workspace connects, if anything.
- * `syncingRows`: listed rows are checking in (`syncingEnvironmentIdsAtom` is not empty). That
- * replaces the plain sync status, and offline, reconnect and error statuses keep their place.
+ * `syncingRows` (`syncingEnvironmentIdsAtom` is not empty) replaces the plain sync status and
+ * `quietSync` (`quietSyncAtom`) hides it. Offline, reconnect and error statuses keep their place.
  */
 export function workspaceConnectionStatusPresentation(
   state: WorkspaceState,
   resolve: M = mSource,
   syncingRows = false,
+  quietSync = false,
 ): WorkspaceConnectionStatusPresentation | null {
-  const shown = shouldShowWorkspaceConnectionStatus(state);
+  const shown = shouldShowWorkspaceConnectionStatus(state, quietSync);
   if (
     syncingRows &&
     state.networkStatus !== "offline" &&

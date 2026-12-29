@@ -3,7 +3,11 @@ import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   splitPersonalizationReferences,
 } from "@t3tools/shared/composerContextReferences";
-import { markdownLinkDestinationScanner, visitMarkdownLines } from "@t3tools/shared/markdownLinks";
+import {
+  inlineCodeRanges,
+  markdownLinkDestinationScanner,
+  visitMarkdownLines,
+} from "@t3tools/shared/markdownLinks";
 import { INDEX_DROPPED_ACCENTS } from "@t3tools/shared/paletteSearch";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -140,6 +144,8 @@ const decodeSearchText = (source: string) => {
   const activeLinks: Array<{ active: boolean }> = [];
   const backtickCursors = new Map<number, number>();
   let lineBackticks: Map<number, number[]> | null = null;
+  let codeRanges: ReadonlyMap<number, number> | undefined;
+  let codeEnd = 0;
   let scanDestination: ReturnType<typeof markdownLinkDestinationScanner> | undefined;
   let nextLf = -2;
   let nextCr = -2;
@@ -175,6 +181,11 @@ const decodeSearchText = (source: string) => {
       i = literal.end;
       continue;
     }
+    // Code keeps its escapes and brackets; only a quote in it is replaced, above.
+    if (i < codeEnd && ch !== "\n" && ch !== "\r") {
+      i += 1;
+      continue;
+    }
     // Keep drive paths intact across brackets, as in C:\logs[old]\.t3.
     if (ch === ":" && i > 0 && i >= driveEnd) {
       DRIVE_PATH.lastIndex = i - 1;
@@ -208,24 +219,18 @@ const decodeSearchText = (source: string) => {
         lineBackticks = indexLineBackticks(base, openEnd, currentLineEnd(openEnd));
       }
       const positions = lineBackticks.get(ticks);
-      let closeStart = -1;
+      let end: number | undefined;
       if (positions !== undefined) {
         let cursor = backtickCursors.get(ticks) ?? 0;
         while (cursor < positions.length && positions[cursor]! < openEnd) cursor += 1;
         if (cursor < positions.length) {
-          closeStart = positions[cursor]!;
+          end = positions[cursor]! + ticks;
           cursor += 1;
         }
         backtickCursors.set(ticks, cursor);
       }
-      if (closeStart !== -1) {
-        const closeEnd = closeStart + ticks;
-        flushRaw(i);
-        tokens.push(base.slice(i, closeEnd));
-        i = closeEnd;
-        sliceStart = i;
-        continue;
-      }
+      // Few messages leave a backtick open at the end of its line, so only they pay for this scan.
+      codeEnd = end ?? (codeRanges ??= inlineCodeRanges(base)).get(i) ?? 0;
       i = openEnd;
       continue;
     }

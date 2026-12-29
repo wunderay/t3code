@@ -29,6 +29,7 @@ export function selectThreadModel(
   },
   value: ModelSelection,
   m: M,
+  pinAccount: boolean,
 ): void {
   const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
   // Its own object, so an older reply for an equal pick cannot release this one.
@@ -39,7 +40,10 @@ export function selectThreadModel(
     getQueuedRunEdit(threadKey),
   );
   if (draftKey !== threadKey && isQueuedRunEditSaving(threadKey)) return;
-  updateComposerDraftSettings(draftKey, { modelSelection });
+  updateComposerDraftSettings(draftKey, {
+    modelSelection,
+    ...(pinAccount ? { pinnedInstanceId: modelSelection.instanceId } : {}),
+  });
   if (draftKey !== threadKey) return;
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
   // Another instance replaces the live session, which may hold an open question; that pick

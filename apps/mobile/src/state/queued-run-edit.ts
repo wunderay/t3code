@@ -10,6 +10,7 @@ import {
   makeQueuedRunEditStore,
   queuedRunEditText,
   resolveQueuedEditExit,
+  withoutRemovedScreenshots,
   type QueuedRunsAtom,
 } from "@t3tools/client-runtime/queued-run-edit";
 
@@ -268,7 +269,7 @@ export function resolveQueuedEditPayload(input: {
       "id" in attachment && attachment.id ? [attachment.id] : [],
     ),
   );
-  const records = [
+  const records = withoutRemovedScreenshots([
     ...(rebound?.records ?? []).filter(
       (record) =>
         record.kind !== "personalization" &&
@@ -276,7 +277,7 @@ export function resolveQueuedEditPayload(input: {
     ),
     // Their references are hidden from the draft, which therefore drops these records.
     ...(input.edit.context?.records.filter((record) => record.kind === "personalization") ?? []),
-  ];
+  ]);
   // An omitted context keeps the message's old records, so clearing the last one is sent explicitly.
   const clearsRecords = records.length === 0 && (input.edit.context?.records.length ?? 0) > 0;
   return {

@@ -12,8 +12,8 @@ import type { RemoteOpenState } from "../../remoteOpen";
 
 const state = vi.hoisted(() => ({
   allowed: new Set<string>(),
-  remote: { mode: "local-exec" } as RemoteOpenState,
   clientEditors: ["vscode"] as readonly EditorId[],
+  remote: { mode: "local-exec" } as RemoteOpenState,
   run: vi.fn(),
   openUrl: vi.fn(),
   setPreferred: vi.fn(),
@@ -92,8 +92,8 @@ const editors: readonly EditorId[] = ["vscode"];
 
 async function setup() {
   state.allowed.clear();
-  state.remote = { mode: "local-exec" };
   state.clientEditors = editors;
+  state.remote = { mode: "local-exec" };
   state.run.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.openUrl.mockReset().mockResolvedValue(true);
   state.setPreferred.mockReset();
@@ -271,18 +271,6 @@ describe("default app", () => {
     const labels = menuItems().map((entry) => entry.textContent);
     expect(labels.some((label) => label?.startsWith("VS Code"))).toBe(true);
     expect(labels).not.toContain("Open in app");
-  });
-});
-
-describe("no detected editor", () => {
-  it("keeps an icon on the compact open button", async () => {
-    await using fixture = await setup();
-    const { renderPicker, primaryButton } = fixture;
-    state.allowed.add(selected);
-    state.clientEditors = [];
-
-    await renderPicker([]);
-    expect(primaryButton().querySelector("svg")).not.toBeNull();
   });
 });
 

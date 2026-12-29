@@ -50,6 +50,7 @@ import {
   useQueuedRunEdit,
 } from "../../state/threadRun.ts";
 import {
+  composerSettingsAtom,
   environmentThreadDetails,
   environmentThreadShells,
   threadEnvironment,
@@ -72,7 +73,7 @@ export function useComposerLocalCommands(
     hasThread ? environmentThreadShells.threadShellAtom(threadRef) : NO_SHELL,
   );
   const worktreePending = useAtomValue(
-    hasThread ? environmentThreadDetails.threadAtom(threadRef) : NO_SHELL,
+    hasThread ? environmentThreadDetails.threadOutlineAtom(threadRef) : NO_SHELL,
     (thread) =>
       thread
         ? orchestrationV2WorktreePending(
@@ -208,6 +209,10 @@ export async function startSideChat(
   const { environmentId } = input.source;
   const readShell = (threadId: ThreadId) =>
     appAtomRegistry.get(environmentThreadShells.threadShellAtom({ environmentId, threadId }));
+  const accountPinned =
+    input.modelSelection !== null &&
+    appAtomRegistry.get(composerSettingsAtom(input.source)).pinnedInstanceId ===
+      input.modelSelection.instanceId;
   const turnKey = sideChatTurnKey({ ...input, text: input.prompt });
   const reused = reuseUnconfirmed
     ? unconfirmedForks.readReusable(input.source, readShell, turnKey)
@@ -343,6 +348,7 @@ export async function startSideChat(
           ...(input.context === undefined ? {} : { context: input.context }),
         },
         ...(input.modelSelection === null ? {} : { modelSelection: input.modelSelection }),
+        ...(accountPinned ? { accountPinned: true } : {}),
         titleSeed: deriveThreadTitleSeed(
           {
             text: stripAttachmentOnlyBootstrapPrompt(input.prompt),

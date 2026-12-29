@@ -50,6 +50,7 @@ import { useProjects } from "../../state/entities";
 import { issueEnvironment, useIssueList } from "../../state/issues";
 import { useDebouncedValue } from "../../state/queries";
 import { environmentPresentations } from "../../state/presentation";
+import { appReturningAtom } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useWorkspaceState } from "../../state/workspace";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
@@ -200,6 +201,8 @@ export function IssuesScreen(
     left.environmentId.localeCompare(right.environmentId),
   );
   const list = useIssueList(targets);
+  const reconnecting =
+    useAtomValue(appReturningAtom) && scopedCapable.length > 0 && scopedConnected.length === 0;
 
   const [pagesAtom] = useState(() =>
     Atom.make<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map()),
@@ -607,6 +610,7 @@ export function IssuesScreen(
           ) : undefined
         }
         ListEmptyComponent={
+          reconnecting ||
           (list.awaitingFirstAnswer && list.answers.length === 0) ||
           (scopedConnected.length === 0 &&
             awaitsEnvironment(environments, configs, project?.environmentId)) ? (

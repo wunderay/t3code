@@ -6,9 +6,13 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { projectSearchPathTerm } from "@t3tools/shared/paletteSearch";
 import { T, useGT } from "gt-react";
+import { MessageSquareDashedIcon } from "lucide-react";
+import type { Project } from "../types";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
 import {
   buildProjectActionItems,
+  newThreadNoProjectIndex,
+  type CommandPaletteActionItem,
   type CommandPaletteItemPin,
   type CommandPaletteProject,
   ITEM_ICON_CLASS,
@@ -26,14 +30,13 @@ export interface CommandPaletteProjectLocation {
   readonly machine: EnvironmentMachineKind;
 }
 
+export const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
+
 interface ProjectItemsInput {
-  readonly valuePrefix: "project" | "new-thread-in";
-  readonly projects: ReadonlyArray<CommandPaletteProject>;
   readonly projectGroupByTargetKey: ReadonlyMap<string, SidebarProjectSnapshot>;
   readonly locationByEnvironmentId: ReadonlyMap<EnvironmentId, CommandPaletteProjectLocation>;
   readonly runProject: (project: CommandPaletteProject) => Promise<void>;
   readonly pin: (project: CommandPaletteProject) => CommandPaletteItemPin | null;
-  readonly currentProjectKey?: string | null;
 }
 
 /** A grouped project shows a nested checkout's icon when its own has none, as the sidebar does. */
@@ -52,28 +55,36 @@ function projectFaviconIcon(input: ProjectItemsInput) {
 }
 
 /** Projects as rows, one for every machine's copies, matching on each copy and its machine. */
-export function buildProjectItems(input: ProjectItemsInput) {
+export function buildProjectItems(
+  input: ProjectItemsInput & {
+    readonly projects: ReadonlyArray<CommandPaletteProject>;
+    readonly valuePrefix: "project" | "new-thread-in";
+    readonly currentProjectKey?: string | null;
+    readonly searchScope?: "group" | "project";
+  },
+) {
+  const groupOf = (project: CommandPaletteProject) =>
+    input.searchScope === "project"
+      ? undefined
+      : input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
   return buildProjectActionItems({
     projects: input.projects,
     valuePrefix: input.valuePrefix,
     searchTerms: (project) => {
-      const group = input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
-      return (group?.memberProjects ?? []).flatMap((member) => {
+      const group = groupOf(project);
+      return (group?.memberProjects ?? [project]).flatMap((member) => {
         const terms = [
           member.title,
           projectSearchPathTerm(member.workspaceRoot),
           input.locationByEnvironmentId.get(member.environmentId)?.label,
-          member.environmentLabel,
+          "environmentLabel" in member ? member.environmentLabel : undefined,
         ];
         return terms.filter((term): term is string => Boolean(term));
       });
     },
-    names: (project) =>
-      input.projectGroupByTargetKey
-        .get(`${project.environmentId}:${project.id}`)
-        ?.memberProjects.map((member) => member.title) ?? [],
+    names: (project) => groupOf(project)?.memberProjects.map((member) => member.title) ?? [],
     renderDescription: (project) => {
-      const group = input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
+      const group = groupOf(project);
       const current = input.currentProjectKey === `${project.environmentId}:${project.id}`;
       return group && group.memberProjects.filter(isPickableProjectMember).length > 1 ? (
         <span className="flex min-w-0 items-center gap-1">
@@ -91,6 +102,42 @@ export function buildProjectItems(input: ProjectItemsInput) {
     icon: projectFaviconIcon(input),
     runProject: input.runProject,
     pin: input.pin,
+  });
+}
+
+/** Projects to start a thread in or move one to, with the "No project" row in its place. */
+export function buildNewThreadInProjectItems(
+  input: ProjectItemsInput & {
+    readonly searchScope: "group" | "project";
+    readonly entries: ReadonlyArray<{
+      readonly group: Pick<SidebarProjectSnapshot, "displayName" | "pinned">;
+      readonly targetProject: Project;
+      readonly isPreferred: boolean;
+    }>;
+    readonly isScratch: (project: Project) => boolean;
+    readonly currentProjectKey: string | null;
+    readonly noProject: Pick<CommandPaletteActionItem, "title" | "shortcutCommand" | "run"> | null;
+  },
+): CommandPaletteActionItem[] {
+  const entries = input.entries.map((entry) => ({
+    ...entry,
+    isScratch: input.isScratch(entry.targetProject),
+    pinned: entry.group.pinned,
+  }));
+  const items = buildProjectItems({
+    ...input,
+    projects: entries
+      .filter((entry) => !entry.isScratch)
+      .map(({ group, targetProject }) => ({ ...targetProject, displayName: group.displayName })),
+    valuePrefix: "new-thread-in",
+  });
+  if (input.noProject === null) return items;
+  return items.toSpliced(newThreadNoProjectIndex(entries), 0, {
+    kind: "action",
+    value: NEW_THREAD_NO_PROJECT_VALUE,
+    searchTerms: ["no project", "without project", "none"],
+    icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
+    ...input.noProject,
   });
 }
 

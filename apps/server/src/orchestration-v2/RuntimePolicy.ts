@@ -4,6 +4,12 @@ import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { isRuntimeModeAbove, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import {
+  accountBalancingEnabled,
+  balanceAccount,
+  cloudRunHoldsAccount,
+} from "@t3tools/shared/usageLimits";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -11,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
@@ -79,6 +86,7 @@ export interface RuntimePolicyV2Shape {
     readonly thread: OrchestrationV2AppThread | RuntimePolicyThread;
     readonly modelSelection: ModelSelection;
     readonly includeWorkspace?: boolean;
+    readonly accountPinned?: boolean | undefined;
   }) => Effect.Effect<ProviderAdapter.ProviderAdapterRuntimePolicy, RuntimePolicyV2Error>;
 }
 
@@ -191,6 +199,9 @@ export const layerFromProjectStore: Layer.Layer<
     const threadIsolation = yield* ThreadIsolation.ThreadIsolation;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const providers = Option.getOrUndefined(
+      yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
+    );
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const { managedPolicy } = serverSettings;
@@ -271,21 +282,12 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
-        // A GitHub token set on the provider instance itself names who that agent is.
-        const hasToken = serverSettings.getSettings.pipe(
-          Effect.map((settings) =>
-            (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).some(
-              (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
-            ),
-          ),
-          Effect.orElseSucceed(() => false),
-        );
         // Resolve the effective working folder before looking up its credentials.
         // An isolated thread gets only the credentials its policy granted.
-        const [workspace, instanceSetsToken, isolated] = yield* Effect.all(
+        const [workspace, settings, isolated] = yield* Effect.all(
           [
             readWorkspace,
-            hasToken,
+            serverSettings.getSettings.pipe(Effect.orElseSucceed(() => undefined)),
             instance === undefined
               ? Effect.succeed(false)
               : (threadIsolation.isolates?.({
@@ -324,10 +326,31 @@ export const layerFromProjectStore: Layer.Layer<
                 folders: workspace?.folders ?? [],
                 extraRoots: [...new Set([worktree!, ...(workspace?.extraRoots ?? [])])],
               };
+        const { instanceId } = input.modelSelection;
+        const instanceSetsToken = settings?.providerInstances[instanceId]?.environment?.some(
+          (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
+        );
         const environment =
           instanceSetsToken || isolated ? {} : yield* agentEnvironment.forCheckout(cwd);
+        // Native children inherit one login. Only route through T3 when another can run this model.
+        const balanceSubagents =
+          !input.accountPinned &&
+          providers !== undefined &&
+          settings !== undefined &&
+          instance !== undefined &&
+          accountBalancingEnabled(settings, instance.driverKind) &&
+          !cloudRunHoldsAccount(settings.threadCloudRuns[input.thread.id], instanceId) &&
+          balanceAccount({
+            selection: input.modelSelection,
+            providers: yield* providers.getProviders,
+            now: yield* Clock.currentTimeMillis,
+            settings,
+            projectId: input.thread.projectId,
+            subagent: { parent: instanceId, load: [], runtimeMode: input.thread.runtimeMode },
+          }) !== null;
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policyIn(cwd, inPackage === undefined ? undefined : worktree!),
+          ...(balanceSubagents ? { balanceSubagents: true } : {}),
           ...(withRoot === undefined ||
           (withRoot.folders.length === 0 && withRoot.extraRoots.length === 0)
             ? {}

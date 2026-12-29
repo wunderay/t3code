@@ -239,6 +239,7 @@ export function NewTaskDraftRouteScreen({ route }: StaticScreenProps<NewTaskDraf
           allowLoadBalancing={params.allowLoadBalancing === true || !environmentId}
           incomingShareId={incomingShareId}
           draftId={draftId}
+          group={params.group}
         />
       )}
     </>

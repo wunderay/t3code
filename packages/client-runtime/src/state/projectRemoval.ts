@@ -6,6 +6,7 @@ import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export function planProjectRemoval<
+  Checkout extends Pick<EnvironmentProject, "id" | "environmentId">,
   Thread extends Pick<EnvironmentThreadShell, "id" | "environmentId" | "projectId" | "lineage">,
 >(
   options: {
@@ -16,6 +17,8 @@ export function planProjectRemoval<
     >;
     readonly groupMemberCount: number;
     readonly hasOtherMembers: boolean;
+    /** Every checkout of the project, `members` included; only `draftMoves` reads it. */
+    readonly checkouts: ReadonlyArray<Checkout>;
     readonly displayName: string;
     readonly threads: ReadonlyArray<Thread>;
     /** The members' threads this client does not hold: older settled threads its shell left out. */
@@ -116,5 +119,38 @@ export function planProjectRemoval<
         };
   };
 
-  return { projectThreads, targetKind, confirmationMessage, confirmedThreads };
+  /**
+   * Where each removed checkout's unsent work goes, `to` being undefined when none is left. Call
+   * once every delete has settled: a draft moved to a checkout that goes next would upload its
+   * files there, and one dropped before a later delete fails would be lost for nothing.
+   */
+  const draftMoves = (
+    removed: ReadonlyArray<Checkout>,
+    sameGroup?: (from: Checkout, to: Checkout) => boolean,
+  ) => {
+    const left = options.checkouts.filter(
+      (checkout) =>
+        !removed.some(
+          (gone) => gone.environmentId === checkout.environmentId && gone.id === checkout.id,
+        ),
+    );
+    return removed.map((from) => {
+      const candidates = sameGroup ? left.filter((to) => sameGroup(from, to)) : left;
+      return {
+        from,
+        // Uploads stay usable only on their own machine, so prefer another checkout there.
+        to:
+          candidates.find((checkout) => checkout.environmentId === from.environmentId) ??
+          candidates[0],
+      };
+    });
+  };
+
+  return {
+    projectThreads,
+    targetKind,
+    confirmationMessage,
+    confirmedThreads,
+    draftMoves,
+  };
 }

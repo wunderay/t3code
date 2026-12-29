@@ -2,6 +2,10 @@ import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { withoutVoiceReferences } from "@t3tools/client-runtime/user-message";
+import {
+  type AttachmentAddition,
+  insertInAddedOrder,
+} from "@t3tools/client-runtime/state/attachments";
 import { useAtomValue } from "@effect/atom-react";
 import { getMessages, msg } from "gt-react-native";
 
@@ -22,10 +26,7 @@ import {
   OrchestrationMessageContext,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import {
-  ProviderOptionSelection as ProviderOptionSelectionSchema,
-  type ProviderOptionSelection,
-} from "@t3tools/contracts/model";
+import { ModelOptionMemory } from "@t3tools/client-runtime/model-option-memory";
 import {
   ModelSelection as ModelSelectionSchema,
   type ModelSelection,
@@ -36,6 +37,10 @@ import {
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
+import {
+  ThreadGroup as ThreadGroupSchema,
+  type ThreadGroup,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import { useEffect, useState } from "react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -103,10 +108,6 @@ import {
   composerAttachmentUploadKey,
   composerDraftEnvironmentId,
 } from "../lib/composerAttachmentUploadQueue";
-import {
-  ThreadGroup as ThreadGroupSchema,
-  type ThreadGroup,
-} from "@t3tools/contracts/orchestrationV2";
 
 const COMPOSER_DRAFTS_SCHEMA_VERSION = 1;
 const COMPOSER_DRAFTS_DIRECTORY = "composer-drafts";
@@ -463,6 +464,7 @@ export function insertComposerDraftContext(
     attachments?: ReadonlyArray<DraftComposerAttachment>;
   },
   target?: ComposerDraftInsertion,
+  addition?: AttachmentAddition,
 ): boolean {
   let inserted = false;
   let removed: ReadonlyArray<DraftComposerAttachment> = [];
@@ -477,7 +479,7 @@ export function insertComposerDraftContext(
       return current;
     const nextDraft = draftWithInsertedContext(
       draftKey,
-      { ...draft, attachments: [...draft.attachments, ...attachments] },
+      { ...draft, attachments: insertInAddedOrder(draft.attachments, attachments, addition) },
       content,
       target,
     );
@@ -536,13 +538,14 @@ export interface ComposerDraft {
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly importedShareIds?: ReadonlyArray<string>;
   readonly modelSelection?: ModelSelection;
+  readonly pinnedInstanceId?: string;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
   readonly freshContext?: boolean;
   readonly workspaceSelection?: ComposerDraftWorkspaceSelection;
   readonly project?: ComposerDraftProject;
-  /** The group a new thread from this draft starts in ("New thread in group"). */
+  /** A new task started from a group heading: its thread joins this group. */
   readonly group?: ThreadGroup;
 }
 
@@ -582,6 +585,7 @@ export interface ComposerDraftWorkspaceSelection {
 export type ComposerDraftSettingsUpdate = Pick<
   ComposerDraft,
   | "modelSelection"
+  | "pinnedInstanceId"
   | "runtimeMode"
   | "interactionMode"
   | "freshContext"
@@ -619,6 +623,7 @@ const ComposerDraftSchema = Schema.Struct({
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   importedShareIds: Schema.optional(Schema.Array(Schema.String)),
   modelSelection: Schema.optional(ModelSelectionSchema),
+  pinnedInstanceId: Schema.optional(Schema.String),
   runtimeMode: Schema.optional(RuntimeModeSchema),
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
   freshContext: Schema.optional(Schema.Boolean),
@@ -629,12 +634,7 @@ const ComposerDraftSchema = Schema.Struct({
 
 const decodeComposerDraft = Schema.decodeUnknownOption(ComposerDraftSchema);
 const decodeModelSelection = Schema.decodeUnknownOption(ModelSelectionSchema);
-const decodeModelOptionMemory = Schema.decodeUnknownOption(
-  Schema.Record(
-    Schema.String,
-    Schema.Record(Schema.String, Schema.Array(ProviderOptionSelectionSchema)),
-  ),
-);
+const decodeModelOptionMemory = Schema.decodeUnknownOption(ModelOptionMemory);
 
 const PersistedDraftsSchema = Schema.Struct({
   drafts: Schema.Record(Schema.String, Schema.Unknown),
@@ -720,11 +720,7 @@ export const stickyComposerModelSelectionAtom = Atom.make<ModelSelection | null>
   Atom.withLabel("mobile:sticky-composer-model-selection"),
 );
 
-export type ModelOptionMemoryState = Readonly<
-  Record<string, Readonly<Record<string, ReadonlyArray<ProviderOptionSelection>>>>
->;
-
-export const modelOptionMemoryAtom = Atom.make<ModelOptionMemoryState>({}).pipe(
+export const modelOptionMemoryAtom = Atom.make<ModelOptionMemory>({}).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:model-option-memory"),
 );
@@ -821,7 +817,7 @@ function restoreMissingComposerFileReferences(
     }
     const key = `${record.kind}:${record.contextId}`;
     if (referenced.has(key)) continue;
-    text += `${text.length > 0 && !/\s$/.test(text) ? " " : ""}${formatComposerContextReference(record)} `;
+    text += `${leadingBoundary(text, text.length)}${formatComposerContextReference(record)} `;
     referenced.add(key);
     changed = true;
   }
@@ -861,6 +857,7 @@ function isEmptyDraft(draft: ComposerDraft): boolean {
     draft.text.length === 0 &&
     draft.attachments.length === 0 &&
     draft.modelSelection === undefined &&
+    draft.pinnedInstanceId === undefined &&
     draft.runtimeMode === undefined &&
     draft.interactionMode === undefined &&
     draft.freshContext !== true &&
@@ -962,7 +959,7 @@ export function decodePersistedComposerState(value: unknown): {
   readonly drafts: Record<string, ComposerDraft>;
   readonly unreadableDrafts: ReadonlyArray<UnreadableSavedDraft>;
   readonly stickyModelSelection: ModelSelection | null;
-  readonly modelOptionMemory: ModelOptionMemoryState;
+  readonly modelOptionMemory: ModelOptionMemory;
   readonly cloudDrafts: ComposerCloudDraftState;
 } {
   const parsed = decodePersistedComposerDraftsDocument(value);
@@ -976,6 +973,7 @@ export function decodePersistedComposerState(value: unknown): {
             key,
             isNewTaskDraftKey(key) &&
               draft.modelSelection &&
+              draft.pinnedInstanceId === undefined &&
               draft.text.length === 0 &&
               draft.attachments.length === 0 &&
               draft.runtimeMode === undefined &&
@@ -995,7 +993,7 @@ export function decodePersistedComposerState(value: unknown): {
     stickyModelSelection: Option.getOrNull(decodeModelSelection(parsed.stickyModelSelection)),
     modelOptionMemory: Option.getOrElse(
       decodeModelOptionMemory(parsed.modelOptionMemory),
-      (): ModelOptionMemoryState => ({}),
+      (): ModelOptionMemory => ({}),
     ),
     cloudDrafts: {
       accountId: parsed.cloudAccountId ?? null,
@@ -1655,8 +1653,7 @@ export function setComposerDraftText(draftKey: string, value: string): void {
 
 export function insertComposerCitation(draftKey: string, citation: AssistantCitation) {
   const target = captureComposerDraftInsertion(draftKey);
-  const prefix = target.start > 0 && !/\s/.test(target.text[target.start - 1]!) ? " " : "";
-  const value = `${prefix}${serializeAssistantCitation(citation)} `;
+  const value = `${leadingBoundary(target.text, target.start)}${serializeAssistantCitation(citation)} `;
   const text = target.text.slice(0, target.start) + value + target.text.slice(target.end);
   if (!assistantCitationDraftWithinLimit(text)) return false;
   insertComposerDraftText(draftKey, value, target);
@@ -1708,12 +1705,16 @@ export function appendComposerDraftAttachments(
   incoming: ReadonlyArray<DraftComposerAttachment>,
   options?: {
     readonly restore?: boolean;
+    /** Skips the caps but not the duplicate check; the send guards then ask the user to trim. */
+    readonly uncapped?: boolean;
     readonly appendReference?: boolean;
     readonly skipImageReferencesWithoutText?: boolean;
     readonly insertion?: ComposerDraftInsertion;
     readonly maxAttachments?: number | ((retained: ComposerDraft) => number);
     /** Leaves the draft unchanged unless every attachment is accepted. */
     readonly allOrNothing?: boolean;
+    /** The work that prepared them, when it took time: keeps them in the order they were added. */
+    readonly addition?: AttachmentAddition;
   },
 ): number {
   if (incoming.length === 0) {
@@ -1740,7 +1741,7 @@ export function appendComposerDraftAttachments(
             seen.push(attachment);
             return true;
           });
-      if (options?.restore) {
+      if (options?.restore || options?.uncapped) {
         return { unique, accepted: unique };
       }
       const limit = options?.maxAttachments ?? PROVIDER_SEND_TURN_MAX_ATTACHMENTS;
@@ -1778,7 +1779,10 @@ export function appendComposerDraftAttachments(
     if (accepted.length === 0 || (options?.allOrNothing && rejected.length > 0)) {
       return current;
     }
-    let draft = { ...existing, attachments: [...existing.attachments, ...accepted] };
+    let draft = {
+      ...existing,
+      attachments: insertInAddedOrder(existing.attachments, accepted, options?.addition),
+    };
     const referenced = accepted.filter(needsReference);
     if (referenced.length > 0) {
       const records = referenced.map((attachment) => attachmentContextRecord(attachment));
@@ -1790,7 +1794,7 @@ export function appendComposerDraftAttachments(
           context: { version: 1, records },
         },
         options?.insertion,
-        options?.restore ? Infinity : COMPOSER_CONTEXT_MAX_RECORDS,
+        options?.restore || options?.uncapped ? Infinity : COMPOSER_CONTEXT_MAX_RECORDS,
       );
       if (!inserted) {
         rejected = attachments;
@@ -2051,6 +2055,7 @@ export function clearComposerDraftContentState(
     workspaceSelection,
     project: _project,
     group: _group,
+    pinnedInstanceId: _pinnedInstanceId,
     ...retained
   } = existing;
   const draft = {
@@ -2213,6 +2218,7 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.context === b.context &&
     a.importedShareIds === b.importedShareIds &&
     a.modelSelection === b.modelSelection &&
+    a.pinnedInstanceId === b.pinnedInstanceId &&
     a.runtimeMode === b.runtimeMode &&
     a.interactionMode === b.interactionMode &&
     a.freshContext === b.freshContext &&
@@ -2243,6 +2249,7 @@ export function undoComposerDraftMergeState(
   const undoSetting = <
     K extends
       | "modelSelection"
+      | "pinnedInstanceId"
       | "runtimeMode"
       | "interactionMode"
       | "freshContext"
@@ -2264,6 +2271,7 @@ export function undoComposerDraftMergeState(
       (attachment) => !insertedAttachmentIds.has(attachment.id),
     ),
     modelSelection: undoSetting("modelSelection"),
+    pinnedInstanceId: undoSetting("pinnedInstanceId"),
     runtimeMode: undoSetting("runtimeMode"),
     interactionMode: undoSetting("interactionMode"),
     freshContext: undoSetting("freshContext"),
@@ -2388,7 +2396,7 @@ export function retargetNewTaskDraft(
     ) {
       return current;
     }
-    const { workspaceSelection, ...retained } = normalizeDraft(existing);
+    const { workspaceSelection, pinnedInstanceId, ...retained } = normalizeDraft(existing);
     // The PR checkout is recreated on the target machine, so only the old local path is dropped.
     const base = options?.keepWorktreeBase ? newWorktreeBase(workspaceSelection) : null;
     const keptWorkspaceSelection =
@@ -2416,6 +2424,9 @@ export function retargetNewTaskDraft(
       ...current,
       [draftKey]: {
         ...retained,
+        ...(pinnedInstanceId && stamp?.environmentId === project.environmentId
+          ? { pinnedInstanceId }
+          : {}),
         ...(keptWorkspaceSelection ? { workspaceSelection: keptWorkspaceSelection } : {}),
         attachments,
         project: {

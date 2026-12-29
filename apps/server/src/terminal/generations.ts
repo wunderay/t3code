@@ -77,6 +77,7 @@ export interface Terminals {
   sessionGenerations: number;
   anonymousViewers: number;
   readonly eventListeners: Set<(event: TerminalEvent) => Effect.Effect<void>>;
+  readonly sessionEventListeners: Map<string, Terminals["eventListeners"]>;
   readonly metadataListeners: Set<(change: TerminalMetadataChange) => void>;
   /** Close markers, only in memory so that unknown IDs recover after a server restart. */
   readonly closedSessionKeys: Set<string>;
@@ -117,13 +118,14 @@ export interface TerminalInput {
 
 export const shared = Generation.kept(
   "terminals",
-  1,
+  2,
   Effect.sync((): Terminals => ({
     owner: undefined,
     managerId: NodeCrypto.randomUUID(),
     sessionGenerations: 0,
     anonymousViewers: 0,
     eventListeners: new Set(),
+    sessionEventListeners: new Map(),
     metadataListeners: new Set(),
     closedSessionKeys: new Set(),
     viewers: new Map(),

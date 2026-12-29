@@ -11,6 +11,14 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 > Tip: Type `@` and part of a model name (such as `@opus` or `@opus:opencode`) in your prompt to tell the agent which model to delegate to without changing the current thread's model.
 
+## Share work across accounts
+
+Turn on **Balance Codex accounts** or **Balance Claude accounts** in **Settings → Threads → Usage limits**. Leave the provider set to **Automatic** in the model picker.
+
+When another login can run the same model, T3 uses delegated subagents for local work. It spreads them across compatible accounts, starting with the least busy. With three idle accounts, for example, the first two children can use the other two logins. An account with no usage left for that model is skipped.
+
+Pick an account to keep that turn's same-provider children on it, or name an account for a specific child. The CLI also keeps a login you name with `t3 thread start --provider` and `--model` for that first turn. Choose **Automatic** again to resume sharing. Running children keep their original accounts.
+
 ## Sandbox a local child
 
 With **Thread isolation** enabled on the host, ask for a sandboxed child even if the parent has opted out. The agent can pass `sandbox: true` to `delegate_task`. The child keeps the parent's folder and network choices and starts only if T3 can sandbox it. Without that option, the child inherits the parent's choice.
@@ -21,7 +29,9 @@ Use `isolation: "worktree"` for a separate Git checkout. You can combine it with
 
 - Expand the work duration, open the card that counts the subagents, and select one to see its timeline. On mobile, you can also tap the agent count beside the collapsed duration to open **Agents**.
 - **Side panel vs. main view**: On web and desktop, subagents open as a tab in the right panel by default (`Cmd`/`Ctrl`-click or middle-click opens in the main view). Change the default in **Settings → Chat → Open subagents and side chats in**.
+- **Fewer status updates**: Turn on **Settings → Labs → Fold background updates** on each device to fold short subagent and pull request updates once a newer reply replaces them. Answers to your messages and longer updates stay in view.
 - **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. Wait for or cancel active delegated tasks before archiving the parent thread.
+- **Deleting**: On web and desktop, open the subagent in the main view and choose **Delete** from its title menu. On mobile, touch and hold a finished subagent in **Agents** and choose **Delete**.
 - **Permissions**: A delegated subagent can never exceed its parent thread's [permission mode](./permission-modes.md).
 - **PR watching**: Subagents cannot watch pull requests—the parent thread watches PRs instead.
 - **Linked machines**: Delegating to a linked machine runs a regular thread on that host and wakes the parent when done; you can watch it live (read-only) without pairing directly ([Read a linked machine's threads](./remote-access.md#read-a-linked-machines-threads)).

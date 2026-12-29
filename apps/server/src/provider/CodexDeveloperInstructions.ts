@@ -19,6 +19,7 @@ export interface T3CodeToolAvailability {
   readonly coordinator?: boolean;
   readonly cloudDelegation?: boolean;
   readonly nativeSubagents?: boolean;
+  readonly balanceSubagents?: boolean;
   readonly homeWidgets?: boolean;
 }
 
@@ -55,6 +56,7 @@ export function buildCodexAdditionalContext(
     ...Object.fromEntries(
       t3CodeOrchestrationSections(availability.nativeSubagents, {
         themeRouting: true,
+        balanceSubagents: availability.balanceSubagents === true,
         widgetRouting: availability.homeWidgets === true,
       }).map((section, index) => [
         `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,

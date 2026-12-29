@@ -48,21 +48,23 @@ export function useRemoveProjectMembers() {
 
     const hasOtherMembers = group.memberProjects.length < allMembers.length;
     const threads = readThreadShells();
-    const { projectThreads, confirmationMessage, confirmedThreads } = planProjectRemoval(
-      {
-        members,
-        groupMemberCount: group.memberProjects.length,
-        hasOtherMembers,
-        displayName: group.displayName,
-        threads,
-        unloadedThreadCount: readUnloadedThreadCount(members, threads),
-        snapshotSequence: (environmentId) =>
-          shellSnapshotSequence(
-            appAtomRegistry.get(environmentShell.stateValueAtom(environmentId)),
-          ),
-      },
-      resolveMessage,
-    );
+    const { projectThreads, confirmationMessage, confirmedThreads, draftMoves } =
+      planProjectRemoval(
+        {
+          members,
+          groupMemberCount: group.memberProjects.length,
+          hasOtherMembers,
+          checkouts: allMembers,
+          displayName: group.displayName,
+          threads,
+          unloadedThreadCount: readUnloadedThreadCount(members, threads),
+          snapshotSequence: (environmentId) =>
+            shellSnapshotSequence(
+              appAtomRegistry.get(environmentShell.stateValueAtom(environmentId)),
+            ),
+        },
+        resolveMessage,
+      );
     const confirmed = await settlePromise(() =>
       api.dialogs.confirm(confirmationMessage, { variant: "destructive" }),
     );
@@ -73,47 +75,40 @@ export function useRemoveProjectMembers() {
     const draftStore = useComposerDraftStore.getState();
     const sidebarKeyOf = (member: SidebarProjectGroupMember) =>
       deriveLogicalProjectKeyFromSettings(member, groupingSettings);
-    const remainingMembers = allMembers.filter(
-      (candidate) =>
-        !members.some(
-          (member) =>
-            member.environmentId === candidate.environmentId && member.id === candidate.id,
-        ),
-    );
-    for (const member of members) {
-      if (checkProjectAccess([member], gt`Failed to remove project`, resolveMessage)) return false;
-      const memberThreads = projectThreads.filter(
-        (thread) => thread.environmentId === member.environmentId && thread.projectId === member.id,
-      );
-      const result = mapAtomCommandResult(
-        await deleteProject({
-          environmentId: member.environmentId,
-          input: {
-            projectId: member.id,
-            force: true,
-            ...confirmedThreads(member),
-          },
-        }),
-        () => undefined,
-      );
-      if (result._tag === "Failure") {
-        reportProjectFailure(
-          gt`Failed to remove "${{ title: member.title }}"`,
-          result,
-          resolveMessage,
+    const removed: Array<SidebarProjectGroupMember> = [];
+    const deleteMembers = async () => {
+      for (const member of members) {
+        if (checkProjectAccess([member], gt`Failed to remove project`, resolveMessage))
+          return false;
+        const result = mapAtomCommandResult(
+          await deleteProject({
+            environmentId: member.environmentId,
+            input: {
+              projectId: member.id,
+              force: true,
+              ...confirmedThreads(member),
+            },
+          }),
+          () => undefined,
         );
-        return false;
+        if (result._tag === "Failure") {
+          reportProjectFailure(
+            gt`Failed to remove "${{ title: member.title }}"`,
+            result,
+            resolveMessage,
+          );
+          return false;
+        }
+        removed.push(member);
+        await waitForProjectRemoval(scopeProjectRef(member.environmentId, member.id));
       }
+      return true;
+    };
+    const allRemoved = await deleteMembers();
+    // Settings may group checkouts that the user keeps separate in the sidebar.
+    const moves = draftMoves(removed, (from, to) => sidebarKeyOf(from) === sidebarKeyOf(to));
+    for (const { from: member, to: remainingMember } of moves) {
       const projectRef = scopeProjectRef(member.environmentId, member.id);
-      await waitForProjectRemoval(projectRef);
-      releaseProjectDraftUploads(
-        projectRef,
-        memberThreads.map((thread) => scopeThreadRef(thread.environmentId, thread.id)),
-      );
-      // Settings may group checkouts that the user keeps separate in the sidebar.
-      const remainingMember = remainingMembers.find(
-        (candidate) => sidebarKeyOf(candidate) === sidebarKeyOf(member),
-      );
       // A checkout holds its ordinary draft plus one draft per thread group; move them all.
       if (remainingMember) {
         const drafts = Object.entries(useComposerDraftStore.getState().draftThreadsByThreadKey);
@@ -129,10 +124,25 @@ export function useRemoveProjectMembers() {
           });
         }
       }
+      // After the move, so only drafts that go with the checkout lose their files.
+      releaseProjectDraftUploads(
+        projectRef,
+        projectThreads.flatMap((thread) =>
+          thread.environmentId === member.environmentId && thread.projectId === member.id
+            ? [scopeThreadRef(thread.environmentId, thread.id)]
+            : [],
+        ),
+      );
       draftStore.clearProjectDraftThreadId(projectRef);
     }
 
+    if (!allRemoved) return false;
     const selected = new Set(group.memberProjects.map(sidebarKeyOf));
-    return !remainingMembers.some((member) => selected.has(sidebarKeyOf(member)));
+    return !allMembers.some(
+      (member) =>
+        !removed.some(
+          (gone) => gone.id === member.id && gone.environmentId === member.environmentId,
+        ) && selected.has(sidebarKeyOf(member)),
+    );
   };
 }

@@ -5,7 +5,7 @@ import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -22,6 +22,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ThreadIsolation from "../provider/threadIsolation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -82,6 +83,7 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
 ]);
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
+    driverKind: ProviderDriverKind.make("codex"),
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
@@ -161,6 +163,7 @@ const layerWithPolicy = (
     readonly workspaceFolders?: Layer.Layer<WorkspaceFolders.WorkspaceFolders>;
     readonly agentEnvironment?: Layer.Layer<AgentSourceControlEnvironment.AgentSourceControlEnvironment>;
     readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
+    readonly providers?: ReadonlyArray<ServerProvider>;
     readonly trackedFolders?: ReadonlyArray<{ readonly name: string; readonly path: string }>;
     readonly workspaceRoot?: string;
   },
@@ -168,6 +171,7 @@ const layerWithPolicy = (
   RuntimePolicy.layerFromProjectStore.pipe(
     Layer.provide(NodeServices.layer),
     Layer.provide(ServerSettings.layerTest(options?.settings ?? {}, policy)),
+    Layer.provide(ProviderRegistryMock.layer(options?.providers)),
     Layer.provide(options?.agentEnvironment ?? AgentSourceControlEnvironment.layerNone),
     Layer.provide(options?.workspaceFolders ?? layerWorkspaceFoldersTest()),
     Layer.provide(
@@ -206,6 +210,58 @@ const layerTaskFolderPolicy = layerWithPolicy(undefined, {
     Layer.orDie,
   ),
 }).pipe(Layer.provideMerge(layerTaskFolderStore));
+
+it.effect("uses T3 subagents only for automatic turns with another eligible login", () => {
+  const alternate = ProviderInstanceId.make("codex-other");
+  const providers = [providerInstanceId, alternate].map((instanceId): ServerProvider => ({
+    instanceId,
+    driver: ProviderDriverKind.make("codex"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-09-03T11:00:00.000Z",
+    models: [
+      {
+        slug: modelSelection.model,
+        name: modelSelection.model,
+        isCustom: false,
+        capabilities: null,
+      },
+    ],
+    slashCommands: [],
+    skills: [],
+  }));
+  const resolve = (accounts: ReadonlyArray<ServerProvider>, enabled = true) =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
+      const input = { thread, modelSelection };
+      assert.isUndefined(
+        (yield* policy.resolve({ ...input, accountPinned: true })).balanceSubagents,
+      );
+      return (yield* policy.resolve(input)).balanceSubagents;
+    }).pipe(
+      Effect.provide(
+        layerWithPolicy(undefined, {
+          providers: accounts,
+          settings: {
+            balanceCodexAccounts: enabled,
+            providerInstances: {
+              [providerInstanceId]: { driver: "codex", enabled: true },
+              [alternate]: { driver: "codex", enabled: true },
+            },
+          },
+        }),
+      ),
+    );
+  return Effect.gen(function* () {
+    assert.equal(yield* resolve(providers), true);
+    assert.isUndefined(yield* resolve(providers, false));
+    assert.isUndefined(yield* resolve(providers.slice(0, 1)));
+  });
+});
 
 it.effect("resolves the checkpoint root without walking the workspace until turn start", () => {
   let lookups = 0;

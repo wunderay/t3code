@@ -16,6 +16,7 @@ import { ScreenHeaderButton } from "./ScreenHeaderButton";
 import { NativeStackScreenOptions, useScreenOptionsWriter } from "../../native/StackHeader";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useDeviceType } from "../../native/native-layout-metrics";
+import { TitleMenuTapArea } from "../../native/TitleMenuTapArea.ios";
 import { isDuoDevice } from "../../lib/device-type";
 import { useAdaptiveWorkspaceLayout } from "../../features/layout/AdaptiveWorkspaceLayout";
 import { useSidebarToggle } from "../../features/layout/useSidebarToggle";
@@ -146,33 +147,43 @@ export function AppBar(props: AppBarProps) {
     isDuoDevice(deviceType) &&
     props.onClose === undefined &&
     trailingButtons.length > 1;
-  const buttons: ReadonlyArray<AppBarAction | AppBarMenu> = groupTrailing
-    ? [
-        {
-          title: gt`More actions`,
-          icon: "ellipsis",
-          items: trailingButtons.map((button) =>
-            "items" in button
-              ? {
-                  id: button.title,
-                  title: button.title,
-                  icon: iosIcon(button.icon),
-                  items: button.items,
-                }
-              : {
-                  id: button.accessibilityLabel,
-                  title: button.accessibilityLabel,
-                  icon: iosIcon(button.icon),
-                  subtitle: button.subtitle,
-                  disabled: button.disabled || button.loading,
-                  selected: button.selected,
-                  destructive: button.destructive,
-                  onPress: button.onPress,
-                },
-          ),
-        },
-      ]
-    : trailingButtons;
+  const inOverflow = (button: AppBarAction | AppBarMenu) =>
+    groupTrailing || (!("items" in button) && button.overflowOnly === true);
+  const overflowItems: ReadonlyArray<AppBarMenuItem> = trailingButtons
+    .filter(inOverflow)
+    .map((button) =>
+      "items" in button
+        ? {
+            id: button.title,
+            title: button.title,
+            icon: iosIcon(button.icon),
+            items: button.items,
+          }
+        : {
+            id: button.accessibilityLabel,
+            title: button.accessibilityLabel,
+            icon: iosIcon(button.icon),
+            subtitle: button.subtitle,
+            disabled: button.disabled || button.loading,
+            selected: button.selected,
+            destructive: button.destructive,
+            onPress: button.onPress,
+          },
+    );
+  const visible = trailingButtons.filter((button) => !inOverflow(button));
+  const overflowMenu = visible.find(
+    (button): button is AppBarMenu => "items" in button && button.icon === "ellipsis",
+  );
+  const buttons: ReadonlyArray<AppBarAction | AppBarMenu> =
+    overflowItems.length === 0
+      ? visible
+      : overflowMenu
+        ? visible.map((button) =>
+            button === overflowMenu
+              ? { ...overflowMenu, items: [...overflowMenu.items, ...overflowItems] }
+              : button,
+          )
+        : [...visible, { title: gt`More actions`, icon: "ellipsis", items: overflowItems }];
   // Where the mail toolbar isn't used, the Duo keeps search at the bottom of the pane like its
   // workspace lists; elsewhere inline search is a button in the bar.
   const duoBottomSearch =
@@ -270,6 +281,7 @@ export function AppBar(props: AppBarProps) {
               : undefined),
         }}
       />
+      {props.titleMenu?.items.length ? <TitleMenuTapArea /> : null}
       {props.onClose ? (
         <Toolbar placement="left">
           <Toolbar.Button

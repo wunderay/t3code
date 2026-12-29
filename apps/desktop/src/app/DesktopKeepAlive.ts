@@ -63,7 +63,6 @@ const arm = Effect.fn("desktop.keepAlive.arm")(function* () {
   const args = yield* relaunchArguments();
   const attempt = Number(hostEnvironment[ATTEMPT_ENV] ?? "0") || 0;
   // Only the watchdog needs it; agents and the backend inherit this process's environment.
-  // oxlint-disable-next-line effecttsgo/process-env-in-effect -- Removes, never reads; children copy process.env.
   delete process.env[ATTEMPT_ENV];
   const child = yield* Effect.try({
     try: () =>

@@ -207,6 +207,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     ),
                   },
                   modelSelection: target.selection,
+                  accountPinned: true,
                   titleSeed: title,
                   runtimeMode,
                   interactionMode: DEFAULT_INTERACTION_MODE,
