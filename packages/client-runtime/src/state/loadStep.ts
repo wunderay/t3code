@@ -18,8 +18,11 @@ export const FAILED = 3;
  * then `FAILED`. So one failure may be a blip, and a second, or a refusal, which is not retried,
  * ends the wait through the retries that follow: nothing on screen comes and goes with them.
  */
-export function nextLoadStep(step: number, error: { readonly cause?: unknown } | null): number {
-  if (isEnvironmentAuthorizationError(error?.cause)) return FAILED;
+export function nextLoadStep(
+  step: number,
+  error: { readonly cause?: unknown; readonly repeated?: true } | null,
+): number {
+  if (error?.repeated || isEnvironmentAuthorizationError(error?.cause)) return FAILED;
   return step < FAILED && (step === 1) === !error ? step + 1 : step;
 }
 

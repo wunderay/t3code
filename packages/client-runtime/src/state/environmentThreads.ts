@@ -617,7 +617,11 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           ...current,
           status:
             current.status === "deleted" ? current.status : statusWithoutLiveData(current.data),
-          error: Option.some(error),
+          error: Option.some(
+            Option.isNone(current.data) && Option.isSome(current.error)
+              ? new ThreadSyncError({ ...error, cause: error.cause, repeated: true })
+              : error,
+          ),
         })),
       ),
     );

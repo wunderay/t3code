@@ -66,6 +66,7 @@ import * as EnvironmentThreads from "./environmentThreads.ts";
 import { makeEnvironmentThreadState, saveLatestThreadPage } from "./environmentThreads.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { resolveThreadSyncPhase } from "./threadState.ts";
+import { FAILED, LOADING, nextLoadStep } from "./loadStep.ts";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
@@ -2741,7 +2742,24 @@ describe("EnvironmentThreads", () => {
 
       yield* TestClock.adjust("250 millis");
       yield* awaitSubscriptionCount(harness, 2);
-      expect(Option.isSome((yield* SubscriptionRef.get(harness.threadState)).error)).toBe(true);
+      const kept = (yield* SubscriptionRef.get(harness.threadState)).error;
+      expect(Option.isSome(kept)).toBe(true);
+      const first = nextLoadStep(LOADING, Option.getOrNull(kept));
+      expect(first).not.toBe(FAILED);
+      yield* Queue.offer(
+        harness.inputs,
+        new OrchestrationV2GetThreadProjectionError({
+          threadId: BASE_PROJECTION.thread.id,
+          message: "stream failed",
+        }),
+      );
+      const repeated = yield* awaitThreadState(harness.observed, (state) =>
+        Option.exists(state.error, (error) => error.repeated === true),
+      );
+      expect(nextLoadStep(first, Option.getOrNull(repeated.error))).toBe(FAILED);
+      expect(Option.getOrThrow(repeated.error).cause).toBeInstanceOf(
+        OrchestrationV2GetThreadProjectionError,
+      );
 
       yield* harness.replaceSession;
       yield* awaitSubscriptionCount(harness, 3);
@@ -2756,7 +2774,8 @@ describe("EnvironmentThreads", () => {
           message: "stream failed again",
         }),
       );
-      yield* awaitThreadState(harness.observed, (value) => Option.isSome(value.error));
+      const next = yield* awaitThreadState(harness.observed, (value) => Option.isSome(value.error));
+      expect(nextLoadStep(LOADING, Option.getOrNull(next.error))).toBe(first);
       yield* TestClock.adjust("250 millis");
       yield* awaitSubscriptionCount(harness, 4);
       yield* Queue.offer(harness.inputs, snapshot(BASE_PROJECTION));

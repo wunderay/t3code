@@ -352,16 +352,34 @@ it("reports a first send that stopped because the user left, and keeps the draft
 
 it("a waiting send follows Auto balance to another machine, but not a project switch", async () => {
   const other = EnvironmentId.make("environment-render-other");
-  using _environment = installFakeEnvironment([], {
-    extraProjects: [{ id: ProjectId.make("project-docs"), title: "docs" }],
-    repositoryIdentity: {
-      canonicalKey: "github.com/render/render",
-      locator: {
-        source: "git-remote",
-        remoteName: "origin",
-        remoteUrl: "https://github.com/render/render",
-      },
+  const repositoryIdentity = {
+    canonicalKey: "github.com/render/render",
+    locator: {
+      source: "git-remote",
+      remoteName: "origin",
+      remoteUrl: "https://github.com/render/render",
     },
+  } as const;
+  const docs = ProjectId.make("project-docs");
+  using _environment = installFakeEnvironment([], {
+    repositoryIdentity,
+    // Both machines can run render. Only the other one has the project we switch to.
+    machines: [
+      {
+        id: other,
+        label: "Other",
+        os: "linux",
+        projects: [
+          {
+            id: ProjectId.make("other-render"),
+            title: "render",
+            workspaceRoot: "/workspace/render",
+            repositoryIdentity,
+          },
+          { id: docs, title: "docs", workspaceRoot: "/workspace/docs", repositoryIdentity: null },
+        ],
+      },
+    ],
   });
   let busy = other;
   let reading: Promise<unknown> = Promise.resolve();
@@ -465,9 +483,12 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
     await userEvent.keyboard("{Enter}");
     if (wait === "base")
       await vi.waitFor(() => expect(listRefs).toHaveBeenCalledWith(expect.anything(), other));
-    await userEvent.click(page.getByRole("combobox", { name: "render" }));
-    await userEvent.click(page.getByRole("option", { name: /docs\s*On / }));
+    const picker = page.getByRole("combobox", { name: "Choose project" }).last();
+    await expect.element(picker).toHaveTextContent("render");
+    await picker.click();
+    await userEvent.click(page.getByRole("option", { name: /docs.*Other/ }));
     await vi.waitFor(() => expect(store.getDraftSession(switched)?.environmentId).toBe(other));
+    expect(store.getDraftSession(switched)?.projectId).toBe(docs);
     loaded.resolve();
     // The message was meant for the first project, so nothing may start in the picked one.
     await expect.element(changedNotice).toBeVisible();
@@ -1385,7 +1406,7 @@ it("a listed thread whose messages keep failing to load says so, and nothing mov
     );
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText("Could not sync messages")).toBeVisible();
+  await expect.element(page.getByText("gone", { exact: true })).toBeVisible();
   const failed = attempts;
   const seen = new Set<string>();
   // Through the retries that follow.
@@ -1399,7 +1420,7 @@ it("a listed thread whose messages keep failing to load says so, and nothing mov
     },
     { timeout: 10_000, interval: 20 },
   );
-  expect([...seen]).toEqual(["Could not sync messages, 0 bars"]);
+  expect([...seen]).toEqual(["Could not load conversation gone, 0 bars"]);
   await expect.element(page.getByText("No messages yet")).not.toBeInTheDocument();
 });
 

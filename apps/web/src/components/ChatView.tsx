@@ -514,7 +514,7 @@ import { useThreadCloudRun } from "../hooks/useThreadCloudRun";
 import { projectSettingsKey } from "../sidebarProjectGrouping";
 import { useHoldClientSwap } from "../hooks/useHoldClientSwap";
 import { useNewWorktreeRepositories } from "../worktreeRepositoryChoiceStore";
-import { useThreadLoadFailed } from "../state/threadLoad";
+import { useThreadLoadError } from "../state/threadLoad";
 import { DraftProjectPicker, DraftProjectPickerProvider } from "./chat/DraftHeroHeadline";
 import { CoordinatorEmptyState, CoordinatorThreadLabels } from "./settings/CoordinatorBoundary";
 
@@ -771,12 +771,14 @@ export default function ChatView(props: ChatViewProps) {
     : null;
   const threadStatus = useThreadStatus(routeThreadDetailRef);
   const threadSyncError = useThreadError(routeThreadDetailRef);
-  const threadLoadFailed = useThreadLoadFailed(routeThreadDetailRef);
+  const threadLoadError = useThreadLoadError(
+    serverProjection === null ? routeThreadDetailRef : null,
+  );
   const threadSyncPhase = resolveThreadSyncPhase({
     detailExists: serverProjection !== null,
     shellExists: serverThread !== null,
     status: threadStatus,
-    hasError: serverProjection === null ? threadLoadFailed : threadSyncError !== null,
+    hasError: (serverProjection === null ? threadLoadError : threadSyncError) !== null,
   });
   const syncingPrimaryThread =
     environmentId === primaryEnvironment?.environmentId &&
@@ -787,8 +789,6 @@ export default function ChatView(props: ChatViewProps) {
     () => (syncingPrimaryThread ? holdBrowserTraceUploads() : undefined),
     [syncingPrimaryThread],
   );
-  const threadLoadError =
-    threadSyncPhase === "failed" && serverProjection === null ? threadSyncError : null;
   // A failed load is no proof either that the thread has no messages.
   const threadDetailLoading = threadSyncPhase !== null && serverProjection === null;
   // Held back briefly, so a quick sync does not flash a status line at the end of the timeline.
