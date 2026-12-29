@@ -271,7 +271,7 @@ jobs:
 
       # Built here rather than inside the desktop build so the CLI archive,
       # which bundles the same binary, can be built and uploaded first.
-      # Ends at "Wait for background setup".
+      # Ends at "Wait for resource monitor".
       - name: Build resource monitor
         id: build_resource_monitor
         if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
@@ -280,7 +280,7 @@ jobs:
         run: cargo ${{ inputs.platform == 'win' && 'xwin build' || 'build' }} --locked --release --manifest-path native/resource-monitor/Cargo.toml --target "${{ inputs.rust_target }}"
 
       # Polls instead of using `needs` so the setup below overlaps the bundle build
-      # and its download. Ends at "Wait for background setup".
+      # and its download. Ends at "Wait for JS bundle".
       # Resolves the artifact by ID, because a re-run of every job leaves the
       # previous attempt's bundle in this run under the same name.
       # Inline because `ref` can be older than this file.
@@ -401,6 +401,11 @@ jobs:
         shell: bash
         run: command -v llvm-lib || { sudo apt-get update && sudo apt-get install -y llvm; }
 
+      # On a cold Windows build, both cargo-xwin processes unpack and move
+      # the same SDK headers. Finish the first before starting the second.
+      - name: Wait for resource monitor
+        wait: build_resource_monitor
+
       - name: Build Coordinator supervisor
         if: steps.coordinator_cache.outputs.cache-hit != 'true'
         shell: bash
@@ -477,8 +482,8 @@ jobs:
           (cd "$dir" && grep " $name.zip\$" SHASUMS256.txt | sha256sum -c -)
           unzip -p "$dir/$name.zip" "$name/node.exe" > "$dest/node.exe"
 
-      - name: Wait for background setup
-        wait: [build_resource_monitor, js_bundle]
+      - name: Wait for JS bundle
+        wait: js_bundle
 
       # The artifact root is `apps/` (upload-artifact keeps the least common
       # ancestor of its paths), so extracting into `apps` restores
