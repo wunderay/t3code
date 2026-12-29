@@ -1536,6 +1536,7 @@ export default function ChatView(props: ChatViewProps) {
   const logicalProjectEnvironments = useLogicalProjectEnvironments(
     activeProject,
     activeProjectIsScratch && draftId !== null,
+    draftId !== null,
   );
   const { current: cloudRun, setCloudRun } = useThreadCloudRun(environmentId, threadId);
   const hasMultipleEnvironments = logicalProjectEnvironments.length > 1;

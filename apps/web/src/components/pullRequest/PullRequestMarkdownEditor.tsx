@@ -52,7 +52,8 @@ export function PullRequestMarkdownEditor({
   const [seed, setSeed] = useState(value);
   if (seed !== value) {
     setSeed(value);
-    setDraft(value);
+    // Each issue or comment mounts its own editor, so a new value is a refresh: keep typed text.
+    if (draft === seed) setDraft(value);
   }
   // The preview takes the place of the field.
   useHoldClientSwap(draft !== value);

@@ -12,6 +12,7 @@ import {
   ACROSS_MACHINES,
   buildProjectGroups,
   derivePhysicalProjectKey,
+  findSameRepositoryFolderProject,
   isRepositoryRootProject,
   isSubfolderOfRepositoryGroup,
   projectCopiesAcrossMachines,
@@ -20,6 +21,7 @@ import {
   resolveGroupDefaultProject,
   resolveSavedProjectGroup,
   resolveScratchProjectScopeKey,
+  selectGroupProjectPerEnvironment,
   selectNewThreadProject,
   type ProjectGroupingSettings,
 } from "./projectGrouping.ts";
@@ -669,5 +671,115 @@ describe("projects across machines", () => {
     expect(pick({ threads, offline: [laptop, desktop, server] })).toBe(desktop);
     // Picking the project the draft is already in never moves it, not even off an offline machine.
     expect(pick({ from: laptop, projectId: "laptop:/shop", offline: [laptop] })).toBe(laptop);
+  });
+});
+
+describe("a new chat moving between machines", () => {
+  const at = (machine: string, rootPath: string, folder: string, archived = false) =>
+    makeProject(`${machine}:${rootPath}${folder}`, `${rootPath}${folder}`, {
+      environmentId: EnvironmentId.make(machine),
+      repositoryIdentity: { ...repositoryIdentity, rootPath },
+      ...(archived ? { archivedAt: "2026-07-01T00:00:00.000Z" } : {}),
+    });
+  const byRepository: ProjectGroupingSettings = {
+    sidebarProjectGroupingMode: "repository",
+    sidebarProjectGroupingOverrides: {},
+  };
+  const moveTo = (
+    from: EnvironmentProject,
+    machine: string,
+    projects: ReadonlyArray<EnvironmentProject>,
+    settings = byRepository,
+  ) =>
+    selectGroupProjectPerEnvironment(from, projects, settings, { sameFolder: true }).find(
+      (project) => project.environmentId === machine,
+    );
+
+  it("keeps the folder of the repository, in both directions", () => {
+    const macRoot = at("mac", "/work/demo", "");
+    const macApp = at("mac", "/work/demo", "/apps/web");
+    const serverRoot = at("server", "/srv/demo", "");
+    const serverApp = at("server", "/srv/demo", "/apps/web");
+    // Each machine lists the other folder first.
+    const projects = [macRoot, macApp, serverApp, serverRoot];
+
+    expect(moveTo(macRoot, "server", projects)).toBe(serverRoot);
+    expect(moveTo(serverRoot, "mac", projects)).toBe(macRoot);
+    expect(moveTo(macApp, "server", [macRoot, macApp, serverRoot, serverApp])).toBe(serverApp);
+    expect(moveTo(serverApp, "mac", projects)).toBe(macApp);
+    // The chat's own machine offers the chat's project, not the first of its group.
+    expect(moveTo(macApp, "mac", projects)).toBe(macApp);
+    // Without that folder on the other machine, its first member still takes the chat.
+    expect(moveTo(macApp, "server", [macRoot, macApp, serverRoot])).toBe(serverRoot);
+  });
+
+  it("can return to a Windows machine from a folder spelled in another case", () => {
+    const windows = at("windows", "C:\\repo", "\\apps\\Web");
+    const serverRoot = at("server", "/repo", "");
+    const serverApp = at("server", "/repo", "/apps/Web");
+    const projects = [windows, serverRoot, serverApp];
+
+    expect(moveTo(windows, "server", projects)).toBe(serverApp);
+    expect(moveTo(serverApp, "windows", projects)).toBe(windows);
+    // Grouped by path, the Windows folder's group holds only the lowercase spelling.
+    const byPath = { ...byRepository, sidebarProjectGroupingMode: "repository_path" as const };
+    const lowercase = at("server", "/repo", "/apps/web");
+    const withLowercase = [windows, serverApp, lowercase];
+    expect(moveTo(windows, "server", withLowercase, byPath)).toBe(lowercase);
+    expect(moveTo(lowercase, "windows", withLowercase, byPath)).toBe(windows);
+  });
+
+  it("returns from a Windows machine to the folder spelled the same, not the first in any case", () => {
+    const lowercase = at("server", "/repo", "/apps/web");
+    const capital = at("server", "/repo", "/apps/Web");
+    const windowsRoot = at("windows", "C:\\repo", "");
+    const windows = at("windows", "C:\\repo", "\\apps\\Web");
+    const projects = [lowercase, capital, windowsRoot, windows];
+
+    expect(moveTo(lowercase, "windows", projects)).toBe(windows);
+    expect(moveTo(windows, "server", projects)).toBe(capital);
+    expect(findSameRepositoryFolderProject(windows, [lowercase, capital])).toBe(capital);
+    expect(findSameRepositoryFolderProject(windows, [lowercase])).toBe(lowercase);
+  });
+
+  it("keeps the matching project folder first for a draft without hiding other checkouts", () => {
+    const root = at("server", "/srv/demo", "");
+    const lowercase = at("server", "/srv/demo", "/apps/web");
+    const exact = at("server", "/other/demo", "/apps/Web");
+    const retired = at("server", "/old/demo", "/apps/Web", true);
+    const mine = at("windows", "C:\\demo", "\\apps\\Web");
+    const all = [mine, root, retired, lowercase, exact];
+    expect(projectCopiesAcrossMachines(mine, all)).toEqual([mine, exact, lowercase]);
+    expect(projectCopiesAcrossMachines(mine, all, { sameFolder: false })).toEqual([
+      mine,
+      lowercase,
+      exact,
+    ]);
+    expect(projectCopiesAcrossMachines(mine, [root, mine, lowercase])).toEqual([mine, lowercase]);
+    expect(projectCopiesAcrossMachines(root, all)).toEqual([root]);
+  });
+
+  it("passes over an archived checkout of the folder for a live one", () => {
+    const macRoot = at("mac", "/work/demo", "");
+    const retired = at("server", "/srv/demo-old", "", true);
+    const serverApp = at("server", "/srv/demo", "/apps/web");
+    const live = at("server", "/srv/demo", "");
+    const onServer = [retired, serverApp, live];
+
+    expect(findSameRepositoryFolderProject(macRoot, onServer)).toBe(live);
+    expect(findSameRepositoryFolderProject(macRoot, [retired, serverApp])).toBeUndefined();
+    expect(moveTo(macRoot, "server", [macRoot, ...onServer])).toBe(live);
+  });
+
+  it("lists a started thread's machines by their first member", () => {
+    const macApp = at("mac", "/work/demo", "/apps/web");
+    const serverRoot = at("server", "/srv/demo", "");
+    const serverApp = at("server", "/srv/demo", "/apps/web");
+
+    expect(
+      selectGroupProjectPerEnvironment(macApp, [macApp, serverRoot, serverApp], byRepository, {
+        sameFolder: false,
+      }),
+    ).toEqual([macApp, serverRoot]);
   });
 });

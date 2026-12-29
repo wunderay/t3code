@@ -1244,6 +1244,7 @@ export function collectLimitNotices(
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       const limits = provider.usageLimits;
+      if (limits?.usageAccessDenied) continue;
       if (
         provider.auth.subscriptionSharing &&
         limits?.externalUsage?.url === CHATGPT_USAGE_URL &&
