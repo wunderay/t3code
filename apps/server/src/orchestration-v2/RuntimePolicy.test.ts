@@ -164,6 +164,7 @@ const layerWithPolicy = (
     readonly agentEnvironment?: Layer.Layer<AgentSourceControlEnvironment.AgentSourceControlEnvironment>;
     readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
     readonly providers?: ReadonlyArray<ServerProvider>;
+    readonly afterInitialChecks?: Parameters<typeof ProviderRegistryMock.layer>[1];
     readonly trackedFolders?: ReadonlyArray<{ readonly name: string; readonly path: string }>;
     readonly workspaceRoot?: string;
   },
@@ -171,7 +172,7 @@ const layerWithPolicy = (
   RuntimePolicy.layerFromProjectStore.pipe(
     Layer.provide(NodeServices.layer),
     Layer.provide(ServerSettings.layerTest(options?.settings ?? {}, policy)),
-    Layer.provide(ProviderRegistryMock.layer(options?.providers)),
+    Layer.provide(ProviderRegistryMock.layer(options?.providers, options?.afterInitialChecks)),
     Layer.provide(options?.agentEnvironment ?? AgentSourceControlEnvironment.layerNone),
     Layer.provide(options?.workspaceFolders ?? layerWorkspaceFoldersTest()),
     Layer.provide(
@@ -233,7 +234,12 @@ it.effect("uses T3 subagents only for automatic turns with another eligible logi
     slashCommands: [],
     skills: [],
   }));
-  const resolve = (accounts: ReadonlyArray<ServerProvider>, enabled = true) =>
+  const checked: Array<ReadonlyArray<ProviderInstanceId>> = [];
+  const resolve = (
+    accounts: ReadonlyArray<ServerProvider>,
+    enabled = true,
+    allowAlternate = true,
+  ) =>
     Effect.gen(function* () {
       const policy = yield* RuntimePolicy.RuntimePolicyV2;
       const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
@@ -246,8 +252,16 @@ it.effect("uses T3 subagents only for automatic turns with another eligible logi
       Effect.provide(
         layerWithPolicy(undefined, {
           providers: accounts,
+          afterInitialChecks: (ids) =>
+            Effect.sync(() => {
+              checked.push(ids);
+              return providers;
+            }),
           settings: {
             balanceCodexAccounts: enabled,
+            projectSettingsOverrides: {
+              [projectId]: { providerInstances: { [alternate]: { enabled: allowAlternate } } },
+            },
             providerInstances: {
               [providerInstanceId]: { driver: "codex", enabled: true },
               [alternate]: { driver: "codex", enabled: true },
@@ -260,6 +274,27 @@ it.effect("uses T3 subagents only for automatic turns with another eligible logi
     assert.equal(yield* resolve(providers), true);
     assert.isUndefined(yield* resolve(providers, false));
     assert.isUndefined(yield* resolve(providers.slice(0, 1)));
+    const pending = providers.map((p) => ({
+      ...p,
+      installed: false,
+      status: "warning" as const,
+      models: [],
+    }));
+    assert.isUndefined(yield* resolve(pending, false));
+    assert.isUndefined(yield* resolve(pending, true, false));
+    assert.isUndefined(yield* resolve(pending.slice(0, 1)));
+    assert.isUndefined(yield* resolve([pending[0]!, { ...pending[1]!, enabled: false }]));
+    assert.isUndefined(
+      yield* resolve([
+        pending[0]!,
+        { ...pending[1]!, driver: ProviderDriverKind.make("claudeAgent") },
+      ]),
+    );
+    assert.deepStrictEqual(checked, []);
+    assert.equal(yield* resolve(pending), true);
+    assert.deepStrictEqual(checked, [[providerInstanceId, alternate]]);
+    // The saved catalog can predate a new login even when every CLI was already installed.
+    assert.equal(yield* resolve([providers[0]!, { ...providers[1]!, models: [] }]), true);
   });
 });
 

@@ -3,6 +3,12 @@ import { managedRuntimeModeCeilingMessage } from "@t3tools/contracts/managedPoli
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import {
+  isBillingAccountId,
+  resolveProjectProviderInstanceEnabled,
+  type ServerSettings as Settings,
+} from "@t3tools/contracts/settings";
 import { isRuntimeModeAbove, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
   accountBalancingEnabled,
@@ -146,6 +152,42 @@ export const layerEnforcingCeiling: Layer.Layer<
 /** What a thread's checkpoints cover: its whole worktree, also when it works in a package of it. */
 export const checkpointFolder = (policy: ProviderAdapter.ProviderAdapterRuntimePolicy) =>
   policy.worktreeRoot ?? policy.cwd;
+
+// A parent fixes its native child tools at turn start. The first account checks can
+// replace either an uninstalled placeholder or a cached catalog from a previous login.
+const canBalanceSubagents = Effect.fn("RuntimePolicyV2.canBalanceSubagents")(function* (
+  registry: ProviderRegistry.ProviderRegistry["Service"],
+  settings: Settings,
+  thread: RuntimePolicyThread,
+  selection: ModelSelection,
+) {
+  const parent = selection.instanceId;
+  if (settings.billingPriority?.enabled || isBillingAccountId(parent)) return false;
+  const current = yield* registry.getProviders;
+  const from = current.find((provider) => provider.instanceId === parent);
+  if (!from) return false;
+  const eligible = (providers: ReadonlyArray<ServerProvider>, now: number) =>
+    balanceAccount({
+      selection,
+      providers,
+      now,
+      settings,
+      projectId: thread.projectId,
+      subagent: { parent, load: [], runtimeMode: thread.runtimeMode },
+    }) !== null;
+  const ready = eligible(current, yield* Clock.currentTimeMillis);
+  if ((from.installed && ready) || !registry.afterInitialChecks) return ready;
+  const pool = current.filter(
+    (provider) =>
+      provider.driver === from.driver &&
+      provider.enabled &&
+      !isBillingAccountId(provider.instanceId) &&
+      resolveProjectProviderInstanceEnabled(settings, thread.projectId, provider.instanceId),
+  );
+  if (pool.length < 2) return ready;
+  const settled = yield* registry.afterInitialChecks(pool.map((provider) => provider.instanceId));
+  return eligible(settled, yield* Clock.currentTimeMillis);
+});
 
 export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
@@ -340,14 +382,7 @@ export const layerFromProjectStore: Layer.Layer<
           instance !== undefined &&
           accountBalancingEnabled(settings, instance.driverKind) &&
           !cloudRunHoldsAccount(settings.threadCloudRuns[input.thread.id], instanceId) &&
-          balanceAccount({
-            selection: input.modelSelection,
-            providers: yield* providers.getProviders,
-            now: yield* Clock.currentTimeMillis,
-            settings,
-            projectId: input.thread.projectId,
-            subagent: { parent: instanceId, load: [], runtimeMode: input.thread.runtimeMode },
-          }) !== null;
+          (yield* canBalanceSubagents(providers, settings, input.thread, input.modelSelection));
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policyIn(cwd, inPackage === undefined ? undefined : worktree!),
           ...(balanceSubagents ? { balanceSubagents: true } : {}),

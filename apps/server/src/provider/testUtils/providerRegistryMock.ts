@@ -29,5 +29,11 @@ const makeProviderRegistryMock = (
   streamChanges: Stream.empty,
 });
 
-export const layer = (providers: ReadonlyArray<ServerProvider> = []) =>
-  Layer.succeed(ProviderRegistry.ProviderRegistry, makeProviderRegistryMock(providers));
+export const layer = (
+  providers: ReadonlyArray<ServerProvider> = [],
+  afterInitialChecks?: ProviderRegistry.ProviderRegistry["Service"]["afterInitialChecks"],
+) =>
+  Layer.succeed(ProviderRegistry.ProviderRegistry, {
+    ...makeProviderRegistryMock(providers),
+    ...(afterInitialChecks ? { afterInitialChecks } : {}),
+  });

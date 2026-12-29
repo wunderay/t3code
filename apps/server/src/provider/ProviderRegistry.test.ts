@@ -1807,7 +1807,25 @@ it.layer(
                 );
               }
 
+              const waitForFirstCheck = registry.afterInitialChecks!([instance.instanceId]);
+              const waiting = yield* Effect.forkChild(waitForFirstCheck, {
+                startImmediately: true,
+              });
+              assert.isUndefined(waiting.pollUnsafe());
+              if (restarted) {
+                // One timed-out turn leaves discovery and the next turn's wait intact.
+                yield* TestClock.adjust("3 seconds");
+                assert.deepStrictEqual((yield* Fiber.join(waiting))[0]?.models, expectedModels);
+              } else {
+                yield* Fiber.interrupt(waiting);
+              }
+              const last = yield* Effect.forkChild(waitForFirstCheck, { startImmediately: true });
+              assert.isUndefined(last.pollUnsafe());
               yield* registry.refreshInstance(instance.instanceId);
+              assert.deepStrictEqual(
+                (yield* Fiber.join(last))[0]?.models,
+                restarted ? retainedModels : refreshedProvider.models,
+              );
               assert.deepStrictEqual(
                 (yield* readProviderStatusCache(filePath))?.models,
                 restarted ? retainedModels : refreshedProvider.models,
