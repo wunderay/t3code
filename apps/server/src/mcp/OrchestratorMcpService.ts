@@ -4164,7 +4164,12 @@ const make = Effect.gen(function* () {
                       },
                     },
                   });
-                  return yield* dispatch(balanced?.selection ?? selection);
+                  // A different Codex home can default to Fast even if the parent's does not.
+                  return yield* dispatch(
+                    balanced
+                      ? agentStartedSelection(balanced.selection, candidates, undefined)
+                      : selection,
+                  );
                 }),
               );
             },

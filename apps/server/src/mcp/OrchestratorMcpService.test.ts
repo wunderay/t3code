@@ -3256,6 +3256,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const [a, b, c] = ids as [ProviderInstanceId, ProviderInstanceId, ProviderInstanceId];
         const model = "requested-review-model";
         const options = [{ id: "reasoningEffort", value: "high" }];
+        const requested =
+          driver === "codex" ? [...options, { id: "serviceTier", value: "priority" }] : options;
         const providers: ServerProvider[] = ids.map((instanceId, index) => ({
           ...providerSnapshot({ instanceId, driver: ProviderDriverKind.make(driver) }),
           auth: { status: "authenticated", email: `${instanceId}@example.test` },
@@ -3282,6 +3284,22 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                       { id: "high", label: "High" },
                     ],
                   },
+                  ...(driver === "codex"
+                    ? [
+                        {
+                          id: "serviceTier",
+                          label: "Service Tier",
+                          type: "select" as const,
+                          options: [
+                            { id: "default", label: "Standard" },
+                            { id: "priority", label: "Fast" },
+                            { id: "flex", label: "Flex" },
+                          ],
+                          currentValue:
+                            instanceId === b ? "priority" : instanceId === c ? "flex" : "default",
+                        },
+                      ]
+                    : []),
                 ],
               },
             },
@@ -3373,7 +3391,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                   target: {
                     driverKind: ProviderDriverKind.make(driver),
                     model,
-                    options,
+                    options: requested,
                     ...(pin === "target" ? { providerInstanceId: a } : {}),
                   },
                 }),
@@ -3401,13 +3419,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               assignments.map((selection) => selection.instanceId),
               Array(6).fill(a),
             );
-          for (const result of results) {
+          for (const [index, result] of results.entries()) {
             assert.isNotNull(result.childThreadId);
             const child = yield* orchestrator.getThreadProjection(result.childThreadId!);
+            const { instanceId } = child.thread.modelSelection;
+            // Moving to B must not pick up its configured Fast speed. C may keep its slower Flex.
+            const implicit =
+              driver === "codex" && instanceId === b
+                ? [...options, { id: "serviceTier", value: "default" }]
+                : options;
             assert.deepEqual(child.thread.modelSelection, {
-              instanceId: child.thread.modelSelection.instanceId,
+              instanceId,
               model,
-              options,
+              options: requests[index]!.target?.options ?? implicit,
             });
             assert.deepEqual(child.runs[0]?.modelSelection, child.thread.modelSelection);
             assert.equal(child.runs[0]?.accountPinned, pin === "none" ? undefined : true);
