@@ -650,12 +650,11 @@ describe("Spec: Thread Detail State, History Paging, and Deferred Turn Resolutio
         threadId: rewindThreadId,
         status: "running",
       });
-      // An active run suppresses cache persistence so reconcilePendingWork calls loadThread under applyLock.
       const initialProjection = Thread.projection({
         threadId: rewindThreadId,
         activeRunId: "run-rewind-active",
         messages: [rewindRun.final.message],
-        turnItems: [rewindRun.anchor, rewindRun.final.item, bgRunning1, bgRunning2],
+        turnItems: [rewindRun.final.item, bgRunning1, bgRunning2],
       });
       const reloadedProjection = Thread.projection({
         threadId: rewindThreadId,
@@ -685,12 +684,20 @@ describe("Spec: Thread Detail State, History Paging, and Deferred Turn Resolutio
           bounded: (url) =>
             url.searchParams.get("deferTurns") !== "1"
               ? Thread.boundedSnapshot(10, reloadedProjection, 6, { signal: "reloadResolved" })
-              : Thread.boundedSnapshot(10, initialProjection, 6),
-          history: () =>
-            Thread.historyPage(10, [rewindRun.expandedAnchor], { threadId: rewindThreadId }),
+              : Thread.boundedSnapshot(10, initialProjection, 6, {
+                  historyCursor: "rewind-older",
+                  hasMoreHistory: true,
+                }),
+          history: (url) => {
+            const anchor =
+              url.searchParams.get("cursor") === "rewind-older"
+                ? rewindRun.anchor
+                : rewindRun.expandedAnchor;
+            return Thread.historyPage(10, [anchor], { threadId: rewindThreadId });
+          },
           getTurnItem: (itemId) => (itemId === bgRunning1.id ? bgCompleted1 : bgRunning2),
           initialItems: (input, attempt) => {
-            if (attempt === 1) return [Thread.synced()];
+            if (attempt <= 2) return [Thread.synced()];
             const afterSequence = input.afterSequence ?? 0;
             const replayed = replayableEvents.filter(
               (item) => item.kind === "event" && item.sequence > afterSequence,
@@ -699,9 +706,19 @@ describe("Spec: Thread Detail State, History Paging, and Deferred Turn Resolutio
           },
           gateStorageLoad: { threadId: rewindThreadId, gate: "lock", skipFirst: 1 },
         }),
-        Thread.openLive(box, rewindThreadId),
+        // Reopen expanded history from memory so reconciliation must read the saved
+        // bounded snapshot under applyLock, even after live events arrive.
+        Thread.mount(box, rewindThreadId),
+        Thread.acceptSub(box, { as: "seed" }),
+        Thread.await(box, rewindThreadId, { status: "live", sequence: 10 }),
+        Thread.loadEarlier(box, rewindThreadId, { expect: "loaded" }),
+        Thread.await(box, rewindThreadId, { history: { expanded: true } }),
+        Thread.unmount(box, rewindThreadId),
+        Thread.awaitSubClosed(box, "seed"),
+
+        Thread.mount(box, rewindThreadId),
         Thread.acceptSub(box, { as: "first" }),
-        Thread.await(box, rewindThreadId, { sequence: 10 }),
+        Thread.await(box, rewindThreadId, { status: "live", sequence: 10 }),
 
         Thread.pushOn(box, "first", event11!),
         Thread.pushOn(box, "first", event12!),
@@ -732,7 +749,10 @@ describe("Spec: Thread Detail State, History Paging, and Deferred Turn Resolutio
           ],
         }),
         Thread.expectHost(box, {
+          threadLoads: 2,
+          boundedDeferTurns: ["1", null],
           subscribeInputs: [
+            { afterSequence: 10, acceptDeferredTurns: true },
             { afterSequence: 10, acceptDeferredTurns: true },
             { afterSequence: 10, acceptDeferredTurns: undefined },
           ],
