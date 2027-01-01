@@ -1,6 +1,9 @@
 import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
+import { SavedFileStorageError } from "@t3tools/client-runtime/platform";
+import { isSavedAssetUrl } from "@t3tools/client-runtime/state/assets";
+import { File } from "expo-file-system";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -24,18 +27,26 @@ const fullFileTextAtom = Atom.family((key: string) => {
   const [uri] = JSON.parse(key) as [string, string];
   return connectionAtomRuntime
     .atom(
-      HttpClient.get(uri).pipe(
-        Effect.flatMap(HttpClientResponse.filterStatusOk),
-        Effect.flatMap((response) => {
-          // The file can grow after the preview read; never buffer past the cap. React Native's
-          // fetch buffers the whole body, so a response without a length is refused, not trusted.
-          const length = Number(response.headers["content-length"] ?? Number.NaN);
-          return Number.isFinite(length) && length <= MOBILE_FULL_FILE_MAX_BYTES
-            ? response.text
-            : Effect.succeed(null);
-        }),
-        Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
-      ),
+      isSavedAssetUrl(uri)
+        ? Effect.tryPromise({
+            try: async () => {
+              const file = new File(uri);
+              return file.size <= MOBILE_FULL_FILE_MAX_BYTES ? file.text() : null;
+            },
+            catch: (cause) => new SavedFileStorageError({ operation: "read", cause }),
+          }).pipe(Effect.orElseSucceed(() => null))
+        : HttpClient.get(uri).pipe(
+            Effect.flatMap(HttpClientResponse.filterStatusOk),
+            Effect.flatMap((response) => {
+              // The file can grow after the preview read; never buffer past the cap. React Native's
+              // fetch buffers the whole body, so a response without a length is refused, not trusted.
+              const length = Number(response.headers["content-length"] ?? Number.NaN);
+              return Number.isFinite(length) && length <= MOBILE_FULL_FILE_MAX_BYTES
+                ? response.text
+                : Effect.succeed(null);
+            }),
+            Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
+          ),
     )
     .pipe(Atom.withLabel(`full-file-text:${key}`));
 });

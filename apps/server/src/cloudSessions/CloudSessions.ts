@@ -38,6 +38,7 @@ import {
   makeSessionReader,
   sessionMetadata,
 } from "../coordinator/cloud/claudeCloud.ts";
+import * as LinkedFiles from "../linkedFiles.ts";
 import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -122,6 +123,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const runner = yield* ProcessRunner.ProcessRunner;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const linkedText = LinkedFiles.cloudTextNow(settings, fs);
   const projects = yield* ProjectService.ProjectService;
   const projections = yield* ProjectionStoreV2;
   const orchestrator = yield* OrchestratorV2;
@@ -339,7 +341,8 @@ const make = Effect.gen(function* () {
     return yield* claude.create({
       launch,
       cwd,
-      prompt: input.prompt,
+      prompt: LinkedFiles.withCloudText(input.prompt, yield* linkedText),
+      promptWithoutLinks: input.prompt,
       name: titleOf(input.prompt),
       model: input.model,
     });
@@ -356,7 +359,7 @@ const make = Effect.gen(function* () {
     const run = yield* runCodexTurn(runner, {
       launch,
       cwd,
-      prompt: input.prompt,
+      prompt: LinkedFiles.withCloudText(input.prompt, yield* linkedText),
       model: input.model,
       environment: input.environment,
       onEvent: (event) => {

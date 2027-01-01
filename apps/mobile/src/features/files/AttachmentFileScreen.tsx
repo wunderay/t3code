@@ -35,6 +35,7 @@ import {
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { isZipFile, ZipArchiveView } from "./ZipArchiveView";
+import { SavedCopyNotice } from "./SavedCopyNotice";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
 
 export type AttachmentFileRouteParams = {
@@ -248,26 +249,34 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
   const refresh = useRefreshAssetUrl(environmentId, resource);
   const capabilities = useEnvironmentServerConfig(environmentId)?.environment.capabilities;
 
+  const savedCopyNotice =
+    environmentId && !localAttachment ? (
+      <SavedCopyNotice environmentId={environmentId} resource={resource} />
+    ) : null;
+
   if (document.kind === "archive" && isZipFile(params) && !document.error) {
     return (
-      <ZipArchiveView
-        name={params.name}
-        subtitle={subtitle}
-        sizeBytes={sizeBytes}
-        uri={uri}
-        isLocal={localAttachment !== null}
-        refresh={refresh}
-        environmentId={environmentId}
-        // Entries go to the thread's chat composer, also from a question-answer draft.
-        draftKey={threadKey ?? draftKey}
-        maxAttachmentBytes={
-          capabilities?.attachmentUploads && capabilities.fileAttachments
-            ? clampFileAttachmentUploadBytes(capabilities.fileAttachments.maxUploadBytes)
-            : undefined
-        }
-        onSave={() => void share()}
-        onRemove={draftKey ? removeFromDraft : null}
-      />
+      <View className="flex-1 bg-sheet">
+        <ZipArchiveView
+          name={params.name}
+          subtitle={subtitle}
+          sizeBytes={sizeBytes}
+          uri={uri}
+          isLocal={localAttachment !== null}
+          refresh={refresh}
+          environmentId={environmentId}
+          // Entries go to the thread's chat composer, also from a question-answer draft.
+          draftKey={threadKey ?? draftKey}
+          maxAttachmentBytes={
+            capabilities?.attachmentUploads && capabilities.fileAttachments
+              ? clampFileAttachmentUploadBytes(capabilities.fileAttachments.maxUploadBytes)
+              : undefined
+          }
+          onSave={() => void share()}
+          onRemove={draftKey ? removeFromDraft : null}
+        />
+        {savedCopyNotice}
+      </View>
     );
   }
 
@@ -315,6 +324,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
           setNativeOpen(true);
         }}
       />
+      {savedCopyNotice}
       {nativeOpen && nativeSource ? (
         <FilePreviewModal
           source={nativeSource}

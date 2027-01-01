@@ -5,6 +5,7 @@ import { SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts/assets";
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import type { downloadAttachmentForPreview } from "../../lib/attachmentDownload";
 import type { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import type { useMediaActions } from "../../state/mediaActions";
@@ -20,7 +21,9 @@ const harness = vi.hoisted(() => ({
   presentationFinished: false,
 }));
 
+const NO_SAVED_FILE_ATOM = Atom.make(null);
 vi.mock("../../state/assets", () => ({
+  assetEnvironment: { savedFile: () => NO_SAVED_FILE_ATOM },
   refreshAssetUrl: harness.refreshAssetUrl,
   useRefreshAssetUrl: (environmentId: string, resource: { url: string }) => () =>
     harness.refreshAssetUrl(environmentId, resource),

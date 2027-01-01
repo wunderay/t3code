@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { claudeLaunchPrompt } from "../../linkedFiles.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import { type CloudDriver, type RemoteRun, git, withWorktree } from "./CloudDriver.ts";
 
@@ -152,22 +153,20 @@ export const make = Effect.gen(function* () {
       delete env.CCR_FORCE_BUNDLE;
       delete env.CCR_ENABLE_BUNDLE;
       // A brief that starts with "-" would otherwise parse as an option.
-      const brief = input.brief.startsWith("-") ? `Task:\n${input.brief}` : input.brief;
+      const prompt = (brief: string) =>
+        `${brief.startsWith("-") ? "Task:\n" : ""}${brief}\n\nCommit your work and push it to the branch ${input.branch}.`;
+      const args = ["--ref", input.base, "--model", model, "--effort", effort, "--cloud"];
+      const brief = yield* claudeLaunchPrompt(
+        ["claude", ...args],
+        prompt(input.brief),
+        input.briefWithoutLinks === undefined ? undefined : prompt(input.briefWithoutLinks),
+      );
       const output = yield* withWorktree(runner, fs, input.repository, input.base, (folder) =>
         Effect.gen(function* () {
           const child = yield* pty
             .spawn({
               shell: "claude",
-              args: [
-                "--ref",
-                input.base,
-                "--model",
-                model,
-                "--effort",
-                effort,
-                "--cloud",
-                `${brief}\n\nCommit your work and push it to the branch ${input.branch}.`,
-              ],
+              args: [...args, brief],
               cwd: folder,
               cols: 200,
               rows: 50,

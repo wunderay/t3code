@@ -101,7 +101,7 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 
 const CloudPlanTool = Tool.make("t3_cloud_plan", {
   description:
-    "Size a large divisible job across this thread's existing cloud workers. Give CPU, RAM and storage estimates for the unassigned work. Returns recent measurements, a probe to send if stale, and how many more independent cloud sessions to start.",
+    "Plan independent work across this thread's cloud sessions. Use fileEdits for source changes and storageMiB for writable shell storage. Returns measurements, a probe for missing data and a plan for reuse or new sessions.",
   parameters: OrchestratorMcpCloudPlanInput,
   success: OrchestratorMcpCloudPlanResult,
   failure: OrchestratorMcpFailure,

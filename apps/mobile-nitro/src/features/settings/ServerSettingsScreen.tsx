@@ -68,6 +68,7 @@ import {
   uniformMobileSetting,
 } from "./scopedServerSettings.ts";
 import { DatabaseStorageNotice } from "./DatabaseStorageNotice.tsx";
+import { LinkedFilesSection } from "./LinkedFilesSection.tsx";
 import { SourceControlSections } from "./SourceControlScreens.tsx";
 
 export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = {
@@ -825,6 +826,15 @@ export function ServerSettingsScreen() {
                 )}
               </GroupedSection>
             )}
+            {projectSelected
+              ? null
+              : selectedTargets.map((target) => (
+                  <LinkedFilesSection
+                    key={target.environmentId}
+                    target={target}
+                    showLabel={selectedTargets.length > 1}
+                  />
+                ))}
             <GroupedSection title={m(msg("Preview browser"))}>
               {toggle(
                 "enableAgentBrowserAccess",

@@ -20,11 +20,10 @@ export function observeTimelineRun(
     hydrated: input.hydrated,
     runId: input.queued ? null : input.runId,
   };
-  if (previous?.threadKey !== input.threadKey || !previous.hydrated) {
+  if (previous?.threadKey !== input.threadKey || !previous.hydrated || !input.hydrated) {
     return { observation, anchorMessageId: null };
   }
   if (
-    !input.hydrated ||
     input.runId === null ||
     input.queued ||
     previous.runId === input.runId ||

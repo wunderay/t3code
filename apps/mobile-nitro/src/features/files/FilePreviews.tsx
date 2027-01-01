@@ -1,3 +1,4 @@
+import { isSavedAssetUrl } from "@t3tools/client-runtime/state/assets";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { imageMimeType } from "@t3tools/shared/image";
@@ -11,6 +12,7 @@ import { View } from "nitro-ui-renderer";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { platformFetch } from "../../platform/globals.ts";
 import { openUrl, randomUUID, t3Platform } from "../../platform/native.ts";
+import { savedFilePath } from "../../platform/savedFileResponse.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { useAssetUrl } from "../../state/assets.ts";
 import { Button } from "../../ui/Button.tsx";
@@ -89,7 +91,7 @@ export function ExternalFilePreview(props: {
               tone="primary"
               onPress={onOpen}
             />
-          ) : (
+          ) : isSavedAssetUrl(url) ? null : (
             <Button
               label={
                 Platform.OS === "android" ? m(msg("Open in Browser")) : m(msg("Open in Safari"))
@@ -138,6 +140,12 @@ export function SystemFilePreview(props: { readonly url: string | null; readonly
     const controller = new AbortController();
     void (async () => {
       try {
+        const savedPath = savedFilePath(url);
+        if (savedPath !== undefined) {
+          previewCacheFile(savedPath, name);
+          setState("opened");
+          return;
+        }
         // Open pressed again: the first download stays cached until this screen unmounts.
         // The directory holds only that file; its size is 0 once the system has evicted it.
         if (cached.current === path) {
@@ -153,6 +161,10 @@ export function SystemFilePreview(props: { readonly url: string | null; readonly
           cached.current = null;
         }
         const response = await platformFetch(url, { signal: controller.signal });
+        if (response.status === 413) {
+          setState({ error: m(msg("This file is too large to preview.")) });
+          return;
+        }
         if (!response.ok)
           throw new Error(m(msg("The file could not be loaded. Reconnect and try again.")));
         const bytes = await readBoundedResponseBytes(response, SYSTEM_VIEWER_MAX_BYTES, () =>
@@ -309,6 +321,8 @@ export async function saveMediaUrlToLibrary(
 }
 
 async function confirmShareLinkForLargeVideo(url: string, resolve: MessageResolver): Promise<void> {
+  // The sheet takes a copy on this device from its file, whatever its size.
+  if (isSavedAssetUrl(url)) return shareUrl(url);
   const confirmed = await confirmAlert({
     title: resolve(msg("Video is too large to share as a file")),
     message:
@@ -417,6 +431,7 @@ export function urlMenuItems(url: string | null, resolve: MessageResolver, media
   const mimeType = media ? inferMediaMimeType(media.name, url, media.mimeType) : null;
   const libraryKind = mimeType ? mediaLibraryKind(mimeType) : null;
   const isVideo = mimeType !== null && mimeType.toLowerCase().startsWith("video/");
+  const isSaved = isSavedAssetUrl(url);
   const saveItem =
     libraryKind !== null && mimeType !== null && media !== undefined
       ? [
@@ -441,19 +456,23 @@ export function urlMenuItems(url: string | null, resolve: MessageResolver, media
           : resolve(msg("Save or share")),
       icon: "square.and.arrow.up",
       onPress: () => {
-        if (isVideo && media !== undefined) void shareMediaUrl(url, media, resolve);
+        if ((isVideo || isSaved) && media !== undefined) void shareMediaUrl(url, media, resolve);
         else shareUrl(url);
       },
     },
-    {
-      id: "open",
-      title:
-        Platform.OS === "android"
-          ? resolve(msg("Open in Browser"))
-          : resolve(msg("Open in Safari")),
-      icon: "safari",
-      onPress: () => openUrl(url),
-    },
+    ...(isSaved
+      ? []
+      : [
+          {
+            id: "open",
+            title:
+              Platform.OS === "android"
+                ? resolve(msg("Open in Browser"))
+                : resolve(msg("Open in Safari")),
+            icon: "safari",
+            onPress: () => openUrl(url),
+          },
+        ]),
   ];
 }
 

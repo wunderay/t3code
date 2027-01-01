@@ -1,12 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { decodeUndeclaredUtf8Html } from "@t3tools/client-runtime/file-preview";
-import * as Effect from "effect/Effect";
+import { savedPageUrl } from "@t3tools/client-runtime/state/assets";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Atom from "effect/reactivity/Atom";
-import { File } from "expo-file-system";
 import { T, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { WebView } from "react-native-webview";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -17,6 +14,7 @@ import { LoadingStrip } from "../../components/ui/LoadingStrip";
 import { PdfPreview } from "../../components/PdfPreview";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { useHardwareBack } from "../../lib/backHandler";
+import { localPageAtom } from "../../lib/localPage";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { useCutWebViewLoad } from "../../lib/useCutWebViewLoad";
 import { isPdfPreviewUri } from "../../lib/pdfPreview";
@@ -28,20 +26,12 @@ interface LoadHandlers {
   readonly onLoadError?: (() => void) | undefined;
 }
 
-/** Null when the web view can load the file by its URL. */
-const localHtmlAtom = Atom.family((uri: string) =>
-  Atom.make(
-    Effect.promise(() => new File(uri).bytes().then(decodeUndeclaredUtf8Html, () => null)),
-  ).pipe(Atom.withLabel("local-html-preview")),
-);
-
 export function WorkspaceFileWebPreview(props: LoadHandlers & { readonly uri: string | null }) {
   const gt = useGT();
   if (props.uri === null) {
     return <FilePreviewLoading message={gt`Preparing preview...`} background="card" />;
   }
-  // WKWebView reads a local page that declares no encoding as Windows-1252; Android assumes UTF-8.
-  if (Platform.OS === "ios" && props.uri.startsWith("file:")) {
+  if (props.uri.startsWith("file:") && !isPdfPreviewUri(props.uri)) {
     return <LocalHtmlPreview key={props.uri} {...props} uri={props.uri} />;
   }
   return <DocumentWebPreview key={props.uri} {...props} uri={props.uri} />;
@@ -49,7 +39,7 @@ export function WorkspaceFileWebPreview(props: LoadHandlers & { readonly uri: st
 
 function LocalHtmlPreview(props: LoadHandlers & { readonly uri: string }) {
   const gt = useGT();
-  const html = useAtomValue(localHtmlAtom(props.uri));
+  const html = useAtomValue(localPageAtom(props.uri));
   if (AsyncResult.isInitial(html)) {
     return <FilePreviewLoading message={gt`Preparing preview...`} background="card" />;
   }
@@ -74,6 +64,7 @@ function DocumentWebPreview(
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [linkedPdf, setLinkedPdf] = useState<string | null>(null);
+  const pageUrl = props.html == null ? props.uri : savedPageUrl(props.uri);
   // Android ends a load that failed as well.
   const failed = useRef(false);
   const handleLoadError = (url: string, description?: string) => {
@@ -81,7 +72,7 @@ function DocumentWebPreview(
     setLoadProgress(0);
     setLoadError(description || gt`The file could not be rendered.`);
     // A page linked from the file can fail too, and must not reload the file.
-    if (!url || url.split("#", 1)[0] === props.uri.split("#", 1)[0]) props.onLoadError?.();
+    if (!url || url.split("#", 1)[0] === pageUrl.split("#", 1)[0]) props.onLoadError?.();
   };
   const cutLoad = useCutWebViewLoad(handleLoadError);
 
@@ -119,9 +110,7 @@ function DocumentWebPreview(
         style={linkedPdf ? { display: "none" } : { paddingBottom: bottomInset }}
       >
         <WebView
-          source={
-            props.html == null ? { uri: props.uri } : { html: props.html, baseUrl: props.uri }
-          }
+          source={props.html == null ? { uri: pageUrl } : { html: props.html, baseUrl: pageUrl }}
           // react-native-webview defaults to "never", which starts the page under the header.
           contentInsetAdjustmentBehavior="automatic"
           decelerationRate={webViewDecelerationRate}
@@ -135,7 +124,7 @@ function DocumentWebPreview(
               setLinkedPdf(request.url);
               return false;
             }
-            if (request.isTopFrame !== false && isOtherSiteWebLink(request.url, props.uri)) {
+            if (request.isTopFrame !== false && isOtherSiteWebLink(request.url, pageUrl)) {
               void tryOpenWebLink(request.url, "file-preview");
               return false;
             }

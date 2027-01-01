@@ -5,9 +5,11 @@ import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import { CoordinatorError } from "@t3tools/contracts/coordinator";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as HttpClient from "effect/http/HttpClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as ProcessRunner from "../../processRunner.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as Supervisor from "../Supervisor.ts";
 import type { RemoteRun } from "./CloudDriver.ts";
 import { type Call, fakeRunner, remoteRun } from "./CloudDriver.testkit.ts";
@@ -111,7 +113,7 @@ const cloudRuns = (
       HttpClient.HttpClient,
       HttpClient.make(() => Effect.die("no network here")),
     ),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(Layer.merge(ServerSettings.layerTest(), NodeServices.layer)),
   );
 
 const submission = {

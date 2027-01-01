@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   sessions: new Map<string, Pick<AuthSessionState, "authenticated" | "scopes">>(),
+  savedFile: null as { readonly state: string } | null,
   refresh: vi.fn(),
   download: vi.fn(),
   downloadPreview: vi.fn(),
@@ -38,7 +39,9 @@ vi.mock("@react-navigation/native", () => ({
 vi.mock("./markdownLinks", () => ({
   normalizeNativeMarkdownUrl: (uri: string) => uri,
 }));
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => state.savedFile }));
 vi.mock("../state/assets", () => ({
+  assetEnvironment: { savedFile: () => null },
   useRefreshAssetUrl: (environmentId: string, resource: unknown) => () =>
     state.refresh(environmentId, resource),
 }));
@@ -105,6 +108,7 @@ function hostSource(_tag: "workspace-file" | "media-file" = "media-file"): Media
 }
 
 beforeEach(() => {
+  state.savedFile = null;
   state.sessions.clear();
   state.sessions.set(environmentId, denied);
   state.refresh.mockReset().mockResolvedValue("https://host.test/image.png");
@@ -154,6 +158,18 @@ it.each(["https://cdn.test/image.png", "file:///device/image.png"])(
     expect(uri.startsWith("file:") ? state.shareLocal : state.download).toHaveBeenCalledOnce();
   },
 );
+
+it("shares this device's copy without a session", async () => {
+  state.sessions.clear();
+  state.savedFile = { state: "saved" };
+  state.refresh.mockResolvedValue("file:///cache/saved-files/image.png");
+
+  await useMediaActions(hostSource()).share();
+
+  expect(state.shareLocal).toHaveBeenCalledWith(
+    expect.objectContaining({ uri: "file:///cache/saved-files/image.png" }),
+  );
+});
 
 it("saves a host image from its downloaded file, then removes the file", async () => {
   state.sessions.set(environmentId, granted);

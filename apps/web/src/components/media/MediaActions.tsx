@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import {
@@ -20,13 +21,14 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages, msg } from "gt-react";
 import { useRef, useState, type ReactElement } from "react";
 
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { assetEnvironment } from "../../state/assets";
+import { assetEnvironment, readSavedAssetUrl } from "../../state/assets";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentSession, readPreparedConnection } from "../../state/session";
 
@@ -46,6 +48,8 @@ export interface MediaActionSource {
   readonly asset?: { readonly environmentId: EnvironmentId; readonly resource: AssetResource };
   readonly onOpenFile?: () => void;
 }
+
+const NO_SAVED_FILE_ATOM = Atom.make(null);
 
 function mediaFileName(source: MediaActionSource): string {
   return (
@@ -73,11 +77,20 @@ export function useMediaActions(source: MediaActionSource) {
   const fileSession = useEnvironmentQuery(
     hostEnvironmentId === null ? null : environmentSession.sessionStateAtom(hostEnvironmentId),
   );
+  const savedFile = useAtomValue(
+    source.asset === undefined
+      ? NO_SAVED_FILE_ATOM
+      : assetEnvironment.savedFile({
+          environmentId: source.asset.environmentId,
+          input: { resource: source.asset.resource },
+        }),
+  );
   const canReadMedia =
     hostEnvironmentId === null ||
+    savedFile?.state === "saved" ||
     (fileSession.error === null && fileSession.data !== null && allowsHostMedia(fileSession.data));
   const assertCanReadMedia = () => {
-    if (!canReadHostMedia(hostEnvironmentId)) {
+    if (savedFile?.state !== "saved" && !canReadHostMedia(hostEnvironmentId)) {
       throw new Error(m(msg("This connection cannot read host files.")));
     }
   };
@@ -95,7 +108,13 @@ export function useMediaActions(source: MediaActionSource) {
     }
     const { environmentId, resource } = source.asset;
     const connection = readPreparedConnection(environmentId);
-    if (!connection) throw new Error(m(msg("Reconnect to this environment and try again.")));
+    if (!connection) {
+      const saved = await readSavedAssetUrl(environmentId, resource);
+      if (saved === null) {
+        throw new Error(m(msg("Reconnect to this environment and try again.")));
+      }
+      return saved;
+    }
     const result = await createAssetUrl({ environmentId, input: { resource } });
     if (result._tag === "Failure") throw squashAtomCommandFailure(result);
     assertCanReadMedia();
@@ -136,7 +155,9 @@ export function useMediaActions(source: MediaActionSource) {
   };
   // The desktop process fetches the file, so bytes held only by this page (blob:, data:) cannot copy.
   const canCopyFile =
-    canCopyFiles() && (source.asset !== undefined || /^https?:/i.test(source.src ?? ""));
+    canCopyFiles() &&
+    savedFile === null &&
+    (source.asset !== undefined || /^https?:/i.test(source.src ?? ""));
   const copyFile = () =>
     copyFileToClipboard(m, source.asset?.environmentId ?? null, async () => ({
       path: source.reference?.kind === "file" ? source.reference.path : null,

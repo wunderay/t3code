@@ -1,3 +1,4 @@
+import { diskUsageLabels, diskUsageCopy } from "@t3tools/client-runtime/state/server";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { isStaleProcessSignalMessage } from "@t3tools/client-runtime/process-signal";
 
@@ -781,6 +782,13 @@ function DiagnosticsSettingsBody() {
     m,
   );
   const canReadDiagnostics = diagnosticsAccess.canReadDiagnostics;
+  const [scan, setScan] = useState(false);
+  const disk = useEnvironmentQuery(
+    scan && environmentId && canReadDiagnostics
+      ? serverEnvironment.diskUsage({ environmentId, input: {} })
+      : null,
+    m,
+  );
   const signalServerProcess = useAtomCommand(serverEnvironment.signalProcess, {
     reportFailure: false,
   });
@@ -991,6 +999,74 @@ function DiagnosticsSettingsBody() {
   return (
     <SettingsPageContainer width="expanded" className="gap-10">
       <PrivacySettings />
+      <SettingsSection
+        title={m(diskUsageCopy.title)}
+        headerAction={
+          <div className="flex items-center gap-3">
+            {disk.data ? (
+              <DiagnosticsLastChecked checkedAt={DateTime.makeUnsafe(disk.dataUpdatedAt)} />
+            ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disk.isPending}
+              onClick={() => (scan ? disk.refresh() : setScan(true))}
+            >
+              {m(disk.isPending ? diskUsageCopy.scanning : diskUsageCopy.scan)}
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm text-muted-foreground">{m(diskUsageCopy.description)}</p>
+        {disk.error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {disk.error}
+          </p>
+        ) : null}
+        {disk.data ? (
+          <div className="divide-y rounded-lg border px-4 text-sm tabular-nums">
+            <div className="flex justify-between py-3 font-medium">
+              <span>{m(diskUsageCopy.total)}</span>
+              {formatBytes(disk.data.totalBytes)}
+            </div>
+            {disk.data.groups.map((group) => (
+              <details key={group.category} className="group py-3">
+                <summary className="flex cursor-pointer list-none items-center gap-2">
+                  <ChevronRightIcon className="size-4 text-muted-foreground group-open:rotate-90" />
+                  <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    {m(diskUsageLabels[group.category])}
+                    <span className="h-1 overflow-hidden rounded-full bg-muted">
+                      <span
+                        className="block h-full rounded-full bg-primary"
+                        style={{ width: (group.bytes / (disk.data?.totalBytes || 1)) * 100 + "%" }}
+                      />
+                    </span>
+                  </span>
+                  <span className="min-w-20 text-right">{formatBytes(group.bytes)}</span>
+                </summary>
+                {group.category === "database" && disk.data?.agentBytes != null ? (
+                  <div className="mt-3 ml-6 flex justify-between gap-4 text-xs">
+                    <span>{m(diskUsageCopy.agent)}</span>
+                    {formatBytes(disk.data.agentBytes)}
+                  </div>
+                ) : null}
+                {group.entries.map((entry) => (
+                  <div
+                    key={entry.path}
+                    className="mt-2 ml-6 flex justify-between gap-4 text-xs text-muted-foreground"
+                  >
+                    <span className="break-all font-mono">{entry.path}</span>
+                    <span className="shrink-0">{formatBytes(entry.bytes)}</span>
+                  </div>
+                ))}
+              </details>
+            ))}
+            {disk.data.partial ? (
+              <p className="py-3 text-muted-foreground">{m(diskUsageCopy.partial)}</p>
+            ) : null}
+          </div>
+        ) : null}
+      </SettingsSection>
       <ResourceTelemetryDiagnostics environmentId={environmentId} />
 
       <SettingsSection

@@ -3,6 +3,8 @@ import {
   HTML_RENDER_CITE_HEIGHT,
   htmlRenderCiteTop,
 } from "@t3tools/client-runtime/html-render-citation";
+import { useAtomValue } from "@effect/atom-react";
+import { isSavedAssetUrl, savedPageUrl } from "@t3tools/client-runtime/state/assets";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -18,6 +20,8 @@ import {
   type HtmlRenderReference,
   type HtmlRenderTheme,
 } from "@t3tools/shared/htmlRender";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -37,6 +41,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
+import { localPageTextAtom } from "../../lib/localPage";
 import { useCutWebViewLoad } from "../../lib/useCutWebViewLoad";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { refreshAssetUrl, useAssetUrlState, useNewSession } from "../../state/assets";
@@ -74,6 +79,8 @@ const OVERFLOW_MESSAGE_TYPE = "t3-html-render-overflow";
 const OVERFLOW_SCRIPT = `(function(){var last;function report(){var d=document.documentElement,b=document.body;var x=Math.max(d.scrollWidth,b?b.scrollWidth:0)>window.innerWidth+1,y=Math.max(d.scrollHeight,b?b.scrollHeight:0)>window.innerHeight+1,o=x+","+y;if(o===last)return;last=o;window.ReactNativeWebView.postMessage(JSON.stringify({type:${JSON.stringify(OVERFLOW_MESSAGE_TYPE)},x:x,y:y}));}report();if(window.ResizeObserver){var r=new ResizeObserver(report);r.observe(document.documentElement);if(document.body)r.observe(document.body);}window.addEventListener("resize",report);})();true;`;
 
 type Overflow = { readonly x: boolean; readonly y: boolean };
+
+const NO_PAGE_ATOM = Atom.make(AsyncResult.initial<string>());
 
 const NO_OVERFLOW: Overflow = { x: false, y: false };
 
@@ -137,7 +144,15 @@ export function HtmlRenderWebView(props: {
   const webView = useRef<WebView<object>>(null);
   const crashes = useRef(0);
   const shownTheme = useRef<HtmlRenderTheme | null>(null);
-  const source = { uri: props.uri + htmlRenderThemeFragment(initialTheme) };
+  const isSaved = isSavedAssetUrl(props.uri);
+  const savedPage = useAtomValue(isSaved ? localPageTextAtom(props.uri) : NO_PAGE_ATOM);
+  const pageUrl = isSaved ? savedPageUrl(props.uri) : props.uri;
+  const themedUrl = pageUrl + htmlRenderThemeFragment(initialTheme);
+  const source = !isSaved
+    ? { uri: themedUrl }
+    : AsyncResult.isSuccess(savedPage)
+      ? { html: savedPage.value, baseUrl: themedUrl }
+      : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the already loaded WebView
   useEffect(() => {
     if (shownTheme.current === null || shownTheme.current === theme) return;
@@ -173,75 +188,77 @@ export function HtmlRenderWebView(props: {
             }
       }
     >
-      <WebView<object>
-        key={generation}
-        ref={webView}
-        source={source}
-        accessibilityLabel={props.title}
-        style={{ flex: 1, backgroundColor: "transparent" }}
-        allowsInlineMediaPlayback
-        contentInsetAdjustmentBehavior={props.nested ? "never" : "automatic"}
-        bounces={!props.nested}
-        showsVerticalScrollIndicator={!props.nested}
-        showsHorizontalScrollIndicator={!props.nested}
-        scrollEnabled={scrollable}
-        decelerationRate={webViewDecelerationRate}
-        // Android's patched WebView always keeps horizontal drags. Only pages
-        // with vertical overflow hold vertical drags until they reach an edge.
-        nestedScrollEnabled={props.nested && overflow.y}
-        overScrollMode={props.nested ? "never" : "always"}
-        // iOS asks about subframes too, and the default list cancels srcdoc iframes.
-        originWhitelist={["http://*", "https://*", "about:srcdoc"]}
-        onShouldStartLoadWithRequest={(request) =>
-          request.isTopFrame === false ||
-          withoutFragment(request.url) === withoutFragment(props.uri)
-        }
-        onOpenWindow={(event) => {
-          const url = event.nativeEvent.targetUrl;
-          if (/^https?:/i.test(url)) void openLink(url);
-        }}
-        onLoadStart={cutLoad.handleLoadStart}
-        onLoadProgress={cutLoad.handleLoadProgress}
-        onLoad={(event) => void (event.nativeEvent.loading || props.onLoad?.())}
-        onLoadEnd={() => {
-          cutLoad.handleLoadEnd();
-          setLoaded(true);
-          shownTheme.current = theme;
-          if (theme !== initialTheme) postTheme(webView.current, theme);
-        }}
-        onError={props.onLoadError}
-        onHttpError={props.onLoadError}
-        onContentProcessDidTerminate={restart}
-        onRenderProcessGone={restart}
-        injectedJavaScript={
-          (props.nested ? OVERFLOW_SCRIPT : "") +
-          HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT +
-          HTML_RENDER_NATIVE_SELECTION_SCRIPT
-        }
-        onMessage={(event: WebViewMessageEvent) => {
-          const message = parseMessage(event.nativeEvent.data);
-          const image = imagePreviewSource(message);
-          if (image !== null) {
-            setPreview(image);
-            return;
+      {source === null ? null : (
+        <WebView<object>
+          key={generation}
+          ref={webView}
+          source={source}
+          accessibilityLabel={props.title}
+          style={{ flex: 1, backgroundColor: "transparent" }}
+          allowsInlineMediaPlayback
+          contentInsetAdjustmentBehavior={props.nested ? "never" : "automatic"}
+          bounces={!props.nested}
+          showsVerticalScrollIndicator={!props.nested}
+          showsHorizontalScrollIndicator={!props.nested}
+          scrollEnabled={scrollable}
+          decelerationRate={webViewDecelerationRate}
+          // Android's patched WebView always keeps horizontal drags. Only pages
+          // with vertical overflow hold vertical drags until they reach an edge.
+          nestedScrollEnabled={props.nested && overflow.y}
+          overScrollMode={props.nested ? "never" : "always"}
+          // iOS asks about subframes too, and the default list cancels srcdoc iframes.
+          originWhitelist={["http://*", "https://*", "about:srcdoc"]}
+          onShouldStartLoadWithRequest={(request) =>
+            request.isTopFrame === false ||
+            withoutFragment(request.url) === withoutFragment(pageUrl)
           }
-          const selection = readHtmlRenderSelection(message);
-          if (selection !== undefined) setSelected(selection?.text ?? "");
-          if (selection && props.nested) {
-            container.current?.measureInWindow((_x, top, _width, height) =>
-              setCiteTop(
-                htmlRenderCiteTop({
-                  selection,
-                  frame: { top, height },
-                  screen: { top: 0, height: Dimensions.get("window").height },
-                }),
-              ),
-            );
+          onOpenWindow={(event) => {
+            const url = event.nativeEvent.targetUrl;
+            if (/^https?:/i.test(url)) void openLink(url);
+          }}
+          onLoadStart={cutLoad.handleLoadStart}
+          onLoadProgress={cutLoad.handleLoadProgress}
+          onLoad={(event) => void (event.nativeEvent.loading || props.onLoad?.())}
+          onLoadEnd={() => {
+            cutLoad.handleLoadEnd();
+            setLoaded(true);
+            shownTheme.current = theme;
+            if (isSaved || theme !== initialTheme) postTheme(webView.current, theme);
+          }}
+          onError={props.onLoadError}
+          onHttpError={props.onLoadError}
+          onContentProcessDidTerminate={restart}
+          onRenderProcessGone={restart}
+          injectedJavaScript={
+            (props.nested ? OVERFLOW_SCRIPT : "") +
+            HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT +
+            HTML_RENDER_NATIVE_SELECTION_SCRIPT
           }
-          const next = props.nested ? readOverflowMessage(message) : null;
-          if (next !== null) setOverflow(next);
-        }}
-      />
+          onMessage={(event: WebViewMessageEvent) => {
+            const message = parseMessage(event.nativeEvent.data);
+            const image = imagePreviewSource(message);
+            if (image !== null) {
+              setPreview(image);
+              return;
+            }
+            const selection = readHtmlRenderSelection(message);
+            if (selection !== undefined) setSelected(selection?.text ?? "");
+            if (selection && props.nested) {
+              container.current?.measureInWindow((_x, top, _width, height) =>
+                setCiteTop(
+                  htmlRenderCiteTop({
+                    selection,
+                    frame: { top, height },
+                    screen: { top: 0, height: Dimensions.get("window").height },
+                  }),
+                ),
+              );
+            }
+            const next = props.nested ? readOverflowMessage(message) : null;
+            if (next !== null) setOverflow(next);
+          }}
+        />
+      )}
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
       {props.onCite && selected ? (
         <Pressable

@@ -11,7 +11,7 @@ import {
   type ShownAssetUrl,
 } from "@t3tools/client-runtime/state/assets";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
+import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
@@ -69,7 +69,8 @@ export function useAssetUrlState(
 /**
  * {@link useAssetUrlState} for a file shown in place: once resolved, the URL stays through a
  * dropped connection, so what is on screen stays until the host refuses it. A failure while the
- * environment is away says nothing about the file, so only `refused` means it cannot be had.
+ * environment is away says nothing about the file, so only `refused` means it cannot be had. A
+ * saved copy does not replace what is on screen.
  */
 export function useShownAssetUrl(
   environmentId: EnvironmentId | null,
@@ -86,7 +87,10 @@ export function useShownAssetUrl(
   const refused = isAssetUrlRefused(state, connectionPhase, waiting);
   const next = retainShownAssetUrl(shown, key, state, refused);
   if (next !== shown) setShown(next);
-  return { state: state._tag === "Success" ? state : (next?.state ?? state), refused };
+  return {
+    state: state._tag === "Success" && !state.saved ? state : (next?.state ?? state),
+    refused,
+  };
 }
 
 /** {@link useShownAssetUrl} for an image, which draws its own failure. */
@@ -108,14 +112,15 @@ export function watchAssetUrlState(
 ): () => void {
   const atom = assetEnvironment.createUrl({ environmentId, input: { resource } });
   const connectionAtom = environmentSession.preparedConnectionValueAtom(environmentId);
+  let shown: ShownAssetUrl | null = null;
   const emit = () => {
     const connection = appAtomRegistry.get(connectionAtom);
-    onChange(
-      assetUrlStateFromResult(
-        appAtomRegistry.get(atom) as Parameters<typeof assetUrlStateFromResult>[0],
-        connection._tag === "Some" ? connection.value.httpBaseUrl : null,
-      ),
+    const state = assetUrlStateFromResult(
+      appAtomRegistry.get(atom) as Parameters<typeof assetUrlStateFromResult>[0],
+      connection._tag === "Some" ? connection.value.httpBaseUrl : null,
     );
+    shown = retainShownAssetUrl(shown, "", state, false);
+    onChange(state._tag === "Success" && state.saved ? (shown?.state ?? state) : state);
   };
   const stopUrl = appAtomRegistry.subscribe(atom, emit);
   const stopConnection = appAtomRegistry.subscribe(connectionAtom, emit, { immediate: true });
@@ -155,13 +160,31 @@ export function useNewSession(environmentId: EnvironmentId, onSession: () => voi
   useAtomSubscribe(sessionGeneration, onSession);
 }
 
-/** Mints `resource`'s URL again, as apps/mobile's refreshAssetUrl; null when it cannot. */
+/** This device's copy of a file, or null when it keeps none. */
+async function readSavedUrl(environmentId: EnvironmentId, resource: AssetResource) {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    assetEnvironment.lookupSavedFile,
+    { environmentId, input: { resource } },
+    { reportFailure: false },
+  );
+  return result._tag === "Success" && result.value?.state === "saved"
+    ? result.value.asset.relativeUrl
+    : null;
+}
+
+/**
+ * Mints `resource`'s URL again, as apps/mobile's refreshAssetUrl. Without a connection it returns
+ * this device's copy; null when there is neither.
+ */
 export async function refreshAssetUrl(
   environmentId: EnvironmentId,
   resource: AssetResource,
 ): Promise<string | null> {
   const connectionAtom = environmentSession.preparedConnectionValueAtom(environmentId);
-  if (appAtomRegistry.get(connectionAtom)._tag === "None") return null;
+  if (appAtomRegistry.get(connectionAtom)._tag === "None") {
+    return readSavedUrl(environmentId, resource);
+  }
   const atom = assetEnvironment.createUrl({ environmentId, input: { resource } });
   const result = await executeAtomQuery(appAtomRegistry, atom, {
     label: atom.label?.[0] ?? "asset url",
@@ -170,7 +193,7 @@ export async function refreshAssetUrl(
   });
   if (result._tag === "Failure") return null;
   const connection = appAtomRegistry.get(connectionAtom);
-  if (connection._tag === "None") return null;
+  if (connection._tag === "None") return readSavedUrl(environmentId, resource);
   const state = assetUrlStateFromResult(result, connection.value.httpBaseUrl);
   return state._tag === "Success" ? state.url : null;
 }

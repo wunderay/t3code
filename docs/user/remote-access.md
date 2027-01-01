@@ -93,6 +93,17 @@ On web and desktop with 2+ connected machines, enable **Settings → Environment
 
 T3 Code learns which machines stay online. A machine that is online less than 22 hours on most days, such as a laptop, counts as often offline after two days of use. While another machine is connected or connecting, mobile loads without waiting for it and does not report it as failing to connect. Load balancing picks it only when no other machine can take the thread, also while it is online. There is no setting.
 
+### Messages and files while a machine is away
+
+Web, desktop and the phone apps keep recent messages and the files in them from the last sync. When a machine goes away, its threads stay readable and their files open from this device, marked with the time they were saved. Everything is live again once the machine reconnects.
+
+- Files of any size can use the full 500 MB shared across machines on this device. Files from the least recently updated threads go first. A file is available once its download finishes, provided the device or browser has enough space. Private windows may allow less.
+- The app saves attachments, pages an agent rendered, and workspace files linked in messages.
+- An HTML file that loads other files from its folder opens without them, and an EPUB on a phone opens in another app.
+- A browser tab served by the machine itself keeps its files while it is open, but cannot be loaded again until that machine is back.
+
+Clearing a machine's cache, or removing the machine, deletes its files from the device.
+
 ## Desktop-managed SSH
 
 In the desktop app, open **Settings → Environments → Add environment → SSH** and enter a host or SSH alias (e.g. `user@example.com`). T3 Code downloads its runtime to `~/.t3/runtime` on the Linux or Apple Silicon macOS host, starts or reuses a server, and manages port forwarding automatically.

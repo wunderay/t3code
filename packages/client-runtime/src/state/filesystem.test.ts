@@ -23,12 +23,18 @@ describe("filesystem read access", () => {
       } as const;
       expect(resolveFilesystemReadAccess(input)).toEqual({
         canReadFiles: true,
+        isAway: false,
         isPending: false,
         error: null,
       });
       expect(
         resolveFilesystemReadAccess({ ...input, sessionError: "The session has expired." }),
-      ).toEqual({ canReadFiles: false, isPending: false, error: "The session has expired." });
+      ).toEqual({
+        canReadFiles: false,
+        isAway: false,
+        isPending: false,
+        error: "The session has expired.",
+      });
     },
   );
 
@@ -43,7 +49,17 @@ describe("filesystem read access", () => {
         session,
         sessionError: null,
       }),
-    ).toEqual({ canReadFiles: false, isPending: false, error: null });
+    ).toEqual({ canReadFiles: false, isAway: false, isPending: false, error: null });
+  });
+
+  it("tells a host that is away, whose copies are on this device, from one that refuses", () => {
+    const away = { isCatalogReady: true, session: null, sessionError: null };
+    expect(
+      resolveFilesystemReadAccess({ ...away, connection: { phase: "reconnecting", error: null } }),
+    ).toMatchObject({ canReadFiles: false, isAway: true });
+    expect(
+      resolveFilesystemReadAccess({ ...away, connection: { phase: "connected", error: null } }),
+    ).toMatchObject({ canReadFiles: false, isAway: false });
   });
 
   it("falls back to the orchestration grant on a server that predates filesystem:read", () => {
@@ -54,7 +70,7 @@ describe("filesystem read access", () => {
         session: { authenticated: true, scopes: [AuthOrchestrationReadScope], auth: {} },
         sessionError: null,
       }),
-    ).toEqual({ canReadFiles: true, isPending: false, error: null });
+    ).toEqual({ canReadFiles: true, isAway: false, isPending: false, error: null });
   });
 });
 

@@ -45,11 +45,12 @@ it.effect(
       assert.equal(result.code, 1);
       assert.equal(calls.length, 1);
       assert.deepEqual(calls[0]!.args, ["exec", "--cloud", "--json", "-m", "small", "-"]);
-      assert.equal(calls[0]!.stdin, "hello");
+      assert.match(calls[0]!.stdin!, /^hello\n\n.*apply_patch/);
       assert.isFalse(yield* fs.exists(calls[0]!.cwd!));
       yield* run(runner, { ...input, resume: "thread" });
       assert.equal(lookups, 1);
       assert.equal(calls[1]!.cwd, "/parent");
+      assert.equal(calls[1]!.stdin, calls[0]!.stdin);
       assert.deepEqual(calls[1]!.args, ["exec", "--cloud", "--json", "resume", "thread", "-"]);
     }).pipe(Effect.provide(NodeServices.layer)),
 );

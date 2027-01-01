@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as LinkedFiles from "../linkedFiles.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { matchOrigin, repositoryFolder } from "../mcp/cloudOffload.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -359,9 +360,15 @@ export const layerFromProjectStore: Layer.Layer<
           );
         // Resolve the effective working folder before looking up its credentials.
         // An isolated thread gets only the credentials its policy granted.
-        const [workspace, isolated] = yield* Effect.all(
+        const [workspace, linkedFiles, isolated] = yield* Effect.all(
           [
             readWorkspace,
+            // A cloud thread cannot open them; its transport sends the shared ones' text.
+            route === undefined
+              ? LinkedFiles.local(settings.linkedFiles).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                )
+              : Effect.succeed([]),
             instance === undefined
               ? Effect.succeed(false)
               : (threadIsolation.isolates?.({
@@ -422,6 +429,15 @@ export const layerFromProjectStore: Layer.Layer<
           (withRoot.folders.length === 0 && withRoot.extraRoots.length === 0)
             ? {}
             : { workspace: withRoot }),
+          ...(linkedFiles.length === 0
+            ? {}
+            : {
+                linkedFiles: linkedFiles.map(({ label, path, shareWithCloud }) => ({
+                  label,
+                  path,
+                  shareWithCloud,
+                })),
+              }),
           ...(Object.keys(environment).length === 0 ? {} : { environment }),
         });
       }),

@@ -10,8 +10,9 @@ import type * as ProcessRunner from "../processRunner.ts";
 import {
   capacity,
   candidates,
+  cloudBrief,
   makePicker,
-  storageTargets,
+  writeTargets,
   reportedResources,
   planWork,
   excluded,
@@ -149,6 +150,15 @@ it.effect(
       assert.equal(result.offload.repository, "owner/repository");
       assert.equal(result.offload.base, sha);
       assert.equal(result.offload.resultBranch, "t3/offload/test");
+      const edit = cloudBrief("Edit a file", result.offload, { fileEdits: true });
+      assert.include(edit, "editorWritable");
+      assert.include(edit, "existing checkout directory");
+      assert.include(edit, "Return work this turn");
+      assert.include(edit, "git diff --binary " + sha);
+      assert.include(edit, "--no-index");
+      const build = cloudBrief("Build", result.offload, { storageMiB: 2048 });
+      assert.include(build, "Confirm shell writes and 2048 MiB");
+      assert.notInclude(cloudBrief("Read", result.offload), "T3_CAPACITY ");
       assert.equal(result.instanceId, primary.instanceId);
       remote = "c".repeat(40);
       assert.match((yield* Effect.flip(job)).message, /not on that GitHub branch/);
@@ -188,6 +198,25 @@ it("distributes overlapping calls before Git responds, then prefers the least bu
     pick([accounts[0]!], () => 9, primary.instanceId).providerInstanceId,
     primary.instanceId,
   );
+});
+
+it("accepts inline JSON from a native editor and counts only writable terminal space", () => {
+  const values = {
+    cpuCores: 4,
+    memoryMiB: 16384,
+    storageMiB: 29371,
+    writable: false,
+    editorWritable: true,
+  };
+  const json = JSON.stringify(values);
+  const inline = "T3_CAPACITY `" + json + "`";
+  const usable = { ...values, storageMiB: 0 };
+  assert.deepEqual(reportedResources(inline), usable);
+  assert.deepEqual(reportedResources("T3_CAPACITY " + json), usable);
+  assert.isUndefined(reportedResources(inline.slice(0, -1)));
+  assert.isUndefined(reportedResources(inline + " trailing"));
+  assert.isUndefined(reportedResources("Example " + inline));
+  assert.isUndefined(reportedResources(inline.replace("29371", "-1")));
 });
 
 it("plans additional sessions using recent per-worker reports, not duplicate or busy pools", () => {
@@ -242,10 +271,10 @@ it("plans additional sessions using recent per-worker reports, not duplicate or 
   const readOnly = { ...worker, resources: { ...resources, writable: false } };
   const unknown = { ...worker, resources: { ...resources, writable: null } };
   const targets = candidates([primary, second, claude], 1);
-  assert.deepEqual(storageTargets(targets, [readOnly, other]), [targets[2]]);
-  assert.deepEqual(storageTargets(targets, [readOnly]), targets.slice(1));
-  assert.deepEqual(storageTargets(targets, [unknown]), targets);
-  assert.deepEqual(storageTargets([targets[0]!], [readOnly, other]), []);
+  assert.deepEqual(writeTargets(targets, [readOnly, other], need), [targets[2]]);
+  assert.deepEqual(writeTargets(targets, [readOnly], need), targets.slice(1));
+  assert.deepEqual(writeTargets(targets, [unknown], need), targets);
+  assert.deepEqual(writeTargets([targets[0]!], [readOnly, other], need), []);
   assert.deepEqual(planWork({ cpuCores: 1 }, [readOnly], accounts).reuse, [worker.threadId]);
   assert.deepEqual(planWork(need, [readOnly], accounts).startOn, [second.instanceId]);
   assert.deepEqual(planWork(need, [readOnly, other], accounts).startOn, [
@@ -255,4 +284,30 @@ it("plans additional sessions using recent per-worker reports, not duplicate or 
   assert.equal(planWork(need, [readOnly], [primary.instanceId]).startNow, 0);
   assert.equal(planWork(need, [unknown], accounts).partitions, null);
   assert.equal(planWork(need, [unknown], accounts).startNow, 0);
+
+  // Both real Codex accounts could edit and read back files with a read-only shell.
+  const edits = { fileEdits: true };
+  const editor = {
+    ...readOnly,
+    resources: { ...readOnly.resources, storageMiB: 0, editorWritable: true },
+  };
+  const locked = { ...same, resources: { ...editor.resources, editorWritable: false } };
+  assert.deepEqual(
+    reportedResources("T3_CAPACITY " + JSON.stringify(editor.resources)),
+    editor.resources,
+  );
+  assert.deepEqual(planWork(edits, [editor], accounts).reuse, [editor.threadId]);
+  assert.deepEqual(planWork(edits, [other], accounts).reuse, [other.threadId]);
+  assert.deepEqual(planWork(edits, [locked], accounts).startOn, [primary.instanceId]);
+  assert.equal(planWork(edits, [readOnly], accounts).startNow, 0);
+  assert.equal(planWork(edits, [unknown], accounts).partitions, null);
+  assert.deepEqual(planWork({ ...edits, storageMiB: 1 }, [editor, other], accounts).reuse, [
+    other.threadId,
+  ]);
+  assert.deepEqual(writeTargets(targets, [editor, locked], edits), [targets[0]]);
+  assert.deepEqual(writeTargets(targets, [editor, locked], need), [targets[2]]);
+  assert.deepEqual(writeTargets([targets[0]!], [editor], need), []);
+  assert.deepEqual(writeTargets(targets, [readOnly, locked], edits), [targets[0], targets[2]]);
+  assert.deepEqual(writeTargets(targets, [editor, other], edits), [targets[0], targets[2]]);
+  assert.match(planWork(edits, [readOnly], accounts).probe, /editorWritable/);
 });

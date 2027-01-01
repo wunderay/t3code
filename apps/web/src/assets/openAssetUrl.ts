@@ -7,7 +7,7 @@ import { type AssetUrlState, useAssetUrlState, useShownImageAssetUrlState } from
 /**
  * {@link useAssetUrlState} for a file that is open: a dropped connection does not close it.
  * `reconnects` counts the times its URL came back since, as what had not finished loading by then
- * has to load again.
+ * has to load again. A saved copy counts as an outage, so the host's file replaces it.
  */
 export function useOpenAssetUrlState(
   environmentId: EnvironmentId | null,
@@ -17,9 +17,10 @@ export function useOpenAssetUrlState(
   const live = useAssetUrlState(environmentId, resource, revision);
   const assetUrl = useShownImageAssetUrlState(environmentId, resource, live);
   const [outage, setOutage] = useState({ isLost: false, reconnects: 0 });
-  if (!outage.isLost && live._tag !== "Success" && assetUrl._tag === "Success") {
+  const isLive = live._tag === "Success" && !live.saved;
+  if (!outage.isLost && !isLive && assetUrl._tag === "Success") {
     setOutage({ isLost: true, reconnects: outage.reconnects });
-  } else if (outage.isLost && live._tag === "Success" && !live.waiting) {
+  } else if (outage.isLost && isLive && !live.waiting) {
     setOutage({ isLost: false, reconnects: outage.reconnects + 1 });
   }
   return { assetUrl, reconnects: outage.reconnects };

@@ -27,9 +27,15 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { ProjectFaviconCache, ProjectFaviconTarget } from "../projectFaviconCache.ts";
 import * as AssetUrlMinter from "./assetUrlMinter.ts";
-import { resolveAssetUrl } from "./assetUrlMinter.ts";
+import { isSavedAssetUrl, resolveAssetUrl } from "./assetUrlMinter.ts";
 import * as ProjectFaviconUrls from "./projectFaviconUrls.ts";
-import { createEnvironmentQueryAtomFamily, createRuntimeCommand } from "./runtime.ts";
+import {
+  createEnvironmentQueryAtomFamily,
+  createRuntimeCommand,
+  environmentConnectionAtom,
+  isEnvironmentAway,
+} from "./runtime.ts";
+import { type SavedFileLookup, SavedFiles } from "./savedFiles.ts";
 
 const ASSET_URL_REFRESH_INTERVAL_MS = 30 * 60_000;
 const ASSET_URL_IDLE_TTL_MS = 60 * 60_000;
@@ -58,12 +64,15 @@ export type AssetUrlState =
       readonly imageDimensions?: AssetImageDimensions;
       readonly fileRevision?: string;
       readonly mcpAppDocumentProof?: string;
+      /** The URL opens this device's copy, not the host's file. */
+      readonly saved?: true;
     };
 
 export function blockedAssetUrlState(
   resource: AssetResource | null,
   fileAccess: {
     readonly canReadFiles: boolean;
+    readonly isAway: boolean;
     readonly isPending: boolean;
     readonly error: string | null;
   },
@@ -71,6 +80,7 @@ export function blockedAssetUrlState(
   if (
     resource === null ||
     fileAccess.canReadFiles ||
+    fileAccess.isAway ||
     (resource._tag !== "workspace-file" &&
       resource._tag !== "media-file" &&
       resource._tag !== "draft-workspace-file" &&
@@ -89,7 +99,9 @@ export function assetUrlStateFromResult(
   httpBaseUrl: string | null,
 ): AssetUrlState {
   if (result._tag === "Failure") return { _tag: "Failure" };
-  if (httpBaseUrl === null || result._tag !== "Success") return { _tag: "Loading" };
+  if (result._tag !== "Success") return { _tag: "Loading" };
+  const saved = isSavedAssetUrl(result.value.relativeUrl);
+  if (httpBaseUrl === null && !saved) return { _tag: "Loading" };
   const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
   if (url === null) return { _tag: "Failure" };
   return {
@@ -104,6 +116,7 @@ export function assetUrlStateFromResult(
     ...(result.value.mcpAppDocumentProof !== undefined
       ? { mcpAppDocumentProof: result.value.mcpAppDocumentProof }
       : {}),
+    ...(saved ? { saved } : {}),
   };
 }
 
@@ -132,6 +145,7 @@ export function isAssetUrlRefused(
 /**
  * The URL an image keeps showing. A dropped connection clears the route and fails the query, so
  * only an answer from the host replaces or removes it: the image on screen is already loaded.
+ * A saved copy does not replace it either.
  */
 export function retainShownAssetUrl(
   shown: ShownAssetUrl | null,
@@ -141,6 +155,7 @@ export function retainShownAssetUrl(
 ): ShownAssetUrl | null {
   const kept = shown?.key === key ? shown : null;
   if (state._tag === "Success") {
+    if (state.saved && kept !== null && !kept.state.saved) return kept;
     return kept !== null &&
       kept.state.url === state.url &&
       kept.state.expiresAt === state.expiresAt &&
@@ -159,12 +174,13 @@ export interface OpenAssetUrl {
 
 /**
  * The URL an open file uses. One minted again, as after a reconnect, replaces it only while the
- * file has not loaded, so what is on screen does not load a second time.
+ * file has not loaded, so what is on screen does not load a second time. The host's file always
+ * replaces a saved copy, which can be older.
  */
 export function retainLoadedAssetUrl(open: OpenAssetUrl, latest: string | null): OpenAssetUrl {
-  return latest === null || latest === open.url || open.isLoaded
-    ? open
-    : { url: latest, isLoaded: false };
+  if (latest === null || latest === open.url) return open;
+  const replacesSaved = open.url !== null && isSavedAssetUrl(open.url) && !isSavedAssetUrl(latest);
+  return open.isLoaded && !replacesSaved ? open : { url: latest, isLoaded: false };
 }
 
 type AssetUrlTarget = {
@@ -182,7 +198,8 @@ const KEEP_URL_MIN_LIFE_MS = 5 * 60_000;
 
 /**
  * A re-mint signs a new URL even when the file is unchanged, and a new URL reloads the image.
- * Keep the shown URL while the server reports the same file revision and it has time left.
+ * Keep the shown URL while the server reports the same file revision and it has time left. A
+ * saved copy and the host's file never stand in for each other: only one of them can be reached.
  */
 function keepUnchangedFile(
   shown: AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>,
@@ -194,6 +211,7 @@ function keepUnchangedFile(
     next._tag !== "Success" ||
     next.value.fileRevision === undefined ||
     next.value.fileRevision !== shown.value.fileRevision ||
+    isSavedAssetUrl(next.value.relativeUrl) !== isSavedAssetUrl(shown.value.relativeUrl) ||
     shown.value.expiresAt - now <= KEEP_URL_MIN_LIFE_MS
   ) {
     return next;
@@ -273,6 +291,15 @@ export function makeRevisionedAssetUrlFamily(
     family(JSON.stringify([target.environmentId, target.input.resource, target.revision]));
 }
 
+/** This device's copy of an asset. Null where none is ever kept, as in a client without storage. */
+const lookupSavedFile = Effect.fnUntraced(function* (
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+) {
+  const savedFiles = yield* Effect.serviceOption(SavedFiles);
+  return Option.isSome(savedFiles) ? yield* savedFiles.value.lookup(environmentId, resource) : null;
+});
+
 export function createAssetEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
     EnvironmentRegistry.EnvironmentRegistry | AssetUrlMinter.AssetUrlMinter | R,
@@ -321,6 +348,11 @@ export function createAssetEnvironmentAtoms<R, E>(
     staleTimeMs: ASSET_URL_REFRESH_INTERVAL_MS,
     idleTtlMs: ASSET_URL_IDLE_TTL_MS,
     refreshIntervalMs: ASSET_URL_REFRESH_INTERVAL_MS,
+    // The URL shown before opens nothing once its host is away.
+    whenAway: ({ environmentId, input }) =>
+      Effect.map(lookupSavedFile(environmentId, input.resource), (file) =>
+        file?.state === "saved" ? Option.some(file.asset) : Option.none(),
+      ),
     refreshTrigger: ({ input }) =>
       input.resource._tag === "media-file" ? localMediaEnvironment : undefined,
   });
@@ -341,8 +373,36 @@ export function createAssetEnvironmentAtoms<R, E>(
     );
   });
 
+  const savedFileFamily = Atom.family((key: string) => {
+    const [environmentId, resource] = JSON.parse(key) as readonly [EnvironmentId, AssetResource];
+    const isAway = Atom.make((get) => {
+      const connection = AsyncResult.getOrElse(
+        get(environmentConnectionAtom(runtime, environmentId)),
+        () => null,
+      );
+      return connection !== null && isEnvironmentAway(connection[0]);
+    });
+    const file = runtime.atom(
+      (get): Effect.Effect<SavedFileLookup | null> =>
+        get(isAway) ? lookupSavedFile(environmentId, resource) : Effect.succeed(null),
+      { initialValue: null },
+    );
+    return Atom.make((get) => AsyncResult.getOrElse(get(file), () => null)).pipe(
+      Atom.withLabel(`environment-data:assets:saved-file:${key}`),
+    );
+  });
+
   return {
     createUrl,
+    /** What this device holds of a file, for a notice in its viewer. Null while the host is there. */
+    savedFile: (target: AssetUrlTarget) =>
+      savedFileFamily(JSON.stringify([target.environmentId, target.input.resource])),
+    /** The same as a one-off, for a viewer whose URL failed to load. */
+    lookupSavedFile: createRuntimeCommand(runtime, {
+      label: "environment-data:assets:lookup-saved-file",
+      execute: ({ environmentId, input }: AssetUrlTarget) =>
+        lookupSavedFile(environmentId, input.resource),
+    }),
     createUrls: (target: {
       readonly environmentId: EnvironmentId;
       readonly resources: ReadonlyArray<AssetResource>;
@@ -423,6 +483,7 @@ export function createProjectFaviconUrlAtomFamily<R, E>(input: {
   );
 }
 
-export { resolveAssetUrl } from "./assetUrlMinter.ts";
+export { isSavedAssetUrl, resolveAssetUrl, savedPageUrl } from "./assetUrlMinter.ts";
 export * as AssetUrlMinter from "./assetUrlMinter.ts";
 export * as ProjectFaviconUrls from "./projectFaviconUrls.ts";
+export * as SavedFiles from "./savedFiles.ts";

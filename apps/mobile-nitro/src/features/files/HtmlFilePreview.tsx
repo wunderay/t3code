@@ -7,6 +7,7 @@ import { useUnloadedAssetUrl } from "../../state/assets.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { useUnadjustedBottomInset } from "../../ui/bottomInsets.ts";
+import { usePageSource } from "../../ui/savedPage.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { WebView } from "../../ui/WebView.tsx";
 import { ListMessage } from "../forge/ForgeUI.tsx";
@@ -24,7 +25,7 @@ function HtmlPage(props: {
   const theme = useTheme();
   const m = useMessages();
   const bottomInset = useUnadjustedBottomInset();
-  const { url } = props;
+  const source = usePageSource(props.url);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [generation, setGeneration] = useState(0);
@@ -67,10 +68,10 @@ function HtmlPage(props: {
 
   return (
     <View layout={{ flex: 1, paddingBottom: bottomInset }} style={{ background: theme.screen }}>
-      {url === null ? null : (
+      {source === null ? null : (
         <WebView
           key={generation}
-          source={{ url }}
+          source={source}
           opensLinksExternally
           onLoadEnd={() => {
             // Android ends a load that failed as well.

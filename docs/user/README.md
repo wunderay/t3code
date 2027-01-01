@@ -93,6 +93,7 @@ Git authenticates to the sandbox proxy with the launch's own credentials. A priv
 - [Settings and project overrides](./project-settings.md) — Scope inheritance, pinning/archiving projects, worktree cleanup, scheduled tasks, and webhooks.
 - [Project configuration (`t3.json`) and actions](./t3-json.md) — Checked-in repo config, setup/dev/settle scripts, and schema reference.
 - [Cloud offload](./cloud-offload.md) — Run independent work on Codex or Claude Code cloud and collect the results in the original thread.
+- [Linked files](./linked-files.md) — Names and terms of your own that agents can look up in any thread.
 - [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom worktree layouts.
 - [Workflows](./workflows.md) — Durable multi-stage TypeScript workflows (Labs) with schedules, webhooks, and approvals.
 - [Text generation models](./text-generation.md) — Fast/cheap API models for titles, commits, PR descriptions, and voice cleanup.

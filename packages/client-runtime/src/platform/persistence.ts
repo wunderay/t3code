@@ -135,6 +135,8 @@ export class EnvironmentCacheStore extends Context.Service<
     readonly saveThread: (
       environmentId: EnvironmentId,
       snapshot: OrchestrationV2ThreadDetailSnapshot,
+      /** Read only if the live projection is too large to encode. */
+      latestPage?: Effect.Effect<OrchestrationV2ThreadDetailSnapshot | undefined>,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
     /**
      * Saves a copy fetched for a thread this client holds no state for. It writes only while

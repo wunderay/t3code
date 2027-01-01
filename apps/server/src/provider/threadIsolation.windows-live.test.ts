@@ -140,6 +140,17 @@ const moved = tried(() => fs.renameSync(git, git + "-moved"));
 process.stdout.write("MOVES made " + made + ", git " + moved + ", hook " + hook + "\n");
 `;
 
+/** Says what it could read of a file, of the one beside it and of the folder they lie in. */
+const READ = String.raw`
+const fs = require("node:fs");
+const [file, beside, folder] = process.argv.slice(2);
+const tried = (act) => { try { return "ok:" + act(); } catch (error) { return "denied:" + error.code; } };
+process.stdout.write("READS " + tried(() => fs.readFileSync(file, "utf8")) +
+  ", write " + tried(() => fs.writeFileSync(file, "x")) +
+  ", beside " + tried(() => fs.readFileSync(beside, "utf8")) +
+  ", folder " + tried(() => fs.readdirSync(folder)) + "\n");
+`;
+
 const hostEnv: NodeJS.ProcessEnv = { ...process.env };
 const say = (text: string) => Effect.log(`[srt-win live] ${text}`);
 
@@ -605,6 +616,48 @@ describe.skipIf(!live)(
         yield* isolation.release("edited");
         yield* settles(() => !/srt-sandbox:(?!\(DENY\))/i.test(icacls(extra)));
         assert.match(yield* session("after", 0), /WRITES first denied:\w+, last denied:/);
+        yield* isolation.release("after");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
+    it.live("lets a sandbox read a linked file, also once replaced, and nothing beside it", () =>
+      Effect.gen(function* () {
+        const { isolation, home, cwd, keyVariable } = yield* windowsHost("claude");
+        const folder = NodePath.join(home, "linked");
+        const linked = NodePath.join(folder, "names");
+        const beside = NodePath.join(folder, "private");
+        const script = NodePath.join(cwd, "read.cjs");
+        NodeFS.mkdirSync(folder);
+        NodeFS.writeFileSync(linked, "first");
+        NodeFS.writeFileSync(beside, "secret");
+        NodeFS.writeFileSync(script, READ);
+        const session = (key: string) =>
+          Effect.gen(function* () {
+            const launch = yield* isolation.wrap({
+              provider: "claude",
+              command: process.execPath,
+              args: [...NODE_KEEPS_PATHS, script, linked, beside, folder],
+              cwd,
+              env: { PATH: hostEnv.PATH ?? "", [keyVariable]: SECRET_VALUE },
+              folders: [linked],
+              key,
+              thread: `thread-${key}`,
+            });
+            assert.strictEqual(launch?.backend, "srt");
+            const ran = yield* runToEnd(launch!.command, launch!.args, cwd, launch!.env);
+            yield* say(`linked: ${key} ${ran.stdout.trim()} ${ran.stderr.trim()}`);
+            return ran.stdout;
+          });
+        const only = (text: string) =>
+          new RegExp(`READS ok:${text}, write denied:\\w+, beside denied:\\w+, folder denied:\\w+`);
+        assert.match(yield* session("before"), only("first"));
+        // As git replaces a file, while the first session still holds the one before.
+        NodeFS.writeFileSync(`${linked}-new`, "second");
+        NodeFS.renameSync(`${linked}-new`, linked);
+        assert.match(yield* session("after"), only("second"));
+        assert.notInclude(icacls(beside).toLowerCase(), "srt-sandbox");
+        assert.notInclude(icacls(folder).toLowerCase(), "srt-sandbox");
+        yield* isolation.release("before");
         yield* isolation.release("after");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );

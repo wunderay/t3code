@@ -13,7 +13,21 @@ export const ASSET_URL_MAX_IN_FLIGHT = 6;
 
 const requestAssetUrl = (input: AssetCreateUrlInput) => request(WS_METHODS.assetsCreateUrl, input);
 
-export function resolveAssetUrl(httpBaseUrl: string, relativeUrl: string): string | null {
+/** Whether an asset URL opens a copy on this device. */
+export const isSavedAssetUrl = (url: string) => /^(?:blob|data|file):/.test(url);
+
+/** The address a saved page gets as text. With its file: URL it could read the files beside it. */
+export const savedPageUrl = (url: string) =>
+  `https://page-${url
+    .split("/")
+    .at(-1)!
+    .replace(/[^a-z0-9]/gi, "")
+    .slice(0, 50)}.invalid/`.toLowerCase();
+
+/** Null without the host's base URL, except for a copy on this device. */
+export function resolveAssetUrl(httpBaseUrl: string | null, relativeUrl: string): string | null {
+  if (isSavedAssetUrl(relativeUrl)) return relativeUrl;
+  if (httpBaseUrl === null) return null;
   try {
     return new URL(relativeUrl, httpBaseUrl).toString();
   } catch {

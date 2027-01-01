@@ -65,6 +65,7 @@ import { SettingField } from "./components/SettingField";
 import { coordinatorInText } from "@t3tools/contracts/coordinator";
 import { StorageCleanupSection } from "./components/StorageCleanupSection";
 import { CloudSessionsSection } from "./components/CloudSessionsSection";
+import { LinkedFilesSection } from "./components/LinkedFilesSection";
 import { ThreadIsolationSection } from "./components/ThreadIsolationSection";
 import { ListSection } from "../../components/ui/ListSection";
 import { SkeletonRows } from "../../components/ui/Loading";
@@ -597,6 +598,15 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   ? null
                   : selectedTargets.map((target) => (
                       <ThreadIsolationSection
+                        key={target.environmentId}
+                        target={target}
+                        showLabel={selectedTargets.length > 1}
+                      />
+                    ))}
+                {projectSelected
+                  ? null
+                  : selectedTargets.map((target) => (
+                      <LinkedFilesSection
                         key={target.environmentId}
                         target={target}
                         showLabel={selectedTargets.length > 1}

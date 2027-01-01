@@ -308,6 +308,8 @@ export async function downloadAttachmentForPreview(input: {
           );
         await cached.file.write(Uint8Array.from(bytes));
       }
+    } else if (/^(file|content):/.test(input.url)) {
+      await new File(input.url).copy(cached.file);
     } else {
       await File.downloadFileAsync(input.url, cached.file, { signal: input.signal });
     }

@@ -24,8 +24,10 @@ export function buildRuntimeInstructions(runtime: {
   readonly reasoningEffort?: string | undefined;
   /** False when the session's system prompt already carries the linking instructions. */
   readonly pullRequestLinking?: boolean;
-  /** Adds the folder list of a multi-folder thread. */
-  readonly runtimePolicy?: Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace"> | undefined;
+  /** Adds the folder list of a multi-folder thread and the linked files. */
+  readonly runtimePolicy?:
+    | Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace" | "linkedFiles">
+    | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -44,7 +46,8 @@ export function buildRuntimeInstructions(runtime: {
     runtime.pullRequestLinking === false
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  const files = buildLinkedFilesInstructions(runtime.runtimePolicy);
+  return [linked + feedback, workspace, files].filter((part) => part !== "").join("\n\n");
 }
 
 const isUnnamedSetting = (value: string) => /^(auto|default)$/i.test(value);
@@ -54,7 +57,7 @@ function toSingleLine(value: string): string {
 }
 
 // Codex truncates context entries over 4,000 bytes, and this block is sent as its own entry.
-const WORKSPACE_INSTRUCTIONS_MAX_BYTES = 3_600;
+const LIST_INSTRUCTIONS_MAX_BYTES = 3_600;
 const FOLDER_NAME_MAX_LENGTH = 64;
 // Control characters and Unicode line separators would let a name or path add lines.
 const LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
@@ -94,8 +97,16 @@ export function buildWorkspaceInstructions(
     (folder) =>
       `- ${folderLabel(folder.name)} (${folder.isGitRepository ? "Git repository" : "folder"}): ${folderPath(folder.path)}`,
   );
-  // Reserve room for the line that counts folders left out.
-  let budget = WORKSPACE_INSTRUCTIONS_MAX_BYTES - byteLength([...head, ...tail].join("\n")) - 32;
+  return boundedList(head, entries, tail);
+}
+
+function boundedList(
+  head: ReadonlyArray<string>,
+  entries: ReadonlyArray<string>,
+  tail: ReadonlyArray<string>,
+): string {
+  // Reserve room for the line that counts entries left out.
+  let budget = LIST_INSTRUCTIONS_MAX_BYTES - byteLength([...head, ...tail].join("\n")) - 32;
   const shown: Array<string> = [];
   for (const entry of entries) {
     budget -= byteLength(entry) + 1;
@@ -105,5 +116,30 @@ export function buildWorkspaceInstructions(
   const hidden = entries.length - shown.length;
   return [...head, ...shown, ...(hidden > 0 ? [`- Not listed: ${hidden} more`] : []), ...tail].join(
     "\n",
+  );
+}
+
+/** A linked file's label in text for an agent, where it cannot close a block or its attribute. */
+export const linkedFileLabel = (label: string) => folderLabel(label.replaceAll('"', " "));
+
+/** Names the owner's linked files, which the agent reads itself. Empty without any. */
+export function buildLinkedFilesInstructions(
+  runtimePolicy: Pick<ProviderAdapterRuntimePolicy, "linkedFiles"> | undefined,
+): string {
+  const files = runtimePolicy?.linkedFiles ?? [];
+  if (files.length === 0) return "";
+  return boundedList(
+    [
+      "<linked_files>",
+      "The user's own reference files. When their message uses a name or term one may define, read that file before you act on it, and do not guess. Otherwise leave them alone.",
+      ...(files.every((file) => file.shareWithCloud)
+        ? []
+        : ["Never put the text or path of one marked local in a task for a cloud agent."]),
+    ],
+    files.map(
+      (file) =>
+        `- ${linkedFileLabel(file.label)}${file.shareWithCloud ? "" : " (local)"}: ${folderPath(file.path)}`,
+    ),
+    ["</linked_files>"],
   );
 }

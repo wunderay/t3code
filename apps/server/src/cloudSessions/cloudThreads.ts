@@ -15,6 +15,8 @@ export const CloudThread = Schema.Struct({
   threadId: Schema.optionalKey(ThreadId),
   providerInstanceId: Schema.optionalKey(ProviderInstanceId),
   cursor: Schema.optionalKey(Schema.String),
+  /** Digest of the linked files' text it was last sent, so only a change is sent again. */
+  linkedFiles: Schema.optionalKey(Schema.String),
   sessionId: Schema.String,
   url: Schema.String,
   title: Schema.String,

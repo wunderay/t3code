@@ -2,6 +2,7 @@ import {
   ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION,
   COMPACT_THREAD_CACHE_SCHEMA_VERSION,
   type ConnectionPersistenceError,
+  SavedFileStorage,
   StoredOrchestrationThreadSnapshot,
 } from "@t3tools/client-runtime/platform";
 import {
@@ -30,7 +31,19 @@ import * as MobileDatabase from "../persistence/mobile-database";
 import { setListScrolling } from "../lib/list-scroll-activity";
 import * as EnvironmentCacheStore from "./environment-cache-store";
 
-const make = () => EnvironmentCacheStore.make(async (text) => text);
+const make = () =>
+  EnvironmentCacheStore.make(async (text) => text).pipe(
+    Effect.provideService(
+      SavedFileStorage,
+      SavedFileStorage.of({
+        updateIndex: (change) => Effect.sync(() => change(null)),
+        download: () => Effect.die("unused"),
+        remove: () => Effect.void,
+        url: () => Effect.succeed(null),
+        read: () => Effect.succeed(null),
+      }),
+    ),
+  );
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 const PROJECT_ID = ProjectId.make("project-1");

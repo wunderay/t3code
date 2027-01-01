@@ -452,4 +452,31 @@ describe("cooperative thread cache encoding", () => {
       }
     }),
   );
+
+  it.effect("falls back to a current bounded page only when the live thread outgrows storage", () =>
+    Effect.gen(function* () {
+      const small = stored(projectionWith(4));
+      const large = stored(projectionWith(200));
+      const active = { ...large, snapshot: { ...large.snapshot, eventLogId: "live" } };
+      const page = {
+        ...small.snapshot,
+        eventLogId: "live",
+        historyCursor: "earlier",
+        hasMoreHistory: true,
+      };
+      for (const format of ["full", "compact"] as const) {
+        const encode = makeStoredThreadSnapshotEncoder({ format, maxJsonLength: 32_000 });
+        expect(Option.isSome(yield* encode(small, Effect.die("unexpected fetch")))).toBe(true);
+        const raw = Option.getOrThrow(yield* encode(active, Effect.succeed(page)));
+        expect((yield* decodeStoredThreadSnapshot(raw)).snapshot).toEqual(page);
+        for (const stale of [
+          { ...page, snapshotSequence: 6 },
+          { ...page, eventLogId: "old" },
+          active.snapshot,
+        ]) {
+          expect(Option.isNone(yield* encode(active, Effect.succeed(stale)))).toBe(true);
+        }
+      }
+    }),
+  );
 });

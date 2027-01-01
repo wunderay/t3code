@@ -1028,6 +1028,34 @@ export const ServerProcessDiagnosticsEntry = Schema.Struct({
 });
 export type ServerProcessDiagnosticsEntry = typeof ServerProcessDiagnosticsEntry.Type;
 
+export const DiskUsage = Schema.Struct({
+  totalBytes: Schema.Number,
+  agentBytes: Schema.NullOr(Schema.Number),
+  partial: Schema.Boolean,
+  groups: Schema.Array(
+    Schema.Struct({
+      category: Schema.Literals([
+        "app",
+        "projects",
+        "worktrees",
+        "database",
+        "logs",
+        "agents",
+        "terminal",
+        "attachments",
+        "browser",
+        "cache",
+        "scratch",
+        "workflows",
+        "other",
+      ]),
+      bytes: Schema.Number,
+      entries: Schema.Array(Schema.Struct({ path: Schema.String, bytes: Schema.Number })),
+    }),
+  ),
+});
+export type DiskUsage = typeof DiskUsage.Type;
+
 export const ServerProcessDiagnosticsResult = Schema.Struct({
   serverPid: PositiveInt,
   readAt: Schema.DateTimeUtc,
@@ -1251,6 +1279,14 @@ export class ThreadIsolationSetUpError extends Schema.TaggedError<ThreadIsolatio
     return this.detail;
   }
 }
+
+/** `tooLarge`: shared, but its text does not fit what a cloud thread gets. */
+export const LinkedFileState = Schema.Struct({
+  path: Schema.String,
+  state: Schema.Literals(["ready", "unreadable", "tooLarge"]),
+});
+export type LinkedFileState = typeof LinkedFileState.Type;
+
 /** The boolean `T3CODE_FEATURE_FLAGS` a server started with. Unset flags are off. */
 export const ServerFeatureFlags = Schema.Struct({
   secretProviders: Schema.optionalKey(Schema.Boolean),

@@ -175,6 +175,7 @@ it("retries a failed image once its URI comes back through null", async () => {
 });
 
 it("still renders an SVG whose stylesheet the CSS middleware cannot apply", async () => {
+  const { inlineStyles } = await import("react-native-svg/css");
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const css = '@namespace svg "http://www.w3.org/2000/svg"; svg|rect { stroke: red }';
   const xml = `<svg width="100" height="50"><style>${css}</style><rect width="100"/></svg>`;
@@ -213,6 +214,7 @@ it("still renders an SVG whose stylesheet the CSS middleware cannot apply", asyn
       ),
     );
     await vi.waitFor(() => expect(parse).toHaveBeenLastCalledWith(xml));
+    expect(parse).toHaveBeenNthCalledWith(1, xml, inlineStyles);
     expect(container.textContent).not.toContain("Image unavailable");
   } finally {
     await act(async () => root.unmount());

@@ -344,6 +344,28 @@ it.effect(
   },
 );
 
+it.effect("gives a local thread the linked files that exist, by their real paths", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* fs.makeTempDirectoryScoped({ prefix: "linked-files-" });
+    const names = path.join(folder, "names.txt");
+    yield* fs.writeFileString(names, "Marlowe = reviewer");
+    const linkedFiles = [
+      { label: "Team names", path: names, shareWithCloud: false },
+      { label: "Gone", path: path.join(folder, "gone.txt"), shareWithCloud: true },
+    ];
+    const resolved = yield* Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
+      return yield* policy.resolve({ thread, modelSelection });
+    }).pipe(Effect.provide(layerWithPolicy(undefined, { settings: { linkedFiles } })));
+    assert.deepEqual(resolved.linkedFiles, [
+      { label: "Team names", path: yield* fs.realPath(names), shareWithCloud: false },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("keeps the checkout's GitHub token out of a sandboxed thread", () => {
   const agentEnvironment = Layer.succeed(
     AgentSourceControlEnvironment.AgentSourceControlEnvironment,

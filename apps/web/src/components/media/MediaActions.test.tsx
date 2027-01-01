@@ -30,7 +30,10 @@ vi.mock("../../hooks/useCopyToClipboard", () => ({ writeTextToClipboard: state.c
 vi.mock("../../localApi", () => ({
   readLocalApi: () => ({ contextMenu: { show: state.showMenu } }),
 }));
-vi.mock("../../state/assets", () => ({ assetEnvironment: { createUrl: {} } }));
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("../../state/assets", () => ({
+  assetEnvironment: { createUrl: {}, savedFile: () => null },
+}));
 vi.mock("../../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => state.mint }));
 vi.mock("../../state/session", () => ({
   environmentSession: { sessionStateAtom: (environmentId: string) => environmentId },

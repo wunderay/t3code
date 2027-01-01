@@ -4195,16 +4195,20 @@ const make = Effect.gen(function* () {
             });
             const active = (id: string) =>
               subagents.filter((s) => s.providerInstanceId === id && s.result === null).length;
-            const destinations = input.offload?.storageMiB
-              ? CloudOffload.storageTargets(
-                  eligible,
-                  yield* cloudWorkers(parent.thread, offloadSettings, eligible),
-                )
-              : eligible;
+            const destinations =
+              input.offload?.storageMiB || input.offload?.fileEdits
+                ? CloudOffload.writeTargets(
+                    eligible,
+                    yield* cloudWorkers(parent.thread, offloadSettings, eligible),
+                    input.offload,
+                  )
+                : eligible;
             if (!destinations.length)
               return yield* failure(
                 "invalid_request",
-                "These cloud workers reported no writable storage. Choose a different account or split out the read-only work.",
+                input.offload?.storageMiB
+                  ? "These cloud workers have no writable shell storage. Choose a verified build worker."
+                  : "These cloud workers cannot edit files. Choose a verified editor or request a patch in chat.",
               );
             const selected = pickCloudAccount(
               destinations,
@@ -4405,7 +4409,7 @@ const make = Effect.gen(function* () {
                 parentRunId: parentRun.id,
                 parentNodeId,
                 task: route?.offload
-                  ? CloudOffload.cloudBrief(taskPrompt(input), route.offload) +
+                  ? CloudOffload.cloudBrief(taskPrompt(input), route.offload, input.offload) +
                     "\n" +
                     CloudFiles.returnInstructions
                   : taskPrompt(input),

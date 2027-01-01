@@ -23,6 +23,7 @@ import {
   makeRunTurn,
 } from "../../cloudSessions/codexCloudExec.ts";
 import * as CloudThreads from "../../cloudSessions/cloudThreads.ts";
+import * as LinkedFiles from "../../linkedFiles.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 
 type Frame = { readonly id?: number | string; readonly method?: string; readonly params?: unknown };
@@ -35,6 +36,8 @@ interface ThreadState {
   readonly createdAt: number;
   name: string | null;
   cloudId: string | undefined;
+  /** Digest of the linked files' text it was last sent. */
+  linkedFiles: string | undefined;
   turn: { readonly id: string; readonly fiber: Fiber.Fiber<void> } | undefined;
 }
 
@@ -43,6 +46,8 @@ export interface CodexCloudAppServerInput {
   readonly threadId?: ThreadId;
   readonly offload?: boolean;
   readonly providerInstanceId?: ProviderInstanceId;
+  /** The linked files' text now; it goes with the first turn and again once it changes. */
+  readonly linkedFiles?: Effect.Effect<LinkedFiles.CloudText | undefined>;
   readonly runTurn: (
     input: Omit<CodexCloudTurnInput, "launch">,
   ) => Effect.Effect<
@@ -132,7 +137,7 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
     id: string,
     params: Record<string, unknown>,
     createdAt: number,
-    cloudId?: string,
+    stored?: CloudThreads.CloudThread,
   ) => {
     const known = threads.get(id);
     if (known) return known;
@@ -142,7 +147,8 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
       model: text(params.model) ?? "",
       createdAt,
       name: null,
-      cloudId,
+      cloudId: stored?.sessionId,
+      linkedFiles: stored?.linkedFiles,
       turn: undefined,
     };
     threads.set(id, state);
@@ -160,6 +166,7 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
     const items: Array<object> = [];
     let failure: string | undefined;
     let saved: Fiber.Fiber<void> | undefined;
+    const linked = yield* input.linkedFiles ?? Effect.undefined;
     const startedItems = new Set<string>();
     const item = (event: CodexExecEvent) => {
       const source = event.item;
@@ -290,8 +297,9 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
       else if (event.type === "item.started" || event.type === "item.completed") item(event);
       else if (event.type === "warning" && event.message)
         notify("warning", { threadId: state.id, message: event.message });
-      else if (event.type === "turn.failed") failure = event.error?.message;
-      else if (event.type === "error") failure = event.message;
+      else if (event.type === "turn.failed")
+        failure ??= event.error?.message ?? "Codex cloud failed.";
+      else if (event.type === "error") failure ??= event.message ?? "Codex cloud failed.";
     };
     const finish = (status: TurnStatus) =>
       Effect.map(seconds, (completedAt) => {
@@ -313,7 +321,7 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
     return yield* input
       .runTurn({
         cwd: state.cwd,
-        prompt,
+        prompt: LinkedFiles.withCloudText(prompt, linked, state.linkedFiles),
         resume: state.cloudId,
         model: state.model || undefined,
         effort,
@@ -326,7 +334,17 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
           if (code !== 0) failure ??= problem || `Codex exited with ${String(code)}.`;
           if (input.offload && state.cloudId === undefined)
             failure ??= "Codex did not provide a cloud session to resume.";
-          return finish(failure === undefined ? "completed" : "failed");
+          if (failure !== undefined) return finish("failed");
+          // A resume may omit thread.started, and a turn can still fail after that event.
+          if (!linked || linked.digest === state.linkedFiles) return finish("completed");
+          state.linkedFiles = linked.digest;
+          return input.threads.get(state.id, input.offload ? input.threadId : undefined).pipe(
+            Effect.flatMap((stored) =>
+              stored ? input.threads.put({ ...stored, linkedFiles: linked.digest }) : Effect.void,
+            ),
+            Effect.ignoreCause({ log: true }),
+            Effect.andThen(finish("completed")),
+          );
         }),
         Effect.catchCause(() => {
           failure ??= "Codex could not be run.";
@@ -342,7 +360,7 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
       .pipe(Effect.mapError(() => "Cannot read the saved Codex cloud session."));
     if (stored?.providerInstanceId && stored.providerInstanceId !== input.providerInstanceId)
       return yield* Effect.fail("This cloud session belongs to another Codex account.");
-    return stored?.sessionId;
+    return stored;
   });
 
   const request = Effect.fn("CodexCloudAppServer.request")(function* (
@@ -362,8 +380,8 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
         return { config: {}, origins: {} };
       case "thread/start": {
         const id = yield* random.uuidV4();
-        const sessionId = input.offload ? yield* storedSession(id) : undefined;
-        return opened(open(id, params, now, sessionId));
+        const stored = input.offload ? yield* storedSession(id) : undefined;
+        return opened(open(id, params, now, stored));
       }
       case "thread/resume":
       case "thread/read": {
@@ -478,6 +496,7 @@ export const make = Effect.fn("CodexCloudAppServer.make")(function* (
 export const makeFactory = Effect.fn("CodexCloudAppServer.makeFactory")(function* (input: {
   readonly stateDir: string;
   readonly launch: CodexCloudLaunch;
+  readonly linkedFiles?: Effect.Effect<LinkedFiles.CloudText | undefined>;
 }) {
   const runner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
   // Without one no thread can run in the cloud, so none is offered.
@@ -495,6 +514,7 @@ export const makeFactory = Effect.fn("CodexCloudAppServer.makeFactory")(function
     ) =>
       make({
         threads,
+        ...(input.linkedFiles === undefined ? {} : { linkedFiles: input.linkedFiles }),
         offload,
         threadId,
         providerInstanceId,

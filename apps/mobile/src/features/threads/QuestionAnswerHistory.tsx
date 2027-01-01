@@ -1,10 +1,14 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { UserInputAttachments } from "@t3tools/contracts/providerPolicy";
+import { isSavedAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { Image } from "expo-image";
 import { Pressable, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import type { getQuestionAnswerHistory } from "@t3tools/client-runtime/work-log/user-input";
+import { useGT } from "gt-react-native";
 import { AppText as Text } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
+import { shareLocalAttachment } from "../../lib/attachmentDownload";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { useAssetUrl } from "../../state/assets";
 
@@ -12,6 +16,7 @@ function AnswerFile(props: {
   environmentId: EnvironmentId;
   attachment: UserInputAttachments[string][number];
 }) {
+  const gt = useGT();
   const resource = { _tag: "attachment", attachmentId: props.attachment.id } as const;
   const url = useAssetUrl(props.environmentId, resource);
   return (
@@ -20,7 +25,13 @@ function AnswerFile(props: {
       accessibilityLabel={props.attachment.name}
       disabled={!url}
       onPress={() => {
-        if (url) void tryOpenExternalUrl(url);
+        if (!url) return;
+        if (!isSavedAssetUrl(url)) return void tryOpenExternalUrl(url);
+        void shareLocalAttachment({
+          uri: url,
+          attachment: props.attachment,
+          signal: new AbortController().signal,
+        }).catch(() => Dialog.alert(gt`Could not open attachment`));
       }}
       className="gap-1"
     >

@@ -24,6 +24,8 @@ import {
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
   storedThreadIsOlderThan,
+  SavedFileStorage,
+  clearSavedFiles,
 } from "@t3tools/client-runtime/platform";
 import { TokenStore } from "@t3tools/client-runtime/authorization";
 import { getMessages, msg } from "gt-react";
@@ -53,6 +55,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
+import { savedFileStorage } from "./savedFileStorage";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 
 const DATABASE_NAME = "t3code:connection-runtime";
@@ -837,8 +840,8 @@ export const layer = Layer.effectContext(
       format: "full",
       yieldToHost: yieldToBrowserTask,
     });
-    const encodeStoredThreadSnapshot = (stored: Parameters<typeof encodeThreadText>[0]) =>
-      encodeThreadText(stored).pipe(
+    const encodeStoredThreadSnapshot = (...input: Parameters<typeof encodeThreadText>) =>
+      encodeThreadText(...input).pipe(
         Effect.flatMap((text) => Effect.transposeOption(Option.map(text, packThread))),
       );
     const threadWriteOrder = makeThreadCacheWriteOrder();
@@ -1109,16 +1112,19 @@ export const layer = Layer.effectContext(
         },
       ),
       saveThread: Effect.fn("storage.saveThread")(
-        function* (environmentId, snapshot) {
+        function* (environmentId, snapshot, latestPage) {
           const threadId = snapshot.projection.thread.id;
           const key = threadCacheKey(environmentId, threadId);
           yield* threadWriteOrder.save(environmentId, threadId, (isLatest) =>
             Effect.gen(function* () {
-              const encoded = yield* encodeStoredThreadSnapshot({
-                environmentId,
-                threadId,
-                snapshot,
-              }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
+              const encoded = yield* encodeStoredThreadSnapshot(
+                {
+                  environmentId,
+                  threadId,
+                  snapshot,
+                },
+                latestPage,
+              ).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
               if (!isLatest()) return;
               // An older copy of a thread now too large to keep would paint stale on reopen.
               yield* Option.match(encoded, {
@@ -1245,6 +1251,9 @@ export const layer = Layer.effectContext(
         return Effect.all(
           [
             Effect.promise(() => projectFaviconCache.clearEnvironment(environmentId)),
+            clearSavedFiles(environmentId).pipe(
+              Effect.provideService(SavedFileStorage, savedFileStorage),
+            ),
             removeDatabaseValue(database, SHELL_STORE_NAME, environmentId),
             removeDatabaseValuesInRange(
               database,
@@ -1303,6 +1312,7 @@ export const layer = Layer.effectContext(
       Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),
       Context.add(TokenStore.RemoteDpopAccessTokenStore, remoteTokenStore),
       Context.add(Persistence.EnvironmentCacheStore, cacheStore),
+      Context.add(SavedFileStorage, savedFileStorage),
       Context.add(ThreadTriageOutboxStore, browserThreadTriageOutboxStore),
       Context.add(EnvironmentQueryStore, queryStore),
     );

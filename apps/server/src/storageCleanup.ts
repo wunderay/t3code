@@ -48,6 +48,9 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import type { DiskUsage } from "@t3tools/contracts/server";
+import { resolveEntryPath } from "./cli/invocation.ts";
+import { applicationDirectory, scanDiskUsage } from "./diskUsage.ts";
 import * as ServerConfig from "./config.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
@@ -459,6 +462,7 @@ export function storageCleanupPullRequestMerged(
 export class StorageCleanup extends Context.Service<
   StorageCleanup,
   {
+    readonly diskUsage: Effect.Effect<DiskUsage, ServerSettingsError>;
     readonly runNow: Effect.Effect<StorageCleanupReport, ServerSettingsError>;
     readonly latestReport: Effect.Effect<StorageCleanupReport | null>;
     readonly reports: Stream.Stream<StorageCleanupReport | null>;
@@ -4529,7 +4533,78 @@ const make = Effect.gen(function* () {
     );
   });
   yield* start();
+  const diskUsage = Effect.gen(function* () {
+    const settings = yield* settingsService.getSettings;
+    const managed = managedWorktreesDirectories(
+      settings,
+      config.worktreesDir,
+      path,
+      yield* HostProcess.HomeDirectory,
+    );
+    const projects = yield* projectStore.listShells().pipe(Effect.orElseSucceed(() => null));
+    const bindings = yield* projections
+      .getThreadWorktreePaths({ includeArchived: true })
+      .pipe(Effect.orElseSucceed(() => null));
+    const external = new Set(
+      (bindings ?? [])
+        .map((b) => b.worktreePath)
+        .filter((tree) => path.isAbsolute(tree) && !managed.some((root) => inside(root, tree)))
+        .map(pathKey),
+    );
+    const worktrees: string[] = [];
+    if (external.size) {
+      for (const project of projects ?? []) {
+        const listed = yield* git
+          .listWorktreePaths(project.workspaceRoot)
+          .pipe(Effect.orElseSucceed((): string[] => []));
+        for (const tree of listed) {
+          if (external.delete(pathKey(tree)) && pathKey(tree) !== pathKey(project.workspaceRoot))
+            worktrees.push(tree);
+        }
+        if (!external.size) break;
+      }
+    }
+    const agentBytes = yield* sql<{ bytes: number }>`
+      SELECT COALESCE(SUM(octet_length(payload_json)), 0) AS bytes
+      FROM orchestration_v2_projection_turn_items
+      WHERE type IN ('assistant_message','reasoning','command_execution','dynamic_tool','subagent','proposed_plan','file_change')
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.map((rows) => rows[0]?.bytes ?? null),
+      Effect.orElseSucceed(() => null),
+    );
+    const entry = yield* resolveEntryPath.pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+    );
+    const resolved = entry
+      ? yield* fs.realPath(entry).pipe(Effect.orElseSucceed(() => entry))
+      : null;
+    const application =
+      resolved && (yield* HostProcess.IsExecutable)
+        ? resolved
+        : applicationDirectory(resolved ?? undefined);
+    return yield* Effect.promise((signal) =>
+      scanDiskUsage(
+        {
+          baseDir: config.baseDir,
+          application,
+          projects: (projects ?? []).flatMap((project) => [
+            project.workspaceRoot,
+            ...(project.trackedFolders ?? []).map((folder) => folder.path),
+          ]),
+          managed,
+          worktrees,
+          agentBytes,
+          partial: projects === null || bindings === null || external.size > 0,
+        },
+        signal,
+      ),
+    );
+  });
   return StorageCleanup.of({
+    // Concurrent readers share the walk, but a rescan always sees new files.
+    diskUsage: yield* Effect.cachedWithTTL(diskUsage, 0),
     runNow,
     latestReport: SubscriptionRef.get(reportRef),
     reports: SubscriptionRef.changes(reportRef),

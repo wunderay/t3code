@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream";
 import { cloudPrompts, cloudSessions } from "./claudeProviderCard.ts";
 import * as ClaudeCloudClient from "../../cloudSessions/claudeCloudClient.ts";
 import * as CloudThreads from "../../cloudSessions/cloudThreads.ts";
+import * as LinkedFiles from "../../linkedFiles.ts";
 import { makeSessionReader } from "../../coordinator/cloud/claudeCloud.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import {
@@ -128,6 +129,8 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
   readonly branch?: string;
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly environment?: { readonly id: string; readonly kind?: string | null | undefined };
+  /** The linked files' text now; it goes with the first message and again once it changes. */
+  readonly linkedFiles?: Effect.Effect<LinkedFiles.CloudText | undefined>;
   readonly client: ClaudeCloudClient.ClaudeCloudClient;
   readonly threads: CloudThreads.CloudThreads;
   readonly readToken: Effect.Effect<string | undefined>;
@@ -390,7 +393,12 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
     message: SDKUserMessage,
     onQueued?: () => void,
   ) {
-    const text = promptText(message);
+    const own = promptText(message);
+    // Anything after a slash command would be its argument, so the text waits for a later message.
+    const linked = own.trimStart().startsWith("/")
+      ? undefined
+      : yield* input.linkedFiles ?? Effect.undefined;
+    const text = LinkedFiles.withCloudText(own, linked, session?.linkedFiles);
     const prompt = { text, uuid: message.uuid };
     if (session) {
       pending.push(prompt);
@@ -402,15 +410,25 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
         ),
         Effect.mapError(runnerError("cloudSend")),
       );
+      if (text !== own && linked !== undefined) {
+        session = { ...session, linkedFiles: linked.digest };
+        yield* input.threads.put(session).pipe(Effect.ignoreCause({ log: true }));
+      }
     } else {
       const created = yield* input.client
         .create({
           launch,
           cwd,
           prompt: text,
+          promptWithoutLinks: own,
           name: input.title,
           model: input.options.model,
-          ...(input.branch ? { branch: input.branch, permissionMode: "acceptEdits" as const } : {}),
+          ...(input.branch ? { branch: input.branch } : {}),
+          ...(input.branch ||
+          input.options.permissionMode === "bypassPermissions" ||
+          input.options.permissionMode === "acceptEdits"
+            ? { permissionMode: "acceptEdits" as const }
+            : {}),
           ...(input.environment === undefined ? {} : { environment: input.environment }),
         })
         .pipe(Effect.mapError(runnerError("cloudCreate")));
@@ -418,6 +436,9 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
         nativeThreadId: input.nativeThreadId,
         sessionId: created.id,
         cursor: "0",
+        ...(linked === undefined || created.omittedLinkedFiles
+          ? {}
+          : { linkedFiles: linked.digest }),
         ...(input.threadId ? { threadId: input.threadId } : {}),
         ...(input.providerInstanceId ? { providerInstanceId: input.providerInstanceId } : {}),
         url: created.url,
@@ -425,7 +446,7 @@ export const open = Effect.fn("ClaudeCloudQuerySession.open")(function* (input: 
         startedAt: yield* Clock.currentTimeMillis,
       };
       yield* input.threads.put(session).pipe(Effect.mapError(runnerError("cloudSave")));
-      pending.push(prompt);
+      pending.push(created.omittedLinkedFiles ? { ...prompt, text: own } : prompt);
     }
     onQueued?.();
     yield* startFollowing;
@@ -482,6 +503,7 @@ export interface ClaudeCloudOpenInput {
   readonly providerInstanceId?: ProviderInstanceId;
   readonly branch?: string;
   readonly title: string;
+  readonly linkedFiles?: Effect.Effect<LinkedFiles.CloudText | undefined>;
   readonly options: ClaudeAgentSdkQueryOptions;
   /** The environment a new session runs in; Claude Code's default without one. */
   readonly environment?: { readonly id: string; readonly kind?: string | null | undefined };

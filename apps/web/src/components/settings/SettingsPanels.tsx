@@ -150,6 +150,7 @@ import { LiveBuildSettings } from "./LiveBuildSettings";
 import { RepairSettings } from "./RepairSettings";
 import { SettingsSyncSection } from "./SettingsSyncSection";
 import { Skeleton } from "../ui/skeleton";
+import { LinkedFilesSection } from "./LinkedFilesSettings";
 import { ThreadIsolationSection } from "./ThreadIsolationSettings";
 import { CoordinatorSettings } from "./CoordinatorSettings";
 
@@ -2307,7 +2308,10 @@ export function ThreadsSettingsPanel() {
       ) : null}
 
       {environmentId !== null && !isProjectScope ? (
-        <ThreadIsolationSection environmentId={environmentId} />
+        <>
+          <ThreadIsolationSection environmentId={environmentId} />
+          <LinkedFilesSection environmentId={environmentId} />
+        </>
       ) : null}
 
       {!isProjectScope ? (

@@ -51,6 +51,7 @@ import { useSafeArea } from "../../ui/safeArea.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { alert } from "../../ui/uikit.ts";
+import { SavedCopyNotice } from "../../ui/SavedCopyNotice.tsx";
 import { ListMessage } from "../forge/ForgeUI.tsx";
 import {
   EMPTY_REVIEW_COMMENT_SELECTION,
@@ -179,21 +180,23 @@ export function ThreadFileScreen() {
           else split.showInspector();
         };
 
-  const blocked = !access.canReadFiles
-    ? access.isPending
-      ? { icon: "ellipsis", title: m(msg("Checking file access...")), detail: "" }
-      : {
-          icon: "lock",
-          title: m(msg("File unavailable")),
-          detail: access.error ?? m(msg("This connection cannot read host files.")),
-        }
-    : cwd === null
-      ? {
-          icon: "folder",
-          title: m(msg("File unavailable")),
-          detail: m(msg("This thread does not have an active workspace path.")),
-        }
-      : null;
+  const blocked =
+    // While the host is away, this device's copies open.
+    !access.canReadFiles && !access.isAway
+      ? access.isPending
+        ? { icon: "ellipsis", title: m(msg("Checking file access...")), detail: "" }
+        : {
+            icon: "lock",
+            title: m(msg("File unavailable")),
+            detail: access.error ?? m(msg("This connection cannot read host files.")),
+          }
+      : cwd === null
+        ? {
+            icon: "folder",
+            title: m(msg("File unavailable")),
+            detail: m(msg("This thread does not have an active workspace path.")),
+          }
+        : null;
   if (blocked !== null || cwd === null) {
     return (
       <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
@@ -214,7 +217,7 @@ export function ThreadFileScreen() {
     onToggleFilesInspector,
   };
   return (
-    <>
+    <View layout={{ flex: 1 }}>
       {canUseInspector ? <SplitInspector config={inspectorConfig} /> : null}
       {isAssetView(view) ? (
         <AssetFile key={params.path} {...fileProps} view={view} />
@@ -226,7 +229,15 @@ export function ThreadFileScreen() {
           {...(params.line === undefined ? {} : { line: params.line })}
         />
       )}
-    </>
+      <SavedCopyNotice
+        environmentId={params.environmentId}
+        resource={{
+          _tag: "draft-workspace-file",
+          cwd,
+          path: resolveWorkspaceFilePath(params.path, cwd),
+        }}
+      />
+    </View>
   );
 }
 
@@ -268,11 +279,7 @@ function AssetFile(props: FileProps & { readonly view: AssetViewKind }) {
               icon: "doc.on.doc",
               onPress: () => copyText(props.path),
             },
-            ...urlMenuItems(
-              url,
-              m,
-              props.view === "image" || props.view === "video" ? { name: props.title } : undefined,
-            ),
+            ...urlMenuItems(url, m, { name: props.title }),
           ],
         }}
       />
@@ -469,7 +476,7 @@ function TextFile(props: FileProps & { readonly kind: TextView; readonly line?: 
       icon: "doc.on.doc",
       onPress: () => copyText(path),
     },
-    ...(previewsHtml ? urlMenuItems(htmlUrl, m) : []),
+    ...(previewsHtml ? urlMenuItems(htmlUrl, m, { name: props.title }) : []),
     ...(file === null
       ? []
       : [

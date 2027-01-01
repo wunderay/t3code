@@ -2,7 +2,7 @@ import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { startIdleThreadPageSaver, threadsThatWentIdle } from "./idleThreadPages.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -55,13 +55,13 @@ const ids = (result: ReturnType<typeof threadsThatWentIdle>) =>
   result.idle.map((ref) => ref.threadId);
 
 describe("threadsThatWentIdle", () => {
-  it("returns a thread that stopped working or appeared since its environment was first listed", () => {
+  it("returns each finished thread it first sees and each that stopped working since", () => {
     const first = threadsThatWentIdle(
       new Map(),
       [thread("a", "working"), thread("b", "idle")],
       now,
     );
-    expect(ids(first)).toEqual([]);
+    expect(ids(first)).toEqual(["b"]);
 
     const second = threadsThatWentIdle(
       first.seen,
@@ -134,30 +134,73 @@ describe("threadsThatWentIdle", () => {
 });
 
 describe("startIdleThreadPageSaver", () => {
-  it("saves each finished thread once while rows keep their object, move and leave the list", () => {
-    const row = (...args: Parameters<typeof thread>) =>
-      thread(...args) as unknown as EnvironmentThreadShell;
+  const row = (...args: Parameters<typeof thread>) =>
+    thread(...args) as unknown as EnvironmentThreadShell;
+  const minutes = (count: number) => vi.advanceTimersByTimeAsync(count * 60_000);
+
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  function start(rows: ReadonlyArray<EnvironmentThreadShell>, answers: boolean[] = []) {
     const registry = AtomRegistry.make();
-    const [a, b, c] = [row("a", "working"), row("b", "working"), row("c", "idle")];
-    const threadsAtom = Atom.make<ReadonlyArray<EnvironmentThreadShell>>([a, b, c]);
+    const threadsAtom = Atom.make(rows);
     const saved: string[] = [];
     const stop = startIdleThreadPageSaver({
       registry,
       threadsAtom,
-      save: (ref) => saved.push(ref.threadId),
+      save: (ref, pageToken) => {
+        saved.push(pageToken === undefined ? `${ref.threadId} working` : ref.threadId);
+        return Promise.resolve(answers.shift() ?? true);
+      },
     });
+    return {
+      saved,
+      list: (next: ReadonlyArray<EnvironmentThreadShell>) => registry.set(threadsAtom, next),
+      stop: () => {
+        stop();
+        registry.dispose();
+      },
+    };
+  }
+
+  it("saves each finished thread once while rows keep their object, move and leave the list", () => {
+    const [a, b, c] = [row("a", "working"), row("b", "working"), row("c", "idle")];
+    const saver = start([a, b, c]);
+    expect(saver.saved).toEqual(["a working", "b working", "c"]);
 
     const finishedB = row("b", "idle");
-    registry.set(threadsAtom, [a, finishedB, c]);
-    expect(saved).toEqual(["b"]);
+    saver.list([a, finishedB, c]);
+    saver.list([finishedB, c]);
+    saver.list([c, finishedB]);
+    expect(saver.saved.slice(3)).toEqual(["b"]);
 
-    registry.set(threadsAtom, [finishedB, c]);
-    registry.set(threadsAtom, [c, finishedB]);
-    expect(saved).toEqual(["b"]);
+    saver.list([c, finishedB, row("a", "idle")]);
+    expect(saver.saved.slice(3)).toEqual(["b", "a"]);
+    saver.stop();
+  });
 
-    registry.set(threadsAtom, [c, finishedB, row("a", "idle")]);
-    expect(saved).toEqual(["b", "a"]);
-    stop();
-    registry.dispose();
+  it("saves every thread of a long list, and one that could not be saved again later", async () => {
+    const saver = start(
+      Array.from({ length: 30 }, (_, index) => row(`thread-${index}`, "idle")),
+      [false],
+    );
+    await minutes(0);
+    expect(new Set(saver.saved).size).toBe(30);
+    await minutes(5);
+    expect(saver.saved.slice(30)).toEqual(["thread-0"]);
+    saver.stop();
+  });
+
+  it("saves a working thread at once and every two minutes until it stops or is gone", async () => {
+    const [a, b] = [row("a", "working"), row("b", "working")];
+    const saver = start([a, b]);
+    expect(saver.saved).toEqual(["a working", "b working"]);
+    saver.list([a]);
+    await minutes(4);
+    expect(saver.saved.slice(2)).toEqual(["a working", "a working"]);
+    saver.list([row("a", "idle")]);
+    await minutes(12);
+    expect(saver.saved.slice(4)).toEqual(["a"]);
+    saver.stop();
   });
 });

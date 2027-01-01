@@ -1,7 +1,11 @@
+import { isSavedAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { epubPreviewUrl } from "@t3tools/shared/filePreview";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
+
+import { EmptyState } from "../../components/ui/EmptyState";
+import { FilePreviewModal } from "../../components/ui/FilePreviewModal";
 import { WebView } from "react-native-webview";
 import {
   useContentBottomInset,
@@ -28,7 +32,34 @@ export function EpubFilePreview(props: {
     props.onLoadError?.();
   };
   const cutLoad = useCutWebViewLoad(handleLoadError);
+  const [isNativeOpen, setNativeOpen] = useState(true);
   if (!props.uri) return <FilePreviewLoading message={gt`Loading file...`} />;
+  // The reader page comes from the host, so another app opens a saved copy.
+  if (isSavedAssetUrl(props.uri)) {
+    return (
+      <View className="flex-1 items-center justify-center bg-sheet px-6">
+        <EmptyState
+          title={gt`No preview for this file`}
+          detail={gt`The file could not be rendered.`}
+          actionLabel={gt`Open in file viewer`}
+          onAction={() => setNativeOpen(true)}
+        />
+        <FilePreviewModal
+          source={
+            isNativeOpen
+              ? {
+                  kind: "document",
+                  uri: props.uri,
+                  name: props.name,
+                  mimeType: "application/epub+zip",
+                }
+              : null
+          }
+          onRequestClose={() => setNativeOpen(false)}
+        />
+      </View>
+    );
+  }
   if (!url || failed) {
     return (
       <View className="flex-1 bg-sheet" style={{ paddingTop: header }}>

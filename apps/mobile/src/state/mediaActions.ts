@@ -3,6 +3,7 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Dialog from "../components/ui/Dialog";
 import type { AttachPreviewFile, MediaActionsSource } from "../lib/mediaActionsSource";
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { useMessages, msg, useGT } from "gt-react-native";
 
@@ -18,11 +19,12 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { normalizeNativeMarkdownUrl } from "../lib/markdownLinks";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Platform, ToastAndroid } from "react-native";
 
-import { useRefreshAssetUrl } from "./assets";
+import { assetEnvironment, useRefreshAssetUrl } from "./assets";
 import { appAtomRegistry } from "./atom-registry";
 import { useEnvironmentQuery } from "./query";
 import { environmentSession } from "./session";
@@ -38,6 +40,7 @@ import { mediaLibraryKind, saveToMediaLibrary } from "../lib/saveToMediaLibrary"
 type MediaMenuActionId = MediaActionId | "add-to-chat";
 
 const SAVED_CONFIRMATION_MS = 2_000;
+const NO_SAVED_FILE_ATOM = Atom.make(null);
 
 function allowsHostMedia(session: SessionGrantInput | null) {
   return session === null || sessionGrantsScope(session, AuthFilesystemReadScope);
@@ -70,9 +73,19 @@ export function useMediaActions(
   const fileSession = useEnvironmentQuery(
     hostEnvironmentId === null ? null : environmentSession.sessionStateAtom(hostEnvironmentId),
   );
+  const savedFile = useAtomValue(
+    hostEnvironmentId !== null && source && "resource" in source
+      ? assetEnvironment.savedFile({
+          environmentId: hostEnvironmentId,
+          input: { resource: source.resource },
+        })
+      : NO_SAVED_FILE_ATOM,
+  );
   const canReadMedia =
     hostEnvironmentId === null ||
+    savedFile?.state === "saved" ||
     (fileSession.error === null && fileSession.data !== null && allowsHostMedia(fileSession.data));
+  const mayStillRead = () => savedFile?.state === "saved" || canReadHostMedia(hostEnvironmentId);
   const refresh = useRefreshAssetUrl(
     source && "environmentId" in source ? source.environmentId : null,
     source && "resource" in source ? source.resource : null,
@@ -95,7 +108,7 @@ export function useMediaActions(
     kind: NonNullable<typeof busy>,
     task: (source: MediaActionsSource, signal: AbortSignal, mounted: AbortSignal) => Promise<void>,
   ) => {
-    if (!source || controller.current || !canReadHostMedia(hostEnvironmentId)) return;
+    if (!source || controller.current || !mayStillRead()) return;
     const request = new AbortController();
     controller.current = request;
     setBusy(kind);
@@ -130,7 +143,7 @@ export function useMediaActions(
 
   const hostUri = async (source: MediaActionsSource, signal: AbortSignal) => {
     const uri = "uri" in source ? normalizeNativeMarkdownUrl(source.uri) : await refresh();
-    if (signal.aborted || !canReadHostMedia(hostEnvironmentId)) return null;
+    if (signal.aborted || !mayStillRead()) return null;
     if (uri === null) {
       throw new Error(m(msg("The file could not be loaded. Reconnect and try again.")));
     }

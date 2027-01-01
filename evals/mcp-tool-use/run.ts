@@ -72,7 +72,11 @@ import {
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import { ProviderAdapterRuntimeLinkedFiles } from "@t3tools/provider-core/server/ProviderAdapter";
+import {
+  buildLinkedFilesInstructions,
+  PULL_REQUEST_LINKING_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import {
   scheduledResponseContext,
@@ -372,6 +376,8 @@ const McpToolUseWorld = Schema.StructWithRest(
     browserAgentAccess: Schema.optional(Schema.Boolean),
     /** Override the server default for Agent feedback. */
     agentFeedback: Schema.optional(AgentFeedbackMode),
+    /** The owner's linked files, which T3's note lists. Put their text in `files`. */
+    linkedFiles: Schema.optional(ProviderAdapterRuntimeLinkedFiles),
     /** true: "Delegate to provider clouds" is on, so T3's text has its cloud delegation section. */
     cloudDelegation: Schema.optional(Schema.Boolean),
     balanceSubagents: Schema.optional(Schema.Boolean),
@@ -1493,6 +1499,7 @@ export const buildMessages = (sample: Sample) => {
     native
       ? "You are a subagent started by the parent agent's Agent tool. Your final message goes to the parent agent, not to the user."
       : undefined,
+    buildLinkedFilesInstructions(testCase.setup.world),
     context,
   ];
   const reminders = base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));

@@ -238,37 +238,66 @@ export const plan = Effect.fn("CloudOffload.plan")(function* (input: {
   } satisfies ThreadCloudRun;
 });
 
-export const cloudBrief = (task: string, route: CloudOffload) =>
+const probe =
+  'Before substantial work, measure this VM. Report one plain line like T3_CAPACITY {"cpuCores":4,"memoryMiB":8100,"storageMiB":0,"writable":false,"editorWritable":true,"pool":"012345abcdef"} with measured values or null if untested. Use the lower of affinity and CPU quota, available RAM within cgroup and host, and free MiB on the work volume. Use only task-authorized operations. Verify creation, edit and readback separately for each tool. If testing with scratch files, use fresh names in an existing checkout directory and clean up only your files. writable means shell output, editorWritable means native file editing. A read-only shell has 0 usable storage even if the editor works. Respect read-only tasks and denials. Never change permissions. For pool report only the first 12 lowercase hex digits of SHA-256 of this job’s repository name plus VM boot ID to identify shared machines. Never expose the ID.';
+
+export const cloudBrief = (task: string, route: CloudOffload, need?: Need) =>
   [
     task,
     "",
-    `T3 cloud assignment in ${route.repository}. Verify origin and base ${route.base} (branch ${route.branch}) before editing. If needed fetch that branch and check out that commit. If the source is unavailable, report this and do only work supported by the prompt.`,
-    `For changes, commit and push only to ${route.resultBranch}, never force or merge. If the provider assigns its own writable branch, report its exact name and commit. If push is unavailable return a complete git diff --binary in a fenced diff block. On read-only volumes use authorized GitHub reads at the pinned commit without checkout, work in memory and return a file or findings in chat. Report any blocked step.`,
+    `T3 cloud assignment in ${route.repository}. Verify origin and base ${route.base} (branch ${route.branch}) before editing. If necessary and permitted, fetch that branch and check out that commit. If the base is unavailable, report it and work only from verified inputs.`,
+    ...(need?.storageMiB || need?.fileEdits
+      ? [
+          ...(task.includes(probe) ? [] : [probe]),
+          need.storageMiB
+            ? `Confirm shell writes and ${need.storageMiB} MiB free before starting disk work. If unavailable, report the blocked step to the parent.`
+            : "Use the permitted source editor for requested edits and read changes back. Editing can work independently of shell output.",
+        ]
+      : []),
+    `For authorized changes, push only to ${route.resultBranch}, never force or merge. Report any provider-assigned branch and commit. Return work this turn because a replacement VM can lose local files. If a commit or push is unavailable, return git diff --binary ${route.base} for your changes plus git diff --no-index --binary /dev/null PATH for each new untracked file in one fenced diff block. If neither editor nor shell can write, use authorized reads and return files in chat. Report blocked steps.`,
     "If a decision is needed, ask the parent in your reply, including the proposed action and why. Do not wait for a person in the cloud UI.",
   ].join("\n");
-
-const probe =
-  'Measure your current cloud workspace before substantial work. Report one line T3_CAPACITY {"cpuCores":4,"memoryMiB":8100,"storageMiB":12000,"writable":true,"pool":"012345abcdef"} replacing examples with measured values or null. Use the lower of CPU affinity and cgroup quota, available RAM within cgroup and host, and free space on the work volume, rounding MiB down. Confirm writable only if normal permissions allow creating output on that volume. A read-only mount has zero usable storage even if df shows free space. Never change permissions. For pool use only the first 12 lowercase hex digits of SHA-256 of this job’s repository name plus the VM boot ID to spot shared machines. Never expose the ID itself.';
 
 const decodeResources = Schema.decodeUnknownOption(Schema.fromJsonString(CloudWorkerResources));
 
 export const reportedResources = (text: string) => {
-  const line = text.match(/^T3_CAPACITY[ \t]+(\{[^\r\n]{1,320}\})[ \t]*$/m);
-  return line ? Option.getOrUndefined(decodeResources(line[1]!)) : undefined;
+  // Some workers put just the JSON in inline code. Keep the marker and both ends strict.
+  const line = text.match(/^T3_CAPACITY[ \t]+(`?)(\{[^\r\n]{1,320}\})\1[ \t]*$/m);
+  const resources = line ? Option.getOrUndefined(decodeResources(line[2]!)) : undefined;
+  // df can report free space on read-only mounts.
+  return resources?.writable === false ? { ...resources, storageMiB: 0 } : resources;
 };
 
 type Worker = OrchestratorMcpCloudPlanResult["workers"][number];
-// A cloud login may have both read-only and writable environments. Prefer
-// observed writable ones and leave unmeasured accounts available for a probe.
-export function storageTargets(targets: ReturnType<typeof candidates>, workers: readonly Worker[]) {
+type WriteNeeds = Pick<OrchestratorMcpCloudPlanInput, "fileEdits" | "storageMiB">;
+
+// Codex can edit a checkout through its native editor even when the terminal gets EROFS.
+// Old reports only measured shell writes, so a negative result leaves editor access unknown.
+function writeSupport(need: WriteNeeds, resources: CloudWorkerResources): boolean | undefined {
+  const shell =
+    resources.writable === false || resources.storageMiB === 0
+      ? false
+      : resources.writable === true && resources.storageMiB !== null
+        ? true
+        : undefined;
+  if (need.storageMiB) return shell;
+  if (!need.fileEdits || shell || resources.editorWritable) return true;
+  if (shell === false && resources.editorWritable === false) return false;
+  return undefined;
+}
+
+export function writeTargets(
+  targets: ReturnType<typeof candidates>,
+  workers: readonly Worker[],
+  need: WriteNeeds,
+) {
   const usable = new Set<string>();
   const unavailable = new Set<string>();
   for (const { providerInstanceId, resources } of workers) {
     if (!resources) continue;
-    if (resources.writable === false || resources.storageMiB === 0)
-      unavailable.add(providerInstanceId);
-    else if (resources.writable === true && resources.storageMiB !== null)
-      usable.add(providerInstanceId);
+    const supported = writeSupport(need, resources);
+    if (supported === true) usable.add(providerInstanceId);
+    if (supported === false) unavailable.add(providerInstanceId);
   }
   const verified = targets.filter((target) => usable.has(target.providerInstanceId));
   return verified.length
@@ -277,7 +306,7 @@ export function storageTargets(targets: ReturnType<typeof candidates>, workers: 
 }
 
 const partitionCount = (need: OrchestratorMcpCloudPlanInput, available: CloudWorkerResources) => {
-  if (need.storageMiB && available.writable !== true) return null;
+  if (!writeSupport(need, available)) return null;
   let parts = 1;
   for (const key of ["cpuCores", "memoryMiB", "storageMiB"] as const) {
     const total = need[key];
@@ -320,7 +349,7 @@ export function planWork(
       return parts === null ? [] : [{ w, parts }];
     })
     .toSorted((a, b) => a.parts - b.parts);
-  if (!need.cpuCores && !need.memoryMiB && !need.storageMiB)
+  if (!need.cpuCores && !need.memoryMiB && !need.storageMiB && !need.fileEdits)
     return {
       ...pending,
       next: "Inventory only. Probe missing or stale workers, then plan with total requirements.",
@@ -334,10 +363,9 @@ export function planWork(
     const probeExisting = workers.some(
       (w) =>
         !w.resources ||
-        (need.storageMiB && w.resources.writable == null) ||
+        writeSupport(need, w.resources) === undefined ||
         (need.cpuCores && w.resources.cpuCores == null) ||
-        (need.memoryMiB && w.resources.memoryMiB == null) ||
-        (need.storageMiB && w.resources.writable === true && w.resources.storageMiB == null),
+        (need.memoryMiB && w.resources.memoryMiB == null),
     );
     const startOn = probeExisting ? [] : launch.slice(0, 1);
     return {
@@ -348,7 +376,7 @@ export function planWork(
         ? "Send the probe to workers missing measurements with t3_thread_send, then replan."
         : startOn.length
           ? "Start one small real partition on the listed account with the probe. Check its limits before heavier work."
-          : "No measured worker has the required capacity. For read-only work use GitHub reads and return an inline file. For writes choose a writable worker.",
+          : "No measured worker fits. Use a verified editor for source changes and a shell writer for build output. Return files in chat if permitted.",
     };
   }
   let partitions = measured[0]!.parts;

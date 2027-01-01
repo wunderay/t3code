@@ -1,8 +1,11 @@
 import {
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   Persistence,
+  SavedFileStorage,
+  clearSavedFiles,
   decodeOrDiscardOrchestrationCache,
   decodeStoredThreadSnapshot,
+  inspectSavedFiles,
   makeServerConfigReuse,
   makeStoredShellSnapshotEncoder,
   makeStoredThreadSnapshotEncoder,
@@ -27,6 +30,7 @@ import { onLiveThreadShellDrawn } from "../platform/startupTrace.ts";
 import { isListScrolling, waitForScrollIdle } from "../ui/uikit.ts";
 import { createImageStore } from "./imageStore.ts";
 import { createEnvironmentQueryStore } from "./queryCache.ts";
+import { makeSavedFileStorage } from "./savedFileStorage.ts";
 
 const waitUntilScrollIdle = Effect.suspend(() =>
   isListScrolling()
@@ -295,11 +299,26 @@ export const imageStore = createImageStore({
     ),
 });
 
+export const savedFileStorage = makeSavedFileStorage(t3Platform);
+
+const savedFilesSize = (environmentId: EnvironmentId) =>
+  Effect.runPromise(
+    inspectSavedFiles().pipe(
+      Effect.provideService(SavedFileStorage, savedFileStorage),
+      Effect.map((summaries) => summaries.get(environmentId)?.payloadBytes ?? 0),
+    ),
+  );
+
 /** Bytes the environment's cached files take on disk; 0 when it has none or the read fails. */
-export const environmentCacheSize = (environmentId: EnvironmentId): Promise<number> =>
-  t3Platform()
-    .cacheFilesSize(paths.environment(environmentId))
-    .catch(() => 0);
+export const environmentCacheSize = async (environmentId: EnvironmentId): Promise<number> => {
+  const sizes = await Promise.all(
+    [
+      t3Platform().cacheFilesSize(paths.environment(environmentId)),
+      savedFilesSize(environmentId),
+    ].map((size) => size.catch(() => 0)),
+  );
+  return sizes.reduce((total, size) => total + size, 0);
+};
 
 const read = (path: string, operation: Operation) =>
   Effect.tryPromise({
@@ -402,7 +421,7 @@ export const layer = Layer.sync(Persistence.EnvironmentCacheStore, () => {
             : Option.none(),
       }),
     ),
-    saveThread: Effect.fn("NitroCache.saveThread")(function* (environmentId, snapshot) {
+    saveThread: Effect.fn("NitroCache.saveThread")(function* (environmentId, snapshot, latestPage) {
       const threadId = snapshot.projection.thread.id;
       yield* threadWriteOrder.save(environmentId, threadId, (isLatest) =>
         Effect.gen(function* () {
@@ -411,9 +430,10 @@ export const layer = Layer.sync(Persistence.EnvironmentCacheStore, () => {
           if (!isLatest()) return;
           yield* waitUntilScrollIdle;
           if (!isLatest()) return;
-          const encoded = yield* encodeThread({ environmentId, threadId, snapshot }).pipe(
-            Effect.mapError(persistenceError("save-thread")),
-          );
+          const encoded = yield* encodeThread(
+            { environmentId, threadId, snapshot },
+            latestPage,
+          ).pipe(Effect.mapError(persistenceError("save-thread")));
           if (!isLatest()) return;
           const path = paths.thread(environmentId, threadId);
           // A thread now too large to keep must not reopen from an older copy.
@@ -487,6 +507,10 @@ export const layer = Layer.sync(Persistence.EnvironmentCacheStore, () => {
       sharedQueryStore.clearEnvironment(environmentId);
       serverConfigReuse.forget(environmentId);
       yield* Effect.promise(() => imageStore.clearEnvironment(environmentId));
+      yield* clearSavedFiles(environmentId).pipe(
+        Effect.provideService(SavedFileStorage, savedFileStorage),
+        Effect.mapError(persistenceError("clear-environment")),
+      );
       yield* remove(paths.environment(environmentId), "clear-environment");
     }),
   });

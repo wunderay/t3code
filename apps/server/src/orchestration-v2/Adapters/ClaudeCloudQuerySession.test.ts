@@ -11,6 +11,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import type { ClaudeCloudClient, CloudEvent } from "../../cloudSessions/claudeCloudClient.ts";
 import type { CloudThread, CloudThreads } from "../../cloudSessions/cloudThreads.ts";
+import type { CloudText } from "../../linkedFiles.ts";
 import { cloudMessage, open, promptText } from "./ClaudeCloudQuerySession.ts";
 
 const event = (id: string, payload: object): CloudEvent => ({
@@ -151,6 +152,40 @@ it.effect("creates the session from the first prompt and streams its turn to the
   }),
 );
 
+it.effect(
+  "requests supported cloud edits for full access without upgrading supervised sessions",
+  () =>
+    Effect.gen(function* () {
+      for (const permissionMode of [
+        "bypassPermissions",
+        "acceptEdits",
+        "plan",
+        "default",
+        "dontAsk",
+      ] as const) {
+        const fake = fakes({ events: [], calls: [] });
+        const modes: Array<string | undefined> = [];
+        const query = yield* openWith(fake, {
+          options: { cwd: "/repo", permissionMode } as never,
+          client: {
+            ...fake.client,
+            create: (args) => {
+              modes.push(args.permissionMode);
+              return fake.client.create(args);
+            },
+          },
+        });
+        yield* query.offer(prompt("Fix the bug"));
+        yield* query.close;
+        assert.deepEqual(modes, [
+          permissionMode === "bypassPermissions" || permissionMode === "acceptEdits"
+            ? "acceptEdits"
+            : undefined,
+        ]);
+      }
+    }),
+);
+
 it.effect("sends later prompts to the stored session and skips what it already held", () =>
   Effect.gen(function* () {
     const calls: Array<string> = [];
@@ -181,6 +216,57 @@ it.effect("sends later prompts to the stored session and skips what it already h
       messages.map((message) => (message.type === "assistant" ? "Test added." : message.type)),
       ["Test added.", "result"],
     );
+  }),
+);
+
+it.effect("sends linked text with the first message and again only once it changed", () =>
+  Effect.gen(function* () {
+    const calls: Array<string> = [];
+    const fake = fakes({ events: [], calls });
+    let linked: CloudText | undefined = { text: "names v1", digest: "1" };
+    const linkedFiles = Effect.sync(() => linked);
+    const first = yield* openWith(fake, { linkedFiles });
+    yield* first.offer(prompt("one"));
+    yield* first.offer(prompt("two"));
+    // A server that restarted knows what the session already has.
+    const query = yield* openWith(fake, { linkedFiles });
+    yield* query.offer(prompt("three"));
+    linked = { text: "names v2", digest: "2" };
+    yield* query.offer(prompt("/compact"));
+    yield* query.offer(prompt("four"));
+    linked = undefined;
+    yield* query.offer(prompt("five"));
+    assert.deepEqual(calls, [
+      "create one\n\nnames v1",
+      "send session_new two",
+      "send session_new three",
+      "send session_new /compact",
+      "send session_new four\n\nnames v2",
+      "send session_new five",
+    ]);
+  }),
+);
+
+it.effect("sends omitted launch text over stdin on the next Claude message", () =>
+  Effect.gen(function* () {
+    const calls: string[] = [];
+    const fake = fakes({ events: [], calls });
+    const session = yield* openWith(fake, {
+      linkedFiles: Effect.succeed({ text: "names", digest: "1" }),
+      client: {
+        ...fake.client,
+        create: (input) =>
+          Effect.gen(function* () {
+            assert.equal(input.promptWithoutLinks, "one");
+            return { ...(yield* fake.client.create(input)), omittedLinkedFiles: true };
+          }),
+      },
+    });
+    yield* session.offer(prompt("one"));
+    assert.isUndefined(fake.stored()?.linkedFiles);
+    yield* session.offer(prompt("two"));
+    assert.equal(calls.at(-1), "send session_new two\n\nnames");
+    assert.equal(fake.stored()?.linkedFiles, "1");
   }),
 );
 

@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 
 import { useMessages } from "gt-react-native";
 
-import { assetEnvironment } from "../state/assets";
+import { assetEnvironment, readSavedAsset } from "../state/assets";
 import { environmentSession, usePreparedConnection } from "../state/session";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 
@@ -36,6 +36,7 @@ export function useMarkdownImageSource(props: {
     },
     m,
   );
+  const canOpenFiles = fileAccess.canReadFiles || fileAccess.isAway;
   const httpBaseUrl = Option.isSome(connection) ? connection.value.httpBaseUrl : null;
   const createUrl = useAtomQueryRunner(assetEnvironment.createUrl, { reportFailure: false });
   return useCallback(
@@ -46,18 +47,19 @@ export function useMarkdownImageSource(props: {
         imageEmbed: true,
       });
       if (media?.access === "direct") return { uri: normalizeNativeMarkdownUrl(media.uri) };
+      if (captured || !canOpenFiles || media === null || media.access === "unavailable")
+        throw new Error("Markdown image is unavailable");
       if (
-        captured ||
-        !fileAccess.canReadFiles ||
-        media === null ||
-        media.access === "unavailable" ||
         httpBaseUrl === null ||
         connectionPhase === "offline" ||
         connectionPhase === "error" ||
         connectionPhase === "unsupported" ||
         connectionPhase === "reconnecting"
-      )
-        throw new Error("Markdown image is unavailable");
+      ) {
+        const saved = await readSavedAsset(environmentId, media.resource);
+        if (saved === null) throw new Error("Markdown image is unavailable");
+        return { uri: saved.url };
+      }
       const result = await createUrl({ environmentId, input: { resource: media.resource } });
       if (result._tag !== "Success") throw new Error("Could not authorize Markdown image");
       const uri = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
@@ -66,7 +68,7 @@ export function useMarkdownImageSource(props: {
     },
     [
       captured,
-      fileAccess.canReadFiles,
+      canOpenFiles,
       connectionPhase,
       createUrl,
       environmentId,

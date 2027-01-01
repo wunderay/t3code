@@ -123,8 +123,18 @@ export declare class T3Platform extends HybridObject {
   /** Writes the documents file `name` atomically. Off the main thread. */
   writeDocumentFile(name: string, contents: string): Promise<void>;
 
-  /** The bytes of the cache file at `path`. Off the main thread. */
-  readCacheFileBytes(path: string): Promise<ArrayBuffer>;
+  /** The bytes of the cache file at `path`, at most `maxBytes` of them. Off the main thread. */
+  readCacheFileBytes(path: string, maxBytes?: number): Promise<ArrayBuffer>;
+
+  /** The file URL of the cache file at `path`, or `undefined` when there is none. */
+  cacheFileUrl(path: string): Promise<string | undefined>;
+
+  /**
+   * Saves what `url` answers as the cache file at `path` without holding it in memory; resolves its
+   * size. Rejects, and saves nothing, for a status that is not 2xx, a cut transfer or
+   * {@linkcode cancelUpload} with the same `id`. On a full disk the error names ENOSPC.
+   */
+  downloadCacheFile(id: string, url: string, path: string): Promise<number>;
 
   /** Copy a cached file for preview and return its file URL. Remove the copy on dismissal. */
   copyCacheFile(path: string, destination: string): Promise<string>;
@@ -141,7 +151,7 @@ export declare class T3Platform extends HybridObject {
     onProgress: (fraction: number) => void,
   ): Promise<number>;
 
-  /** Aborts the upload started with `id`; its promise rejects. Unknown ids are fine. */
+  /** Aborts the upload or download started with `id`; its promise rejects. Unknown ids are fine. */
   cancelUpload(id: string): void;
 
   /** The total size in bytes of the cache file or directory at `path`; 0 when absent. */

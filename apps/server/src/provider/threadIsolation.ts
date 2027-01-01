@@ -1060,6 +1060,8 @@ export interface IsolationPolicy {
   readonly writable: ReadonlyArray<string>;
   /** Install folders, git metadata, the owner's provider settings and git identity. */
   readonly readable: ReadonlyArray<string>;
+  /** Of `readable`, what the thread was given. srt-win: a launch goes without a refused file. */
+  readonly given?: ReadonlyArray<string>;
   /** Inside writable folders, kept read-only: everything git reads as configuration. */
   readonly protected: ReadonlyArray<string>;
   /** Neither readable nor writable, over every other entry: the owner's denied paths. */
@@ -1372,7 +1374,16 @@ export function dockerCommand(input: {
       ...bindMount(policy.cwd, false),
       ...policy.writable.flatMap((path) => bindMount(path, false)),
       ...bindMount(input.tmp, false, "/tmp"),
-      ...policy.readable.flatMap((path) => bindMount(path, true)),
+      // Docker refuses a path mounted twice, as a linked file listed here in another way would be.
+      ...[...new Set(policy.readable)]
+        .filter((path) => !policy.writable.includes(path) && !policy.protected.includes(path))
+        // Linking a file in a writable checkout must not make it read-only.
+        .filter(
+          (path) =>
+            !policy.given?.includes(path) ||
+            !policy.writable.some((root) => path.startsWith(root + "/")),
+        )
+        .flatMap((path) => bindMount(path, true)),
       ...policy.protected.flatMap((path) => bindMount(path, true)),
       // Over every mount above: an empty file, or a folder no one in the container may open.
       ...(policy.denied ?? []).flatMap((path) =>
@@ -2035,7 +2046,7 @@ export interface WrapInput {
   readonly thread?: string | undefined;
   /** Claude's session id (whose task list T3 Code reads), or the Codex thread being resumed. */
   readonly session?: string | undefined;
-  /** The thread's project and attached folders, which it may read; refused ones are left out. */
+  /** The thread's project, attached folders and linked files, to read; refused ones are left out. */
   readonly folders?: ReadonlyArray<string> | undefined;
   /**
    * The worktree holding `cwd` when the thread works in a package inside it: the folder it may
@@ -2284,6 +2295,14 @@ const make = Effect.gen(function* () {
     examined.delete(folder);
     return icacls([folder, "/remove:g", `*${account}`, "/Q"]);
   };
+  const isFile = (entry: string) =>
+    fs.stat(entry).pipe(
+      Effect.map((stat) => stat.type === "File"),
+      Effect.orElseSucceed(() => false),
+    );
+  /** On a file icacls reports success for an entry that inherits, and adds none. */
+  const accessEntry = (account: string, entry: string, rights: string) =>
+    Effect.map(isFile(entry), (file) => `*${account}:${file ? "" : "(OI)(CI)"}(${rights})`);
   /** Folders that sandboxes in use have by an entry made here, not by srt-win. */
   const handGiven = new Set<string>();
   const noteAccess = (account: string, folder: string) =>
@@ -3247,7 +3266,7 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * The thread's project and attached folders, read-only, as real paths. One isolation must not
+   * What a thread may read besides its own folder, as real paths. One isolation must not
    * expose (the home folder, T3 Code's data such as every thread's attachments) is left out.
    */
   const threadFolders = Effect.fn("ThreadIsolation.threadFolders")(function* (
@@ -4281,7 +4300,7 @@ const make = Effect.gen(function* () {
       handGiven.add(folder);
       const noted = yield* noteAccess(holder.account, folder).pipe(Effect.option);
       const rights = access === "write" ? "M" : "RX";
-      const entry = `*${holder.account}:(OI)(CI)(${rights})`;
+      const entry = yield* accessEntry(holder.account, folder, rights);
       if (noted._tag === "None" || (yield* icacls([folder, "/grant:r", entry, "/Q"])) === undefined)
         return folder;
     }
@@ -4369,7 +4388,7 @@ const make = Effect.gen(function* () {
         if (left === access) continue;
         const reduce =
           left === "read"
-            ? icacls([row, "/grant:r", `*${holder.account}:(OI)(CI)(RX)`, "/Q"])
+            ? icacls([row, "/grant:r", yield* accessEntry(holder.account, row, "RX"), "/Q"])
             : takeBack(row, holder.account);
         // A past session's own folders are gone: nothing to ask Windows for.
         if ((yield* exists(row)) && (yield* reduce) === undefined) {
@@ -5402,6 +5421,7 @@ const make = Effect.gen(function* () {
     }
     const gitconfig = Option.getOrUndefined(yield* identity);
     const folders = yield* ownerFolders(chosen, place, git.writable);
+    const given = yield* threadFolders(input.folders, cwd);
     const policy: IsolationPolicy = {
       blockedDrives: driveRoots(chosen.deniedPaths ?? []),
       cwd,
@@ -5421,8 +5441,9 @@ const make = Effect.gen(function* () {
         sent,
         ...(input.readable ?? []),
         ...folders.readable,
-        ...(yield* threadFolders(input.folders, cwd)),
+        ...given,
       ],
+      given,
       // Only what is there: srt holds an absent path with an empty file of that name, which
       // the provider would read and the thread could commit.
       protected: [...git.protected, ...folders.protected, ...(yield* existing(projectFiles))],
@@ -5567,6 +5588,7 @@ const make = Effect.gen(function* () {
       },
       Effect.orElseSucceed(() => false),
     );
+    const given = yield* threadFolders(input.folders, cwd);
     const policy: IsolationPolicy = {
       blockedDrives: driveRoots(chosen.deniedPaths ?? []),
       cwd,
@@ -5592,8 +5614,9 @@ const make = Effect.gen(function* () {
         ]),
         ...(input.readable ?? []),
         ...folders.readable,
-        ...(yield* threadFolders(input.folders, cwd)),
+        ...given,
       ],
+      given,
       protected: [...git.protected, ...prepared.sharedParents, ...folders.protected],
       kept: folders.kept,
     };
@@ -6151,11 +6174,24 @@ const make = Effect.gen(function* () {
         )
           yield* protect(toGrant.write);
         if (recheck !== undefined) yield* recheck;
-        const detail = yield* give(holder, toGrant, ids);
-        if (detail === undefined) return;
-        return yield* fail(
-          `Thread isolation could not give the sandbox this thread's folders${detail ? `: ${detail}` : ""}. Try again, ${TURN_OFF}.`,
+        // The owner may not be allowed to share a linked file, which must not stop the thread.
+        const files = yield* Effect.filter(
+          toGrant.read.filter((entry) => policy.given?.includes(entry)),
+          isFile,
         );
+        const needed = { ...toGrant, read: toGrant.read.filter((entry) => !files.includes(entry)) };
+        if (needed.read.length > 0 || needed.write.length > 0) {
+          const detail = yield* give(holder, needed, ids);
+          if (detail !== undefined)
+            return yield* fail(
+              `Thread isolation could not give the sandbox this thread's folders${detail ? `: ${detail}` : ""}. Try again, ${TURN_OFF}.`,
+            );
+        }
+        for (const file of files) {
+          const detail = yield* give(holder, { read: [file], write: [] }, ids);
+          if (detail !== undefined)
+            yield* Effect.logWarning("Thread isolation leaves a linked file out", { file, detail });
+        }
       }),
     );
     // After the grant, which drops the entries it did not make on the folders it is given; the

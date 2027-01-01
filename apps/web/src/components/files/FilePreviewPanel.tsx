@@ -147,6 +147,7 @@ import {
   FileSurfaceFailure,
   FileSurfaceLoading,
 } from "./fileSurfaceChrome";
+import { SavedCopyNotice } from "./SavedCopyNotice";
 import SourceFilePreview, { type ReadOnlySourceQuoteSelection } from "./ReadOnlySourcePreview";
 import {
   type FileLineSelectionRange,
@@ -190,6 +191,7 @@ import {
 } from "./projectFilesQueryState";
 
 const NO_FILE_REVISION_ATOM = Atom.make(null);
+const NO_SAVED_COPY_ATOM = Atom.make(null);
 
 interface FilePreviewPanelProps {
   environmentId: EnvironmentId;
@@ -1683,6 +1685,19 @@ function FilePreviewPanelContent({
       officePreviewKind({ name: relativePath }) !== null ||
       isWorkspaceFontPreviewPath(relativePath));
   const isHtml = relativePath !== null && !isPdf && isBrowserPreviewFile(relativePath);
+  const savedCopyResource =
+    attachment === undefined && relativePath !== null
+      ? {
+          _tag: "draft-workspace-file" as const,
+          cwd,
+          path: resolvePathLinkTarget(relativePath, cwd),
+        }
+      : null;
+  const savedCopy = useAtomValue(
+    savedCopyResource === null
+      ? NO_SAVED_COPY_ATOM
+      : assetEnvironment.savedFile({ environmentId, input: { resource: savedCopyResource } }),
+  );
   const isHostFile =
     attachment !== undefined || (relativePath !== null && isHostPath(relativePath));
   const fileAccess = useFilesystemReadAccess(environmentId, m);
@@ -1696,6 +1711,10 @@ function FilePreviewPanelContent({
     m,
   );
   const [fileRefreshRevision, setFileRefreshRevision] = useState(0);
+  // Only the host says that a file is binary; a saved copy of one just has no text.
+  const isBinary =
+    file.readError?.failure === "binary_file" ||
+    (savedCopy?.state === "saved" && file.data === null && file.error !== null);
   const attemptedPath = file.readError?.resolvedPath ?? file.readError?.operationPath;
   // Folder links fail file reads; retain mutation refresh to detect conversion to files. Host folders own
   // roots; folderTrail keeps descendants.
@@ -1773,8 +1792,7 @@ function FilePreviewPanelContent({
           ? ("html" as const)
           : null;
   // Document and binary file previews render their own actions, including the rendered toggle.
-  const rendersDocumentPreview =
-    !isMedia && !renderBrowserFile && (isDocument || file.readError?.failure === "binary_file");
+  const rendersDocumentPreview = !isMedia && !renderBrowserFile && (isDocument || isBinary);
   const canToggleRendered =
     previewPath !== null &&
     attachment === undefined &&
@@ -2007,7 +2025,7 @@ function FilePreviewPanelContent({
     })();
   };
 
-  if (attachment === undefined && !canReadFiles) {
+  if (attachment === undefined && !canReadFiles && (relativePath === null || !fileAccess.isAway)) {
     if (fileAccess.isPending) {
       return (
         <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
@@ -2170,7 +2188,10 @@ function FilePreviewPanelContent({
           ) : null}
         </div>
       ) : null}
-      {relativePath && !attachment && !isHostFile && !canWriteFiles && !fileAccess.isPending ? (
+      {savedCopyResource && previewPath !== null ? (
+        <SavedCopyNotice environmentId={environmentId} resource={savedCopyResource} />
+      ) : null}
+      {relativePath && !attachment && !isHostFile && canReadFiles && !canWriteFiles ? (
         <div className="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
           <T>Read-only connection. Unsaved edits are kept until write access returns.</T>
         </div>
@@ -2364,9 +2385,7 @@ function FilePreviewPanelContent({
               wordWrap={wordWrap}
               onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
             />
-          ) : relativePath &&
-            absolutePath &&
-            (isDocument || file.readError?.failure === "binary_file") ? (
+          ) : relativePath && absolutePath && (isDocument || isBinary) ? (
             <WorkspaceDocumentPreview
               key={`${environmentId}:${threadRef.threadId}:${absolutePath}`}
               environmentId={environmentId}

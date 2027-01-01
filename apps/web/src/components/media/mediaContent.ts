@@ -85,7 +85,8 @@ export async function readMediaBlob(src: string): Promise<Blob> {
   const m = await getMessages();
   if (/^data:/i.test(src)) return readDataUrlBlob(src, m);
   const blob = await fetchMediaBlob(src);
-  if (blob.type.split(";", 1)[0] === "text/html") {
+  // Only a server answers with a page in place of the file; a blob is the file itself.
+  if (!/^blob:/i.test(src) && blob.type.split(";", 1)[0] === "text/html") {
     throw new Error(
       (await getMessages())(
         msg("This link returned a web page instead of media. Open the original URL."),

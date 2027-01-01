@@ -7,14 +7,23 @@ import * as Queue from "effect/Queue";
 export const runCachePersistence = Effect.fn("runCachePersistence")(function* <A, E, R>(
   queue: Queue.Queue<A>,
   persist: (value: A) => Effect.Effect<void, E, R>,
-  interval: Duration.Input = "10 seconds",
+  schedule?: {
+    readonly interval: Duration.Input;
+    readonly flush: Effect.Effect<unknown>;
+    readonly deferFirst: (value: A) => boolean;
+  },
 ) {
+  const wait = schedule
+    ? schedule.flush.pipe(
+        Effect.timeoutOrElse({ duration: schedule.interval, orElse: () => Effect.void }),
+      )
+    : Effect.sleep("10 seconds");
   let next = yield* Queue.take(queue);
-  yield* Effect.sleep("500 millis");
+  yield* schedule?.deferFirst(next) ? wait : Effect.sleep("500 millis");
   next = Option.getOrElse(yield* Queue.poll(queue), () => next);
   while (true) {
     yield* persist(next);
-    yield* Effect.sleep(interval);
+    yield* wait;
     next = yield* Queue.take(queue);
   }
 });

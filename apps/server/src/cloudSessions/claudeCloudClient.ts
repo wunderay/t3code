@@ -11,6 +11,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { SESSION_URL, TRUST_PROMPT } from "../coordinator/cloud/claudeCloud.ts";
+import { claudeLaunchPrompt } from "../linkedFiles.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { isSelfHostedClaudeKind } from "./cloudEnvironments.ts";
 
@@ -81,6 +82,7 @@ export const make = Effect.gen(function* () {
     readonly launch: ClaudeLaunch;
     readonly cwd: string;
     readonly prompt: string;
+    readonly promptWithoutLinks?: string;
     readonly name: string;
     readonly model?: string | undefined;
     readonly effort?: string | undefined;
@@ -90,23 +92,28 @@ export const make = Effect.gen(function* () {
     readonly environment?: { readonly id: string; readonly kind?: string | null | undefined };
   }) {
     // A prompt that starts with "-" would otherwise parse as an option.
-    const prompt = input.prompt.startsWith("-") ? `Task:\n${input.prompt}` : input.prompt;
+    const prefix = input.prompt.startsWith("-") ? "Task:\n" : "";
     const binary = yield* resolveSpawnCommand(input.launch.binary, [], { env: input.launch.env });
+    const args = [
+      ...binary.args,
+      ...(input.branch ? ["--ref", input.branch] : []),
+      ...(input.permissionMode ? ["--permission-mode", input.permissionMode] : []),
+      ...(input.model ? ["--model", input.model] : []),
+      ...(input.effort ? ["--effort", input.effort] : []),
+      ...environmentArgs(input.environment),
+      "--name",
+      input.name,
+      "--cloud",
+    ];
+    const prompt = yield* claudeLaunchPrompt(
+      [binary.command, ...args],
+      prefix + input.prompt,
+      input.promptWithoutLinks === undefined ? undefined : prefix + input.promptWithoutLinks,
+    );
     const child = yield* pty
       .spawn({
         shell: binary.command,
-        args: [
-          ...binary.args,
-          ...(input.branch ? ["--ref", input.branch] : []),
-          ...(input.permissionMode ? ["--permission-mode", input.permissionMode] : []),
-          ...(input.model ? ["--model", input.model] : []),
-          ...(input.effort ? ["--effort", input.effort] : []),
-          ...environmentArgs(input.environment),
-          "--name",
-          input.name,
-          "--cloud",
-          prompt,
-        ],
+        args: [...args, prompt],
         cwd: input.cwd,
         cols: 200,
         rows: 50,
@@ -147,7 +154,11 @@ export const make = Effect.gen(function* () {
       return yield* failure(
         `Claude Code did not start a cloud session: ${tail(text) || "no output"}`,
       );
-    return { id: url[1]!, url: url[0] };
+    return {
+      id: url[1]!,
+      url: url[0],
+      ...(prompt === prefix + input.prompt ? {} : { omittedLinkedFiles: true }),
+    };
   });
 
   const send = Effect.fn("ClaudeCloudClient.send")(function* (input: {

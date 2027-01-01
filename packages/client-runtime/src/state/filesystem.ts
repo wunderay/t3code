@@ -49,8 +49,11 @@ export function resolveFilesystemReadAccess(
   },
   resolve: M = mSource,
 ) {
+  // Copies saved on this device need no permission from a host that cannot be asked.
+  const isAway =
+    input.isCatalogReady && input.session === null && input.connection?.phase !== "connected";
   if (input.sessionError !== null) {
-    return { canReadFiles: false, isPending: false, error: input.sessionError };
+    return { canReadFiles: false, isAway, isPending: false, error: input.sessionError };
   }
   if (input.session === null) {
     // Wait for the catalog before interpreting a missing presentation as offline.
@@ -62,6 +65,7 @@ export function resolveFilesystemReadAccess(
       input.connection?.phase === "reconnecting";
     return {
       canReadFiles: false,
+      isAway,
       isPending,
       error: isPending
         ? null
@@ -71,6 +75,7 @@ export function resolveFilesystemReadAccess(
   }
   return {
     canReadFiles: sessionGrantsScope(input.session, AuthFilesystemReadScope),
+    isAway,
     isPending: false,
     error: null,
   };

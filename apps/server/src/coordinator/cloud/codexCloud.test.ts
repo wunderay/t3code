@@ -90,6 +90,7 @@ it.effect("submits a new cloud thread on the environment and model, the brief on
     assert.include(calls[0]!.stdin, "Build the thing.");
     assert.include(calls[0]!.stdin, `commit ${"b".repeat(40)} of branch main`);
     assert.include(calls[0]!.stdin, "```diff");
+    assert.include(calls[0]!.stdin, "--no-index");
   }),
 );
 

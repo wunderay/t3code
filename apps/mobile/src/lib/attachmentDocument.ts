@@ -60,18 +60,22 @@ async function readAttachmentText(
   signal: AbortSignal,
   newUrl: string | null,
 ) {
-  if (isLocalUri(key.uri)) {
-    return readFilePreviewResponse({ ok: true, body: new File(key.uri).readableStream() }, signal);
-  }
   // Reauthorize before source reads; the opening URL may have expired.
   let target = newUrl ?? key.uri;
-  if (!newUrl && (key.authorizedAt === null || Date.now() - key.authorizedAt > STALE_URL_MS)) {
+  if (
+    !newUrl &&
+    !isLocalUri(target) &&
+    (key.authorizedAt === null || Date.now() - key.authorizedAt > STALE_URL_MS)
+  ) {
     const refreshed =
       key.environmentId === null
         ? null
         : await refreshAssetUrl(key.environmentId, key.resource, signal).catch(() => null);
     if (!refreshed) throw translatableError(msg("Reconnect to this environment and try again."));
     target = refreshed;
+  }
+  if (isLocalUri(target)) {
+    return readFilePreviewResponse({ ok: true, body: new File(target).readableStream() }, signal);
   }
   const response = await fetch(target, {
     signal,

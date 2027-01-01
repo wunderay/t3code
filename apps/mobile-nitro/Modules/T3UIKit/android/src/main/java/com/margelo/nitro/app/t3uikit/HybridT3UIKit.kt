@@ -623,9 +623,30 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
   override fun shareURL(url: String) {
     mainHandler.post {
       val activity = runCatching { AndroidHost.activity }.getOrNull() ?: return@post
+      val uri = Uri.parse(url)
+      val file = if (uri.scheme == "file") {
+        val saved = runCatching { File(uri.path ?: return@post).canonicalFile }.getOrNull()
+          ?: return@post
+        val folder = runCatching { File(activity.cacheDir, "t3code/saved-files").canonicalFile }
+          .getOrNull() ?: return@post
+        if (saved.parentFile != folder ||
+          !saved.name.matches(Regex("[a-f0-9-]{36}(\\.[a-z0-9]{1,10})?")) || !saved.isFile
+        ) return@post
+        saved
+      } else null
       val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, url)
+        if (file == null) {
+          type = "text/plain"
+          putExtra(Intent.EXTRA_TEXT, url)
+        } else {
+          val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension)
+          type = mimeType ?: "*/*"
+          putExtra(
+            Intent.EXTRA_STREAM,
+            FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file),
+          )
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
       }
       activity.startActivity(Intent.createChooser(intent, null))
     }

@@ -332,6 +332,29 @@ function createMcpClient(endpoint: string, token: string) {
   };
 }
 
+interface GuidedEvent {
+  readonly systemPrompt: string;
+  readonly systemPromptOptions?: {
+    readonly sections?: Record<string, string> | null;
+    readonly forceSystemPrompt?: unknown;
+  };
+}
+
+/** Adds text to the system prompt, as a section of its own where this Pi has them. */
+function withGuidance(event: GuidedEvent, section: string, text: string) {
+  const sections = event.systemPromptOptions?.sections;
+  if (
+    sections &&
+    typeof sections === "object" &&
+    event.systemPromptOptions?.forceSystemPrompt === undefined
+  ) {
+    // A full prompt override bypasses Pi's later section rendering.
+    sections[section] = text;
+    return undefined;
+  }
+  return { systemPrompt: event.systemPrompt + "\n\n" + text };
+}
+
 export default async function t3McpExtension(pi: ExtensionAPI) {
   // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
   // replacement reruns this factory without project_trust, and T3 drops notices outside a turn,
@@ -361,6 +384,18 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       inlineContext = { length, promptLength };
     },
   });
+
+  // Before the MCP check below: the note does not depend on T3 Code's tools.
+  let linkedFiles = "";
+  pi.registerCommand(piMcpConfig.LINKED_FILES_COMMAND, {
+    description: "Set the note naming the files linked in T3 Code's settings",
+    handler: async (args) => {
+      linkedFiles = args.trim() === "" ? "" : JSON.parse(args);
+    },
+  });
+  pi.on("before_agent_start", (event) =>
+    linkedFiles === "" ? undefined : withGuidance(event, "t3_code_linked_files", linkedFiles),
+  );
 
   // Keep skill chips in the request. Pi expands only one leading /skill:
   // command, so use its own frontmatter loader for every selected chip here.
@@ -863,16 +898,6 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       "\n\n" +
       piMcpConfig.PULL_REQUEST_LINKING_INSTRUCTIONS +
       (env(piMcpConfig.BROWSER_TOOLS_ENV) === "1" ? "\n\n" + piMcpConfig.BROWSER_INSTRUCTIONS : "");
-    const sections = event.systemPromptOptions?.sections;
-    if (
-      sections &&
-      typeof sections === "object" &&
-      event.systemPromptOptions?.forceSystemPrompt === undefined
-    ) {
-      // A full prompt override bypasses Pi's later section rendering.
-      sections.t3_code_orchestration = instructions;
-      return undefined;
-    }
-    return { systemPrompt: event.systemPrompt + "\n\n" + instructions };
+    return withGuidance(event, "t3_code_orchestration", instructions);
   });
 }

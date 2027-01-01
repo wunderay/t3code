@@ -13,11 +13,14 @@ export function deriveAssetUrlState(input: {
   readonly shared: SharedAssetUrlState;
   /**
    * Readers that fetch from the URL when asked (playback, web views, file text) cannot use one
-   * while the environment is down. A rendered image does not fetch again: it is in the image cache.
+   * while the environment is down, unless it opens a saved copy. A rendered image does not fetch again: it is in the image cache.
    */
   readonly requiresConnection?: boolean;
 }): AssetUrlState {
-  if (input.shared._tag === "Success" && input.requiresConnection !== true) {
+  if (
+    input.shared._tag === "Success" &&
+    (input.requiresConnection !== true || input.shared.saved)
+  ) {
     return input.shared;
   }
   if (

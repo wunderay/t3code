@@ -70,18 +70,30 @@ export const ProviderAdapterRuntimeWorkspace = Schema.Struct({
 });
 export type ProviderAdapterRuntimeWorkspace = typeof ProviderAdapterRuntimeWorkspace.Type;
 
+/** The owner's linked files this thread can open, by their real paths. */
+export const ProviderAdapterRuntimeLinkedFiles = Schema.Array(
+  Schema.Struct({
+    label: Schema.String,
+    path: Schema.String,
+    shareWithCloud: Schema.Boolean,
+  }),
+);
+export type ProviderAdapterRuntimeLinkedFiles = typeof ProviderAdapterRuntimeLinkedFiles.Type;
+
 /**
  * What a thread's sandbox holds besides `cwd`: the worktree it may write when it works in a
- * package inside one, and the folders it may read: its project's and its others.
+ * package inside one, and what it may read: its project's folder, its others and linked files.
  */
 export const runtimeIsolationFolders = (policy: {
   readonly projectRoot?: string | undefined;
   readonly worktreeRoot?: string | undefined;
   readonly workspace?: ProviderAdapterRuntimeWorkspace | undefined;
+  readonly linkedFiles?: ProviderAdapterRuntimeLinkedFiles | undefined;
 }): { readonly folders: ReadonlyArray<string>; readonly root?: string } => ({
   folders: [
     ...(policy.projectRoot === undefined ? [] : [policy.projectRoot]),
     ...(policy.workspace?.extraRoots ?? []),
+    ...(policy.linkedFiles ?? []).map((file) => file.path),
   ].filter((folder) => folder !== policy.worktreeRoot),
   ...(policy.worktreeRoot === undefined ? {} : { root: policy.worktreeRoot }),
 });
@@ -100,6 +112,7 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
   workspace: Schema.optional(ProviderAdapterRuntimeWorkspace),
+  linkedFiles: Schema.optional(ProviderAdapterRuntimeLinkedFiles),
   /** The project's folder, when the thread works in a worktree of it: isolation lets it read there. */
   projectRoot: Schema.optional(Schema.String),
   /**

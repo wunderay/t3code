@@ -94,6 +94,7 @@ import {
   latestStartedRun,
   mergeRestartCancelledBackgroundWork,
 } from "./RestartBackgroundNote.ts";
+import * as LinkedFiles from "../linkedFiles.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
@@ -4305,7 +4306,16 @@ export const layerWithOptions = (
           onNone: () => Effect.undefined,
           onSome: (service) =>
             service.getSettings.pipe(
-              Effect.map((settings) => {
+              Effect.bindTo("settings"),
+              // A sandbox keeps the very file it was given, so one replaced since starts it again.
+              Effect.bind("linked", ({ settings }) =>
+                settings.threadIsolation
+                  ? LinkedFiles.local(settings.linkedFiles).pipe(
+                      Effect.provideService(FileSystem.FileSystem, fileSystem),
+                    )
+                  : Effect.succeed([]),
+              ),
+              Effect.map(({ settings, linked }) => {
                 if (!settings.threadIsolation) return "off";
                 const { policy, own } = effectivePolicy(settings, [threadId, ...lineage]);
                 // Hosts change in the sandbox that runs: they start no session again, but for one
@@ -4313,7 +4323,11 @@ export const layerWithOptions = (
                 const hosts = policy.hosts.filter(
                   (host) => threadIsolation.outgrown === undefined || !isHostEntry(host),
                 );
-                return JSON.stringify([{ ...policy, hosts }, own?.disabled]);
+                return JSON.stringify([
+                  { ...policy, hosts },
+                  own?.disabled,
+                  ...linked.map((file) => [file.path, file.id]),
+                ]);
               }),
               Effect.orElseSucceed(() => undefined),
             ),

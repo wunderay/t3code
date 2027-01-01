@@ -1,3 +1,4 @@
+import { isSavedAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { epubPreviewUrl } from "@t3tools/shared/filePreview";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -10,10 +11,15 @@ import { useUnadjustedBottomInset } from "../../ui/bottomInsets.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { WebView } from "../../ui/WebView.tsx";
 import { ListMessage } from "../forge/ForgeUI.tsx";
+import { SystemFilePreview } from "./FilePreviews.tsx";
 
 /** apps/mobile's EpubFilePreview: renders the server's EPUB reader page inside WebView. */
 export function EpubFilePreview(props: { readonly url: string | null; readonly name: string }) {
   const file = useUnloadedAssetUrl(props.url);
+  // The reader page comes from the host.
+  if (file.url !== null && isSavedAssetUrl(file.url)) {
+    return <SystemFilePreview key={file.url} url={file.url} name={props.name} />;
+  }
   return (
     <EpubPage key={file.url} url={file.url} name={props.name} onLoad={() => file.setLoaded(true)} />
   );

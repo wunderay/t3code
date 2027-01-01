@@ -85,6 +85,19 @@ active connections stay manageable without extending the credential's lifetime.
 - Automatic update downloads do the opposite with an absent value: they run only on `true`,
   because a wrong guess spends a traveler's data.
 
+## Saved files
+
+- [`SavedFiles`](../../packages/client-runtime/src/state/savedFiles.ts) copies the files of each
+  thread page that reaches the message cache, over the client's
+  [`SavedFileStorage`](../../packages/client-runtime/src/platform/savedFileStorage.ts). Any
+  registered environment qualifies: a loopback address can be a forwarded remote server.
+- One index holds the 500 MB budget for all environments. A download reserves its room before it
+  starts, and files over 16 MB have a lane of their own, so they do not hold up the next message's.
+- `whenAway` on an environment query answers from the copy while the environment is away. A saved
+  copy never replaces a loaded live file, and the live file always replaces a copy.
+- `startIdleThreadPageSaver` saves working threads every two minutes and idle ones once per change.
+  The page token in the index keeps a relaunch from fetching a page again.
+
 ## Subscriptions, caching, and mutations
 
 - [Thread detail](../../packages/client-runtime/src/state/threads.ts) separates subscription

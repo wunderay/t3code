@@ -19,7 +19,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
-import { assetEnvironment } from "~/state/assets";
+import { assetEnvironment, readSavedAssetUrl } from "~/state/assets";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { environmentPresentations } from "~/state/presentation";
 import { usePreparedConnection } from "~/state/session";
@@ -66,7 +66,8 @@ const NO_CONNECTION_PHASE_ATOM = Atom.make<EnvironmentConnectionPhase | undefine
 
 /**
  * `state` for an image shown in place: once resolved, the URL stays through a dropped
- * connection, so the loaded image stays on screen until the host refuses it.
+ * connection, so the loaded image stays on screen until the host refuses it. A saved copy does
+ * not replace it.
  */
 export function useShownImageAssetUrlState(
   environmentId: EnvironmentId | null,
@@ -87,7 +88,7 @@ export function useShownImageAssetUrlState(
     isAssetUrlRefused(state, connectionPhase, state.waiting === true),
   );
   if (next !== shown) setShown(next);
-  return state._tag === "Success" ? state : (next?.state ?? state);
+  return state._tag === "Success" && !state.saved ? state : (next?.state ?? state);
 }
 
 export function useAssetUrlRefresh(
@@ -101,7 +102,8 @@ export function useAssetUrlRefresh(
     refresh: true,
   });
   return async () => {
-    if (environmentId === null || resource === null || httpBaseUrl === null) return null;
+    if (environmentId === null || resource === null) return null;
+    if (httpBaseUrl === null) return readSavedAssetUrl(environmentId, resource);
     const result = await refresh({ environmentId, input: { resource } });
     if (result._tag === "Failure") throw squashAtomCommandFailure(result);
     return resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
@@ -113,7 +115,8 @@ export function useAssetUrls(
   resources: ReadonlyArray<AssetResource>,
 ): ReadonlyArray<string | null> {
   const preparedConnection = usePreparedConnection(environmentId);
-  const { canReadFiles } = useFilesystemReadAccess(environmentId);
+  const fileAccess = useFilesystemReadAccess(environmentId);
+  const canReadFiles = fileAccess.canReadFiles || fileAccess.isAway;
   const allowedResources = canReadFiles
     ? resources
     : resources.filter((resource) => !isFileResource(resource));
@@ -123,7 +126,8 @@ export function useAssetUrls(
       resources: allowedResources,
     }),
   );
-  if (preparedConnection._tag === "None") return resources.map(() => null);
+  const httpBaseUrl =
+    preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : null;
   const urls: Array<string | null> = [];
   let resultIndex = 0;
   for (const resource of resources) {
@@ -135,7 +139,7 @@ export function useAssetUrls(
     resultIndex += 1;
     urls.push(
       result && AsyncResult.isSuccess(result)
-        ? resolveAssetUrl(preparedConnection.value.httpBaseUrl, result.value.relativeUrl)
+        ? resolveAssetUrl(httpBaseUrl, result.value.relativeUrl)
         : null,
     );
   }

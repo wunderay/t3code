@@ -248,6 +248,7 @@ import {
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
 import * as ServerConfig from "../../config.ts";
+import * as LinkedFiles from "../../linkedFiles.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
@@ -3197,6 +3198,7 @@ export function makeClaudeQueryOptions(input: {
   readonly cwd: string | null;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"];
+  readonly linkedFiles?: ProviderAdapter.ProviderAdapterRuntimePolicy["linkedFiles"];
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
@@ -3394,7 +3396,11 @@ export function makeClaudeQueryOptions(input: {
         buildRuntimeInstructions({
           harness: "Claude Code",
           agentFeedback,
-          runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+          runtimePolicy: {
+            cwd: input.cwd,
+            workspace: input.workspace,
+            linkedFiles: input.linkedFiles,
+          },
         }) +
           CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
@@ -4902,11 +4908,13 @@ export function claudeEffectiveQueryPolicyKey(
     /** Identifies the workspace variables: a process keeps the ones it started with. */
     readonly environmentKey?: string;
   },
-  // Folders are fixed when a query starts, so a changed list needs a new one.
+  // Folders and linked files are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
+  linkedFiles?: ProviderAdapter.ProviderAdapterRuntimePolicy["linkedFiles"],
 ): string {
   return JSON.stringify({
     workspace,
+    linkedFiles,
     environment: mcpOverrides.environmentKey ?? "[]",
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
@@ -17328,6 +17336,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             queryPolicy,
             { ...mcpOverrides, environmentKey },
             turnInput.runtimePolicy.workspace,
+            turnInput.runtimePolicy.linkedFiles,
           );
           const backgroundOverrides = {
             ...mcpOverrides,
@@ -17632,6 +17641,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(turnInput.runtimePolicy.workspace === undefined
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
+            ...(turnInput.runtimePolicy.linkedFiles === undefined
+              ? {}
+              : { linkedFiles: turnInput.runtimePolicy.linkedFiles }),
             attachmentsDir,
             settings: adapterOptions.settings,
             promptSuggestions,
@@ -17719,6 +17731,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     title: turnInput.appThread.title,
                     threadId: turnInput.threadId,
                     providerInstanceId: adapterOptions.instanceId,
+                    ...(Option.isNone(serverSettings)
+                      ? {}
+                      : {
+                          linkedFiles: LinkedFiles.cloudTextNow(serverSettings.value, fileSystem),
+                        }),
                     options: {
                       ...queryOptions,
                       canUseTool: (name, args, options) =>
@@ -17734,9 +17751,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     providerSessionId: input.providerSessionId,
                     options: queryOptions,
                     mcpSession,
-                    ...(turnInput.runtimePolicy.projectRoot === undefined
-                      ? {}
-                      : { folders: [turnInput.runtimePolicy.projectRoot] }),
+                    // The query's own directories carry the thread's other folders.
+                    folders: ProviderAdapter.runtimeIsolationFolders({
+                      projectRoot: turnInput.runtimePolicy.projectRoot,
+                      linkedFiles: turnInput.runtimePolicy.linkedFiles,
+                    }).folders,
                     ...(turnInput.runtimePolicy.worktreeRoot === undefined
                       ? {}
                       : { root: turnInput.runtimePolicy.worktreeRoot }),

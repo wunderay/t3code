@@ -3394,6 +3394,48 @@ it.effect(
     ),
 );
 
+it.effect("gives a Windows sandbox a linked file alone, and starts without a refused one", () =>
+  live(
+    Effect.gen(function* () {
+      for (const refused of [false, true]) {
+        const { wrap, service, home, fs, path, recorded } = yield* isolation({
+          enabled: true,
+          tools: [],
+          platform: "win32",
+          srtWin: { ready: true, grantErrors: refused ? ["", "access denied"] : [] },
+        });
+        const command = path.join(home, "bin", "codex.exe");
+        yield* fs.makeDirectory(path.dirname(command), { recursive: true });
+        yield* fs.writeFileString(command, "");
+        const folder = path.join(home, "notes");
+        const linked = path.join(folder, "names");
+        yield* fs.makeDirectory(folder);
+        yield* fs.writeFileString(linked, "one");
+        yield* fs.writeFileString(path.join(folder, "private"), "two");
+        const start = wrap({ command, folders: [linked] });
+        assert.strictEqual((yield* start)?.backend, "srt");
+        assert.lengthOf(recorded.grants, 2);
+        assert.deepEqual(recorded.grants[1], { ...recorded.grants[1]!, read: [linked], write: [] });
+        assert.isFalse(
+          recorded.grants
+            .flatMap(({ read, write }) => [...read, ...write])
+            .some((entry) => entry !== linked && linked.startsWith(entry)),
+        );
+        if (refused) continue;
+        // As git replaces a file: another one at the same path, which srt-win refuses.
+        yield* fs.writeFileString(`${linked}-new`, "three");
+        yield* fs.rename(`${linked}-new`, linked);
+        yield* service.release("session-1");
+        yield* start;
+        assert.deepEqual(
+          recorded.commands.filter((line) => line[2] === "/grant:r").map((line) => line.slice(1)),
+          [[linked, "/grant:r", "*S-1-5-21-1-2-3-1001:(RX)", "/Q"]],
+        );
+      }
+    }),
+  ),
+);
+
 it.effect("starts one srt-win holder for two launches of one key at once", () =>
   live(
     Effect.gen(function* () {
@@ -5616,11 +5658,15 @@ it.effect("mounts a worktree thread's git folders once when its main checkout is
       });
       const main = path.join(home, "main");
       yield* settings.updateSettings({ threadIsolationPolicy: { writableFolders: [main] } });
-      const launch = yield* wrap({ env: { PATH: bin } });
+      const linked = path.join(main, "names.txt");
+      yield* (yield* FileSystem.FileSystem).writeFileString(linked, "names");
+      const launch = yield* wrap({ env: { PATH: bin }, folders: [linked] });
       assert.strictEqual(launch?.backend, "docker");
       // Docker refuses a container whose folder is mounted twice.
       const targets = launch!.args.flatMap((arg) => /(?:^|,)dst=([^,]+)/.exec(arg)?.[1] ?? []);
       assert.include(targets, path.join(main, ".git"));
+      assert.include(targets, main);
+      assert.notInclude(targets, linked);
       assert.deepStrictEqual(
         targets.filter((target, index) => targets.indexOf(target) !== index),
         [],

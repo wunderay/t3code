@@ -19,6 +19,7 @@ import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
 import type { MediaActionSource } from "../media/MediaActions";
 import { resolveProtocolRelativeMediaUrl } from "../media/mediaContent";
 import { isHeicImageFile } from "../../lib/imageCompression";
+import { readSavedAssetUrl } from "../../state/assets";
 import type { EditedImage, ImageAnnotationTarget } from "./ImageAnnotationOverlay";
 
 export interface ExpandedImageItem {
@@ -70,18 +71,26 @@ export async function resolveMarkdownMediaPreview(input: {
   if (media.access === "direct") {
     src = resolveProtocolRelativeMediaUrl(media.uri);
   } else {
-    if (media.access === "unavailable" || !input.threadRef || !input.httpBaseUrl) {
+    if (media.access === "unavailable" || !input.threadRef) {
       throw new Error(m(msg("Reconnect to this environment and open the media again.")));
     }
     asset = { environmentId: input.threadRef.environmentId, resource: media.resource };
-    const result = await input.createAssetUrl({
-      environmentId: asset.environmentId,
-      input: { resource: asset.resource },
-    });
-    if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-    const assetUrl = resolveAssetUrl(input.httpBaseUrl, result.value.relativeUrl);
-    if (assetUrl === null) {
-      throw new Error(m(msg("The environment returned an invalid media URL.")));
+    let assetUrl: string | null;
+    if (input.httpBaseUrl) {
+      const result = await input.createAssetUrl({
+        environmentId: asset.environmentId,
+        input: { resource: asset.resource },
+      });
+      if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      assetUrl = resolveAssetUrl(input.httpBaseUrl, result.value.relativeUrl);
+      if (assetUrl === null) {
+        throw new Error(m(msg("The environment returned an invalid media URL.")));
+      }
+    } else {
+      assetUrl = await readSavedAssetUrl(asset.environmentId, asset.resource);
+      if (assetUrl === null) {
+        throw new Error(m(msg("Reconnect to this environment and open the media again.")));
+      }
     }
     src = assetUrl + media.srcFragment;
   }

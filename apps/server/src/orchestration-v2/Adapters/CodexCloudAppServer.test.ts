@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 
 import type { CodexCloudTurnInput, CodexExecEvent } from "../../cloudSessions/codexCloudExec.ts";
 import type { CloudThread, CloudThreads } from "../../cloudSessions/cloudThreads.ts";
+import type { CloudText } from "../../linkedFiles.ts";
 import { make } from "./CodexCloudAppServer.ts";
 
 const fakes = (input: {
@@ -38,12 +39,18 @@ const fakes = (input: {
 };
 
 /** Starts the app-server, runs one turn on `threadId` (a new thread without it), returns what came back. */
-const runOneTurn = (fake: ReturnType<typeof fakes>, threadId?: string, assignment?: ThreadId) =>
+const runOneTurn = (
+  fake: ReturnType<typeof fakes>,
+  threadId?: string,
+  assignment?: ThreadId,
+  linkedFiles?: CloudText,
+) =>
   Effect.gen(function* () {
     const client = yield* make({
       threads: fake.threads,
       runTurn: fake.runTurn,
       ...(assignment ? { threadId: assignment, offload: true } : {}),
+      linkedFiles: Effect.succeed(linkedFiles),
     });
     const completed = yield* Deferred.make<unknown>();
     const messages: Array<string> = [];
@@ -124,6 +131,42 @@ it.effect("continues the stored cloud thread after a restart", () =>
     const { turn } = yield* runOneTurn(fake, "thread-1");
     assert.equal(turn.status, "completed");
     assert.equal(fake.turns[0]?.resume, "cloud-1");
+  }),
+);
+
+it.effect("sends linked text with the first turn and again only once it changed", () =>
+  Effect.gen(function* () {
+    const fake = fakes({
+      events: [{ type: "thread.started", thread_id: "cloud-1" }, { type: "turn.completed" }],
+    });
+    const { id } = yield* runOneTurn(fake, undefined, undefined, { text: "names v1", digest: "1" });
+    yield* runOneTurn(fake, id, undefined, { text: "names v1", digest: "1" });
+    yield* runOneTurn(fake, id, undefined, { text: "names v2", digest: "2" });
+    yield* runOneTurn(fake, id, undefined, { text: "names v2", digest: "2" });
+    assert.deepEqual(
+      fake.turns.map((turn) => turn.prompt),
+      ["Fix the bug\n\nnames v1", "Fix the bug", "Fix the bug\n\nnames v2", "Fix the bug"],
+    );
+  }),
+);
+
+it.effect("retries linked text after a failure and remembers a resume without thread.started", () =>
+  Effect.gen(function* () {
+    const events: CodexExecEvent[] = [{ type: "thread.started", thread_id: "cloud-1" }];
+    const fake = fakes({ events });
+    const { id } = yield* runOneTurn(fake, undefined, undefined, { text: "old", digest: "1" });
+    const changed = { text: "new", digest: "2" };
+    events.push({ type: "turn.failed", error: { message: "try again" } });
+    const failed = yield* runOneTurn(fake, id, undefined, changed);
+    assert.equal(failed.turn.status, "failed");
+    assert.equal(fake.stored()?.linkedFiles, "1");
+    events.splice(0, events.length, { type: "turn.completed" });
+    yield* runOneTurn(fake, id, undefined, changed);
+    yield* runOneTurn(fake, id, undefined, changed);
+    assert.deepEqual(
+      fake.turns.map((turn) => turn.prompt),
+      ["Fix the bug\n\nold", "Fix the bug\n\nnew", "Fix the bug\n\nnew", "Fix the bug"],
+    );
   }),
 );
 

@@ -120,6 +120,7 @@ interface EnvironmentQueryAtomOptions<Input, A, E, R> extends Omit<
     previous: Option.Option<A>,
   ) => Effect.Effect<A, E, R>;
   readonly persistence?: QueryPersistence<A>;
+  readonly whenAway?: AwayAnswer<Input, A>;
   readonly staleTimeMs?: number;
   readonly idleTtlMs?: number;
   readonly refreshIntervalMs?: number;
@@ -139,6 +140,16 @@ interface EnvironmentQueryAtomOptions<Input, A, E, R> extends Omit<
    */
   readonly onAnswer?: QueryAnswerHandler<Input, A>;
 }
+
+/**
+ * What this device can answer with while the environment cannot be asked. It takes the place of
+ * the connection's failure and is asked again, or replaced by the host's answer, when the
+ * connection changes. None leaves the query as it is without this option.
+ */
+type AwayAnswer<Input, A> = (
+  target: { readonly environmentId: EnvironmentIdType; readonly input: Input },
+  previous: Option.Option<A>,
+) => Effect.Effect<Option.Option<A>>;
 
 export type QueryAnswerHandler<Input, A> = (
   target: { readonly environmentId: EnvironmentIdType; readonly input: Input },
@@ -817,6 +828,10 @@ export function environmentSessionGenerationAtom<R, ER>(
   return family(environmentId);
 }
 
+/** Not connected, and not about to be: a drop that reconnects at once does not count. */
+export const isEnvironmentAway = (state: SupervisorConnectionState) =>
+  state.phase === "available" || connectionGaveUp(state);
+
 /** Why a machine that is not connected cannot answer. */
 export const connectionError = (
   environmentId: EnvironmentIdType,
@@ -852,7 +867,7 @@ export const reportUnreachable = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
         const { state, target } = yield* EnvironmentSupervisor.EnvironmentSupervisor;
         const report = yield* RetriedFailure;
         return SubscriptionRef.changes(state).pipe(
-          Stream.filter((current) => current.phase === "available" || connectionGaveUp(current)),
+          Stream.filter(isEnvironmentAway),
           Stream.mapEffect((current) =>
             report(Cause.fail(connectionError(target.environmentId, current)), true),
           ),
@@ -974,13 +989,34 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
           }
         };
         const onAnswer = options.onAnswer;
-        const answer = () =>
+        const ask = () =>
           onAnswer === undefined
             ? execute().pipe(Effect.map(share))
             : execute().pipe(
                 Effect.map(share),
                 Effect.tap((value) => onAnswer(target, value, get.registry)),
               );
+        const whenAway = options.whenAway;
+        const answer = () => {
+          if (
+            whenAway === undefined ||
+            connection === null ||
+            connection[0].phase === "connected"
+          ) {
+            return ask();
+          }
+          const shown = Option.flatMap(
+            get.self<AsyncResult.AsyncResult<A, unknown>>(),
+            AsyncResult.value,
+          );
+          // With something to show, a connection that is only being replaced is worth the wait.
+          if (Option.isSome(shown) && !isEnvironmentAway(connection[0])) return ask();
+          return whenAway(target, shown).pipe(
+            Effect.flatMap(
+              Option.match({ onNone: ask, onSome: (value) => Effect.succeed(share(value)) }),
+            ),
+          );
+        };
         if (!options.persistence) return answer();
         const persistence = options.persistence;
         const cacheKey = queryPersistenceKey(options.label, target.input);
@@ -1175,6 +1211,7 @@ export function createEnvironmentRpcQueryAtomFamily<
       EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry
     >;
     readonly persistence?: QueryPersistence<EnvironmentRpcSuccess<TTag>>;
+    readonly whenAway?: AwayAnswer<EnvironmentRpcInput<TTag>, EnvironmentRpcSuccess<TTag>>;
     readonly staleTimeMs?: number;
     readonly idleTtlMs?: number;
     readonly refreshIntervalMs?: number;
@@ -1189,6 +1226,7 @@ export function createEnvironmentRpcQueryAtomFamily<
   return createEnvironmentQueryAtomFamily(runtime, {
     label: options.label,
     ...(options.persistence === undefined ? {} : { persistence: options.persistence }),
+    ...(options.whenAway === undefined ? {} : { whenAway: options.whenAway }),
     ...(options.staleTimeMs === undefined ? {} : { staleTimeMs: options.staleTimeMs }),
     ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
     ...(options.refreshIntervalMs === undefined

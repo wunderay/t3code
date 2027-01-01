@@ -213,7 +213,17 @@ const OrchestratorMcpDelegateTarget = Schema.Struct({
 const CloudWorkEstimates = {
   cpuCores: Schema.optional(PositiveInt),
   memoryMiB: Schema.optional(PositiveInt),
-  storageMiB: Schema.optional(PositiveInt),
+  storageMiB: Schema.optional(
+    PositiveInt.annotate({
+      description: "MiB of writable shell storage for builds, installs or generated output.",
+    }),
+  ),
+  fileEdits: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Needs source edits. A verified native editor suffices unless storageMiB is also supplied.",
+    }),
+  ),
 };
 
 export const OrchestratorMcpCloudPlanInput = Schema.Struct({
@@ -231,7 +241,9 @@ export const CloudWorkerResources = Schema.Struct({
   cpuCores: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 65536 }))),
   memoryMiB: Schema.NullOr(NonNegativeInt),
   storageMiB: Schema.NullOr(NonNegativeInt),
+  /** A process can write to the work volume. The native editor can have separate access. */
   writable: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  editorWritable: Schema.optional(Schema.NullOr(Schema.Boolean)),
   pool: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isPattern(/^[a-f0-9]{12}$/)))),
 });
 export type CloudWorkerResources = typeof CloudWorkerResources.Type;

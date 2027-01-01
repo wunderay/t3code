@@ -157,6 +157,7 @@
     "./queued-run-edit": "./src/queuedRunEdit.ts",
     "./diagnostics": "./src/diagnostics.ts",
     "./threadIsolation": "./src/threadIsolation.ts",
+    "./linked-files": "./src/linkedFiles.ts",
     "./clock": "./src/clock.ts",
     "./thread-jump-hints": "./src/threadJumpHints.ts",
     "./time-order": "./src/timeOrder.ts",

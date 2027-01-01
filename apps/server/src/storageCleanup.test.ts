@@ -947,6 +947,24 @@ const checkpointCleanupFixture = Effect.fn("test.checkpointCleanupFixture")(func
   return { ...fixture, sql, addThread, listRefs };
 });
 
+it.live("reports agent record bytes separately from user input without cleaning up files", () =>
+  runCleanupTest(
+    Effect.gen(function* () {
+      const { service, sql, fs, worktree } = yield* checkpointCleanupFixture();
+      const reply = JSON.stringify({ text: "🐾" });
+      yield* sql`INSERT INTO orchestration_v2_projection_turn_items
+        (turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json)
+        VALUES ('a','thread',1,'assistant_message','completed','2026-11-19',${reply}),
+               ('b','thread',2,'user_message','completed','2026-11-19','{}'),
+               ('c','thread',3,'command_execution','completed','2026-11-19','{}')`;
+      const report = yield* service.diskUsage;
+      expect(report.agentBytes).toBe(Buffer.byteLength(reply) + 2);
+      expect(report.groups.some((group) => group.category === "worktrees")).toBe(true);
+      expect(yield* fs.exists(worktree)).toBe(true);
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+  ),
+);
+
 describe("checkpoint ref cleanup", () => {
   it.live("prunes refs owned by deleted threads after their worktree is removed", () =>
     runCleanupTest(

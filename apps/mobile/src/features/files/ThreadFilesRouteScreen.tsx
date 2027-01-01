@@ -15,6 +15,8 @@ import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useAtomValue } from "@effect/atom-react";
+import { isSavedAssetUrl } from "@t3tools/client-runtime/state/assets";
+import * as Atom from "effect/reactivity/Atom";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProjectReadFileError, type ProjectReadFileResult } from "@t3tools/contracts/project";
@@ -48,7 +50,7 @@ import { useMediaActions } from "../../state/mediaActions";
 import { type MediaActionsSource } from "../../lib/mediaActionsSource";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
-import { useFreshAssetUrl, useUnloadedAssetUrl } from "../../state/assets";
+import { assetEnvironment, useFreshAssetUrl, useUnloadedAssetUrl } from "../../state/assets";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentConnection } from "../../state/presentation";
 import { projectEnvironment } from "../../state/projects";
@@ -62,6 +64,7 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { fileReturnToThread } from "../threads/thread-inspector-navigation";
 import { ThreadRouteScreen } from "../threads/ThreadRouteScreen";
 import { FilePreviewLoading, FilePreviewNotice } from "./FilePreviewFeedback";
+import { SavedCopyNotice } from "./SavedCopyNotice";
 import { FileMarkdownPreview } from "./FileMarkdownPreview";
 import { FileTreeBrowser } from "./FileTreeBrowser";
 import { useFileTreeEntries } from "./useFileTreeEntries";
@@ -196,6 +199,7 @@ function FileHeader(props: {
 }
 
 const isProjectReadFileError = Schema.is(ProjectReadFileError);
+const NO_SAVED_COPY_ATOM = Atom.make(null);
 
 type FileViewMode = "preview" | "source";
 
@@ -695,6 +699,8 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     messages,
   );
   const { canReadFiles } = fileAccess;
+  // While the host is away, the queries below answer with this device's copies.
+  const canOpenFiles = canReadFiles || fileAccess.isAway;
   const targetPath =
     cwd !== null && relativePath !== null ? resolveWorkspaceFilePath(cwd, relativePath) : null;
   const metadata = useEnvironmentQuery(
@@ -702,7 +708,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       ? projectEnvironment.fileMetadata({ environmentId, input: { path: targetPath } })
       : null,
   );
-  const metadataPending = !metadata.isSuccess && metadata.error === null;
+  const metadataPending = canReadFiles && !metadata.isSuccess && metadata.error === null;
   const directoryPath = metadata.data?.kind === "directory" ? targetPath : null;
   const [searchQuery, setSearchQuery] = useState("");
   const entriesQuery = useFileTreeEntries({
@@ -749,7 +755,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     activeMode: resolvedActiveMode,
   });
   const fileQuery = useEnvironmentQuery(
-    canReadFiles &&
+    canOpenFiles &&
       environmentId !== null &&
       cwd !== null &&
       relativePath !== null &&
@@ -787,8 +793,21 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const assetPreviewUri = assetPreview._tag === "Success" ? assetPreview.url : null;
   // The server reads only UTF-8. Like web, a file it rejects is decoded from its downloaded bytes,
   // which covers GBK/GB18030; mobile never saves, so the decoded text cannot rewrite the file.
+  const savedCopyResource = useMemo<AssetResource | null>(
+    () =>
+      cwd === null || targetPath === null
+        ? null
+        : { _tag: "draft-workspace-file", cwd, path: targetPath },
+    [cwd, targetPath],
+  );
+  const savedCopy = useAtomValue(
+    environmentId === null || savedCopyResource === null
+      ? NO_SAVED_COPY_ATOM
+      : assetEnvironment.savedFile({ environmentId, input: { resource: savedCopyResource } }),
+  );
   const needsDecodedText =
-    isProjectReadFileError(fileQuery.failure) && fileQuery.failure.failure === "binary_file";
+    (isProjectReadFileError(fileQuery.failure) && fileQuery.failure.failure === "binary_file") ||
+    (savedCopy?.state === "saved" && fileData === null && fileQuery.error !== null);
   const decodedTextResource = useMemo<AssetResource | null>(() => {
     if (!needsDecodedText || targetPath === null || relativePath === null) return null;
     if (threadId !== null) {
@@ -867,7 +886,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         }
       : null;
   const previewUri =
-    assetPreviewUri === null || previewRevision === 0
+    assetPreviewUri === null || previewRevision === 0 || isSavedAssetUrl(assetPreviewUri)
       ? assetPreviewUri
       : `${assetPreviewUri}${assetPreviewUri.includes("?") ? "&" : "?"}revision=${previewRevision}`;
   // Remounting the preview after a re-mint is what makes a failed asset URL retryable.
@@ -1100,7 +1119,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
               }),
           } as const)
         : null,
-      isBrowserFile && typeof assetPreviewUri === "string"
+      isBrowserFile && typeof assetPreviewUri === "string" && !isSavedAssetUrl(assetPreviewUri)
         ? ({
             id: "open-browser",
             title: Platform.OS === "ios" ? gt`Open in Safari` : gt`Open in browser`,
@@ -1150,7 +1169,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     );
   }
 
-  if (!canReadFiles) {
+  if (!canOpenFiles) {
     if (fileAccess.isPending) {
       return withInspector(
         <LoadingScreen message={gt`Checking file access...`} messagePlacement="above-spinner" />,
@@ -1265,6 +1284,9 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             return fileQuery.refresh();
           }}
         />
+        {savedCopyResource ? (
+          <SavedCopyNotice environmentId={environmentId} resource={savedCopyResource} />
+        ) : null}
         {canQuoteLines ? (
           <ReviewSelectionActionBar
             bottomInset={insets.bottom}

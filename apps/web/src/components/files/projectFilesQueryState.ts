@@ -321,7 +321,8 @@ export function useProjectFileQuery(
   const resolve = providedResolve ?? currentMessages;
   // Read media-like paths too; a failed read is how folders with those names are detected.
   const fileAccess = useFilesystemReadAccess(environmentId, resolve);
-  const { canReadFiles } = fileAccess;
+  // While the host is away, the query answers with this device's copy.
+  const canReadFiles = fileAccess.canReadFiles || fileAccess.isAway;
   const isQueryEnabled = enabled;
   const atom =
     enabled && canReadFiles

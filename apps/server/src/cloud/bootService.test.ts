@@ -1125,6 +1125,8 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       const newer = yield* makeService(undefined, "1.2.4");
       const newerEntry = path.join(plan.baseDir, "runtime", "versions", "1.2.4", "t3");
       yield* fs.writeFileString(newerEntry, "#!/bin/sh\n# 1.2.4\n");
+      // The launcher preserves the source mode, which creation alone masks under umask 077.
+      yield* fs.chmod(newerEntry, 0o755);
       yield* newer.install();
 
       expect(BootService.bootServiceProgramOf(yield* fs.readFileString(plan.unitPath))).toBe(

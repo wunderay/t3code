@@ -11,6 +11,7 @@ import type { CloudSession } from "@t3tools/contracts/cloudSession";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
+  type DiskUsage,
   type ServerConfig,
   type ServerFeatureFlags,
   type ServerLifecycleStreamReadyEvent,
@@ -1407,6 +1408,11 @@ export function createServerEnvironmentAtoms<R, E>(
       };
     }).pipe(Atom.withEquality(sameData)),
   );
+  const linkedFilesInput = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(settingsValueAtom(environmentId))?.linkedFiles ?? null).pipe(
+      Atom.withEquality(sameData),
+    ),
+  );
   /** A project's own servers on top: an agent can add or remove one while Settings shows them. */
   const projectMcpGatewayInputs = Atom.family((key: string) => {
     const [environmentId, projectId] = JSON.parse(key) as [EnvironmentId, ProjectId];
@@ -1829,6 +1835,12 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverGetProviderRuntimeModeLimits,
       staleTimeMs: 5_000,
     }),
+    /** Whether each linked file can be read and shared; asked again whenever the list changes. */
+    linkedFileStates: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:linked-file-states",
+      tag: WS_METHODS.serverGetLinkedFileStates,
+      refreshTrigger: ({ environmentId }) => linkedFilesInput(environmentId),
+    }),
     traceDiagnostics: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:trace-diagnostics",
       tag: WS_METHODS.serverGetTraceDiagnostics,
@@ -1838,6 +1850,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverGetNpmRelease,
       staleTimeMs: 60_000,
       refreshIntervalMs: 5 * 60_000,
+    }),
+    diskUsage: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:disk-usage",
+      tag: WS_METHODS.serverGetDiskUsage,
+      idleTtlMs: 0,
     }),
     processDiagnostics: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:process-diagnostics",
@@ -2529,3 +2546,30 @@ export function createServerEnvironmentAtoms<R, E>(
     }),
   };
 }
+
+export const diskUsageLabels: Record<DiskUsage["groups"][number]["category"], string | Msg> = {
+  app: msg("Application"),
+  projects: msg("Project folders"),
+  worktrees: msg("Worktrees"),
+  database: msg("Databases"),
+  logs: msg("Logs"),
+  agents: msg("Agent logs"),
+  terminal: msg("Terminal logs"),
+  attachments: msg("Attachments"),
+  browser: msg("Browser artifacts"),
+  cache: msg("Caches"),
+  scratch: msg("Scratch folders"),
+  workflows: msg("Workflows"),
+  other: msg("Other app data"),
+};
+export const diskUsageCopy = {
+  title: msg("Disk usage"),
+  scan: msg("Scan disk"),
+  scanning: msg("Scanning…"),
+  total: msg("Total size"),
+  description: msg(
+    "File sizes on this server include existing project files. Shared files count once. Symbolic links are skipped.",
+  ),
+  agent: msg("Includes agent replies and tool records"),
+  partial: msg("Some locations or records could not be measured."),
+};

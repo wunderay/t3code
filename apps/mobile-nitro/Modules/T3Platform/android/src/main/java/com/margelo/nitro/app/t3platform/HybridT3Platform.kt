@@ -46,6 +46,7 @@ import com.margelo.nitro.core.Callback
 import com.margelo.nitro.core.Promise
 import com.margelo.nitro.core.callAndForget
 import com.margelo.nitro.renderer.AndroidHost
+import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.math.BigInteger
@@ -231,11 +232,43 @@ class HybridT3Platform : HybridT3PlatformSpec() {
       Uri.fromFile(copy).toString()
     }
 
-  override fun readCacheFileBytes(path: String): Promise<ArrayBuffer> =
+  override fun readCacheFileBytes(path: String, maxBytes: Double?): Promise<ArrayBuffer> =
     Promise.async {
-      val bytes = cacheFile(path).readBytes()
+      val file = cacheFile(path)
+      val bytes = if (maxBytes == null) file.readBytes() else {
+        require(maxBytes.isFinite() && maxBytes >= 0) { "Invalid read length" }
+        val start = ByteArray(minOf(file.length(), maxBytes.toLong()).toInt())
+        DataInputStream(file.inputStream()).use { it.readFully(start) }
+        start
+      }
       ArrayBuffer.copy(ByteBuffer.wrap(bytes))
     }
+
+  override fun cacheFileUrl(path: String): Promise<String?> =
+    Promise.async { cacheFile(path).takeIf(File::isFile)?.let { Uri.fromFile(it).toString() } }
+
+  override fun downloadCacheFile(id: String, url: String, path: String): Promise<Double> {
+    val call = uploadClient.newCall(Request.Builder().url(url).build())
+    activeUploads[id] = call
+    return Promise.async {
+      val file = cacheFile(path)
+      val part = File(file.parentFile, "${file.name}.part")
+      try {
+        file.parentFile?.mkdirs()
+        call.execute().use { response ->
+          if (!response.isSuccessful) throw IOException("The host answered ${response.code}")
+          val body = response.body ?: throw IOException("The host sent no file")
+          // Android names ENOSPC in the message of a write that finds the disk full.
+          part.outputStream().use { body.byteStream().copyTo(it) }
+        }
+        if (call.isCanceled() || !part.renameTo(file)) throw IOException("Could not save $path")
+        file.length().toDouble()
+      } finally {
+        part.delete()
+        activeUploads.remove(id, call)
+      }
+    }
+  }
 
   override fun cacheFilesSize(path: String): Promise<Double> =
     Promise.async {

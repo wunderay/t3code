@@ -64,7 +64,6 @@ import { MAX_AUTO_CONTINUE_HISTORY_PAGES } from "./threadHistoryMerge.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
 import { makeEnvironmentThreadState, saveLatestThreadPage } from "./environmentThreads.ts";
-import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { resolveThreadSyncPhase } from "./threadState.ts";
 import { FAILED, LOADING, nextLoadStep } from "./loadStep.ts";
 import {
@@ -2385,7 +2384,7 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
-  it.effect("saves a finished thread's latest page only while nothing holds the thread", () =>
+  it.effect("saves a finished thread's latest page only while nobody reads the thread", () =>
     Effect.gen(function* () {
       const latestPage: ThreadSnapshotLoadResult = {
         _tag: "present",
@@ -2403,18 +2402,21 @@ describe("EnvironmentThreads", () => {
       const ref = { environmentId: TARGET.environmentId, threadId: THREAD_ID };
       const threads = yield* harness.threads;
 
-      // Reading the thread leaves a resume snapshot that the next open paints from.
       yield* threads.changes(ref).pipe(
         Stream.filter((value) => value.status === "live"),
-        Stream.runHead,
+        Stream.take(1),
+        Stream.runForEach(() =>
+          Effect.gen(function* () {
+            const loads = yield* Ref.get(harness.loaderCalls);
+            expect(yield* threads.saveLatestPage(ref)).toBe(false);
+            expect(yield* Ref.get(harness.loaderCalls)).toBe(loads);
+          }),
+        ),
       );
       const subscriptions = yield* SubscriptionRef.get(harness.subscriptionCount);
-      const loads = yield* Ref.get(harness.loaderCalls);
-      yield* threads.saveLatestPage(ref);
-      expect(yield* Ref.get(harness.loaderCalls)).toBe(loads);
 
-      yield* TestClock.adjust(THREAD_SNAPSHOT_IDLE_TTL_MS + 1);
-      yield* threads.saveLatestPage(ref);
+      // A thread left moments ago is saved, and its next open paints from what was saved.
+      expect(yield* threads.saveLatestPage(ref)).toBe(true);
       expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(subscriptions);
       expect(yield* Ref.get(harness.backgroundSaves)).toMatchObject([
         {
@@ -2573,32 +2575,69 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
-  it.effect("caches a running thread once when its view closes, not on each update", () =>
+  const running: OrchestrationV2ThreadProjection = {
+    ...BASE_PROJECTION,
+    runs: [
+      {
+        id: RunId.make("run-running"),
+        threadId: THREAD_ID,
+        ordinal: 1,
+        providerInstanceId: BASE_PROJECTION.thread.providerInstanceId,
+        modelSelection: BASE_PROJECTION.thread.modelSelection,
+        providerThreadId: null,
+        userMessageId: MessageId.make("message-running"),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: "running",
+        requestedAt: v2Now,
+        startedAt: v2Now,
+        completedAt: null,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    ],
+  };
+
+  it.effect("flushes a partial reply on disconnect even before its first scheduled save", () =>
     Effect.gen(function* () {
-      const scope = yield* Scope.make();
-      const harness = yield* makeHarness().pipe(Effect.provideService(Scope.Scope, scope));
-      const running: OrchestrationV2ThreadProjection = {
-        ...BASE_PROJECTION,
-        runs: [
+      const harness = yield* makeHarness();
+      const partial: OrchestrationV2ThreadProjection = {
+        ...running,
+        messages: [
           {
-            id: RunId.make("run-running"),
+            id: MessageId.make("partial"),
             threadId: THREAD_ID,
-            ordinal: 1,
-            providerInstanceId: BASE_PROJECTION.thread.providerInstanceId,
-            modelSelection: BASE_PROJECTION.thread.modelSelection,
-            providerThreadId: null,
-            userMessageId: MessageId.make("message-running"),
-            rootNodeId: null,
-            activeAttemptId: null,
-            status: "running",
-            requestedAt: v2Now,
-            startedAt: v2Now,
-            completedAt: null,
-            checkpointId: null,
-            contextHandoffId: null,
+            runId: running.runs[0]!.id,
+            nodeId: null,
+            role: "assistant",
+            text: "Still working",
+            streaming: true,
+            attachments: [],
+            createdBy: "agent",
+            creationSource: "provider",
+            createdAt: v2Now,
+            updatedAt: v2Now,
           },
         ],
       };
+      yield* Queue.offer(harness.inputs, snapshot(partial, 4));
+      yield* awaitThreadState(harness.observed, (value) => value.status === "live");
+      yield* TestClock.adjust("1 minute");
+      expect(yield* Ref.get(harness.savedThreads)).toHaveLength(0);
+      yield* SubscriptionRef.set<SupervisorConnectionState>(harness.supervisorState, {
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: "offline",
+      });
+      yield* awaitThreadState(harness.observed, (value) => value.status === "cached");
+      yield* TestClock.adjust(0);
+      expect((yield* Ref.get(harness.savedThreads)).map((s) => s.snapshotSequence)).toEqual([4]);
+    }),
+  );
+
+  it.effect("caches a running thread every two minutes and at once when its run ends", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const harness = yield* makeHarness().pipe(Effect.provideService(Scope.Scope, scope));
       yield* Queue.offer(harness.inputs, snapshot(running, 4));
       yield* Queue.offer(harness.inputs, titleUpdated("Streaming update", 5));
       yield* awaitThreadState(
@@ -2606,15 +2645,44 @@ describe("EnvironmentThreads", () => {
         (value) =>
           Option.isSome(value.data) && value.data.value.thread.title === "Streaming update",
       );
+      const titles = Effect.map(Ref.get(harness.savedThreads), (saved) =>
+        saved.map(({ projection }) => [projection.thread.title, projection.runs[0]?.status]),
+      );
       yield* TestClock.adjust("10 seconds");
-      expect(yield* Ref.get(harness.savedThreads)).toHaveLength(0);
+      expect(yield* titles).toEqual([["Streaming update", "running"]]);
 
+      const update = Effect.fnUntraced(function* (title: string, sequence: number) {
+        yield* Queue.offer(harness.inputs, titleUpdated(title, sequence));
+        yield* awaitThreadState(
+          harness.observed,
+          (value) => Option.isSome(value.data) && value.data.value.thread.title === title,
+        );
+      });
+      yield* update("Second", 6);
+      yield* update("Third", 7);
+      yield* TestClock.adjust("1 minute");
+      expect(yield* titles).toHaveLength(1);
+      yield* TestClock.adjust("1 minute");
+      expect((yield* titles).slice(1)).toEqual([["Third", "running"]]);
+
+      yield* Queue.offer(harness.inputs, {
+        kind: "event",
+        sequence: 8,
+        event: {
+          id: EventId.make("event-run-ended"),
+          type: "run.updated",
+          threadId: THREAD_ID,
+          occurredAt: v2Now,
+          payload: { ...running.runs[0]!, status: "completed", completedAt: v2Now },
+        },
+      });
+      yield* awaitThreadState(
+        harness.observed,
+        (value) => Option.isSome(value.data) && value.data.value.runs[0]?.status === "completed",
+      );
+      yield* TestClock.adjust(0);
+      expect((yield* titles).slice(2)).toEqual([["Third", "completed"]]);
       yield* Scope.close(scope, Exit.void);
-      const saved = yield* Ref.get(harness.savedThreads);
-      expect(saved).toHaveLength(1);
-      expect(saved[0]?.snapshotSequence).toBe(5);
-      expect(saved[0]?.projection.thread.title).toBe("Streaming update");
-      expect(saved[0]?.projection.runs[0]?.status).toBe("running");
     }),
   );
 

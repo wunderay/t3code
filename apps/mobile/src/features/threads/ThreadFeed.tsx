@@ -144,7 +144,6 @@ import { ComposerContextSheet } from "../../components/ComposerContextSheet";
 import { writeComposerContextClipboard } from "../../lib/composerContextClipboard";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
 import { codexArtifactTemplatePresentationLabel } from "@t3tools/shared/codexArtifactTemplatesCopy";
-import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import {
@@ -374,8 +373,7 @@ import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
 import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
-import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
-import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import { refreshAssetUrl, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
 import {
   environmentSession,
   readEnvironmentScope,
@@ -794,7 +792,7 @@ function MessageAttachmentImage(props: {
   const { resource } = previewSource;
   const sourceIdentifier = filePreviewSourceIdentifier(previewSource);
   const uri = useAssetUrl(props.environmentId, resource);
-  const refreshAssetUrl = useRefreshAssetUrl(props.environmentId, resource);
+  const refreshUrl = useRefreshAssetUrl(props.environmentId, resource);
   const retriedImage = useRef(false);
   const { handoff } = props;
   const source =
@@ -840,7 +838,7 @@ function MessageAttachmentImage(props: {
         onError={() => {
           if (retriedImage.current) return;
           retriedImage.current = true;
-          void refreshAssetUrl();
+          void refreshUrl();
         }}
       />
     </PresentationSource>
@@ -876,10 +874,6 @@ function MessageAttachmentFile(props: {
   const sourceIdentifier = useId();
   const navigation = useNavigation();
   const { selectedThread } = useThreadSelection();
-  const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
-    refresh: true,
-    reportFailure: false,
-  });
   const preparedConnection = usePreparedConnection(props.environmentId);
   const { attachment } = props;
   const videoType = videoMimeType(attachment);
@@ -907,7 +901,7 @@ function MessageAttachmentFile(props: {
   );
 
   const shareFile = (sourceIdentifier?: string) => {
-    if (props.available === false || httpBaseUrl === null || openingRef.current) return;
+    if (props.available === false || openingRef.current) return;
     const controller = new AbortController();
     openingRef.current = controller;
     setOpening(true);
@@ -921,23 +915,24 @@ function MessageAttachmentFile(props: {
       }
     };
     void (async () => {
-      const result = await createAssetUrl({
-        environmentId: props.environmentId,
-        input: {
-          resource: {
+      const result = await settlePromise(() =>
+        refreshAssetUrl(
+          props.environmentId,
+          {
             _tag: "attachment",
             attachmentId: attachment.id,
             fileName: attachment.name,
             mimeType: attachment.mimeType,
           },
-        },
-      });
+          controller.signal,
+        ),
+      );
       if (controller.signal.aborted) return finish(null);
       if (result._tag === "Failure") {
         const error = squashAtomCommandFailure(result);
         return finish(errorDisplayMessage(error, messages) ?? gt`The attachment is unavailable.`);
       }
-      const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
+      const url = result.value;
       if (url === null) return finish(gt`The attachment could not be opened.`);
       const shared = await settlePromise(() =>
         downloadAndShareAttachment({
@@ -1017,7 +1012,7 @@ function MessageAttachmentFile(props: {
     );
   }
 
-  const disabled = props.available === false || opening || httpBaseUrl === null;
+  const disabled = props.available === false || opening;
   return (
     <PresentationSource
       identifier={sourceIdentifier}

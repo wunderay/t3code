@@ -1,3 +1,4 @@
+import { clearSavedFiles, inspectSavedFiles } from "@t3tools/client-runtime/platform";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
@@ -10,7 +11,6 @@ export interface EnvironmentClientCacheSummary {
   readonly environmentId: EnvironmentId;
   readonly recordCount: number;
   readonly payloadBytes: number;
-  readonly kinds: Readonly<Partial<Record<MobileDatabase.ClientCacheKind, number>>>;
 }
 
 export interface ClientCacheSummary {
@@ -26,7 +26,6 @@ export type ClientCacheClearScope =
 function aggregateCacheSummary(
   rows: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
-    readonly kind: MobileDatabase.ClientCacheKind;
     readonly recordCount: number;
     readonly payloadBytes: number;
   }>,
@@ -42,13 +41,11 @@ function aggregateCacheSummary(
       environmentId: row.environmentId,
       recordCount: 0,
       payloadBytes: 0,
-      kinds: {},
     };
     environments.set(row.environmentId, {
       environmentId: row.environmentId,
       recordCount: current.recordCount + row.recordCount,
       payloadBytes: current.payloadBytes + row.payloadBytes,
-      kinds: { ...current.kinds, [row.kind]: row.recordCount },
     });
   }
 
@@ -63,10 +60,14 @@ const clientCacheRuntime = Atom.runtime(Runtime.layer);
 
 export const clientCacheSummaryAtom = clientCacheRuntime
   .atom(
-    MobileDatabase.MobileDatabase.pipe(
-      Effect.flatMap((database) => database.inspectCaches),
-      Effect.map(aggregateCacheSummary),
-    ),
+    Effect.gen(function* () {
+      const rows = yield* (yield* MobileDatabase.MobileDatabase).inspectCaches;
+      const files = yield* inspectSavedFiles();
+      return aggregateCacheSummary([
+        ...rows,
+        ...[...files].map(([environmentId, summary]) => ({ environmentId, ...summary })),
+      ]);
+    }),
   )
   .pipe(Atom.withLabel("mobile:client-cache:summary"));
 
@@ -83,6 +84,7 @@ export const clearClientCacheAtom = clientCacheRuntime
           ? database.clearAllCaches
           : database.clearEnvironmentCache(scope.environmentId),
       ),
+      Effect.andThen(clearSavedFiles(scope.type === "all" ? undefined : scope.environmentId)),
       Effect.tap(() =>
         Effect.sync(() => {
           get.refresh(clientCacheSummaryAtom);

@@ -57,6 +57,7 @@ import {
   part,
 } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { isSavedAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { Keyboard, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
@@ -265,6 +266,12 @@ function useZipArchive(input: {
         return openArchive(await file.arrayBuffer(), abort.signal);
       }
       downloadUrl = (isRetry ? newUrl : await refresh()) ?? downloadUrl;
+      if (isSavedAssetUrl(downloadUrl)) {
+        const file = new File(downloadUrl);
+        if (file.size > limit)
+          throw new ZipFailureError({ failure: { ...TOO_LARGE, sizeBytes: file.size } });
+        return openArchive(await file.arrayBuffer(), abort.signal);
+      }
       const response = await fetch(downloadUrl, { signal: abort.signal });
       const headerSize = filePreviewResponseSize(response);
       if (response.status === 413 || (headerSize ?? 0) > limit) {

@@ -284,6 +284,7 @@ import * as ManagedProviders from "./policy/managedProviders.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
+import * as LinkedFiles from "./linkedFiles.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts";
@@ -3712,6 +3713,7 @@ const layerWsRpc = (
         const taskFolders = yield* TaskFolders.TaskFolders;
         const layoutCommandApprovalWrites =
           yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
+        const fileSystem = yield* FileSystem.FileSystem;
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
         const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
@@ -4429,6 +4431,12 @@ const layerWsRpc = (
                 }),
               ),
             ),
+          [WS_METHODS.serverGetLinkedFileStates]: () =>
+            serverSettings.getSettings.pipe(
+              Effect.flatMap((settings) => LinkedFiles.inspect(settings.linkedFiles)),
+              Effect.map((files) => files.map(({ listed, state }) => ({ path: listed, state }))),
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+            ),
           [WS_METHODS.serverGetProviderRuntimeModeLimits]: Effect.fnUntraced(function* (input) {
             return {
               limits: yield* providerRegistry.runtimeModeLimits({
@@ -4670,6 +4678,7 @@ const layerWsRpc = (
               traceFilePath: config.serverTracePath,
               maxFiles: config.traceMaxFiles,
             }),
+          [WS_METHODS.serverGetDiskUsage]: () => storageCleanup.diskUsage,
           [WS_METHODS.serverGetProcessDiagnostics]: (_input) => processDiagnostics.read,
           [WS_METHODS.serverGetHostResources]: (_input) => hostResources.read,
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>

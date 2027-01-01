@@ -1916,6 +1916,19 @@ export const ThreadIsolationGroup = Schema.Struct({
 });
 export type ThreadIsolationGroup = typeof ThreadIsolationGroup.Type;
 
+/** A file on the server's machine whose names and terms agents may look up in any thread. */
+export const LinkedFile = Schema.Struct({
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  /** Sends its text to cloud threads, which cannot open the path; otherwise neither leaves. */
+  shareWithCloud: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+});
+export type LinkedFile = typeof LinkedFile.Type;
+export const LINKED_FILES_MAX_COUNT = 20;
+const LinkedFiles = Schema.Array(LinkedFile).check(Schema.isMaxLength(LINKED_FILES_MAX_COUNT));
+/** The most linked text a cloud thread gets, all files together: it travels with a message. */
+export const LINKED_FILES_CLOUD_MAX_BYTES = 16_000;
+
 export const CodexMcpToolApproval = Schema.Struct({
   projectId: ProjectId,
   instanceId: ProviderInstanceId,
@@ -2001,6 +2014,7 @@ export const ServerSettings = Schema.Struct({
   threadCloudRuns: Schema.Record(ThreadId, ThreadCloudRun).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  linkedFiles: LinkedFiles.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
@@ -2922,6 +2936,7 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   /** Replaces each thread's cloud environment; null runs it here again. */
   threadCloudRuns: Schema.optionalKey(Schema.Record(ThreadId, Schema.NullOr(ThreadCloudRun))),
+  linkedFiles: Schema.optionalKey(LinkedFiles),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
@@ -3170,6 +3185,7 @@ export function requiredScopesForServerSettingsPatch(
       key === "threadIsolationPolicy" ||
       key === "threadIsolationGroups" ||
       key === "threadIsolationOverrides" ||
+      key === "linkedFiles" ||
       // Running a thread in a cloud sends its work to that provider's machines.
       key === "threadCloudRuns"
     ) {

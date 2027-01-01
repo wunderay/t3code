@@ -29,6 +29,7 @@ import {
 import { createProject, deleteProject, updateProject } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createFileMetadataAtoms } from "./fileMetadata.ts";
+import { SavedFiles } from "./savedFiles.ts";
 import { normalizeProjectPathForComparison, resolveWorkspaceFilePath } from "@t3tools/shared/path";
 
 export type {
@@ -124,6 +125,16 @@ export function createProjectEnvironmentAtoms<R, E>(
     // keeps the last contents on screen while that read runs.
     staleTimeMs: 0,
     idleTtlMs: FILE_CACHE_IDLE_TTL_MS,
+    // Contents read from the host earlier are never older than the saved copy, so they stay.
+    whenAway: Effect.fn("ProjectCommands.readSavedFile")(function* (
+      { environmentId, input },
+      shown,
+    ) {
+      const savedFiles = yield* Effect.serviceOption(SavedFiles);
+      if (Option.isNone(savedFiles)) return Option.none();
+      const saved = yield* savedFiles.value.readText(environmentId, input);
+      return Option.isSome(saved) ? Option.orElse(shown, () => saved) : saved;
+    }),
     onAnswer: (target, _value, registry): Effect.Effect<void> =>
       Effect.sync(() => {
         const atom = optimisticFileFamily(

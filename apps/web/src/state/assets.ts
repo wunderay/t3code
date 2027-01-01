@@ -4,6 +4,8 @@ import {
   createProjectFaviconUrlAtomFamily,
 } from "@t3tools/client-runtime/state/assets";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -29,6 +31,22 @@ export const assetEnvironment = createAssetEnvironmentAtoms(
   connectionAtomRuntime,
   localMediaEnvironment,
 );
+
+/** A URL for this device's copy of a file. Null when it keeps none. */
+export async function readSavedAssetUrl(
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+): Promise<string | null> {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    assetEnvironment.lookupSavedFile,
+    { environmentId, input: { resource } },
+    { reportFailure: false },
+  );
+  return result._tag === "Success" && result.value?.state === "saved"
+    ? result.value.asset.relativeUrl
+    : null;
+}
 
 export const projectFaviconUrlAtom = createProjectFaviconUrlAtomFamily({
   runtime: connectionAtomRuntime,

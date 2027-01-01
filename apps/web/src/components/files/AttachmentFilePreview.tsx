@@ -6,6 +6,7 @@ import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isSavedAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { downloadWithRetry, readFilePreviewResponse } from "@t3tools/client-runtime/file-preview";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -52,7 +53,7 @@ import { lazyPanel } from "~/lib/lazyPanel";
 import { cn } from "~/lib/utils";
 import { focusFullscreenVideo } from "~/lib/videoFullscreenFocus";
 
-import type { AttachPreviewFile } from "../media/mediaContent";
+import { type AttachPreviewFile, readMediaBlob } from "../media/mediaContent";
 import { localFileUrl } from "./archiveImageUrl";
 import { BinaryFilePreview } from "./BinaryFilePreview";
 import { previewFailureText } from "./previewFailureMessages";
@@ -71,6 +72,7 @@ import {
   selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
+import { SavedCopyNotice } from "./SavedCopyNotice";
 
 const MermaidFilePreview = lazy(() =>
   import("./MermaidFilePreview").then((module) => ({ default: module.MermaidFilePreview })),
@@ -327,6 +329,11 @@ export function AttachmentFilePreview(props: {
         ? content !== null || unsupported !== null
         : loadedViewerUrl.current === url || ["image", "audio", "video"].includes(kind)),
   );
+  const openUrl = useEffectEvent(() => remoteUrl);
+  // An attachment never changes, so its copy may stay once the host is back.
+  const mayBeOutdated = useEffectEvent(
+    () => remoteUrl !== null && isSavedAssetUrl(remoteUrl) && resource?._tag !== "attachment",
+  );
   const request = JSON.stringify([props.asset?.environmentId, resource, revision]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- authorizes a remote attachment URL from the server and ignores the result after cleanup
   useEffect(() => {
@@ -335,7 +342,7 @@ export function AttachmentFilePreview(props: {
     // reconnecting loads again only what has not finished. That includes every HTML file, as only
     // an HTML render tells when it is complete.
     const isOpen = openRequest.current === request;
-    if (isOpen && isLoaded()) return;
+    if (isOpen && isLoaded() && !mayBeOutdated()) return;
     let cancelled = false;
     if (!isOpen) {
       openRequest.current = null;
@@ -349,6 +356,7 @@ export function AttachmentFilePreview(props: {
           if (isOpen) return;
           throw new Error(readMessages()(msg("Reconnect to the environment and try again.")));
         }
+        if (isOpen && isSavedAssetUrl(next) && next === openUrl()) return;
         authorizedAt.current = Date.now();
         openRequest.current = request;
         setError(null);
@@ -381,6 +389,8 @@ export function AttachmentFilePreview(props: {
     if (props.file) return props.file;
     const target = await prepareDownload();
     if (!target) throw new Error(gt`Reconnect to the environment and try again.`);
+    // Desktop pages cannot fetch the data URL that a saved SVG has.
+    if (target.startsWith("data:")) return readMediaBlob(target);
     const response = await fetch(target);
     if (!response.ok) throw new Error(gt`The file could not be loaded. Try again.`);
     return response.blob();
@@ -712,6 +722,9 @@ export function AttachmentFilePreview(props: {
           {actions}
         </div>
       )}
+      {props.asset && resource && !props.file && !embedded ? (
+        <SavedCopyNotice environmentId={props.asset.environmentId} resource={resource} />
+      ) : null}
       {visibleContent?.truncated ? (
         <FileSurfaceNotice>
           {props.sizeBytes > 0

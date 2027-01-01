@@ -934,6 +934,13 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "linked-files",
+    title: msg("Linked files"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("reference file names terms glossary roster share cloud threads")],
+  },
+  {
     id: "compact-idle-threads",
     title: msg("Compact idle threads"),
     to: "/settings/providers",

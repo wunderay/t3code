@@ -13,7 +13,11 @@ import {
   retainShownAssetUrl,
   type ShownAssetUrl,
 } from "@t3tools/client-runtime/state/assets";
-import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  executeAtomQuery,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { msg, useMessages } from "gt-react-native";
 import { useState } from "react";
 import type { AssetResource } from "@t3tools/contracts/assets";
@@ -61,7 +65,8 @@ export function useAssetUrlState(
 
 /**
  * {@link useAssetUrlState} for an image or file shown in place: once resolved, the URL stays
- * through a dropped connection, so what is loaded stays on screen until the host refuses it.
+ * through a dropped connection, so what is loaded stays on screen until the host refuses it. A
+ * saved copy does not replace it.
  */
 export function useImageAssetUrlState(
   environmentId: EnvironmentId | null,
@@ -78,7 +83,7 @@ export function useImageAssetUrlState(
     state._tag === "Failure" && state.reason !== "disconnected",
   );
   if (next !== shown) setShown(next);
-  return state._tag === "Success" ? state : (next?.state ?? state);
+  return state._tag === "Success" && !state.saved ? state : (next?.state ?? state);
 }
 
 function useDerivedAssetUrlState(
@@ -132,6 +137,19 @@ export function useAssetUrl(
   return state._tag === "Success" ? state.url : null;
 }
 
+/** This device's copy of a file, or null when it keeps none. */
+export async function readSavedAsset(environmentId: EnvironmentId, resource: AssetResource) {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    assetEnvironment.lookupSavedFile,
+    { environmentId, input: { resource } },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure" || result.value?.state !== "saved") return null;
+  const state = assetUrlStateFromResult(AsyncResult.success(result.value.asset), null);
+  return state._tag === "Success" ? state : null;
+}
+
 /** Explicit playback and sharing must reauthorize files that may have been replaced on disk. */
 export function useRefreshAssetUrl(
   environmentId: EnvironmentId | null,
@@ -141,7 +159,10 @@ export function useRefreshAssetUrl(
   return async () => (await refresh())?.url ?? null;
 }
 
-/** {@link useRefreshAssetUrl} that also returns the server's file revision. */
+/**
+ * {@link useRefreshAssetUrl} that also returns the server's file revision. Without a connection it
+ * returns this device's copy.
+ */
 export function useRefreshAssetUrlSuccess(
   environmentId: EnvironmentId | null,
   resource: AssetResource | null,
@@ -153,7 +174,8 @@ export function useRefreshAssetUrlSuccess(
     reportFailure: false,
   });
   return async () => {
-    if (environmentId === null || resource === null || httpBaseUrl === null) return null;
+    if (environmentId === null || resource === null) return null;
+    if (httpBaseUrl === null) return readSavedAsset(environmentId, resource);
     const state = assetUrlStateFromResult(
       await createUrl({ environmentId, input: { resource } }),
       httpBaseUrl,
@@ -164,7 +186,8 @@ export function useRefreshAssetUrlSuccess(
 
 /**
  * {@link useRefreshAssetUrl} for async tasks that resolve several resources at once. Resolves
- * null without a connection and rejects with the server's error when it refuses the URL.
+ * this device's copy, or null, without a connection and rejects with the server's error when it
+ * refuses the URL.
  */
 export async function refreshAssetUrl(
   environmentId: EnvironmentId,
@@ -172,7 +195,8 @@ export async function refreshAssetUrl(
   signal?: AbortSignal,
 ): Promise<string | null> {
   const connectionAtom = environmentSession.preparedConnectionValueAtom(environmentId);
-  if (appAtomRegistry.get(connectionAtom)._tag === "None") return null;
+  const readSavedUrl = async () => (await readSavedAsset(environmentId, resource))?.url ?? null;
+  if (appAtomRegistry.get(connectionAtom)._tag === "None") return readSavedUrl();
   const atom = assetEnvironment.createUrl({ environmentId, input: { resource } });
   const result = await executeAtomQuery(appAtomRegistry, atom, {
     label: atom.label?.[0] ?? "asset url",
@@ -183,7 +207,7 @@ export async function refreshAssetUrl(
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
   // A route can change while the query runs; resolve against the connection now current.
   const connection = appAtomRegistry.get(connectionAtom);
-  if (connection._tag === "None") return null;
+  if (connection._tag === "None") return readSavedUrl();
   const state = assetUrlStateFromResult(result, connection.value.httpBaseUrl);
   return state._tag === "Success" ? state.url : null;
 }

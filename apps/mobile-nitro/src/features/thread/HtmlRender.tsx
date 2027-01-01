@@ -31,6 +31,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useUnadjustedBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
+import { usePageSource } from "../../ui/savedPage.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { alert } from "../../ui/uikit.ts";
 import { type PostToPage, WebView } from "../../ui/WebView.tsx";
@@ -105,6 +106,7 @@ function HtmlRenderFrame(props: {
   const root = useRootContext();
   const theme = useHtmlRenderTheme();
   const [initialTheme] = useState(theme);
+  const source = usePageSource(props.uri, htmlRenderThemeFragment(initialTheme));
   const [generation, setGeneration] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [overflow, setOverflow] = useState(NO_OVERFLOW);
@@ -143,47 +145,53 @@ function HtmlRenderFrame(props: {
       }
       style={props.nested ? undefined : { background: theme.variables["--background"] }}
     >
-      <WebView
-        key={generation}
-        source={{ url: props.uri + htmlRenderThemeFragment(initialTheme) }}
-        layout={{ flex: 1 }}
-        opensLinksExternally
-        nested={props.nested}
-        scrollEnabled={!props.nested || overflow.x || overflow.y}
-        injectedScript={(props.nested ? OVERFLOW_SCRIPT : "") + HTML_RENDER_NATIVE_SELECTION_SCRIPT}
-        onAttach={(send) => {
-          post.current = send;
-          return () => {
-            if (post.current === send) post.current = null;
-          };
-        }}
-        onLoadEnd={() => {
-          setLoaded(true);
-          props.onLoad();
-          shownTheme.current = theme;
-          if (theme !== initialTheme) post.current?.(htmlRenderThemeMessage(theme));
-        }}
-        onLoadError={() => props.onLoadError?.()}
-        onTerminate={restart}
-        onMessage={(data) => {
-          const message = parseMessage(data);
-          const selection = readHtmlRenderSelection(message);
-          if (selection !== undefined) setSelected(selection?.text ?? "");
-          if (selection && props.nested && container.current) {
-            const frame = container.current.getFrameInWindow();
-            const screen = root.view.getFrameInWindow();
-            setCiteTop(
-              htmlRenderCiteTop({
-                selection,
-                frame: { top: frame.y, height: frame.height },
-                screen: { top: screen.y, height: screen.height },
-              }),
-            );
+      {source === null ? null : (
+        <WebView
+          key={generation}
+          source={source}
+          layout={{ flex: 1 }}
+          opensLinksExternally
+          nested={props.nested}
+          scrollEnabled={!props.nested || overflow.x || overflow.y}
+          injectedScript={
+            (props.nested ? OVERFLOW_SCRIPT : "") + HTML_RENDER_NATIVE_SELECTION_SCRIPT
           }
-          const next = props.nested ? readOverflowMessage(message) : null;
-          if (next !== null) setOverflow(next);
-        }}
-      />
+          onAttach={(send) => {
+            post.current = send;
+            return () => {
+              if (post.current === send) post.current = null;
+            };
+          }}
+          onLoadEnd={() => {
+            setLoaded(true);
+            props.onLoad();
+            shownTheme.current = theme;
+            // Not every web view gives a page loaded as text the fragment of its address.
+            if (theme !== initialTheme || source?.html !== undefined)
+              post.current?.(htmlRenderThemeMessage(theme));
+          }}
+          onLoadError={() => props.onLoadError?.()}
+          onTerminate={restart}
+          onMessage={(data) => {
+            const message = parseMessage(data);
+            const selection = readHtmlRenderSelection(message);
+            if (selection !== undefined) setSelected(selection?.text ?? "");
+            if (selection && props.nested && container.current) {
+              const frame = container.current.getFrameInWindow();
+              const screen = root.view.getFrameInWindow();
+              setCiteTop(
+                htmlRenderCiteTop({
+                  selection,
+                  frame: { top: frame.y, height: frame.height },
+                  screen: { top: screen.y, height: screen.height },
+                }),
+              );
+            }
+            const next = props.nested ? readOverflowMessage(message) : null;
+            if (next !== null) setOverflow(next);
+          }}
+        />
+      )}
       {props.onCite && selected ? (
         <Pressable
           layout={{

@@ -72,6 +72,7 @@ import {
 } from "./commands.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { buildLinkedFilesInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -108,6 +109,7 @@ import {
   PI_T3_COMPACTION_POINT_COMMAND,
   PI_T3_COMPACTION_POINT_STATUS,
   PI_T3_INLINE_CONTEXT_COMMAND,
+  PI_T3_LINKED_FILES_COMMAND,
   PI_T3_PREPARED_COMPACTION_COMMAND,
   PI_T3_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
@@ -4237,6 +4239,25 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         }
       });
 
+      let linkedFilesSet = false;
+      // Before every turn: a replaced Pi session starts its extension, and so the note, afresh.
+      const syncLinkedFiles = Effect.fnUntraced(function* (
+        policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
+      ) {
+        const note = buildLinkedFilesInstructions(policy);
+        if (note === "" && !linkedFilesSet) return;
+        yield* encodePiJson(note).pipe(
+          Effect.flatMap((json) =>
+            request({
+              type: "prompt",
+              message: `/${PI_T3_LINKED_FILES_COMMAND} ${note === "" ? "" : json}`,
+            }),
+          ),
+          Effect.tap(() => Effect.sync(() => (linkedFilesSet = note !== ""))),
+          Effect.ignore({ log: true }),
+        );
+      });
+
       // Before every turn; cleanup runs on wakes too. Best effort: without it Pi compacts as before.
       const syncBackgroundCompaction = Effect.fnUntraced(function* (continuation: boolean) {
         if (yield* backgroundCompactionEnabled) {
@@ -4409,6 +4430,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               turnInput.message.creationSource === "provider";
             if (!continuation) yield* applySelection(turnInput.modelSelection);
             yield* syncBackgroundCompaction(continuation);
+            yield* syncLinkedFiles(turnInput.runtimePolicy);
             if (turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",

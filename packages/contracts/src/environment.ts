@@ -179,6 +179,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * tailnet devices at `/api/auth/tailnet-peers`. Absent on older servers.
    */
   tailnetPairing: Schema.optionalKey(Schema.Boolean),
+  /** Keeps `linkedFiles` and answers server.getLinkedFileStates. Older servers drop the setting. */
+  linkedFiles: Schema.optionalKey(Schema.Boolean),
   threadPullRequests: Schema.optionalKey(Schema.Boolean),
   threadPullRequestWatch: Schema.optionalKey(Schema.Boolean),
   pullRequestStackActions: Schema.optionalKey(Schema.Boolean),

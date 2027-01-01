@@ -1,3 +1,4 @@
+import { isSavedAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { threadErrorText } from "@t3tools/client-runtime/state/threads";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -35,6 +36,7 @@ import { type MenuItem, NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
+import { SavedCopyNotice } from "../../ui/SavedCopyNotice.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { ListMessage } from "../forge/ForgeUI.tsx";
 import { Markdown } from "../markdown/Markdown.tsx";
@@ -64,7 +66,9 @@ async function readText(url: string, ranged: boolean, fresh: boolean, signal: Ab
   const response = await fetch(url, {
     signal,
     headers: {
-      ...(ranged ? { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } : {}),
+      ...(ranged || isSavedAssetUrl(url)
+        ? { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` }
+        : {}),
       ...(fresh ? { "Cache-Control": "no-cache" } : {}),
     },
   });
@@ -195,18 +199,17 @@ function AttachmentContent(props: {
   const m = useMessages();
   const locale = useFormattingLocale();
   const { attachment } = props;
-  const { state: asset } = useShownAssetUrl(
-    props.environmentId,
+  const resource =
     "id" in attachment
-      ? {
+      ? ({
           _tag: "attachment",
           attachmentId: attachment.id,
           fileName: attachment.name,
           mimeType: attachment.mimeType,
           disposition: "inline",
-        }
-      : null,
-  );
+        } as const)
+      : null;
+  const { state: asset } = useShownAssetUrl(props.environmentId, resource);
   const url = asset._tag === "Success" ? asset.url : null;
   // The file cannot be had (refused, or never loaded and the environment is away): say so instead
   // of loading forever. A URL that already resolved stays a Success through a dropped connection,
@@ -282,6 +285,9 @@ function AttachmentContent(props: {
             <SystemFilePreview url={url} name={attachment.name} />
           )}
         </>
+      )}
+      {resource === null || props.localAudioUrl ? null : (
+        <SavedCopyNotice environmentId={props.environmentId} resource={resource} />
       )}
     </View>
   );
@@ -359,7 +365,7 @@ function AttachmentText(props: {
             onPress: () => copyText(content.text),
           },
         ]),
-    ...urlMenuItems(props.url, m),
+    ...urlMenuItems(props.url, m, { name: props.name, mimeType: props.mimeType }),
   ];
 
   return (

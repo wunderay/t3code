@@ -415,6 +415,7 @@ import {
   OtlpEndpointCheckInput,
   ServerPrepareTriageError,
   ThreadIsolationSetUpError,
+  LinkedFileState,
   ThreadIsolationSetUpResult,
   ServerPrepareTriageInput,
   ServerPrepareTriageResult,
@@ -436,6 +437,7 @@ import {
   ServerSelfUpdateProgressEvent,
   ServerSelfUpdateResult,
   ServerTraceDiagnosticsResult,
+  DiskUsage,
   ServerProcessDiagnosticsResult,
   ServerProcessResourceHistoryInput,
   ServerProcessResourceHistoryResult,
@@ -686,6 +688,7 @@ export const WS_METHODS = {
   toolsList: "tools.list",
   toolsAgentMcpServers: "tools.agentMcpServers",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
+  serverGetLinkedFileStates: "server.getLinkedFileStates",
   serverUpdateProvider: "server.updateProvider",
   serverUpdateServer: "server.updateServer",
   serverUpdateServerWithProgress: "server.updateServerWithProgress",
@@ -732,6 +735,7 @@ export const WS_METHODS = {
   serverDisableAcpRegistryProvider: "server.disableAcpRegistryProvider",
   serverLogoutAcpRegistry: "server.logoutAcpRegistry",
   serverGetTraceDiagnostics: "server.getTraceDiagnostics",
+  serverGetDiskUsage: "server.getDiskUsage",
   serverGetProcessDiagnostics: "server.getProcessDiagnostics",
   serverGetHostResources: "server.getHostResources",
   serverGetProcessResourceHistory: "server.getProcessResourceHistory",
@@ -945,6 +949,11 @@ export const WsServerRefreshProvidersRpc = Rpc.make(WS_METHODS.serverRefreshProv
   error: Schema.Union([EnvironmentAuthorizationError, ProviderSetupError]),
 });
 
+const WsServerGetLinkedFileStatesRpc = Rpc.make(WS_METHODS.serverGetLinkedFileStates, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(LinkedFileState),
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
 const WsServerGetProviderRuntimeModeLimitsRpc = Rpc.make(
   WS_METHODS.serverGetProviderRuntimeModeLimits,
   {
@@ -1403,6 +1412,12 @@ const WsServerGetTraceDiagnosticsRpc = Rpc.make(WS_METHODS.serverGetTraceDiagnos
   payload: Schema.Struct({}),
   success: ServerTraceDiagnosticsResult,
   error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetDiskUsageRpc = Rpc.make(WS_METHODS.serverGetDiskUsage, {
+  payload: Schema.Struct({}),
+  success: DiskUsage,
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetProcessDiagnosticsRpc = Rpc.make(WS_METHODS.serverGetProcessDiagnostics, {
@@ -3087,10 +3102,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerDeleteAcpRegistrySessionRpc,
   WsServerListAcpRegistryProvidersRpc,
   WsServerGetProviderRuntimeModeLimitsRpc,
+  WsServerGetLinkedFileStatesRpc,
   WsServerSetAcpRegistryProviderRpc,
   WsServerDisableAcpRegistryProviderRpc,
   WsServerLogoutAcpRegistryRpc,
   WsServerGetTraceDiagnosticsRpc,
+  WsServerGetDiskUsageRpc,
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetHostResourcesRpc,
   WsServerGetProcessResourceHistoryRpc,

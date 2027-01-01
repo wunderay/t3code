@@ -454,6 +454,7 @@ describe("thread isolation policy", () => {
       { threadIsolationPolicy: { network: "any" as const } },
       { threadIsolationOverrides: { "thread-1": null } },
       { threadIsolationGroups: { g: null } },
+      { linkedFiles: [{ path: "/home/user/team/names.txt", label: "Team names" }] },
     ]) {
       expect(
         [...requiredScopesForServerSettingsPatch(decodeServerSettingsPatch(patch))].sort(),

@@ -1,4 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
+import { diskUsageCopy, diskUsageLabels } from "@t3tools/client-runtime/state/server";
+import { AuthDiagnosticsReadScope } from "@t3tools/contracts/auth";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import * as Cause from "effect/Cause";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { storeReviewUrl } from "@t3tools/client-runtime/app-store";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -532,8 +538,80 @@ function CrashRow(props: { readonly record: StartupCrashRecord }) {
   );
 }
 
+function DiskUsageSection({
+  environmentId,
+  label,
+}: {
+  environmentId: EnvironmentId;
+  label: string;
+}) {
+  const m = useMessages();
+  const allowed = useEnvironmentScope(environmentId, AuthDiagnosticsReadScope);
+  const [scan, setScan] = useState(false);
+  if (!allowed) return null;
+  return (
+    <GroupedSection
+      title={m(diskUsageCopy.title) + " · " + label}
+      footer={m(diskUsageCopy.description)}
+    >
+      {scan ? (
+        <DiskScan environmentId={environmentId} />
+      ) : (
+        <ActionRow
+          icon="internaldrive"
+          title={m(diskUsageCopy.scan)}
+          onPress={() => setScan(true)}
+        />
+      )}
+    </GroupedSection>
+  );
+}
+
+function DiskScan({ environmentId }: { environmentId: EnvironmentId }) {
+  const m = useMessages();
+  const atom = serverEnvironment.diskUsage({ environmentId, input: {} });
+  const result = useAtomValue(atom);
+  const refresh = useAtomRefresh(atom);
+  const data = AsyncResult.getOrElse(result, () => null);
+  return (
+    <>
+      <ActionRow
+        icon="internaldrive"
+        title={m(diskUsageCopy.scan)}
+        busy={result.waiting}
+        busyTitle={m(diskUsageCopy.scanning)}
+        onPress={refresh}
+        problem={
+          result._tag === "Failure"
+            ? (errorDisplayMessage(Cause.squash(result.cause), m) ?? m(msg("An error occurred.")))
+            : undefined
+        }
+      />
+      {data ? (
+        <>
+          <GroupedRow title={m(diskUsageCopy.total)} detail={formatBytes(data.totalBytes)} />
+          {data.groups.map((group) => (
+            <TextBlock
+              key={group.category}
+              title={m(diskUsageLabels[group.category]) + " · " + formatBytes(group.bytes)}
+              lines={[
+                group.category === "database" && data.agentBytes !== null
+                  ? m(diskUsageCopy.agent) + " · " + formatBytes(data.agentBytes)
+                  : null,
+                ...group.entries.map((entry) => entry.path + " · " + formatBytes(entry.bytes)),
+              ]}
+            />
+          ))}
+          {data.partial ? <Note>{m(diskUsageCopy.partial)}</Note> : null}
+        </>
+      ) : null}
+    </>
+  );
+}
+
 /** Diagnostics: connection traces toggle, 7-day startup crash log, and frame hitch recording. */
 export function DiagnosticsScreen() {
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const theme = useTheme();
   const m = useMessages();
   const preferences = useAtomValue(preferencesAtom);
@@ -577,6 +655,13 @@ export function DiagnosticsScreen() {
         />
       </GroupedSection>
 
+      {[...presentations.entries()].map(([environmentId, presentation]) => (
+        <DiskUsageSection
+          key={environmentId}
+          environmentId={environmentId}
+          label={presentation.entry.target.label}
+        />
+      ))}
       <GroupedSection key="startup-crashes" title={m(msg("Startup crashes"))}>
         {crashState.status === "loading" ? (
           <View

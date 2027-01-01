@@ -1,3 +1,4 @@
+import { diskUsageLabels, diskUsageCopy } from "@t3tools/client-runtime/state/server";
 import type { StaticScreenProps } from "@react-navigation/native";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
@@ -115,6 +116,7 @@ function ServerDiagnostics(props: { readonly environmentId: EnvironmentId }) {
                 />
               ))}
             </View>
+            <DiskUsageSection environmentId={environmentId} />
             <ResourceMonitorSection
               environmentId={environmentId}
               window={window}
@@ -627,5 +629,54 @@ function TraceSections(props: { readonly environmentId: EnvironmentId }) {
           : empty(gt`Loading span names…`, gt`No spans found.`)}
       </SettingsSection>
     </>
+  );
+}
+
+function DiskUsageSection({ environmentId }: { environmentId: EnvironmentId }) {
+  const m = useMessages();
+  const [scan, setScan] = useState(false);
+  const disk = useEnvironmentQuery(
+    scan ? serverEnvironment.diskUsage({ environmentId, input: {} }) : null,
+  );
+  return (
+    <SettingsSection title={m(diskUsageCopy.title)} footer={m(diskUsageCopy.description)}>
+      <ListActionRow
+        icon="arrow.clockwise"
+        label={m(disk.isPending ? diskUsageCopy.scanning : diskUsageCopy.scan)}
+        disabled={disk.isPending}
+        onPress={() => (scan ? disk.refresh() : setScan(true))}
+      />
+      {disk.error ? <Text className="p-3">{disk.error}</Text> : null}
+      {disk.data ? (
+        <View className="gap-3 p-4">
+          <Text className="font-t3-medium">
+            {m(diskUsageCopy.total)} · {formatBytes(disk.data.totalBytes)}
+          </Text>
+          {disk.data.groups.map((group) => (
+            <View key={group.category} className="gap-1">
+              <Text>
+                {m(diskUsageLabels[group.category])} · {formatBytes(group.bytes)}
+              </Text>
+              {group.category === "database" && disk.data?.agentBytes != null ? (
+                <Text textRole="footnote">
+                  {m(diskUsageCopy.agent)} · {formatBytes(disk.data.agentBytes)}
+                </Text>
+              ) : null}
+              {group.entries.map((entry) => (
+                <Text
+                  selectable
+                  key={entry.path}
+                  textRole="footnote"
+                  className="text-foreground-muted"
+                >
+                  {entry.path} · {formatBytes(entry.bytes)}
+                </Text>
+              ))}
+            </View>
+          ))}
+          {disk.data.partial ? <Text>{m(diskUsageCopy.partial)}</Text> : null}
+        </View>
+      ) : null}
+    </SettingsSection>
   );
 }

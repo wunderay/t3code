@@ -1,10 +1,12 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { DesktopCopyFileInput } from "@t3tools/contracts/ipc";
 import { fileBasename, resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import { type M, msg, useMessages } from "gt-react";
 
 import { readHostEnvironmentId } from "~/state/primaryEnvironment";
+import { useEnvironmentScope } from "~/state/session";
 
 import { toastManager } from "../ui/toast";
 import { useFileUrl } from "./useFileUrl";
@@ -85,7 +87,9 @@ export async function copyFileToClipboard(
 export function useFileCopy(environmentId: EnvironmentId | null) {
   const m = useMessages();
   const fileUrl = useFileUrl(environmentId);
-  if (fileUrl === null || !canCopyFiles()) return null;
+  // The desktop process fetches the file, and it cannot read a copy this page saved.
+  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  if (fileUrl === null || !canReadFiles || !canCopyFiles()) return null;
   return (cwd: string, filePath: string | Promise<string>) =>
     void copyFileToClipboard(m, environmentId, async () => {
       const requested = await filePath;

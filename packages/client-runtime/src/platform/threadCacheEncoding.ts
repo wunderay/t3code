@@ -25,7 +25,7 @@ export const COMPACT_THREAD_CACHE_SCHEMA_VERSION = 8 as const;
 
 /**
  * A thread followed live keeps every item it streams, so its projection can grow
- * to hundreds of MB. Larger ones are not cached; reopening loads the bounded window.
+ * to hundreds of MB. If it overflows, only the host's bounded window can be cached.
  */
 const THREAD_CACHE_MAX_JSON_LENGTH = 4 * 1024 * 1024;
 
@@ -240,7 +240,11 @@ export function storedThreadIsOlderThan(
  * for the thread or environment; only in-flight saves are tracked.
  */
 export function makeThreadCacheWriteOrder() {
-  const inFlight = new Map<string, { readonly environmentId: string; current: boolean }>();
+  type Cursor = Pick<StoredThread["snapshot"], "snapshotSequence" | "eventLogId">;
+  const inFlight = new Map<
+    string,
+    { readonly environmentId: string; readonly cursor: Cursor | undefined; current: boolean }
+  >();
   const threadKey = (environmentId: string, threadId: string) =>
     `${environmentId}\u0000${threadId}`;
   const supersede = (key: string) => {
@@ -254,11 +258,23 @@ export function makeThreadCacheWriteOrder() {
       environmentId: string,
       threadId: string,
       run: (isLatest: () => boolean) => Effect.Effect<A, E, R>,
+      cursor?: Cursor,
     ) =>
       Effect.suspend(() => {
         const key = threadKey(environmentId, threadId);
+        // A background page can arrive after a newer live page has begun indexing its files.
+        const previous = inFlight.get(key)?.cursor;
+        if (
+          previous !== undefined &&
+          cursor !== undefined &&
+          previous.snapshotSequence > cursor.snapshotSequence &&
+          (previous.eventLogId === undefined ||
+            cursor.eventLogId === undefined ||
+            previous.eventLogId === cursor.eventLogId)
+        )
+          return run(() => false);
         supersede(key);
-        const save = { environmentId, current: true };
+        const save = { environmentId, cursor, current: true };
         inFlight.set(key, save);
         return run(() => save.current).pipe(
           Effect.ensuring(
@@ -271,9 +287,9 @@ export function makeThreadCacheWriteOrder() {
     removeThread: (environmentId: string, threadId: string) => {
       supersede(threadKey(environmentId, threadId));
     },
-    clearEnvironment: (environmentId: string) => {
+    clearEnvironment: (environmentId: string | undefined) => {
       for (const [key, save] of inFlight) {
-        if (save.environmentId === environmentId) supersede(key);
+        if (environmentId === undefined || save.environmentId === environmentId) supersede(key);
       }
     },
   };
@@ -297,7 +313,7 @@ export function makeStoredThreadSnapshotEncoder(options: {
   const encodedTurnItems = new WeakMap<object, EncodedRow>();
   const encodedVisibleRows = new WeakMap<object, EncodedRow>();
 
-  return Effect.fnUntraced(function* (stored: StoredThread) {
+  const encode = Effect.fnUntraced(function* (stored: StoredThread) {
     let hasWorked = false;
     let sliceStartedMs = yield* Clock.currentTimeMillis;
     let length = 0;
@@ -428,6 +444,23 @@ export function makeStoredThreadSnapshotEncoder(options: {
     }
     // The rest of the projection is not budgeted row by row; a huge one still stays out.
     return payload.length > maxJsonLength ? Option.none<string>() : Option.some(payload);
+  });
+
+  return Effect.fnUntraced(function* (
+    stored: StoredThread,
+    latestPage?: Effect.Effect<StoredThread["snapshot"] | undefined>,
+  ) {
+    const encoded = yield* encode(stored);
+    if (Option.isSome(encoded) || latestPage === undefined) return encoded;
+    const page = yield* latestPage;
+    if (
+      !page ||
+      page.projection.thread.id !== stored.threadId ||
+      page.snapshotSequence < stored.snapshot.snapshotSequence ||
+      (stored.snapshot.eventLogId !== undefined && page.eventLogId !== stored.snapshot.eventLogId)
+    )
+      return encoded;
+    return yield* encode({ ...stored, snapshot: page });
   });
 }
 

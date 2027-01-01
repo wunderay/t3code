@@ -7,6 +7,9 @@ import {
   makeStoredShellSnapshotEncoder,
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
+  clearSavedFiles,
+  SavedFileStorage,
+  type SavedFileStorageError,
   storedThreadIsOlderThan,
   yieldToHostTimer,
 } from "@t3tools/client-runtime/platform";
@@ -95,7 +98,8 @@ function persistenceError(operation: CacheOperation, cause: unknown) {
 }
 
 function mapDatabaseError(operation: CacheOperation) {
-  return (error: MobileDatabase.MobileDatabaseError) => persistenceError(operation, error);
+  return (error: MobileDatabase.MobileDatabaseError | SavedFileStorageError) =>
+    persistenceError(operation, error);
 }
 
 function loadDecodedCache<A, B, E>(input: {
@@ -140,6 +144,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
   compress: (text: string) => Promise<string | Uint8Array> = compressText,
 ) {
   const database = yield* MobileDatabase.MobileDatabase;
+  const savedFileStorage = yield* SavedFileStorage;
   attachProjectFaviconDatabase(database);
   const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
     yieldToHost: yieldToScrollIdle,
@@ -155,8 +160,8 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
       try: () => compress(text),
       catch: (cause) => persistenceError("save-thread", cause),
     });
-  const encodeStoredThreadSnapshot = (stored: Parameters<typeof encodeThreadText>[0]) =>
-    encodeThreadText(stored).pipe(
+  const encodeStoredThreadSnapshot = (...input: Parameters<typeof encodeThreadText>) =>
+    encodeThreadText(...input).pipe(
       Effect.flatMap((text) => Effect.transposeOption(Option.map(text, packThread))),
     );
   const threadWriteOrder = makeThreadCacheWriteOrder();
@@ -220,35 +225,40 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
             : Option.none(),
       }),
     ),
-    saveThread: Effect.fn("MobileEnvironmentCache.saveThread")(function* (environmentId, snapshot) {
-      const threadId = snapshot.projection.thread.id;
-      yield* threadWriteOrder.save(environmentId, threadId, (isLatest) =>
-        Effect.gen(function* () {
-          yield* waitUntilScrollIdle;
-          if (!isLatest()) return;
-          const payload = yield* encodeStoredThreadSnapshot({
-            environmentId,
-            threadId,
-            snapshot,
-          }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
-          if (!isLatest()) return;
-          yield* waitUntilScrollIdle;
-          if (!isLatest()) return;
-          // An older copy of a thread now too large to keep would paint stale on reopen.
-          yield* Option.match(payload, {
-            onNone: () => database.removeCache(environmentId, "thread", threadId),
-            onSome: (encoded) =>
-              database.saveCache(
+    saveThread: Effect.fn("MobileEnvironmentCache.saveThread")(
+      function* (environmentId, snapshot, latestPage) {
+        const threadId = snapshot.projection.thread.id;
+        yield* threadWriteOrder.save(environmentId, threadId, (isLatest) =>
+          Effect.gen(function* () {
+            yield* waitUntilScrollIdle;
+            if (!isLatest()) return;
+            const payload = yield* encodeStoredThreadSnapshot(
+              {
                 environmentId,
-                "thread",
                 threadId,
-                COMPACT_THREAD_CACHE_SCHEMA_VERSION,
-                encoded,
-              ),
-          }).pipe(Effect.mapError(mapDatabaseError("save-thread")));
-        }),
-      );
-    }),
+                snapshot,
+              },
+              latestPage,
+            ).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
+            if (!isLatest()) return;
+            yield* waitUntilScrollIdle;
+            if (!isLatest()) return;
+            // An older copy of a thread now too large to keep would paint stale on reopen.
+            yield* Option.match(payload, {
+              onNone: () => database.removeCache(environmentId, "thread", threadId),
+              onSome: (encoded) =>
+                database.saveCache(
+                  environmentId,
+                  "thread",
+                  threadId,
+                  COMPACT_THREAD_CACHE_SCHEMA_VERSION,
+                  encoded,
+                ),
+            }).pipe(Effect.mapError(mapDatabaseError("save-thread")));
+          }),
+        );
+      },
+    ),
     saveThreadIfNewer: Effect.fn("MobileEnvironmentCache.saveThreadIfNewer")(
       function* (environmentId, snapshot, wanted) {
         const threadId = snapshot.projection.thread.id;
@@ -367,6 +377,8 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
       serverConfigReuse.forget(environmentId);
       return Effect.promise(() => projectFaviconDatabaseCache.clearEnvironment(environmentId)).pipe(
         Effect.andThen(database.clearEnvironmentCache(environmentId)),
+        Effect.andThen(clearSavedFiles(environmentId)),
+        Effect.provideService(SavedFileStorage, savedFileStorage),
         Effect.mapError(mapDatabaseError("clear-environment")),
       );
     }),

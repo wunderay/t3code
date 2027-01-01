@@ -39,6 +39,7 @@ export interface CloudSubmit {
   /** The run's own branch, absent from origin when it is submitted. */
   readonly branch: string;
   readonly brief: string;
+  readonly briefWithoutLinks?: string;
   readonly model: string | null;
   readonly effort: string | null;
   readonly login: string | null;

@@ -1,3 +1,4 @@
+import { isSavedAssetUrl } from "@t3tools/client-runtime/state/assets";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -31,6 +32,8 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 const MIN_URL_LIFE_MS = 5 * 60_000;
 
 function previewSrc(url: string, fullscreen: boolean) {
+  // The copy was saved with its script, and a query would break its URL.
+  if (isSavedAssetUrl(url)) return url;
   const src = new URL(url, window.location.href);
   src.searchParams.set(HTML_RENDER_SELECTION_PARAM, "");
   if (fullscreen) src.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");

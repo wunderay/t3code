@@ -191,10 +191,54 @@ final class HybridT3Platform: HybridT3PlatformSpec {
       .appendingPathComponent(name)
   }
 
-  func readCacheFileBytes(path: String) throws -> any Promise<ArrayBuffer> {
+  func readCacheFileBytes(path: String, maxBytes: Double?) throws -> any Promise<ArrayBuffer> {
     return .async {
-      try ArrayBuffer.copy(data: Data(contentsOf: try Self.cacheURL(path), options: .mappedIfSafe))
+      if let maxBytes, !maxBytes.isFinite || maxBytes < 0 { throw RuntimeError("Invalid read length") }
+      let data = try Data(contentsOf: try Self.cacheURL(path), options: .mappedIfSafe)
+      return try ArrayBuffer.copy(data: maxBytes.map { data.prefix(Int(min($0, Double(data.count)))) } ?? data)
     }
+  }
+
+  func cacheFileUrl(path: String) throws -> any Promise<String?> {
+    return .async {
+      let url = try Self.cacheURL(path)
+      return FileManager.default.fileExists(atPath: url.path) ? url.absoluteString : nil
+    }
+  }
+
+  func downloadCacheFile(id: String, url: String, path: String) throws -> any Promise<Double> {
+    let file = try Self.cacheURL(path)
+    guard let source = URL(string: url) else { throw RuntimeError("Invalid download URL") }
+    let task = Task { () throws -> Double in
+      do {
+        let (part, response) = try await URLSession.shared.download(from: source)
+        defer { try? FileManager.default.removeItem(at: part) }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+          throw RuntimeError("The host answered \(status)")
+        }
+        try Task.checkCancellation()
+        try FileManager.default.createDirectory(
+          at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: file)
+        try FileManager.default.moveItem(at: part, to: file)
+        return Double(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+      } catch where Self.isDiskFull(error) {
+        throw RuntimeError("ENOSPC")
+      }
+    }
+    Uploads.shared.set(id, task)
+    return .async {
+      defer { Uploads.shared.finish(id, task) }
+      return try await task.value
+    }
+  }
+
+  private static func isDiskFull(_ error: Error) -> Bool {
+    let error = error as NSError
+    if error.domain == NSPOSIXErrorDomain { return error.code == Int(ENOSPC) }
+    if error.domain == NSCocoaErrorDomain, error.code == NSFileWriteOutOfSpaceError { return true }
+    return (error.userInfo[NSUnderlyingErrorKey] as? Error).map(isDiskFull) ?? false
   }
 
   func copyCacheFile(path: String, destination: String) throws -> any Promise<String> {
@@ -234,6 +278,11 @@ final class HybridT3Platform: HybridT3PlatformSpec {
   func cacheFilesSize(path: String) throws -> any Promise<Double> {
     return .async {
       let url = try Self.cacheURL(path)
+      // A single file's Content-Length is its byte count, not the space its blocks occupy.
+      if let file = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+         file.isRegularFile == true {
+        return Double(file.fileSize ?? 0)
+      }
       let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey]
       guard let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey]) else {
         let values = try? url.resourceValues(forKeys: keys)
@@ -533,7 +582,7 @@ final class HybridT3Platform: HybridT3PlatformSpec {
   }
 }
 
-/// Running uploads by caller id, so JS can abort one.
+/// Running uploads and downloads by caller id, so JS can abort one.
 private final class Uploads: @unchecked Sendable {
   static let shared = Uploads()
   private let lock = NSLock()

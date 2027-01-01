@@ -34,11 +34,13 @@ describe("observeTimelineRun", () => {
     expect(observeTimelineRun(ready.observation, next).anchorMessageId).toBeNull();
   });
 
-  it("waits for a queued run to start before framing it", () => {
+  it("frames a queued run only when it starts while live", () => {
     const opened = observeTimelineRun(null, { ...existing, queued: true });
     expect(opened.anchorMessageId).toBeNull();
     expect(observeTimelineRun(opened.observation, existing).anchorMessageId).toBe(
       existing.messageId,
     );
+    const syncing = observeTimelineRun(opened.observation, { ...existing, hydrated: false });
+    expect(observeTimelineRun(syncing.observation, existing).anchorMessageId).toBeNull();
   });
 });

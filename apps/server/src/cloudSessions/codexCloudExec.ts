@@ -95,7 +95,8 @@ const runTurn = (runner: ProcessRunner.ProcessRunner["Service"], input: CodexClo
       ],
       cwd: input.cwd,
       env: input.launch.env,
-      stdin: input.prompt,
+      // Cloud rejects local sandbox flags. A read-only terminal can have a writable editor.
+      stdin: `${input.prompt}\n\nT3 Code cloud: For authorized file edits use the native apply_patch editor and verify the saved bytes. Check shell writes separately before builds. Respect read-only tasks and permission denials.`,
       // A cloud turn runs as long as a local one, which has no deadline either.
       timeout: Duration.infinity,
       outputMode: "truncate",

@@ -6,12 +6,15 @@ import "vite-plus/test/config";
 import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
 
 const compilerCheck = "src/reactCompilerCoverage.test.ts";
-const unitSetup = [
-  "./src/i18n/testing.ts",
-  "../../packages/shared/src/testing/longTempDir.ts",
-  "../../packages/shared/src/testing/providerEnv.ts",
-  "../../packages/shared/src/testing/gitEnv.ts",
-];
+// The affected-test selector needs literal paths to trace setup imports.
+const unitSetup = {
+  setupFiles: [
+    "./src/i18n/testing.ts",
+    "../../packages/shared/src/testing/longTempDir.ts",
+    "../../packages/shared/src/testing/providerEnv.ts",
+    "../../packages/shared/src/testing/gitEnv.ts",
+  ],
+};
 
 const reactTests = [
   "src/features/devices/DeviceHostEditor.test.tsx",
@@ -131,7 +134,7 @@ export default defineConfig({
         test: {
           name: "compiler",
           include: [compilerCheck],
-          setupFiles: unitSetup,
+          ...unitSetup,
         },
       },
       {
@@ -140,7 +143,7 @@ export default defineConfig({
           name: "unit",
           include: ["**/*.test.{ts,tsx,mjs}"],
           exclude: ["**/node_modules/**", compilerCheck, ...reactTests],
-          setupFiles: unitSetup,
+          ...unitSetup,
         },
       },
       {

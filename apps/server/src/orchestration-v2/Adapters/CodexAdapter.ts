@@ -160,6 +160,7 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import * as WindowsProcessEnvironment from "../../process/windowsProcessEnvironment.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
+import * as LinkedFiles from "../../linkedFiles.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
@@ -232,7 +233,10 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildLinkedFilesInstructions,
+  buildWorkspaceInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
   CODEX_DRIVER_KIND,
@@ -1105,18 +1109,21 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
             },
           )
         : undefined;
-    // Its own entry, so the folder list reaches the model without T3 Code's MCP tools too.
-    const workspaceInstructions = buildWorkspaceInstructions(input.runtimePolicy);
-    const workspaceContext =
-      workspaceInstructions === ""
-        ? undefined
-        : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    // Entries of their own, so both lists reach the model without T3 Code's MCP tools too.
+    const listContext = Object.fromEntries(
+      Object.entries({
+        t3_code_workspace: buildWorkspaceInstructions(input.runtimePolicy),
+        t3_code_linked_files: buildLinkedFilesInstructions(input.runtimePolicy),
+      }).flatMap(([key, value]) =>
+        value === "" ? [] : [[key, { kind: "application" as const, value }]],
+      ),
+    );
     const additionalContext =
       t3Context === undefined &&
-      workspaceContext === undefined &&
+      Object.keys(listContext).length === 0 &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : { ...t3Context, ...listContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -2689,8 +2696,12 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
       ? mergedEnvironment
       : yield* withVendorCliInstallPath(mergedEnvironment);
   // Built for every instance: a thread can choose a Codex cloud environment in the composer.
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const cloudFactory = yield* CodexCloudAppServer.makeFactory({
     stateDir: serverConfig.stateDir,
+    ...(Option.isNone(serverSettings)
+      ? {}
+      : { linkedFiles: LinkedFiles.cloudTextNow(serverSettings.value, fileSystem) }),
     launch: {
       binary: settings.binaryPath || "codex",
       env: {
@@ -2699,7 +2710,6 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
       },
     },
   });
-  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const threadCloudRun = (threadId: ThreadId): Effect.Effect<ThreadCloudRun | undefined> =>
     Option.isNone(serverSettings)
       ? Effect.undefined

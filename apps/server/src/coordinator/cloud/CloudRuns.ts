@@ -4,11 +4,14 @@ import { CoordinatorDeliverableChunk, CoordinatorError } from "@t3tools/contract
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as LinkedFiles from "../../linkedFiles.ts";
 import { disableOptionalEgress } from "../../optionalEgress.ts";
 import * as ProcessRunner from "../../processRunner.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as Supervisor from "../Supervisor.ts";
 import { type CloudDriver, type CloudSubmit, RemoteRun, git, remoteHead } from "./CloudDriver.ts";
 import * as ClaudeCloud from "./claudeCloud.ts";
@@ -100,6 +103,10 @@ const invalid = (operation: string) => (cause: unknown) =>
 export const make = Effect.gen(function* () {
   const supervisor = yield* Supervisor.Supervisor;
   const runner = yield* ProcessRunner.ProcessRunner;
+  const linkedText = LinkedFiles.cloudTextNow(
+    yield* ServerSettings.ServerSettingsService,
+    yield* FileSystem.FileSystem,
+  );
   const egressDisabled = yield* disableOptionalEgress;
   const drivers: Record<RemoteRun["kind"], CloudDriver> = {
     "codex-cloud": yield* CodexCloud.make,
@@ -257,16 +264,30 @@ export const make = Effect.gen(function* () {
         return yield* abandon(
           new CoordinatorError({ operation: "cloud-branch", reason: "policy" }),
         );
-      const handle = yield* drivers[kind].submit({ ...input, branch: reserved.branch }).pipe(
-        Effect.catch((cause) =>
-          // Refused before anything was sent; any other failure may have started a run.
-          cause.reason === "invalid"
-            ? abandon(cause)
-            : supervisor
-                .request("remote.close", { assignmentId: input.assignmentId, state: "lost" })
-                .pipe(Effect.andThen(Effect.fail(cause))),
-        ),
-      );
+      const linked = yield* linkedText;
+      // The brief was checked for keys above; linked text that holds one stays here.
+      const omit = linked !== undefined && SECRET.test(linked.text);
+      if (omit) yield* Effect.logWarning("Omitting linked files that may contain a secret.");
+      const brief = omit ? input.brief : LinkedFiles.withCloudText(input.brief, linked);
+      const handle = yield* drivers[kind]
+        .submit({
+          ...input,
+          brief,
+          branch: reserved.branch,
+          ...(kind === "claude-cloud" && brief !== input.brief
+            ? { briefWithoutLinks: input.brief }
+            : {}),
+        })
+        .pipe(
+          Effect.catch((cause) =>
+            // Refused before anything was sent; any other failure may have started a run.
+            cause.reason === "invalid"
+              ? abandon(cause)
+              : supervisor
+                  .request("remote.close", { assignmentId: input.assignmentId, state: "lost" })
+                  .pipe(Effect.andThen(Effect.fail(cause))),
+          ),
+        );
       const { run } = yield* supervisor
         .request("remote.handle", { id: reserved.id, handle })
         .pipe(Effect.flatMap(decodeRun), Effect.mapError(invalid("cloud-handle")));

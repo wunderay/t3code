@@ -142,6 +142,7 @@ vi.mock("./SourceFileSurface", () => ({
   SourceFileSurface: (props: { readonly contents: string }) => <pre>{props.contents}</pre>,
 }));
 vi.mock("./AudioFilePreview", () => ({ AudioFilePreview: () => null }));
+vi.mock("./SavedCopyNotice", () => ({ SavedCopyNotice: () => null }));
 vi.mock("./EpubFilePreview", () => ({ EpubFilePreview: () => null }));
 vi.mock("./FileMarkdownPreview", () => ({ FileMarkdownPreview: () => null }));
 vi.mock("./WorkspaceFileWebPreview", () => ({ WorkspaceFileWebPreview: () => null }));
@@ -215,6 +216,21 @@ function setup() {
     },
   };
 }
+
+it("checks the saved ZIP size before reading it when the message has no size", async () => {
+  const screen = setup();
+  const { File } = await import("expo-file-system");
+  const size = vi.spyOn(File.prototype, "size", "get").mockReturnValue(51 * 1024 * 1024);
+  const read = vi.spyOn(File.prototype, "arrayBuffer");
+  onTestFinished(() => {
+    size.mockRestore();
+    read.mockRestore();
+  });
+  await screen.render({ ...screen.props, isLocal: false });
+  await screen.settle(() => expect(screen.container.textContent).toContain("51.0 MB"));
+  expect(screen.container.textContent).toContain("Load anyway");
+  expect(read).not.toHaveBeenCalled();
+});
 
 it("opens an oversized ZIP chat attachment after the user confirms", async () => {
   const screen = setup();

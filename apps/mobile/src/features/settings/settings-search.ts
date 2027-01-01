@@ -206,6 +206,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`auto-resume`,
     msg({ context: "settings search keyword" })`thread behavior`,
     msg({ context: "settings search keyword" })`thread isolation`,
+    msg("Linked files"),
     msg({ context: "settings search keyword" })`sandbox`,
     "srt",
     "Docker",

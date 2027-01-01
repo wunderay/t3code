@@ -613,7 +613,7 @@ describe("V2 environment commands", () => {
               changes: () => updates,
               updateWindow: () => Effect.void,
               loadEarlier: () => Effect.die("unused"),
-              saveLatestPage: () => Effect.void,
+              saveLatestPage: () => Effect.succeed(true),
               forget: () => Effect.void,
               reconcilePendingWork: () => Effect.void,
             }),

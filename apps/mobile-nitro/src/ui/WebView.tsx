@@ -59,7 +59,7 @@ export type RunScript = (source: string) => void;
 
 export interface WebViewProps extends Pick<SharedViewProps, "layout" | "style"> {
   readonly source: WebViewSource;
-  /** Top-frame documents the view may show; `source.url` is always allowed. */
+  /** Top-frame documents the view may show; `source.url` or `source.baseURL` is always allowed. */
   readonly allowedURLs?: ReadonlyArray<string>;
   /** Links the user taps away from allowed pages, and new windows, open in Safari. */
   readonly opensLinksExternally?: boolean;
@@ -111,7 +111,8 @@ export function WebView(props: WebViewProps) {
     };
   });
   const allowed = [...(props.allowedURLs ?? [])];
-  if (props.source.url !== undefined) allowed.push(props.source.url);
+  const documentUrl = props.source.url ?? props.source.baseURL;
+  if (documentUrl !== undefined) allowed.push(documentUrl);
   return (
     <NativeWebViewHost
       layout={props.layout}

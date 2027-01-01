@@ -30,8 +30,8 @@ const briefFor = (input: { brief: string; base: string; sourceBranch: string }) 
   [
     input.brief,
     "",
-    `Start from commit ${input.base} of branch ${input.sourceBranch}: fetch it and check it out first.`,
-    `Commit your work but do not push. End your final message with the complete output of \`git diff --binary ${input.base} HEAD\` in one fenced block that opens with \`\`\`diff.`,
+    `Verify HEAD is commit ${input.base} of branch ${input.sourceBranch}. If needed and permitted, fetch and check out that commit before editing. Stop if the base cannot be verified.`,
+    `Commit if permitted but do not push. Return the full \`git diff --binary ${input.base}\` including uncommitted changes. Include new untracked files with \`git diff --no-index --binary /dev/null PATH\`. Put all changes together in one fenced block that opens with \`\`\`diff.`,
   ].join("\n");
 
 // A cloud thread id; anything else could not name a ref.

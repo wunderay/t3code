@@ -297,6 +297,7 @@ export const make = Effect.gen(function* () {
       ...(hostPlatform === "win32" ? {} : { localServerStop: true }),
       previewTunnelSetting: true,
       tailnetPairing: true,
+      linkedFiles: true,
       environmentIcon: true,
       environmentName: true,
       projectCloneTracking: true,
