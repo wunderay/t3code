@@ -8,7 +8,8 @@ The T3 Code background service downloads updates in advance on machines that are
 
 Click the **Update** button at the bottom of the sidebar (web or desktop) to update outdated providers, behind servers, and the desktop app in one step.
 
-- Hover to preview what will update; click while running to view per-machine progress or retry failures.
+- To update only one thing, click its name in the list: a machine for everything on it, its server or app, or a provider such as Claude. **Update all** takes the whole list.
+- Hover to preview what will update; click while running to view per-machine progress, start more updates, or retry failures.
 - Confirmation dialogs show which machines are skipped (offline, manual-only, or already refused by the server's own check) and how many active threads will pause/resume.
 - Choose **Later** on the desktop restart countdown to restart when ready.
 - While T3 Code cannot be used because of an update, a full screen says so, also on devices that did not start it. **Hide** returns to the app. If an update you are waiting on does not finish, the screen says so. As long as another machine is connected the app stays usable, and the sidebar and settings show the update instead.

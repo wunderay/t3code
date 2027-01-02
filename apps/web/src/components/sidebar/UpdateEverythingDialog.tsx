@@ -5,6 +5,7 @@ import { ChevronRightIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, Var } from "gt-react";
 import { Fragment, type ReactNode, type RefObject, useRef } from "react";
 
+import { cn } from "~/lib/utils";
 import { environmentThreadShells } from "~/state/threads";
 import {
   AlertDialog,
@@ -20,7 +21,13 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
-import type { RestartingMachine, UpdateEverythingRow } from "./updateEverything.logic";
+import { Spinner } from "../ui/spinner";
+import type {
+  RestartingMachine,
+  UpdateEverythingRow,
+  UpdatePick,
+  UpdatePickState,
+} from "./updateEverything.logic";
 
 const isRunning = (status: string) =>
   status === "preparing" || status === "starting" || status === "running";
@@ -51,6 +58,11 @@ interface UpdateEverythingDialogProps {
   readonly rows: ReadonlyArray<UpdateEverythingRow>;
   readonly restarts: ReadonlyArray<RestartingMachine>;
   readonly onConfirm: () => void;
+  /** Makes each machine, app and provider in the list a button that updates only that. */
+  readonly onUpdate?: (pick: UpdatePick) => void;
+  readonly pickState?: (pick: UpdatePick) => UpdatePickState;
+  /** Something picked here is still updating, so updating everything has to wait. */
+  readonly updating?: boolean;
   /** Overrides the "Update N machines?" title, for an update-track switch. */
   readonly title?: string;
   readonly confirmLabel?: string;
@@ -104,6 +116,9 @@ function UpdateEverythingDialogContent({
   rows,
   restarts,
   onConfirm,
+  onUpdate,
+  pickState = () => null,
+  updating: hasRun = false,
   cancelRef,
   title,
   confirmLabel,
@@ -133,9 +148,19 @@ function UpdateEverythingDialogContent({
   );
   const running = stopped + continuing;
   const restarting = new Set(restarts.map((machine) => machine.environmentId));
-  const updating = rows.filter((row) => row.app !== null || row.providers.length > 0);
-  const skipped = rows.filter((row) => row.skipped !== null);
-  const hasNothingToUpdate = title === undefined && updating.length === 0;
+  // A server that is updating is reported as skipped or offline; keep it out of the skipped list.
+  const isRowBusy = (row: UpdateEverythingRow) =>
+    row.app === null && pickState({ environmentId: row.environmentId, only: "app" }) === "running";
+  const updating = rows.filter(
+    (row) => row.app !== null || row.providers.length > 0 || isRowBusy(row),
+  );
+  const skipped = rows.filter((row) => row.skipped !== null && !isRowBusy(row));
+  const offered = updating.filter(
+    ({ environmentId, app, providers }) =>
+      (app !== null && pickState({ environmentId, only: "app" }) === null) ||
+      providers.some(({ driver }) => pickState({ environmentId, only: { driver } }) === null),
+  );
+  const hasNothingToUpdate = title === undefined && offered.length === 0;
   const hasBody =
     notes.length > 0 || updating.length > 0 || skipped.length > 0 || releaseNotes !== null;
 
@@ -144,17 +169,19 @@ function UpdateEverythingDialogContent({
       <AlertDialogHeader className="shrink-0">
         <AlertDialogTitle>
           {title ??
-            (updating.length === 0
-              ? checking
-                ? gt`Checking for updates…`
-                : skipped.length > 0
-                  ? gt`Nothing to update`
-                  : gt`Up to date`
+            (hasRun || offered.length === 0
+              ? updating.length > 0
+                ? gt`Updating…`
+                : checking
+                  ? gt`Checking for updates…`
+                  : skipped.length > 0
+                    ? gt`Nothing to update`
+                    : gt`Up to date`
               : gt`${plural(
-                  { count: updating.length },
+                  { count: offered.length },
                   {
-                    one: part`Update ${{ count: updating.length }} machine?`,
-                    other: part`Update ${{ count: updating.length }} machines?`,
+                    one: part`Update ${{ count: offered.length }} machine?`,
+                    other: part`Update ${{ count: offered.length }} machines?`,
                   },
                 )}`)}
         </AlertDialogTitle>
@@ -223,12 +250,36 @@ function UpdateEverythingDialogContent({
                     className="col-span-full grid grid-cols-subgrid border-b border-border/50 py-1.5 last:border-b-0"
                   >
                     <span role="cell" className="max-w-32 min-w-0">
-                      <span className="sr-only">{row.label}</span>
-                      <MiddleTruncate value={row.label} aria-hidden />
+                      <UpdateTitle
+                        isMachine
+                        label={gt`Update ${{ target: row.label }}`}
+                        pick={{ environmentId: row.environmentId }}
+                        pickState={pickState}
+                        onUpdate={onUpdate}
+                      >
+                        <span className="sr-only">{row.label}</span>
+                        <MiddleTruncate value={row.label} aria-hidden />
+                      </UpdateTitle>
                     </span>
                     <span role="cell">
-                      {row.app !== null ? m(APP_LABELS[row.app]) : null}
-                      {row.app === null && row.skipped !== null ? (
+                      {row.app !== null ? (
+                        <UpdateTitle
+                          label={
+                            row.app === "this-app"
+                              ? gt`Update this app`
+                              : gt`Update only T3 Code on ${{ machine: row.label }}`
+                          }
+                          pick={{ environmentId: row.environmentId, only: "app" }}
+                          pickState={pickState}
+                          onUpdate={onUpdate}
+                        >
+                          {m(APP_LABELS[row.app])}
+                        </UpdateTitle>
+                      ) : isRowBusy(row) ? (
+                        <span className="whitespace-nowrap text-muted-foreground">
+                          <T>Updating…</T>
+                        </span>
+                      ) : row.skipped !== null ? (
                         <span className="text-muted-foreground">
                           <T>Skipped</T>
                         </span>
@@ -240,9 +291,16 @@ function UpdateEverythingDialogContent({
                       ) : null}
                     </span>
                     <span role="cell">
-                      {row.providers.map((provider, index) => (
-                        <Fragment key={provider}>
-                          <span className="whitespace-nowrap">{provider}</span>
+                      {row.providers.map(({ driver, name }, index) => (
+                        <Fragment key={driver}>
+                          <UpdateTitle
+                            label={gt`Update ${{ provider: name }} on ${{ machine: row.label }}`}
+                            pick={{ environmentId: row.environmentId, only: { driver } }}
+                            pickState={pickState}
+                            onUpdate={onUpdate}
+                          >
+                            {name}
+                          </UpdateTitle>
                           {index < row.providers.length - 1 ? ", " : null}
                         </Fragment>
                       ))}
@@ -331,16 +389,63 @@ function UpdateEverythingDialogContent({
           </p>
         ) : null}
         <AlertDialogClose ref={cancelRef} render={<Button variant="outline" disabled={busy} />}>
-          <T>Cancel</T>
+          {hasRun ? <T>Close</T> : <T>Cancel</T>}
         </AlertDialogClose>
         <Button
-          disabled={disabledReason !== null || busy || hasNothingToUpdate}
+          disabled={disabledReason !== null || busy || hasRun || hasNothingToUpdate}
           onClick={onConfirm}
         >
           {confirmLabel ?? gt({ context: "verb, confirms the update" })`Update`}
         </Button>
       </AlertDialogFooter>
     </>
+  );
+}
+
+function UpdateTitle({
+  label,
+  pick,
+  pickState,
+  onUpdate,
+  isMachine = false,
+  children,
+}: {
+  readonly label: string;
+  readonly pick: UpdatePick;
+  readonly pickState: (pick: UpdatePick) => UpdatePickState;
+  readonly onUpdate: ((pick: UpdatePick) => void) | undefined;
+  /** Its app and providers show the spinner, not its name. */
+  readonly isMachine?: boolean;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  if (!onUpdate) return children;
+  const state = pickState(pick);
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      // `disabled` would drop keyboard focus from the title that was just pressed.
+      aria-disabled={state !== null || undefined}
+      className={cn(
+        "max-w-full whitespace-nowrap border-b border-dotted text-left outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset",
+        state === null
+          ? "cursor-pointer border-muted-foreground/60 hover:border-current hover:border-solid"
+          : "cursor-default border-transparent text-muted-foreground",
+      )}
+      onClick={() => {
+        if (state === null) onUpdate(pick);
+      }}
+    >
+      {state === "running" && !isMachine ? (
+        <Spinner
+          size="xs"
+          className="me-1 inline-block align-[-0.125em]"
+          aria-label={gt`Updating…`}
+        />
+      ) : null}
+      {children}
+    </button>
   );
 }
 

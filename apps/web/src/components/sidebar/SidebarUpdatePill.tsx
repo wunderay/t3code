@@ -55,7 +55,11 @@ import {
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
-import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
+import type {
+  UpdateEverythingRun,
+  UpdatePick,
+  UpdateRunLocalState,
+} from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
   saveUpdateEverythingResult,
@@ -339,14 +343,25 @@ function SidebarUpdateControl() {
   const showsRefusalOnly =
     everything.hasRefusedServer && !everything.hasUpdates && action === "none";
   const runsEverything = (everything.hasUpdates || showsRefusalOnly) && !isDownloading;
-  // A local update alone still confirms through the dialog when it would leave servers behind.
+  // A local update alone still confirms through the dialog when it would leave servers behind, or
+  // has to wait for a provider that is installing.
   const confirmsEverything =
     runsEverything ||
     (localUpdateVersion !== null &&
       !isDownloading &&
-      everything.rows.some((row) => row.skipped !== null));
+      (everything.updateAllWaits || everything.rows.some((row) => row.skipped !== null)));
   const run = useUpdateEverythingRun();
   const isRunningEverything = run !== null;
+  const hasActiveUpdate =
+    run !== null &&
+    (run.localVersion !== null || run.machines.some((machine) => machine.result === null));
+  const offersMore = everything.rows.some(
+    ({ environmentId, app, providers }) =>
+      (app !== null && everything.pickState({ environmentId, only: "app" }) === null) ||
+      providers.some(
+        ({ driver }) => everything.pickState({ environmentId, only: { driver } }) === null,
+      ),
+  );
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
     isAnimationLatched: isCheckAnimationLatched,
     isChecking: updateStatus === "checking" || isCheckingProviders,
@@ -465,37 +480,44 @@ function SidebarUpdateControl() {
     void Promise.allSettled([appCheck, providersChecked]).then(() => setIsActionPending(false));
   };
 
-  const runEverything = async () => {
-    if (!everything.hasUpdates && localUpdateVersion === null) return;
+  const runUpdates = async (pick?: UpdatePick) => {
     const bridge = window.desktopBridge;
-    setIsConfirmingEverything(false);
-    setIsActionPending(true);
     const result = await settlePromise(() =>
-      everything.run({
-        ...(bridge && action === "download"
-          ? {
-              downloadLocal: (reportError) =>
-                downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
-            }
-          : {}),
-        ...(bridge && action !== "none"
-          ? {
-              installLocal: (reportError, version) =>
-                installLocalUpdate(bridge, version, reportError),
-            }
-          : {}),
-      }),
+      everything.run(
+        {
+          ...(bridge && action === "download"
+            ? {
+                downloadLocal: (reportError) =>
+                  downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
+              }
+            : {}),
+          ...(bridge && action !== "none"
+            ? {
+                installLocal: (reportError, version) =>
+                  installLocalUpdate(bridge, version, reportError),
+              }
+            : {}),
+        },
+        pick,
+      ),
     );
     if (result._tag === "Failure") {
       const error = squashAtomCommandFailure(result);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Could not update everything`,
+          title: pick === undefined ? gt`Could not update everything` : gt`Update failed`,
           description: thrownErrorMessage(error, messages) ?? gt`An unexpected error occurred.`,
         }),
       );
     }
+  };
+
+  const runEverything = async () => {
+    if (!everything.hasUpdates && localUpdateVersion === null) return;
+    setIsConfirmingEverything(false);
+    setIsActionPending(true);
+    await runUpdates();
     setIsActionPending(false);
   };
 
@@ -531,7 +553,15 @@ function SidebarUpdateControl() {
       }
       restarts={everything.restarts}
       checking={providerCheck === "dialog"}
+      confirmLabel={gt`Update all`}
       onConfirm={() => void runEverything()}
+      onUpdate={(pick) => {
+        // The rest of the list can be picked meanwhile, but not across this app's restart.
+        if (everything.restartsApp(pick)) setIsConfirmingEverything(false);
+        void runUpdates(pick);
+      }}
+      pickState={everything.pickState}
+      updating={hasActiveUpdate || everything.updateAllWaits}
     />
   );
 
@@ -570,10 +600,12 @@ function SidebarUpdateControl() {
             current={everything.machines}
             local={local}
             icon={statusIcon}
+            {...(offersMore ? { onUpdateMore: () => setIsConfirmingEverything(true) } : {})}
             {...(run.localVersion === null &&
             action === "install" &&
             localUpdateVersion !== null &&
-            window.desktopBridge
+            window.desktopBridge &&
+            everything.pickState({ environmentId: null, only: "app" }) === null
               ? {
                   onRestart: async () => {
                     saveUpdateEverythingResult({

@@ -61,8 +61,12 @@ function updateRunMachines(update: (machine: UpdateRunMachine) => UpdateRunMachi
   );
 }
 
+export function readUpdateEverythingRun(): UpdateEverythingRun | null {
+  return appAtomRegistry.get(updateEverythingRunAtom);
+}
+
 export function settleUpdateRunMachine(
-  environmentId: EnvironmentId,
+  id: string,
   failure: string | null,
   {
     serverUpdated = false,
@@ -70,7 +74,7 @@ export function settleUpdateRunMachine(
   }: { readonly serverUpdated?: boolean; readonly providerFailure?: string | null } = {},
 ): void {
   updateRunMachines((machine) =>
-    machine.environmentId === environmentId
+    machine.id === id
       ? {
           ...machine,
           result: failure === null ? "done" : "failed",
@@ -94,16 +98,17 @@ export function retryFailedUpdateRunServers(
     target: ServerUpdateTarget,
     options: { readonly quiet: boolean },
   ) => Promise<ServerUpdateOutcome>,
-  restored: ReadonlyMap<EnvironmentId, RestoredRetry> = new Map(),
+  restored: ReadonlyMap<string, RestoredRetry> = new Map(),
   m: M = mSource,
 ): void {
   const failed = (appAtomRegistry.get(updateEverythingRunAtom)?.machines ?? []).flatMap(
     (machine) => {
-      const target = machine.server ?? restored.get(machine.environmentId);
+      const target = machine.server ?? restored.get(machine.id);
       const targetVersion = target === "current" ? machine.handedOffVersion : target?.targetVersion;
       return machine.result === "failed" && target !== undefined && targetVersion
         ? [
             {
+              id: machine.id,
               environmentId: machine.environmentId,
               target,
               targetVersion,
@@ -113,8 +118,12 @@ export function retryFailedUpdateRunServers(
         : [];
     },
   );
-  const pending: Array<{ target: ServerUpdateTarget; providerFailure: string | null }> = [];
-  for (const { environmentId, target, targetVersion, providerFailure } of failed) {
+  const pending: Array<{
+    id: string;
+    target: ServerUpdateTarget;
+    providerFailure: string | null;
+  }> = [];
+  for (const { id, environmentId, target, targetVersion, providerFailure } of failed) {
     // The host rejects a same-version update; a server that came back on the target is done.
     if (
       runsVersion(
@@ -122,15 +131,15 @@ export function retryFailedUpdateRunServers(
         targetVersion,
       )
     ) {
-      settleUpdateRunMachine(environmentId, providerFailure, { serverUpdated: true });
+      settleUpdateRunMachine(id, providerFailure, { serverUpdated: true });
     } else if (target !== "current") {
-      pending.push({ target, providerFailure });
+      pending.push({ id, target, providerFailure });
     }
   }
-  const retried = new Map(pending.map(({ target }) => [target.environmentId, target]));
+  const retried = new Map(pending.map(({ id, target }) => [id, target]));
   const startedAt = Date.now();
   updateRunMachines((machine) => {
-    const target = retried.get(machine.environmentId);
+    const target = retried.get(machine.id);
     return target === undefined
       ? machine
       : {
@@ -142,10 +151,10 @@ export function retryFailedUpdateRunServers(
           startedAt,
         };
   });
-  for (const { target, providerFailure } of pending) {
+  for (const { id, target, providerFailure } of pending) {
     void update(target, { quiet: true }).then((outcome) =>
       settleUpdateRunMachine(
-        target.environmentId,
+        id,
         outcome.status === "updated"
           ? providerFailure
           : outcome.status === "failed"
@@ -351,6 +360,7 @@ function followHandedOffServers(
     phase: "updating",
     restartAt: null,
     machines: servers.map((server) => ({
+      id: server.environmentId,
       environmentId: server.environmentId,
       label: server.label,
       updatesProviders: false,

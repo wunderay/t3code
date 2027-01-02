@@ -1,16 +1,20 @@
 import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { getMessages } from "gt-react";
 import type { CSSProperties } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { render, stubGlobal } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { Sidebar, SidebarProvider } from "../ui/sidebar";
 import { SidebarChromeFooter } from "./SidebarChrome";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
-import type { UpdateEverythingRow } from "./updateEverything.logic";
+import type { UpdateEverythingRow, UpdatePick, UpdatePickState } from "./updateEverything.logic";
+import { setUpdateEverythingRun } from "./updateEverythingRun";
 
 const mocks = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -20,6 +24,8 @@ const mocks = vi.hoisted(() => {
     update: null as DesktopUpdateState | null,
     hasUpdates: false,
     rows: [] as ReadonlyArray<UpdateEverythingRow>,
+    restartState: null as UpdatePickState,
+    updateAllWaits: false,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -63,6 +69,9 @@ vi.mock("./useUpdateEverything", async () => {
         machines: [],
         restarts: [],
         uncheckedProvidersNote: null,
+        pickState: ({ only }: UpdatePick) => (only === "app" ? mocks.restartState : null),
+        restartsApp: () => false,
+        updateAllWaits: mocks.updateAllWaits,
       };
     },
   };
@@ -105,6 +114,8 @@ function setup(
   mocks.update = update;
   mocks.hasUpdates = hasUpdates;
   mocks.rows = rows;
+  mocks.restartState = null;
+  mocks.updateAllWaits = false;
 }
 
 describe("SidebarUpdatePill update everything", () => {
@@ -144,7 +155,7 @@ describe("SidebarUpdatePill update everything", () => {
     await expect.element(page.getByText("1 skipped")).toBeVisible();
     await expect.element(page.getByText("Update 0 machines?")).not.toBeInTheDocument();
     await expect.element(page.getByRole("table")).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Update all" })).toBeDisabled();
   });
 
   it("still surfaces the update button for remote or provider updates when desktop updates are disabled", async () => {
@@ -170,6 +181,89 @@ describe("SidebarUpdatePill update everything", () => {
 });
 
 describe("SidebarUpdatePill install", () => {
+  it.each([true, false])(
+    "lists the update instead of restarting under an install (more on offer: %s)",
+    async (hasUpdates) => {
+      using _bridge = stubGlobal("desktopBridge", { getLocalEnvironmentBootstraps: () => [] });
+      setup(
+        {
+          ...nightlyUpdate([]),
+          status: "downloaded",
+          downloadedVersion: "0.0.50-nightly.2",
+        },
+        {
+          hasUpdates,
+          rows: [
+            {
+              environmentId: EnvironmentId.make("laptop"),
+              label: "laptop",
+              app: "this-app",
+              skipped: null,
+              providers: [{ driver: ProviderDriverKind.make("codex"), name: "Codex" }],
+            },
+          ],
+        },
+      );
+      mocks.restartState = "waiting";
+      mocks.updateAllWaits = true;
+      await using screen = await render(
+        <>
+          <SidebarUpdatePill />
+          <ConfirmDialogHost />
+        </>,
+      );
+      await userEvent.click(screen.getByRole("button"));
+
+      await expect.element(page.getByRole("button", { name: "Update all" })).toBeDisabled();
+      const codex = page.getByRole("button", { name: "Update Codex on laptop" });
+      await expect.element(codex).not.toHaveAttribute("aria-disabled");
+    },
+  );
+
+  it("offers the restart beside a run only once nothing would be cut off", async () => {
+    using _bridge = stubGlobal("desktopBridge", { getLocalEnvironmentBootstraps: () => [] });
+    using _run = { [Symbol.dispose]: () => setUpdateEverythingRun(() => null) };
+    setup({
+      ...nightlyUpdate([]),
+      status: "downloaded",
+      downloadedVersion: "0.0.50-nightly.2",
+    });
+    const environmentId = EnvironmentId.make("laptop");
+    setUpdateEverythingRun(() => ({
+      localVersion: null,
+      phase: "updating",
+      restartAt: null,
+      machines: [
+        {
+          id: "laptop:claudeAgent",
+          environmentId,
+          label: "Claude on laptop",
+          updatesProviders: true,
+          server: null,
+          handedOffVersion: null,
+          // Later than now, so the run never counts as slow.
+          startedAt: 4_000_000_000_000,
+          result: null,
+          failure: null,
+          providerFailure: null,
+        },
+      ],
+    }));
+    mocks.restartState = "waiting";
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <SidebarUpdatePill />
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(screen.getByRole("button").first());
+    await expect.element(page.getByText("Claude on laptop")).toBeVisible();
+    const restart = page.getByRole("button", { name: "Restart to update" });
+    await expect.element(restart).not.toBeInTheDocument();
+    mocks.restartState = null;
+    mocks.notify();
+    await expect.element(restart).toBeVisible();
+  });
+
   it("moves the release notes into the install dialog when a screen reader opens it", async () => {
     using _bridge = stubGlobal("desktopBridge", { getLocalEnvironmentBootstraps: () => [] });
     setup({

@@ -570,6 +570,8 @@ export type UpdateRunMachineStatus =
   | "failed";
 
 export interface UpdateRunMachine {
+  /** `updateRunId` of what was picked: one machine can have several providers updating apart. */
+  readonly id: string;
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly updatesProviders: boolean;
@@ -588,6 +590,149 @@ export interface UpdateEverythingRun {
   readonly phase: "updating" | "countdown" | "installing";
   readonly restartAt: number | null;
   readonly machines: ReadonlyArray<UpdateRunMachine>;
+}
+
+/** One title in the update list. Without `only`, everything offered on that machine. */
+export interface UpdatePick {
+  /** Null for this app when it hosts no server. */
+  readonly environmentId: EnvironmentId | null;
+  readonly only?: "app" | { readonly driver: ProviderDriverKind };
+}
+
+const pickedDriver = (pick: UpdatePick) =>
+  typeof pick.only === "object" ? pick.only.driver : null;
+
+export function updateRunId(pick: UpdatePick): string {
+  const driver = pickedDriver(pick);
+  return driver === null ? String(pick.environmentId) : `${pick.environmentId}:${driver}`;
+}
+
+/** Narrows the offered updates to one title of the list; without a pick, everything offered. */
+export function pickUpdates<
+  Server extends { readonly environmentId: EnvironmentId },
+  Candidate extends { readonly driver: ProviderDriverKind },
+  Machine extends {
+    readonly environmentId: EnvironmentId;
+    readonly candidates: ReadonlyArray<Candidate>;
+  },
+>(
+  offered: {
+    readonly localVersion: string | null;
+    readonly localMachines: ReadonlyArray<{ readonly environmentId: EnvironmentId }>;
+    readonly servers: ReadonlyArray<Server>;
+    readonly providerMachines: ReadonlyArray<Machine>;
+  },
+  pick: UpdatePick | undefined,
+): {
+  readonly localVersion: string | null;
+  readonly servers: ReadonlyArray<Server>;
+  readonly providerMachines: ReadonlyArray<Machine>;
+} {
+  if (pick === undefined) return offered;
+  const driver = pickedDriver(pick);
+  const isPicked = (machine: { readonly environmentId: EnvironmentId }) =>
+    machine.environmentId === pick.environmentId;
+  return {
+    localVersion:
+      driver === null && (pick.environmentId === null || offered.localMachines.some(isPicked))
+        ? offered.localVersion
+        : null,
+    servers: driver === null ? offered.servers.filter(isPicked) : [],
+    providerMachines:
+      pick.only === "app"
+        ? []
+        : offered.providerMachines.filter(isPicked).flatMap((machine) => {
+            const candidates = machine.candidates.filter(
+              (candidate) => driver === null || candidate.driver === driver,
+            );
+            return candidates.length === 0 ? [] : [{ ...machine, candidates }];
+          }),
+  };
+}
+
+/** Hands the updater only the providers a pick names. */
+export function updatePickedProviders<
+  Candidate extends { readonly driver: ProviderDriverKind },
+  Machine extends {
+    readonly environmentId: EnvironmentId;
+    readonly candidates: ReadonlyArray<Candidate>;
+  },
+  Finished,
+  Result,
+>(
+  offered: { readonly providerMachines: ReadonlyArray<Machine> },
+  pick: UpdatePick | undefined,
+  updateAll: (options: {
+    readonly targets: ReadonlyArray<Machine>;
+    readonly quiet: true;
+    readonly onMachineFinished: Finished;
+  }) => Result,
+  onMachineFinished: Finished,
+): Result {
+  const { providerMachines: targets } = pickUpdates(
+    {
+      localVersion: null,
+      localMachines: [],
+      servers: [],
+      providerMachines: offered.providerMachines,
+    },
+    pick,
+  );
+  return updateAll({ targets, quiet: true, onMachineFinished });
+}
+
+/** Whether updating everything would restart a machine whose providers are still installing. */
+export function updateAllWaits(
+  offered: {
+    readonly localVersion: string | null;
+    readonly servers: ReadonlyArray<{ readonly environmentId: EnvironmentId }>;
+  },
+  installing: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly hostedByThisApp: boolean;
+  }>,
+): boolean {
+  const restarting = new Set(offered.servers.map(({ environmentId }) => environmentId));
+  return installing.some(
+    ({ environmentId, hostedByThisApp }) =>
+      restarting.has(environmentId) || (hostedByThisApp && offered.localVersion !== null),
+  );
+}
+
+/** "waiting": something else has to finish first. Null: it can start. */
+export type UpdatePickState = "running" | "waiting" | null;
+
+/**
+ * Whether a pick is running, or waits for what already runs. A server restart stops the provider updates on
+ * its machine, and this app's restart (`restartsApp`) everything the run still follows.
+ * `installing` names the machine's drivers that are updating, whoever started them, and with
+ * `restartsApp` those of every machine this app hosts.
+ */
+export function resolveUpdatePickState(
+  run: UpdateEverythingRun | null,
+  pick: UpdatePick,
+  restartsApp: boolean,
+  installing: ReadonlyArray<ProviderDriverKind> = [],
+): UpdatePickState {
+  const driver = pickedDriver(pick);
+  const active = run?.machines.filter((machine) => machine.result === null) ?? [];
+  if (
+    active.some((machine) => machine.id === updateRunId(pick)) ||
+    (driver !== null && installing.includes(driver))
+  ) {
+    return "running";
+  }
+  const machineId = updateRunId({ environmentId: pick.environmentId });
+  const waits =
+    (driver === null && installing.length > 0) ||
+    (run !== null && (run.trackSwitch === true || run.localVersion !== null)) ||
+    (restartsApp && active.length > 0) ||
+    active.some(
+      (machine) =>
+        machine.id === machineId ||
+        (driver === null && machine.environmentId === pick.environmentId),
+    );
+  return waits ? "waiting" : null;
 }
 
 export function machineProviderFailure(
@@ -656,6 +801,41 @@ export function resolveRestoredRetry(
 
 export function isServerUpdateHandedOff(state: ServerUpdateState): boolean {
   return state.status === "running" && state.stage === "resuming";
+}
+
+/** Starts `next`'s machines. A pick joins the run already going; updating everything replaces it. */
+export function startUpdateRun(
+  run: UpdateEverythingRun | null,
+  next: UpdateEverythingRun,
+  picked: boolean,
+): UpdateEverythingRun {
+  const others = picked ? dropUpdateRunMachines(run, next.machines) : null;
+  return { ...next, machines: [...(others?.machines ?? []), ...next.machines] };
+}
+
+/** The run without these machines; null when nothing else is left in it. */
+export function dropUpdateRunMachines(
+  run: UpdateEverythingRun | null,
+  dropped: ReadonlyArray<UpdateRunMachine>,
+): UpdateEverythingRun | null {
+  const ids = new Set(dropped.map(({ id }) => id));
+  const machines = run?.machines.filter((machine) => !ids.has(machine.id)) ?? [];
+  return machines.length === 0
+    ? null
+    : { localVersion: null, phase: "updating", restartAt: null, machines };
+}
+
+export function finishUpdateRunProviders(
+  run: UpdateEverythingRun,
+  id: string,
+  failure: string | null,
+): UpdateEverythingRun {
+  return {
+    ...run,
+    machines: run.machines.map((machine) =>
+      machine.id === id ? finishMachineProviders(machine, failure) : machine,
+    ),
+  };
 }
 
 export function closeFinishedUpdateRun(run: UpdateEverythingRun): UpdateEverythingRun | null {
@@ -884,6 +1064,12 @@ export interface UpdateEverythingPlan {
     readonly label: string;
     readonly candidates: ReadonlyArray<{ readonly driver: ProviderDriverKind }>;
   }>;
+  /** Providers that are updating now, which nothing offers until they finish. */
+  readonly installing?: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+    readonly drivers: ReadonlyArray<ProviderDriverKind>;
+  }>;
   readonly skipped: ReadonlyArray<SkippedMachine>;
 }
 
@@ -892,7 +1078,10 @@ export interface UpdateEverythingRow {
   readonly label: string;
   readonly app: "this-app" | "server" | "desktop-app" | null;
   readonly skipped: string | null;
-  readonly providers: ReadonlyArray<string>;
+  readonly providers: ReadonlyArray<{
+    readonly driver: ProviderDriverKind;
+    readonly name: string;
+  }>;
 }
 
 /** "Update this app, 2 servers, and 3 providers" as one sentence per combination; null when nothing. */
@@ -1080,7 +1269,11 @@ function updateTargetsSentence(
   return null;
 }
 
-/** One row per machine: this app's machines first, then servers, provider-only, and skipped. */
+/**
+ * One row per machine: this app's machines first, then the others by name. Not by what is offered: a
+ * server or provider stops being offered once it updates, and a row that moved when clicked would put
+ * another one under the pointer.
+ */
 export function describeUpdateEverything(
   plan: UpdateEverythingPlan,
   resolve: MessageResolver = mSource,
@@ -1119,12 +1312,28 @@ export function describeUpdateEverything(
     });
   }
   const drivers = new Set<ProviderDriverKind>();
-  for (const machine of plan.providerMachines) {
-    const providers = machine.candidates.map(({ driver }) => {
-      drivers.add(driver);
-      return PROVIDER_DISPLAY_NAMES[driver] ?? driver;
+  const named = (driver: ProviderDriverKind) => ({
+    driver,
+    name: PROVIDER_DISPLAY_NAMES[driver] ?? driver,
+  });
+  const providerMachines = plan.providerMachines.map(({ environmentId, label, candidates }) => ({
+    environmentId,
+    label,
+    drivers: candidates.map(({ driver }) => driver),
+  }));
+  for (const machine of providerMachines) {
+    for (const driver of machine.drivers) drivers.add(driver);
+  }
+  for (const machine of [...providerMachines, ...(plan.installing ?? [])]) {
+    const listed = rows.get(machine.environmentId)?.providers ?? [];
+    update(machine.environmentId, machine.label, {
+      providers: [
+        ...listed,
+        ...machine.drivers
+          .filter((driver) => !listed.some((provider) => provider.driver === driver))
+          .map(named),
+      ].toSorted((a, b) => a.name.localeCompare(b.name)),
     });
-    update(machine.environmentId, machine.label, { providers });
   }
   for (const machine of plan.skipped) {
     update(machine.environmentId, machine.label, { skipped: machine.reason });
@@ -1150,6 +1359,11 @@ export function describeUpdateEverything(
       plan.servers.find((server) => server.selfUpdate !== "desktop-managed")?.targetVersion ??
       null,
     providerCount,
-    rows: Array.from(rows.values()),
+    rows: Array.from(rows.values()).toSorted(
+      (a, b) =>
+        Number(b.app === "this-app") - Number(a.app === "this-app") ||
+        a.label.localeCompare(b.label) ||
+        String(a.environmentId).localeCompare(String(b.environmentId)),
+    ),
   };
 }

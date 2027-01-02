@@ -123,16 +123,18 @@ export function useProviderUpdates() {
   });
 
   const updateAll = async ({
+    targets = machines,
     quiet = false,
     onMachineFinished,
   }: {
+    readonly targets?: Readonly<typeof machines>;
     readonly quiet?: boolean;
     readonly onMachineFinished?: (
       environmentId: ProviderUpdateRun["environmentId"],
       runs: readonly ProviderUpdateRun[],
     ) => void;
   } = {}) => {
-    const runs = await updateProvidersOn(machines, updateProvider, onMachineFinished);
+    const runs = await updateProvidersOn(targets, updateProvider, onMachineFinished);
     const view = quiet ? null : getProviderUpdateRunToastView(runs, m);
     if (view) {
       toastManager.add(

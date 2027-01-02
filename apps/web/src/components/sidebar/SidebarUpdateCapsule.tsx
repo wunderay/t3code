@@ -8,7 +8,7 @@ import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentUpdateStatesAtom } from "~/state/server";
 import { ServerUpdateErrorText, useServerUpdate } from "../ServerUpdateAction";
 import { Button } from "../ui/button";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
   describeUpdateCapsule,
   formatUpdateElapsed,
@@ -82,6 +82,7 @@ export function SidebarUpdateCapsule({
   local,
   icon,
   onRestart,
+  onUpdateMore,
 }: {
   readonly run: UpdateEverythingRun;
   /** Every server as it is now, to rebuild the retry of a row restored after a relaunch. */
@@ -89,6 +90,8 @@ export function SidebarUpdateCapsule({
   readonly local: UpdateRunLocalState;
   readonly icon: ReactNode;
   readonly onRestart?: () => Promise<void>;
+  /** Opens the update list, when it offers something this run is not updating. */
+  readonly onUpdateMore?: () => void;
 }) {
   const machines = useUpdateRunMachineViews(run, current);
   const hasActiveMachine = machines.some(
@@ -113,7 +116,7 @@ export function SidebarUpdateCapsule({
         updateServer,
         new Map(
           machines.flatMap(({ machine, restoredRetry }) =>
-            restoredRetry === null ? [] : [[machine.environmentId, restoredRetry] as const],
+            restoredRetry === null ? [] : [[machine.id, restoredRetry] as const],
           ),
         ),
         m,
@@ -205,7 +208,7 @@ export function SidebarUpdateCapsule({
             </div>
           ) : null}
           {machines.map(({ machine, status }) => (
-            <div key={machine.environmentId} className="flex min-w-0 flex-col">
+            <div key={machine.id} className="flex min-w-0 flex-col">
               <div className="flex items-center justify-between gap-3">
                 <span dir="auto" className="truncate">
                   {machine.label}
@@ -229,12 +232,19 @@ export function SidebarUpdateCapsule({
               ) : null}
             </div>
           ))}
-          {view.action !== null ? (
+          {view.action !== null || onUpdateMore ? (
             <div className="mt-1 flex justify-end gap-1">
-              <Button size="xs" variant="outline" onClick={runAction}>
-                {actionLabel}
-              </Button>
-              {settled && failed && view.action !== "dismiss" ? (
+              {onUpdateMore ? (
+                <PopoverClose render={<Button size="xs" variant="ghost" onClick={onUpdateMore} />}>
+                  <T>More updates</T>
+                </PopoverClose>
+              ) : null}
+              {view.action !== null ? (
+                <Button size="xs" variant="outline" onClick={runAction}>
+                  {actionLabel}
+                </Button>
+              ) : null}
+              {settled && failed && view.action !== null && view.action !== "dismiss" ? (
                 <Button size="xs" variant="ghost" onClick={dismissSettledUpdateRunMachines}>
                   <T>Dismiss</T>
                 </Button>

@@ -7,10 +7,12 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { serverEnvironment } from "~/state/server";
 import { toastManager } from "../ui/toast";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
-import type { UpdateEverythingRun } from "./updateEverything.logic";
+import type { UpdateEverythingRun, UpdateRunMachine } from "./updateEverything.logic";
 import {
   retryFailedUpdateRunServers,
+  readUpdateEverythingRun,
   setUpdateEverythingRun,
+  settleUpdateRunMachine,
   startDesktopUpdateLaunchNotice,
 } from "./updateEverythingRun";
 
@@ -129,6 +131,39 @@ describe("startDesktopUpdateLaunchNotice", () => {
   });
 });
 
+it("settles a server without hiding a provider that failed on the same machine", () => {
+  const environmentId = EnvironmentId.make("build");
+  const row = (id: string, change: Partial<UpdateRunMachine>): UpdateRunMachine => ({
+    id,
+    environmentId,
+    label: id,
+    updatesProviders: false,
+    server: null,
+    handedOffVersion: null,
+    startedAt: 0,
+    result: null,
+    failure: null,
+    providerFailure: null,
+    ...change,
+  });
+  using _run = { [Symbol.dispose]: () => setUpdateEverythingRun(() => null) };
+  setUpdateEverythingRun(() => ({
+    localVersion: null,
+    phase: "updating",
+    restartAt: null,
+    machines: [row("build:codex", { result: "failed", failure: "No space" }), row("build", {})],
+  }));
+
+  settleUpdateRunMachine("build", null, { serverUpdated: true });
+
+  expect(
+    readUpdateEverythingRun()?.machines.map(({ id, result, failure }) => [id, result, failure]),
+  ).toEqual([
+    ["build:codex", "failed", "No space"],
+    ["build", "done", null],
+  ]);
+});
+
 describe("retryFailedUpdateRunServers", () => {
   it("settles a failed server that already restarted on the target and retries only the others", () => {
     const targetVersion = "9.9.9";
@@ -145,6 +180,7 @@ describe("retryFailedUpdateRunServers", () => {
       );
     const rejection = "Remote updates must select a newer server version.";
     const failedMachine = (environmentId: EnvironmentId) => ({
+      id: environmentId,
       environmentId,
       label: environmentId,
       updatesProviders: false,

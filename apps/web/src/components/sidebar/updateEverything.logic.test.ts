@@ -1,19 +1,33 @@
+import { updateProvidersOn } from "@t3tools/client-runtime/provider-update-all";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment";
-import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  closeFinishedUpdateRun,
   collectChannelSwitchTargets,
   localSwitchBlockReason,
   collectServerUpdateTargets,
   describeUpdateCapsule,
+  describeUpdateEverything,
+  dropUpdateRunMachines,
   finishMachineProviders,
+  finishUpdateRunProviders,
   machineProviderFailure,
+  pickUpdates,
+  resolveUpdatePickState,
   resolveUpdateRunMachineStatus,
   resolveRestoredRetry,
   runUpdateEverything,
+  startUpdateRun,
+  updateAllWaits,
   type UpdateEverythingMachine,
+  type UpdateEverythingRun,
+  type UpdatePick,
+  updatePickedProviders,
+  updateRunId,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
 
@@ -414,6 +428,7 @@ describe("runUpdateEverything", () => {
 describe("resolveRestoredRetry", () => {
   // A row the relaunched app rebuilt from its saved handoff: no target, only the version.
   const restored = (id: string): UpdateRunMachine => ({
+    id,
     environmentId: EnvironmentId.make(id),
     label: id,
     updatesProviders: false,
@@ -447,8 +462,270 @@ describe("resolveRestoredRetry", () => {
   });
 });
 
+describe("updating one title of the list", () => {
+  const laptop = EnvironmentId.make("laptop");
+  const remote = EnvironmentId.make("remote");
+  const claude = ProviderDriverKind.make("claudeAgent");
+  const codex = ProviderDriverKind.make("codex");
+  const providersOn = (environmentId: EnvironmentId) => ({
+    environmentId,
+    candidates: [{ driver: claude }, { driver: codex }],
+  });
+
+  it("updates only what the title names, and this app only for a machine it hosts", () => {
+    const offered = {
+      localVersion: "0.1.12",
+      localMachines: [{ environmentId: laptop }],
+      servers: [{ environmentId: remote }],
+      providerMachines: [providersOn(laptop), providersOn(remote)],
+    };
+    const picked = (pick: UpdatePick) => {
+      const { localVersion, servers, providerMachines } = pickUpdates(offered, pick);
+      return [
+        ...(localVersion === null ? [] : ["app"]),
+        ...servers.map((server) => `${server.environmentId} server`),
+        ...providerMachines.flatMap((machine) =>
+          machine.candidates.map(({ driver }) => `${machine.environmentId} ${driver}`),
+        ),
+      ];
+    };
+    expect(picked({ environmentId: laptop })).toEqual([
+      "app",
+      "laptop claudeAgent",
+      "laptop codex",
+    ]);
+    expect(picked({ environmentId: remote })).toEqual([
+      "remote server",
+      "remote claudeAgent",
+      "remote codex",
+    ]);
+    expect(picked({ environmentId: laptop, only: "app" })).toEqual(["app"]);
+    expect(picked({ environmentId: null, only: "app" })).toEqual(["app"]);
+    expect(picked({ environmentId: remote, only: "app" })).toEqual(["remote server"]);
+    expect(picked({ environmentId: laptop, only: { driver: claude } })).toEqual([
+      "laptop claudeAgent",
+    ]);
+  });
+
+  it("keeps every title in its place while it updates", () => {
+    const [claude, codex] = [
+      ProviderDriverKind.make("claudeAgent"),
+      ProviderDriverKind.make("codex"),
+    ];
+    const row = (id: string) => ({ environmentId: EnvironmentId.make(id), label: id });
+    const order = (
+      offered: Array<[string, Array<ProviderDriverKind>]>,
+      installing: Array<[string, Array<ProviderDriverKind>]>,
+    ) =>
+      describeUpdateEverything({
+        localVersion: null,
+        localMachines: [],
+        servers: [],
+        skipped: [],
+        providerMachines: offered.map(([id, drivers]) => ({
+          ...row(id),
+          candidates: drivers.map((driver) => ({ driver })),
+        })),
+        installing: installing.map(([id, drivers]) => ({ ...row(id), drivers })),
+      }).rows.map(({ label, providers }) => [label, ...providers.map(({ driver }) => driver)]);
+    const before = order(
+      [
+        ["a", [claude, codex]],
+        ["b", [codex]],
+      ],
+      [],
+    );
+    expect(before).toEqual([
+      ["a", claude, codex],
+      ["b", codex],
+    ]);
+    expect(
+      order(
+        [
+          ["a", [codex]],
+          ["b", [codex]],
+        ],
+        [["a", [claude]]],
+      ),
+    ).toEqual(before);
+    expect(order([["b", [codex]]], [["a", [claude, codex]]])).toEqual(before);
+  });
+
+  it("keeps a server in its place once it updates and is reported as skipped", () => {
+    const [alpha, bravo] = ["alpha", "bravo"].map((id) => ({
+      environmentId: EnvironmentId.make(id),
+      serverLabel: id,
+      selfUpdate: "boot-service" as const,
+      targetVersion: "0.1.12",
+    }));
+    const order = (
+      servers: ReadonlyArray<NonNullable<typeof alpha>>,
+      skipped: ReadonlyArray<NonNullable<typeof alpha>>,
+    ) =>
+      describeUpdateEverything({
+        localVersion: "0.1.12",
+        localMachines: [{ environmentId: laptop, label: "zulu" }],
+        servers,
+        skipped: skipped.map(({ environmentId, serverLabel }) => ({
+          environmentId,
+          label: serverLabel,
+          reason: "already updating",
+        })),
+        providerMachines: [],
+      }).rows.map(({ label }) => label);
+    expect(order([alpha!, bravo!], [])).toEqual(["zulu", "alpha", "bravo"]);
+    expect(order([bravo!], [alpha!])).toEqual(["zulu", "alpha", "bravo"]);
+  });
+
+  it("holds Update all only while it would restart a machine that is installing", () => {
+    const installing = (environmentId: EnvironmentId) => [
+      { environmentId, hostedByThisApp: environmentId === laptop },
+    ];
+    const servers = [{ environmentId: remote }];
+    expect(updateAllWaits({ localVersion: "0.1.12", servers: [] }, installing(laptop))).toBe(true);
+    expect(updateAllWaits({ localVersion: null, servers }, installing(remote))).toBe(true);
+    expect(updateAllWaits({ localVersion: null, servers }, installing(laptop))).toBe(false);
+    expect(updateAllWaits({ localVersion: "0.1.12", servers: [] }, installing(remote))).toBe(false);
+  });
+
+  it("hands the updater only the provider that was picked", async () => {
+    const offered = {
+      providerMachines: [laptop, remote].map((environmentId) => ({
+        environmentId,
+        label: environmentId,
+        candidates: [claude, codex].map((driver) => ({
+          driver,
+          instanceId: ProviderInstanceId.make(driver),
+        })),
+      })),
+    };
+    const updated = async (pick: UpdatePick | undefined) => {
+      const calls: string[] = [];
+      const finished: string[] = [];
+      await updatePickedProviders(
+        offered,
+        pick,
+        ({ targets, onMachineFinished }) =>
+          updateProvidersOn(
+            targets,
+            async ({ environmentId, input }) => {
+              calls.push(`${environmentId} ${input.instanceId}`);
+              return AsyncResult.success({ providers: [] });
+            },
+            onMachineFinished,
+          ),
+        (environmentId: EnvironmentId) => void finished.push(environmentId),
+      );
+      return { calls: calls.toSorted(), finished: finished.toSorted() };
+    };
+    expect(await updated({ environmentId: remote, only: { driver: codex } })).toEqual({
+      calls: ["remote codex"],
+      finished: ["remote"],
+    });
+    expect((await updated({ environmentId: remote })).calls).toEqual([
+      "remote claudeAgent",
+      "remote codex",
+    ]);
+    expect((await updated({ environmentId: remote, only: "app" })).calls).toEqual([]);
+    expect((await updated(undefined)).calls).toHaveLength(4);
+  });
+
+  it("never restarts a server or this app under a provider update that is still running", () => {
+    const running = (pick: UpdatePick) => ({
+      localVersion: null,
+      phase: "updating" as const,
+      restartAt: null,
+      machines: [
+        {
+          id: updateRunId(pick),
+          environmentId: pick.environmentId!,
+          label: "",
+          updatesProviders: true,
+          server: null,
+          handedOffVersion: null,
+          startedAt: 0,
+          result: null,
+          failure: null,
+          providerFailure: null,
+        },
+      ],
+    });
+    const claudeOnRemote = running({ environmentId: remote, only: { driver: claude } });
+    const codexOnRemote: UpdatePick = { environmentId: remote, only: { driver: codex } };
+    const state = (pick: UpdatePick, restartsApp = false) =>
+      resolveUpdatePickState(claudeOnRemote, pick, restartsApp);
+    expect(state({ environmentId: remote })).toBe("waiting");
+    expect(state({ environmentId: remote, only: "app" })).toBe("waiting");
+    expect(state({ environmentId: laptop, only: "app" }, true)).toBe("waiting");
+    expect(state({ environmentId: null, only: "app" }, true)).toBe("waiting");
+    expect(state({ environmentId: remote, only: { driver: claude } })).toBe("running");
+    expect(state(codexOnRemote)).toBe(null);
+    expect(state({ environmentId: laptop })).toBe(null);
+    const remoteRestarts = running({ environmentId: remote, only: "app" });
+    expect(resolveUpdatePickState(remoteRestarts, codexOnRemote, false)).toBe("waiting");
+    // Before this app's restart or a track switch, nothing else starts, on any machine.
+    for (const exclusive of [{ localVersion: "0.1.12" }, { trackSwitch: true }]) {
+      const run = { ...claudeOnRemote, ...exclusive };
+      const claudeOnLaptop: UpdatePick = { environmentId: laptop, only: { driver: claude } };
+      expect(resolveUpdatePickState(run, claudeOnLaptop, false)).toBe("waiting");
+    }
+    // Claude updating from Settings, or by the server itself, is in no run.
+    expect(resolveUpdatePickState(null, { environmentId: remote }, false, [claude])).toBe(
+      "waiting",
+    );
+    expect(resolveUpdatePickState(null, codexOnRemote, false, [claude])).toBe(null);
+    const restart: UpdatePick = { environmentId: null, only: "app" };
+    expect(resolveUpdatePickState(null, restart, true, [claude])).toBe("waiting");
+    expect(resolveUpdatePickState(null, restart, true)).toBe(null);
+  });
+});
+
+it.each([
+  ["first", ["claudeAgent", "codex"]],
+  ["last", ["codex", "claudeAgent"]],
+] as const)("keeps both picks of one machine when the failure comes %s", (_, order) => {
+  const environmentId = EnvironmentId.make("build");
+  const start = (run: UpdateEverythingRun | null, driver: string, picked = true) => {
+    const pick = { environmentId, only: { driver: ProviderDriverKind.make(driver) } };
+    const machine: UpdateRunMachine = {
+      id: updateRunId(pick),
+      environmentId,
+      label: driver,
+      updatesProviders: true,
+      server: null,
+      handedOffVersion: null,
+      startedAt: 0,
+      result: null,
+      failure: null,
+      providerFailure: null,
+    };
+    const next = { localVersion: null, phase: "updating" as const, restartAt: null };
+    return startUpdateRun(run, { ...next, machines: [machine] }, picked);
+  };
+  const results = (run: UpdateEverythingRun | null) =>
+    run && Object.fromEntries(run.machines.map(({ label, result }) => [label, result]));
+
+  let run: UpdateEverythingRun | null = start(start(null, "claudeAgent"), "codex");
+  const both = run.machines;
+  const expected: Record<string, string | null> = { claudeAgent: null, codex: null };
+  expect(results(run)).toEqual(expected);
+  for (const driver of order) {
+    const failed = driver === "claudeAgent";
+    const id = both.find(({ label }) => label === driver)!.id;
+    run = closeFinishedUpdateRun(finishUpdateRunProviders(run!, id, failed ? "No space" : null));
+    expected[driver] = failed ? "failed" : "done";
+    expect(results(run)).toEqual(expected);
+  }
+  // Trying the failed one again replaces its row; updating everything replaces them all.
+  expect(results(start(run, "claudeAgent"))).toEqual({ claudeAgent: null, codex: "done" });
+  expect(results(start(run, "claudeAgent", false))).toEqual({ claudeAgent: null });
+  expect(results(dropUpdateRunMachines(run, both.slice(0, 1)))).toEqual({ codex: "done" });
+  expect(dropUpdateRunMachines(run, both)).toBe(null);
+});
+
 it("settles provider-only rows independently and keeps pending server work visible", () => {
   const row: UpdateRunMachine = {
+    id: "fast",
     environmentId: EnvironmentId.make("fast"),
     label: "Fast",
     updatesProviders: true,
